@@ -346,15 +346,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             combine(
                 preferences.deviceRoleFlow,
                 preferences.subSessionTokenFlow,
-                preferences.devicePermissionsFlow
-            ) { role, token, perms ->
-                Triple(role, token, perms)
-            }.collect { (role, token, perms) ->
+                preferences.devicePermissionsFlow,
+                preferences.workspaceCodeFlow
+            ) { role, token, perms, workspaceId ->
+                arrayOf(role, token, perms, workspaceId)
+            }.collect { state ->
+                val role = state[0] as DeviceRole
+                val token = state[1] as String
+                val perms = state[2] as com.example.data.cloud.DevicePermissions
+                val workspaceId = state[3] as String
                 subSyncJob?.cancel()
                 subSyncJob = null
                 cloudSyncEngine.stopRealtimeListeners()
 
-                if (role == DeviceRole.MAIN || (token.isNotBlank() && !perms.isKicked)) {
+                // Keep the sub-device coordinator alive after a remote kick. The
+                // workspace and Firebase UID are retained locally, so when the owner
+                // reactivates the same member the next sync restores permissions/data
+                // automatically without asking for the owner's email or device name.
+                if (role == DeviceRole.MAIN || workspaceId.isNotBlank()) {
                     subSyncJob = launch {
                         var listenersStarted = false
                         while (isActive) {
