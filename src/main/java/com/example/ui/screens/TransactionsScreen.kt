@@ -149,9 +149,8 @@ fun TransactionsScreen(
     val filteredVouchers = remember(vouchers, selectedTypeFilter, selectedWarehouseFilterId, selectedDeviceFilter, searchQuery, isMainDevice, currentDeviceName) {
         vouchers.filter { vWithItems ->
             val v = vWithItems.voucher
-            // A linked sub-device sees only vouchers created by this device; device/user
-            // filters are intentionally reserved for the main device.
-            val matchesOwnDevice = isMainDevice || v.deviceName.ifBlank { "الجهاز الرئيسي" } == currentDeviceName.ifBlank { "الجهاز الفرعي" }
+            // Linked devices must see all authorized workspace operations, including
+            // inward, disbursement and transfer vouchers created by the main device.
             val matchesType = selectedTypeFilter == null || v.voucherType == selectedTypeFilter
             val matchesWarehouse = selectedWarehouseFilterId == null ||
                 v.sourceWarehouseId == selectedWarehouseFilterId ||
@@ -166,7 +165,7 @@ fun TransactionsScreen(
                 v.notes.contains(searchQuery, ignoreCase = true) ||
                 vWithItems.items.any { it.itemName.contains(searchQuery, ignoreCase = true) }
 
-            matchesOwnDevice && matchesType && matchesWarehouse && (if (isMainDevice) matchesDevice else true) && matchesSearch
+            matchesType && matchesWarehouse && (if (isMainDevice) matchesDevice else true) && matchesSearch
         }
     }
 
