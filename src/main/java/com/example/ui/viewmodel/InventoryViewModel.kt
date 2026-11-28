@@ -345,16 +345,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             combine(
                 preferences.deviceRoleFlow,
-                preferences.subSessionTokenFlow,
-                preferences.devicePermissionsFlow,
                 preferences.workspaceCodeFlow
-            ) { role, token, perms, workspaceId ->
-                arrayOf(role, token, perms, workspaceId)
-            }.collect { state ->
-                val role = state[0] as DeviceRole
-                val token = state[1] as String
-                val perms = state[2] as com.example.data.cloud.DevicePermissions
-                val workspaceId = state[3] as String
+            ) { role, workspaceId ->
+                role to workspaceId
+            }.collect { (role, workspaceId) ->
                 subSyncJob?.cancel()
                 subSyncJob = null
                 cloudSyncEngine.stopRealtimeListeners()
