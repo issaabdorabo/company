@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Sync
@@ -115,7 +114,6 @@ fun MultiDeviceControlSection(
     var codeInput by remember { mutableStateOf("") }
     var requestToApprove by remember { mutableStateOf<CloudJoinRequest?>(null) }
     var deviceToKick by remember { mutableStateOf<LinkedSubDevice?>(null) }
-    var showUnlinkConfirmDialog by remember { mutableStateOf(false) }
 
 
     // Cooldown countdown ticker
@@ -595,85 +593,6 @@ fun MultiDeviceControlSection(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("مزامنة الآن")
                         }
-
-                        OutlinedButton(
-                            onClick = { showUnlinkConfirmDialog = true },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("unlink_device_btn"),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("فك الارتباط")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    requestToApprove?.let { request ->
-        CreateSubDeviceDialog(
-            warehouses = availableWarehouses,
-            existingDeviceNames = linkedSubDevices.map { it.deviceName },
-            initialName = request.deviceName.ifBlank { request.displayName },
-            onDismiss = { requestToApprove = null },
-            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
-                val approvedRequest = request.copy(deviceName = name)
-                viewModel.approveAccountJoinRequest(
-                    approvedRequest, canAdd, canInward, canDisburse, legacyEdit, canBackup,
-                    allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog
-                )
-                requestToApprove = null
-            }
-        )
-    }
-
-    // Dialog: Create new Sub-Device Slot
-    if (showCreateSubDialog) {
-        CreateSubDeviceDialog(
-            warehouses = availableWarehouses,
-            existingDeviceNames = linkedSubDevices.map { it.deviceName },
-            onDismiss = { showCreateSubDialog = false },
-            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
-                viewModel.createSubDeviceSlot(name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog)
-                showCreateSubDialog = false
-            }
-        )
-    }
-
-    // Confirm Kick Sub-Device
-    deviceToKick?.let { target ->
-        SimpleConfirmDialog(
-            title = "طرد الجهاز الفرعي وإيقافه",
-            message = "سيتم إبطال جلسة الجهاز فوراً. إذا كان متصلاً فسيستلم أمر المسح في دورة المزامنة التالية وتُحذف بياناته المحلية، مع الاحتفاظ بكل بياناته وسجلاته على الجهاز الرئيسي لإعادتها عند إعادة الربط. إذا كان غير متصل فسيُمسح عند أول اتصال لاحق.",
-            confirmButtonText = "نعم، اطرد المستخدم",
-            isDestructive = true,
-            onConfirm = {
-                viewModel.kickSubDevice(target.id)
-                deviceToKick = null
-            },
-            onDismiss = { deviceToKick = null }
-        )
-    }
-
-    // Confirm Unlink Sub-Device
-    if (showUnlinkConfirmDialog) {
-        SimpleConfirmDialog(
-            title = "فك الارتباط بالجهاز الرئيسي",
-            message = "هل تريد فك ارتباط هذا الجهاز الفرعي والعودة إلى الوضع الرئيسي المستقل؟",
-            confirmButtonText = "نعم، فك الارتباط",
-            isDestructive = true,
-            onConfirm = {
-                viewModel.unlinkSubDevice()
-                showUnlinkConfirmDialog = false
-            },
-            onDismiss = { showUnlinkConfirmDialog = false }
-        )
-    }
-
 }
 
 @Composable
