@@ -57,7 +57,16 @@ import java.util.Locale
 fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, currentDeviceName: String = "") {
     // Audit history is shared across the workspace. Keep owner actions visible
     // on secondary devices too, rather than filtering to the current device name.
-    val logs by viewModel.operationAuditLogs.collectAsState()
+    val allLogs by viewModel.operationAuditLogs.collectAsState()
+    // The owner can review the complete workspace history. A secondary device
+    // sees only operations recorded by its own device identity.
+    val logs = remember(allLogs, isMainDevice, currentDeviceName) {
+        if (isMainDevice) allLogs
+        else allLogs.filter { log ->
+            currentDeviceName.isNotBlank() &&
+                log.deviceName.equals(currentDeviceName, ignoreCase = true)
+        }
+    }
     var search by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("ALL") }
     val selectedIds = remember { mutableStateListOf<Long>() }
