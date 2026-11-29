@@ -1031,7 +1031,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     (error.localizedMessage ?: "تعذر إتمام الربط السحابي") + " (محاولة $attempts من 5)"
                 }
-                runCatching { preferences.clearSubPairingAndSwitchToMain() }
+                runCatching { preferences.markSubDeviceUnlinked() }
             } finally {
                 _isPairingInProgress.value = false
             }
