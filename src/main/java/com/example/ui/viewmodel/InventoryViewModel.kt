@@ -565,8 +565,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _isCloudConnected.value = false
             try {
                 check(isMainDevice.value) { "هذا الفحص مخصص للجهاز الرئيسي" }
-                // Workspace bootstrap and inventory sync are owned by the background
-                // coordinator. The screen button only reloads approval requests.
+                // Bootstrap/refresh the owner's canonical workspace and email directory
+                // before querying requests. The UI can open before the background coordinator
+                // completes its first pass; querying first would fail on a blank workspaceId
+                // and leave the approval list empty even though the sub-device wrote its request.
+                cloudSyncEngine.ensureMainWorkspace()
                 _pendingAccountJoinRequests.value = cloudSyncEngine.getPendingAccountJoinRequests()
                 _lastSyncError.value = null
                 _isCloudConnected.value = true
