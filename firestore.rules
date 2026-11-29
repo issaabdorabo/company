@@ -301,7 +301,7 @@ service cloud.firestore {
             || (
               resource.data.status == 'APPROVED'
               && exists(memberPath(workspaceId, requestUid))
-              && get(memberPath(workspaceId, requestUid)).data.status in ['KICKED', 'UNLINKED']
+              && get(memberPath(workspaceId, requestUid)).data.status in ['ACTIVE', 'KICKED', 'UNLINKED']
             )
           )
           && request.resource.data.status == 'PENDING'
