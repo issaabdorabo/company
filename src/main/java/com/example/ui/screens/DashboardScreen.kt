@@ -401,7 +401,7 @@ private fun DailyUserActivityCard(
 ) {
     val visibleLogs = if (isMainDevice) logs else logs.filter { it.deviceName == currentDeviceName }
     val now = System.currentTimeMillis()
-    val online = if (isMainDevice) linkedDevices.filter { it.isClaimed && !it.isKicked && now - it.lastSeenAt < 15_000L } else emptyList()
+    val online = if (isMainDevice) linkedDevices.filter { it.isClaimed && !it.isKicked && now - it.lastSeenAt < 90_000L } else emptyList()
     val dayFormat = remember { SimpleDateFormat("MM/dd", Locale.getDefault()) }
     val days = remember(visibleLogs) {
         val calendar = java.util.Calendar.getInstance()
