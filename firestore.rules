@@ -17,8 +17,20 @@ service cloud.firestore {
       return /databases/$(database)/documents/workspaces/$(workspaceId)/records/$(recordId);
     }
 
+    function mainWorkspaceRegistryPath() {
+      return /databases/$(database)/documents/system/mainWorkspace;
+    }
+
+    function isCanonicalWorkspaceOwner(workspaceId) {
+      return signedIn()
+        && exists(mainWorkspaceRegistryPath())
+        && get(mainWorkspaceRegistryPath()).data.ownerUid == request.auth.uid
+        && get(mainWorkspaceRegistryPath()).data.workspaceId == workspaceId;
+    }
+
     function isOwner(workspaceId) {
       return signedIn()
+        && isCanonicalWorkspaceOwner(workspaceId)
         && exists(workspacePath(workspaceId))
         && get(workspacePath(workspaceId)).data.ownerUid == request.auth.uid;
     }
@@ -145,20 +157,36 @@ service cloud.firestore {
         && get(invitePath).data.permissions == request.resource.data.permissions;
     }
 
-    // Email-hash directory: authenticated users can resolve an owner's workspace,
-    // but only that owner can publish or update the directory entry.
+    // The first cloud workspace is claimed once. Its owner and workspace ID
+    // are immutable, so another authenticated account cannot create a second MAIN.
+    match /system/{systemDocId} {
+      allow get: if signedIn() && systemDocId == 'mainWorkspace';
+      allow list: if false;
+      allow create: if signedIn()
+        && systemDocId == 'mainWorkspace'
+        && !exists(mainWorkspaceRegistryPath())
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.workspaceId is string
+        && request.resource.data.ownerEmail is string;
+      allow update, delete: if false;
+    }
+
+    // Email-hash directory: only the immutable owner of the canonical workspace
+    // may publish or update the directory used by secondary accounts.
     match /accountDirectory/{emailHash} {
       allow get: if signedIn();
       allow list: if false;
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.workspaceId is string
+        && isCanonicalWorkspaceOwner(request.resource.data.workspaceId)
         && request.resource.data.email is string
         && request.resource.data.status == 'ACTIVE';
       allow update: if signedIn()
         && resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.workspaceId == resource.data.workspaceId
+        && isCanonicalWorkspaceOwner(resource.data.workspaceId)
         && request.resource.data.email == resource.data.email
         && request.resource.data.status == 'ACTIVE';
       allow delete: if false;
@@ -166,9 +194,17 @@ service cloud.firestore {
 
     match /workspaces/{workspaceId} {
       allow create: if signedIn()
+        && isCanonicalWorkspaceOwner(workspaceId)
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.workspaceId == workspaceId;
-      allow get, list: if isActiveMember(workspaceId);
+      // Reading a missing candidate ID is safe and allows the owner to bootstrap
+      // the singleton. Existing workspaces are readable only by their owner/member.
+      allow get: if signedIn() && (
+        !exists(workspacePath(workspaceId))
+        || resource.data.ownerUid == request.auth.uid
+        || isActiveMember(workspaceId)
+      );
+      allow list: if isActiveMember(workspaceId);
       allow update: if isOwner(workspaceId)
         && request.resource.data.ownerUid == resource.data.ownerUid;
       allow delete: if false;
@@ -232,7 +268,14 @@ service cloud.firestore {
           && request.auth.uid == requestUid
           && resource.data.requesterUid == request.auth.uid
           && resource.data.ownerUid == request.resource.data.ownerUid
-          && resource.data.status in ['PENDING', 'REJECTED']
+          && (
+            resource.data.status in ['PENDING', 'REJECTED']
+            || (
+              resource.data.status == 'APPROVED'
+              && exists(memberPath(workspaceId, requestUid))
+              && get(memberPath(workspaceId, requestUid)).data.status in ['KICKED', 'UNLINKED']
+            )
+          )
           && request.resource.data.status == 'PENDING'
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['requesterEmail', 'requesterName', 'deviceName', 'installationId', 'status', 'createdAt', 'updatedAt'])

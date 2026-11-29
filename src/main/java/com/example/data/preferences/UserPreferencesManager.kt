@@ -301,6 +301,12 @@ class UserPreferencesManager(private val context: Context) {
         return generated
     }
 
+    suspend fun setCanonicalWorkspaceCode(workspaceId: String) {
+        val clean = workspaceId.trim().uppercase()
+        require(clean.isNotBlank()) { "معرّف مساحة العمل السحابية غير صالح" }
+        context.dataStore.edit { prefs -> prefs[KEY_WORKSPACE_CODE] = clean }
+    }
+
     suspend fun regenerateWorkspaceCode(): String {
         val generated = SecurityUtils.generateWorkspaceCode()
         context.dataStore.edit { prefs -> prefs[KEY_WORKSPACE_CODE] = generated }

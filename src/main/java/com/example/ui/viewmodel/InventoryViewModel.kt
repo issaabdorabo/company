@@ -529,6 +529,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _pairingError.value = null
             _lastSyncError.value = null
+            try {
+                // Verify the immutable cloud owner before changing local role or
+                // clearing any paired data. A linked account can never promote itself.
+                cloudSyncEngine.ensureMainWorkspace()
+            } catch (error: Exception) {
+                val detail = error.localizedMessage ?: "الحساب الحالي ليس مالك المساحة السحابية"
+                _pairingError.value = detail
+                _userMessage.emit("لا يمكن تحويل هذا الحساب إلى رئيسي: $detail")
+                return@launch
+            }
+
             subSyncJob?.cancel()
             subSyncJob = null
             val hasActivePairing = preferences.subSessionTokenFlow.first().isNotBlank()
@@ -537,8 +548,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             preferences.clearSubPairingAndSwitchToMain()
             _userMessage.emit(
-                if (hasActivePairing) "تم فك الارتباط ومسح بيانات المستخدم من التطبيق والعودة إلى الوضع الرئيسي"
-                else "تم التبديل إلى وضع الجهاز الرئيسي وتشغيل خادم الربط المحلي"
+                if (hasActivePairing) "تم فك ارتباط الجهاز بعد التحقق من ملكية المساحة"
+                else "تم التحقق من هوية المالك الرئيسي"
             )
         }
     }
@@ -689,19 +700,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         app.applicationScope.launch(Dispatchers.IO) {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
-            if (current.any { it.id == request.uid }) {
-                _userMessage.emit("هذا الحساب مسجل بالفعل")
-                return@launch
-            }
+            val existingIndex = current.indexOfFirst { it.id == request.uid }
+            val previousSlot = current.getOrNull(existingIndex)
             val slot = LinkedSubDevice(
                 id = request.uid,
                 deviceName = request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
-                passwordSalt = "",
-                passwordHash = "",
+                passwordSalt = previousSlot?.passwordSalt.orEmpty(),
+                passwordHash = previousSlot?.passwordHash.orEmpty(),
                 sessionToken = "FIREBASE_ACCOUNT",
                 boundInstallationId = request.installationId,
                 isClaimed = true,
                 isKicked = false,
+                wasUnlinked = false,
                 canAddItems = canAddItems,
                 canInward = canInward,
                 canDisburse = canDisburse,
@@ -715,7 +725,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 canEditCatalogItems = canEditCatalogItems,
                 canBackup = canBackup,
                 canViewAllWarehouses = canViewAllWarehouses,
-                warehousePermissions = warehousePermissions
+                warehousePermissions = warehousePermissions,
+                createdAt = previousSlot?.createdAt ?: System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
             )
             try {
                 cloudSyncEngine.approveAccountJoinRequest(
@@ -723,10 +735,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     slotId = slot.id,
                     permissions = slot.toPermissions()
                 )
-                current.add(0, slot)
+                if (existingIndex >= 0) current[existingIndex] = slot else current.add(0, slot)
                 preferences.saveLinkedSubDevices(current)
                 _pendingAccountJoinRequests.value = _pendingAccountJoinRequests.value.filterNot { it.uid == request.uid }
-                _userMessage.emit("تم اعتماد حساب ${request.email} وتفعيل صلاحياته")
+                _userMessage.emit(
+                    if (previousSlot != null) "تم إعادة ربط حساب ${request.email} واستعادة سجل جهازه"
+                    else "تم اعتماد حساب ${request.email} وتفعيل صلاحياته"
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

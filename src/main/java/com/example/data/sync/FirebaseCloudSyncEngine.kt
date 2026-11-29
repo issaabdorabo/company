@@ -80,6 +80,9 @@ class FirebaseCloudSyncEngine(
     private fun workspaceRef(workspaceId: String) =
         firestore.collection("workspaces").document(workspaceId)
 
+    private fun mainWorkspaceRegistryRef() =
+        firestore.collection("system").document("mainWorkspace")
+
     private fun stateFile(workspaceId: String, installationId: String): File {
         val key = sha256("$workspaceId:$installationId").take(24)
         return File(appContext.noBackupFilesDir, "cloud-sync-$key.json")
@@ -268,18 +271,56 @@ class FirebaseCloudSyncEngine(
     }
 
     suspend fun ensureMainWorkspace(): String {
-        val uid = requireUserUid()
+        val user = auth.currentUser
+            ?: throw IllegalStateException("يجب تسجيل الدخول بحساب Google أولاً")
+        val uid = user.uid
+        val ownerEmail = user.email?.trim()?.lowercase()
+            ?: throw IllegalStateException("حساب Firebase الحالي لا يحتوي على بريد إلكتروني")
         ensureFirestoreNetwork()
-        val workspaceId = preferences.ensureWorkspaceCode()
+
+        val candidateWorkspaceId = preferences.ensureWorkspaceCode()
         val installId = preferences.getOrCreateInstallationId()
+        val registryRef = mainWorkspaceRegistryRef()
+
+        // Claim the singleton in a transaction. If it already exists, only its
+        // original Firebase UID can continue as MAIN. For installations upgraded
+        // from an older build, an existing workspace can be claimed only by the
+        // UID already stored as that workspace's owner.
+        val workspaceId = firestore.runTransaction { transaction ->
+            val registry = transaction.get(registryRef)
+            if (registry.exists()) {
+                val registeredOwnerUid = registry.getString("ownerUid").orEmpty()
+                check(registeredOwnerUid == uid) {
+                    "هذا الحساب ليس مالك مساحة مخزني الذكي. الحساب الرئيسي الوحيد هو الحساب الذي أنشأ المساحة السحابية الأولى."
+                }
+                registry.getString("workspaceId").orEmpty().also {
+                    check(it.isNotBlank()) { "سجل مالك المساحة السحابية غير مكتمل. راجع إعدادات Firebase." }
+                }
+            } else {
+                val legacyWorkspace = transaction.get(workspaceRef(candidateWorkspaceId))
+                if (legacyWorkspace.exists()) {
+                    check(legacyWorkspace.getString("ownerUid") == uid) {
+                        "هذه المساحة السحابية مملوكة لحساب آخر، ولا يمكن تحويل هذا الحساب إلى رئيسي."
+                    }
+                }
+                transaction.set(
+                    registryRef,
+                    mapOf(
+                        "ownerUid" to uid,
+                        "ownerEmail" to ownerEmail,
+                        "workspaceId" to candidateWorkspaceId,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "schemaVersion" to 1
+                    )
+                )
+                candidateWorkspaceId
+            }
+        }.await()
+
+        preferences.setCanonicalWorkspaceCode(workspaceId)
         val ref = workspaceRef(workspaceId)
         val orgName = preferences.orgNameFlow.first()
 
-        // Bootstrap the workspace with one idempotent server write. Reading a missing
-        // workspace first is not allowed by the owner-only Firestore read rule and can
-        // leave a brand-new owner unable to create the workspace.
-        // Firestore rules still protect existing workspaces: updates must retain ownerUid.
-        // Leave createdAt untouched on later refreshes.
         ref.set(
             mapOf(
                 "workspaceId" to workspaceId,
@@ -292,14 +333,12 @@ class FirebaseCloudSyncEngine(
             SetOptions.merge()
         ).await()
 
-        val ownerEmail = auth.currentUser?.email?.trim()?.lowercase()
-            ?: throw IllegalStateException("حساب Firebase الحالي لا يحتوي على بريد إلكتروني")
         firestore.collection("accountDirectory").document(sha256(ownerEmail)).set(
             mapOf(
                 "email" to ownerEmail,
                 "ownerUid" to uid,
                 "workspaceId" to workspaceId,
-                "ownerName" to (auth.currentUser?.displayName ?: ""),
+                "ownerName" to (user.displayName ?: ""),
                 "status" to "ACTIVE",
                 "updatedAt" to FieldValue.serverTimestamp()
             ),
@@ -320,8 +359,6 @@ class FirebaseCloudSyncEngine(
             SetOptions.merge()
         ).await()
 
-        // Account-based linking no longer uses legacy pairingInvites. Avoid
-        // querying obsolete invitation collections during every startup/refresh.
         return workspaceId
     }
 
@@ -1068,7 +1105,52 @@ class FirebaseCloudSyncEngine(
     }
 
     private suspend fun syncAuditLogs(workspaceId: String): Int {
-        val auditRef = workspaceRef(workspaceId).collection("auditLogs")
+        val workspace = workspaceRef(workspaceId)
+        val auditRef = workspace.collection("auditLogs")
+        val uid = requireUserUid()
+        val installationId = preferences.getOrCreateInstallationId()
+        val workspaceSnapshot = workspace.get().await()
+        val ownerUid = workspaceSnapshot.getString("ownerUid").orEmpty()
+        val ownerInstallationId = workspaceSnapshot.getString("mainInstallationId").orEmpty()
+        val members = workspace.collection("members").get().await().documents
+
+        data class AuditActor(
+            val uid: String,
+            val deviceSlotId: String,
+            val installationId: String,
+            val role: String
+        )
+
+        val actorByDeviceName = linkedMapOf(
+            "الجهاز الرئيسي" to AuditActor(ownerUid, "", ownerInstallationId, "MAIN")
+        )
+        members.forEach { member ->
+            val name = member.getString("deviceName").orEmpty().trim()
+            if (name.isNotBlank() && name !in actorByDeviceName) {
+                actorByDeviceName[name] = AuditActor(
+                    uid = member.getString("uid") ?: member.id,
+                    deviceSlotId = member.getString("deviceSlotId").orEmpty(),
+                    installationId = member.getString("installationId").orEmpty(),
+                    role = member.getString("role").orEmpty()
+                )
+            }
+        }
+
+        val currentMember = members.firstOrNull { it.id == uid }
+        val currentDeviceName = currentMember?.getString("deviceName").orEmpty()
+            .ifBlank { if (currentMember?.getString("role") == "MAIN") "الجهاز الرئيسي" else "" }
+        val currentActor = AuditActor(
+            uid = uid,
+            deviceSlotId = currentMember?.getString("deviceSlotId").orEmpty(),
+            installationId = installationId,
+            role = currentMember?.getString("role").orEmpty()
+        )
+        fun actorFor(deviceName: String): AuditActor? {
+            val cleanName = deviceName.trim()
+            return actorByDeviceName[cleanName]
+                ?: if (cleanName.isBlank() || cleanName == currentDeviceName) currentActor else null
+        }
+
         val localLogs = repository.operationAuditLogs.first()
         val localIds = localLogs.map(::auditDocumentId).toSet()
         val remoteSnapshot = auditRef.get().await()
@@ -1079,17 +1161,48 @@ class FirebaseCloudSyncEngine(
             val batch = firestore.batch()
             chunk.forEach { log ->
                 val docId = auditDocumentId(log)
+                val actor = actorFor(log.deviceName)
+                val data = mutableMapOf<String, Any>(
+                    "workspaceId" to workspaceId,
+                    "timestamp" to log.timestamp,
+                    "actorName" to log.actorName,
+                    "deviceName" to log.deviceName,
+                    "operationType" to log.operationType,
+                    "title" to log.title,
+                    "details" to log.details,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                actor?.let {
+                    data["actorUid"] = it.uid
+                    data["deviceSlotId"] = it.deviceSlotId
+                    data["installationId"] = it.installationId
+                    data["actorRole"] = it.role
+                }
+                batch.set(auditRef.document(docId), data)
+            }
+            batch.commit().await()
+        }
+
+        // Older audit documents were stored without UID/slot metadata. Backfill
+        // any whose deviceName still matches a known member, without replacing
+        // their original timestamp or operation details.
+        val legacyMetadata = remoteSnapshot.documents.mapNotNull { doc ->
+            if (!doc.getString("actorUid").isNullOrBlank()) return@mapNotNull null
+            val actor = actorFor(doc.getString("deviceName").orEmpty()) ?: return@mapNotNull null
+            doc.reference to actor
+        }
+        legacyMetadata.chunked(450).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { (reference, actor) ->
                 batch.set(
-                    auditRef.document(docId),
+                    reference,
                     mapOf(
-                        "timestamp" to log.timestamp,
-                        "actorName" to log.actorName,
-                        "deviceName" to log.deviceName,
-                        "operationType" to log.operationType,
-                        "title" to log.title,
-                        "details" to log.details,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
+                        "actorUid" to actor.uid,
+                        "deviceSlotId" to actor.deviceSlotId,
+                        "installationId" to actor.installationId,
+                        "actorRole" to actor.role
+                    ),
+                    SetOptions.merge()
                 )
             }
             batch.commit().await()
