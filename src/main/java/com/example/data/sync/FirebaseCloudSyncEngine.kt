@@ -130,7 +130,7 @@ class FirebaseCloudSyncEngine(
         val hashes = JSONObject()
         state.hashes.forEach { (key, value) -> hashes.put(key, value) }
         val uploaded = org.json.JSONArray()
-        state.uploadedAuditIds.forEach(uploaded::put)
+        state.uploadedAuditIds.forEach { id -> uploaded.put(id) }
         val json = JSONObject()
             .put("hashes", hashes)
             .put("lastRecordsUpdatedAt", state.lastRecordsUpdatedAt)
