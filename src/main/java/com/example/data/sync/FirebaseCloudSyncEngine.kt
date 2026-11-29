@@ -219,7 +219,7 @@ class FirebaseCloudSyncEngine(
             val projectId = FirebaseApp.getInstance().options.projectId
                 ?: throw IllegalStateException("لم يتم العثور على projectId في إعداد Firebase")
             val probeUrl = URL(
-                "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/__connection_probe__/probe"
+                "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)"
             )
             connection = (probeUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
