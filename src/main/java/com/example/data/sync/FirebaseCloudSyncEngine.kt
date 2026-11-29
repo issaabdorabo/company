@@ -822,29 +822,33 @@ class FirebaseCloudSyncEngine(
         val workspace = workspaceRef(workspaceId)
         val members = workspace.collection("members")
             .whereEqualTo("status", "ACTIVE").get().await().documents
-        val now = System.currentTimeMillis()
-        val targets = members.filter { member ->
+        fun assignedWarehouses(member: com.google.firebase.firestore.DocumentSnapshot): Pair<Boolean, Set<Long>> {
             val permissions = member.get("permissions") as? Map<*, *> ?: emptyMap<String, Any?>()
             val allWarehouses = permissions["canViewAllWarehouses"] == true
-            val assigned = (permissions["warehousePermissions"] as? List<*>)?.mapNotNull { entry ->
+            val fromDetailed = (permissions["warehousePermissions"] as? List<*>)?.mapNotNull { entry ->
                 (entry as? Map<*, *>)?.get("warehouseId")?.toString()?.toLongOrNull()
             }.orEmpty()
-            val overlaps = allWarehouses || assigned.any { it in warehouseIds }
+            val fromLegacy = listOf(
+                "canInwardWarehouseIds", "canDisburseWarehouseIds", "canTransferWarehouseIds",
+                "canAdjustWarehouseIds", "canEditWarehouseIds", "canDeleteItemWarehouseIds",
+                "canEditInventoryWarehouseIds"
+            ).flatMap { key -> (permissions[key] as? List<*>)?.mapNotNull { it.toString().toLongOrNull() }.orEmpty() }
+            return allWarehouses to (fromDetailed + fromLegacy).toSet()
+        }
+        val relevantMembers = members.filter { member ->
+            val (allWarehouses, assigned) = assignedWarehouses(member)
+            allWarehouses || assigned.any { it in warehouseIds }
+        }
+        if (relevantMembers.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val offlineMember = relevantMembers.firstOrNull { member ->
             val seen = member.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L
-            overlaps && seen > 0L && now - seen <= 90_000L && member.getBoolean("online") == true
+            seen <= 0L || now - seen > 90_000L || member.getBoolean("online") != true
         }
-        if (targets.isEmpty()) {
-            val linkedButOffline = members.any { member ->
-                val permissions = member.get("permissions") as? Map<*, *> ?: emptyMap<String, Any?>()
-                val allWarehouses = permissions["canViewAllWarehouses"] == true
-                val assigned = (permissions["warehousePermissions"] as? List<*>)?.mapNotNull { entry ->
-                    (entry as? Map<*, *>)?.get("warehouseId")?.toString()?.toLongOrNull()
-                }.orEmpty()
-                allWarehouses || assigned.any { it in warehouseIds }
-            }
-            if (linkedButOffline) throw IllegalStateException("لم يتم اعتماد العملية: المستخدم الفرعي المرتبط بهذا المخزن غير متصل الآن.")
-            return
+        if (offlineMember != null) {
+            throw IllegalStateException("لم يتم اعتماد العملية: المستخدم الفرعي المرتبط بالمخزن غير متصل الآن. لم يتم تغيير رصيد المخزون.")
         }
+        val targets = relevantMembers
         val requestCollection = workspace.collection("operationRequests")
         val requestRefs = targets.map { member ->
             val ref = requestCollection.document(UUID.randomUUID().toString())
