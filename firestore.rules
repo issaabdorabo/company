@@ -337,15 +337,19 @@ service cloud.firestore {
 
         // The canonical workspace owner always has full record-management access.
         // Secondary users remain restricted by their individual warehouse grants.
-        allow create: if isOwner(workspaceId)
-          || (
-            isActiveMember(workspaceId)
-            && request.resource.data.workspaceId == workspaceId
-            && canWriteRecord(workspaceId, recordId, request.resource.data, false)
-          );
+        allow create: if (
+          isOwner(workspaceId)
+          && request.resource.data.workspaceId == workspaceId
+        ) || (
+          isActiveMember(workspaceId)
+          && request.resource.data.workspaceId == workspaceId
+          && canWriteRecord(workspaceId, recordId, request.resource.data, false)
+        );
 
-        allow update: if isOwner(workspaceId)
-          || (
+        allow update: if (
+          isOwner(workspaceId)
+          && request.resource.data.workspaceId == workspaceId
+        ) || (
             isActiveMember(workspaceId)
             && request.resource.data.workspaceId == workspaceId
             && canWriteRecord(
