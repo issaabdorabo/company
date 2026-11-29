@@ -314,8 +314,12 @@ class FirebaseCloudSyncEngine(
                     }
                     oldWorkspaceId
                 } else {
-                    // Workspace root was deleted. Recreate as a clean workspace
-                    // under the first account that reaches this transaction.
+                    // Workspace root was deleted. Ensure the new ID is unused
+                    // before atomically transferring the singleton to this account.
+                    val freshWorkspace = transaction.get(workspaceRef(freshWorkspaceId))
+                    check(!freshWorkspace.exists()) {
+                        "تعذر إنشاء مساحة جديدة بسبب تعارض معرّف مساحة العمل. أعد المحاولة."
+                    }
                     transaction.update(
                         registryRef,
                         mapOf(
@@ -340,6 +344,10 @@ class FirebaseCloudSyncEngine(
                     // No singleton and no workspace root: this is a clean bootstrap.
                     // Firestore transaction serialization makes only the first user
                     // able to establish the singleton.
+                    val freshWorkspace = transaction.get(workspaceRef(freshWorkspaceId))
+                    check(!freshWorkspace.exists()) {
+                        "تعذر إنشاء مساحة جديدة بسبب تعارض معرّف مساحة العمل. أعد المحاولة."
+                    }
                     freshWorkspaceId
                 }
                 transaction.set(
