@@ -593,6 +593,58 @@ fun MultiDeviceControlSection(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("مزامنة الآن")
                         }
+
+                    }
+                }
+            }
+        }
+    }
+
+    requestToApprove?.let { request ->
+        CreateSubDeviceDialog(
+            warehouses = availableWarehouses,
+            existingDeviceNames = linkedSubDevices.map { it.deviceName },
+            initialName = request.deviceName.ifBlank { request.displayName },
+            onDismiss = { requestToApprove = null },
+            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
+                val approvedRequest = request.copy(deviceName = name)
+                viewModel.approveAccountJoinRequest(
+                    approvedRequest, canAdd, canInward, canDisburse, legacyEdit, canBackup,
+                    allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog
+                )
+                requestToApprove = null
+            }
+        )
+    }
+
+    // Dialog: Create new Sub-Device Slot
+    if (showCreateSubDialog) {
+        CreateSubDeviceDialog(
+            warehouses = availableWarehouses,
+            existingDeviceNames = linkedSubDevices.map { it.deviceName },
+            onDismiss = { showCreateSubDialog = false },
+            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
+                viewModel.createSubDeviceSlot(name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog)
+                showCreateSubDialog = false
+            }
+        )
+    }
+
+    // Confirm Kick Sub-Device
+    deviceToKick?.let { target ->
+        SimpleConfirmDialog(
+            title = "طرد الجهاز الفرعي وإيقافه",
+            message = "سيتم إبطال جلسة الجهاز فوراً. إذا كان متصلاً فسيستلم أمر المسح في دورة المزامنة التالية وتُحذف بياناته المحلية، مع الاحتفاظ بكل بياناته وسجلاته على الجهاز الرئيسي لإعادتها عند إعادة الربط. إذا كان غير متصل فسيُمسح عند أول اتصال لاحق.",
+            confirmButtonText = "نعم، اطرد المستخدم",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.kickSubDevice(target.id)
+                deviceToKick = null
+            },
+            onDismiss = { deviceToKick = null }
+        )
+    }
+
 }
 
 @Composable
