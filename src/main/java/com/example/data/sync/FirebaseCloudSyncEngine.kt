@@ -23,6 +23,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -78,6 +79,7 @@ class FirebaseCloudSyncEngine(
     private val appContext = context.applicationContext
     private val syncMutex = Mutex()
     private val listenerRegistrations = mutableListOf<ListenerRegistration>()
+    private var realtimeSyncJob: Job? = null
 
     private fun workspaceRef(workspaceId: String) =
         firestore.collection("workspaces").document(workspaceId)
@@ -924,9 +926,14 @@ class FirebaseCloudSyncEngine(
         val workspace = workspaceRef(workspaceId)
         val installationId = preferences.getOrCreateInstallationId()
         val lastSecurityState = linkedMapOf<String, String>()
+        var firstRecordsSnapshot = true
+        var firstAuditSnapshot = true
 
         fun requestSync(reason: String) {
-            scope.launch {
+            // Coalesce record and audit notifications into one full reconciliation.
+            realtimeSyncJob?.cancel()
+            realtimeSyncJob = scope.launch {
+                delay(1_500L)
                 runCatching { syncOnce() }
                     .onFailure { error ->
                         val message = error.localizedMessage ?: "فشلت المزامنة السحابية"
@@ -939,8 +946,12 @@ class FirebaseCloudSyncEngine(
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     onError(error.localizedMessage ?: "انقطع مستمع بيانات المخزون")
-                } else if (snapshot != null && snapshot.documentChanges.isNotEmpty()) {
-                    requestSync("تحديث بيانات المخزون")
+                } else if (snapshot != null) {
+                    if (firstRecordsSnapshot) {
+                        firstRecordsSnapshot = false
+                    } else if (snapshot.documentChanges.isNotEmpty()) {
+                        requestSync("تحديث بيانات المخزون")
+                    }
                 }
             }
 
@@ -948,8 +959,12 @@ class FirebaseCloudSyncEngine(
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     onError(error.localizedMessage ?: "انقطع مستمع سجل العمليات")
-                } else if (snapshot != null && snapshot.documentChanges.isNotEmpty()) {
-                    requestSync("تحديث سجل العمليات")
+                } else if (snapshot != null) {
+                    if (firstAuditSnapshot) {
+                        firstAuditSnapshot = false
+                    } else if (snapshot.documentChanges.isNotEmpty()) {
+                        requestSync("تحديث سجل العمليات")
+                    }
                 }
             }
 
@@ -995,6 +1010,8 @@ class FirebaseCloudSyncEngine(
     }
 
     fun stopRealtimeListeners() {
+        realtimeSyncJob?.cancel()
+        realtimeSyncJob = null
         listenerRegistrations.forEach { registration -> registration.remove() }
         listenerRegistrations.clear()
     }
