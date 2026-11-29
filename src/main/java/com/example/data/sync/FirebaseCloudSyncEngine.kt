@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,6 +36,7 @@ import java.net.URL
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.Date
+import java.util.UUID
 
 data class CloudPairingInfo(
     val workspaceId: String,
@@ -805,6 +807,75 @@ class FirebaseCloudSyncEngine(
         return lastSeen > 0L && System.currentTimeMillis() - lastSeen <= freshForMillis
     }
 
+
+    /**
+     * Main-device safety gate: every active sub-device assigned to one of these
+     * warehouses must receive the operation request within ten seconds.
+     * No inventory mutation is performed by this method.
+     */
+    suspend fun awaitSubDeviceReceipt(warehouseIds: Set<Long>, operationTitle: String) {
+        if (preferences.deviceRoleFlow.first().name != "MAIN" || warehouseIds.isEmpty()) return
+        ensureFirestoreNetwork()
+        check(hasNetworkConnection()) { "تعذر اعتماد العملية: لا يوجد اتصال بالإنترنت للتحقق من استلام الجهاز الفرعي." }
+        val workspaceId = preferences.workspaceCodeFlow.first()
+        check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل سحابية مرتبطة بهذا الجهاز." }
+        val workspace = workspaceRef(workspaceId)
+        val members = workspace.collection("members")
+            .whereEqualTo("status", "ACTIVE").get().await().documents
+        val now = System.currentTimeMillis()
+        val targets = members.filter { member ->
+            val permissions = member.get("permissions") as? Map<*, *> ?: emptyMap<String, Any?>()
+            val allWarehouses = permissions["canViewAllWarehouses"] == true
+            val assigned = (permissions["warehousePermissions"] as? List<*>)?.mapNotNull { entry ->
+                (entry as? Map<*, *>)?.get("warehouseId")?.toString()?.toLongOrNull()
+            }.orEmpty()
+            val overlaps = allWarehouses || assigned.any { it in warehouseIds }
+            val seen = member.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L
+            overlaps && seen > 0L && now - seen <= 90_000L && member.getBoolean("online") == true
+        }
+        if (targets.isEmpty()) {
+            val linkedButOffline = members.any { member ->
+                val permissions = member.get("permissions") as? Map<*, *> ?: emptyMap<String, Any?>()
+                val allWarehouses = permissions["canViewAllWarehouses"] == true
+                val assigned = (permissions["warehousePermissions"] as? List<*>)?.mapNotNull { entry ->
+                    (entry as? Map<*, *>)?.get("warehouseId")?.toString()?.toLongOrNull()
+                }.orEmpty()
+                allWarehouses || assigned.any { it in warehouseIds }
+            }
+            if (linkedButOffline) throw IllegalStateException("لم يتم اعتماد العملية: المستخدم الفرعي المرتبط بهذا المخزن غير متصل الآن.")
+            return
+        }
+        val requestCollection = workspace.collection("operationRequests")
+        val requestRefs = targets.map { member ->
+            val ref = requestCollection.document(UUID.randomUUID().toString())
+            ref.set(mapOf(
+                "workspaceId" to workspaceId,
+                "targetUid" to member.id,
+                "targetDeviceName" to (member.getString("deviceName") ?: "الجهاز الفرعي"),
+                "operationTitle" to operationTitle,
+                "warehouseIds" to warehouseIds.toList(),
+                "status" to "PENDING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "expiresAt" to Timestamp(Date(System.currentTimeMillis() + 10_000L))
+            )).await()
+            ref
+        }
+        val deadline = System.currentTimeMillis() + 10_000L
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                val states = requestRefs.map { it.get().await().getString("status").orEmpty() }
+                if (states.all { it == "RECEIVED" }) return
+                if (states.any { it == "REJECTED" || it == "EXPIRED" }) break
+                delay(250L)
+            }
+            throw IllegalStateException("أُلغيت العملية: لم يؤكد الجهاز الفرعي استلام الطلب خلال 10 ثوانٍ. لم يتم تغيير رصيد المخزون.")
+        } finally {
+            requestRefs.forEach { ref ->
+                runCatching { ref.update("status", "CLOSED", "closedAt", FieldValue.serverTimestamp()).await() }
+            }
+        }
+    }
+
     suspend fun heartbeat() {
         val uid = requireUserUid()
         ensureFirestoreNetwork()
@@ -876,6 +947,30 @@ class FirebaseCloudSyncEngine(
                     requestSync("تحديث سجل العمليات")
                 }
             }
+
+
+        if (role.name != "MAIN") {
+            listenerRegistrations += workspace.collection("operationRequests")
+                .whereEqualTo("targetUid", uid)
+                .whereEqualTo("status", "PENDING")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        onError(error.localizedMessage ?: "تعذر استقبال طلبات اعتماد العمليات")
+                    } else {
+                        snapshot?.documentChanges?.filter { it.type.name == "ADDED" }?.forEach { change ->
+                            change.document.reference.update(
+                                mapOf(
+                                    "status" to "RECEIVED",
+                                    "receivedAt" to FieldValue.serverTimestamp(),
+                                    "receivedByInstallationId" to preferences.getOrCreateInstallationId()
+                                )
+                            ).addOnFailureListener { failure ->
+                                onError(failure.localizedMessage ?: "تعذر تأكيد استلام طلب العملية")
+                            }
+                        }
+                    }
+                }
+        }
 
         listenerRegistrations += workspace.collection("members").document(uid)
             .addSnapshotListener { snapshot, error ->
