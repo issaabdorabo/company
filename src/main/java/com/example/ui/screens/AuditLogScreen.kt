@@ -55,11 +55,11 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, currentDeviceName: String = "") {
-    val allLogs by viewModel.operationAuditLogs.collectAsState()
-    val logs = if (isMainDevice) allLogs else allLogs.filter { it.deviceName == currentDeviceName }
+    // Audit history is shared across the workspace. Keep owner actions visible
+    // on secondary devices too, rather than filtering to the current device name.
+    val logs by viewModel.operationAuditLogs.collectAsState()
     var search by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("ALL") }
-    val selectedDevices = remember { mutableStateListOf<String>() }
     val selectedIds = remember { mutableStateListOf<Long>() }
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var fromDate by remember { mutableStateOf<Long?>(null) }
@@ -69,16 +69,14 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     val dateTimeFormat = remember { SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
     val types = remember(logs) { logs.map { it.operationType }.filter { it.isNotBlank() }.distinct().sorted() }
-    val devices = remember(logs) { logs.map { it.deviceName }.filter { it.isNotBlank() }.distinct().sorted() }
 
-    val filteredLogs = remember(logs, search, selectedDevices.toList(), typeFilter, fromDate, toDate) {
+    val filteredLogs = remember(logs, search, typeFilter, fromDate, toDate) {
         logs.filter { log ->
             val queryMatch = search.isBlank() || listOf(log.title, log.details, log.actorName, log.deviceName, log.operationType).any { it.contains(search.trim(), true) }
-            val deviceMatch = selectedDevices.isEmpty() || log.deviceName in selectedDevices
             val typeMatch = typeFilter == "ALL" || log.operationType == typeFilter
             val fromMatch = fromDate == null || log.timestamp >= (fromDate!! / 86_400_000L) * 86_400_000L
             val toMatch = toDate == null || log.timestamp < ((toDate!! / 86_400_000L) + 1L) * 86_400_000L
-            queryMatch && deviceMatch && typeMatch && fromMatch && toMatch
+            queryMatch && typeMatch && fromMatch && toMatch
         }.sortedByDescending { it.timestamp }
     }
 
@@ -92,11 +90,6 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                         Text("بحث وتصفية سجل العمليات", fontWeight = FontWeight.Bold)
                     }
                     OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("بحث في تفاصيل العملية") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) })
-                    Text("تصفية حسب الجهاز المنفذ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item { FilterChip(selected = selectedDevices.isEmpty(), onClick = { selectedDevices.clear() }, label = { Text("كل الأجهزة") }) }
-                        items(devices) { device -> FilterChip(selected = device in selectedDevices, onClick = { if (device in selectedDevices) selectedDevices.remove(device) else selectedDevices.add(device) }, label = { Text(device) }) }
-                    }
                     Text("نوع العملية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item { FilterChip(selected = typeFilter == "ALL", onClick = { typeFilter = "ALL" }, label = { Text("الكل") }) }
@@ -108,7 +101,7 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("النتائج: ${filteredLogs.size} من ${logs.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        TextButton(onClick = { search = ""; selectedDevices.clear(); typeFilter = "ALL"; fromDate = null; toDate = null }) { Text("مسح الفلاتر") }
+                        TextButton(onClick = { search = ""; typeFilter = "ALL"; fromDate = null; toDate = null }) { Text("مسح الفلاتر") }
                     }
                     if (selectedIds.isNotEmpty()) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
