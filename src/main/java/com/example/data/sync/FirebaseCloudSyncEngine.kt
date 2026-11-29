@@ -717,10 +717,12 @@ class FirebaseCloudSyncEngine(
             val result = repository.replaceDatabaseFromCloudEntitiesSafely(mergedForPairing)
             check(result.isSuccess) { result.exceptionOrNull()?.message ?: "تعذر دمج بيانات المخزون" }
         }
-        syncAuditLogs(workspaceId)
         val installId = preferences.getOrCreateInstallationId()
         val file = stateFile(workspaceId, installId)
         val state = SyncState()
+        // Pairing is the one-time bootstrap: import the historical audit log and
+        // persist its cursor so normal syncs only fetch newer audit entries.
+        syncAuditLogs(workspaceId, state)
         repository.exportAllEntitiesForCloud().forEach { state.hashes[it.docId] = signature(it) }
         remote.filter { it.isDeleted }.forEach { state.hashes[it.id] = signature(it) }
         writeState(file, state)
