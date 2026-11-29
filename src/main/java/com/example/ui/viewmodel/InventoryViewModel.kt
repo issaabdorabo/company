@@ -35,6 +35,7 @@ import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.repository.StockSnapshot
 import com.example.data.sync.CloudSyncWorker
@@ -245,6 +246,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             stockMap = visibleStockMap
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    // Include zero-stock associations when authorizing catalogue-wide deletion.
+    private val allWarehouseAssociations: StateFlow<List<WarehouseItemAssociation>> =
+        repository.allAssociations.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val items: StateFlow<List<Item>> = combine(
         repository.allItems,
@@ -1370,7 +1375,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun deleteItem(item: Item) {
-        val itemWarehouseIds = stockSnapshot.value?.warehouseItemStocks.orEmpty().filter { it.itemId == item.id }.map { it.warehouseId }.toSet()
+        val itemWarehouseIds = allWarehouseAssociations.value
+            .filter { it.itemId == item.id && !it.isRemoved }
+            .map { it.warehouseId }
+            .toSet()
         runAuthorizedAction(DeviceAction.DELETE_ITEM, warehouseIds = itemWarehouseIds, deniedMessage = "لا تملك صلاحية حذف هذا الصنف من المخازن المرتبطة به") {
             repository.deleteItem(item)
             _userMessage.emit("تم حذف الصنف نهائياً")
