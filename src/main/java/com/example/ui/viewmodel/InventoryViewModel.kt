@@ -379,7 +379,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                         if (role == DeviceRole.MAIN) {
                                             cloudSyncEngine.ensureMainWorkspace()
                                         }
-                                        cloudSyncEngine.syncOnce()
+                                        // Start Firestore snapshot listeners before attempting a full
+                                        // data reconciliation. A denied record write must not disable
+                                        // real-time inbound updates for the rest of the session.
                                         cloudSyncEngine.startRealtimeListeners(viewModelScope) { message ->
                                             if (message.contains("إيقاف ارتباط") || message.contains("طرد")) {
                                                 viewModelScope.launch { handleSubDeviceKicked(message) }
@@ -388,16 +390,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                             }
                                         }
                                         listenersStarted = true
-                                    } else {
-                                        // Reconcile both remote changes and local offline edits on every
-                                        // coordinator cycle. Snapshot listeners provide instant updates;
-                                        // this pass guarantees delivery after connectivity is restored.
-                                        cloudSyncEngine.syncOnce()
                                     }
+                                    // Keep presence independent from inventory write permissions.
+                                    // Heartbeat refreshes the authenticated member's online/last-seen state.
+                                    cloudSyncEngine.heartbeat()
+                                    // Reconcile local queued changes and remote records after listeners are active.
+                                    cloudSyncEngine.syncOnce()
                                 }.onSuccess {
                                     _lastSyncError.value = null
                                 }.onFailure { error ->
-                                    listenersStarted = false
+                                    // Keep already registered snapshot listeners alive when a data
+                                    // record is denied; retry the failed reconciliation next cycle.
                                     _lastSyncError.value = error.localizedMessage
                                         ?: "تعذر تحديث الاتصال والمزامنة السحابية"
                                 }
