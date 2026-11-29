@@ -704,7 +704,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val previousSlot = current.getOrNull(existingIndex)
             val slot = LinkedSubDevice(
                 id = request.uid,
-                deviceName = request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
+                // Keep the same label so historical audit entries stay associated
+                // with this logical Firebase account after it is linked again.
+                deviceName = previousSlot?.deviceName?.takeIf { it.isNotBlank() }
+                    ?: request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
                 passwordSalt = previousSlot?.passwordSalt.orEmpty(),
                 passwordHash = previousSlot?.passwordHash.orEmpty(),
                 sessionToken = "FIREBASE_ACCOUNT",

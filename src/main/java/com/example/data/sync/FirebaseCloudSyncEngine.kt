@@ -464,9 +464,15 @@ class FirebaseCloudSyncEngine(
             "طلب الاعتماد لم يعد متاحاً أو تمت معالجته مسبقاً"
         }
         check(request.getString("ownerUid") == ownerUid) { "هذا الطلب ليس موجهاً إلى حسابك" }
-        val deviceName = request.getString("deviceName").orEmpty().ifBlank { "جهاز فرعي" }
+        val memberRef = workspace.collection("members").document(requesterUid)
+        val previousMember = memberRef.get().await()
+        // The Firebase UID represents the same logical sub-device across unlink/relink.
+        // Preserve its original display name so historical local audit rows continue to
+        // match the sub-device's AuditLogScreen filter after reconnection.
+        val deviceName = previousMember.getString("deviceName").orEmpty()
+            .ifBlank { request.getString("deviceName").orEmpty().ifBlank { "جهاز فرعي" } }
         val installationId = request.getString("installationId").orEmpty()
-        workspace.collection("members").document(requesterUid).set(
+        memberRef.set(
             mapOf(
                 "uid" to requesterUid,
                 "role" to "SUB",
