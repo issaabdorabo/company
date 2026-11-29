@@ -167,7 +167,12 @@ service cloud.firestore {
         && !exists(mainWorkspaceRegistryPath())
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.workspaceId is string
-        && request.resource.data.ownerEmail is string;
+        && request.resource.data.ownerEmail is string
+        // The singleton must point to a workspace that already existed and was
+        // created by this same Firebase UID. This prevents a fresh secondary
+        // installation from claiming MAIN just because it opened first.
+        && exists(workspacePath(request.resource.data.workspaceId))
+        && get(workspacePath(request.resource.data.workspaceId)).data.ownerUid == request.auth.uid;
       allow update, delete: if false;
     }
 

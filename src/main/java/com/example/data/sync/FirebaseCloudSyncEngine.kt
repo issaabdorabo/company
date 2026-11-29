@@ -281,11 +281,23 @@ class FirebaseCloudSyncEngine(
         val candidateWorkspaceId = preferences.ensureWorkspaceCode()
         val installId = preferences.getOrCreateInstallationId()
         val registryRef = mainWorkspaceRegistryRef()
+        val ownerDirectory = firestore.collection("accountDirectory")
+            .document(sha256(ownerEmail)).get(Source.SERVER).await()
+        val directoryOwnerUid = ownerDirectory.getString("ownerUid").orEmpty()
+        val directoryWorkspaceId = ownerDirectory.getString("workspaceId").orEmpty()
+        if (ownerDirectory.exists()) {
+            check(directoryOwnerUid == uid && directoryWorkspaceId.isNotBlank()) {
+                "هذا البريد مرتبط بمساحة سحابية يملكها حساب آخر. لا يمكن تعيين هذا الحساب كرئيسي."
+            }
+        }
+        // On a replacement phone use the canonical workspace already published
+        // in the owner's email directory. A new secondary account has no such
+        // directory record and its random local workspace ID will not exist.
+        val canonicalWorkspaceId = directoryWorkspaceId.ifBlank { candidateWorkspaceId }
 
-        // Claim the singleton in a transaction. If it already exists, only its
-        // original Firebase UID can continue as MAIN. For installations upgraded
-        // from an older build, an existing workspace can be claimed only by the
-        // UID already stored as that workspace's owner.
+        // Claim the singleton only against an existing workspace whose original
+        // ownerUid is this Firebase UID. A fresh account with a random local ID
+        // cannot claim MAIN or create a second workspace.
         val workspaceId = firestore.runTransaction { transaction ->
             val registry = transaction.get(registryRef)
             if (registry.exists()) {
@@ -294,26 +306,26 @@ class FirebaseCloudSyncEngine(
                     "هذا الحساب ليس مالك مساحة مخزني الذكي. الحساب الرئيسي الوحيد هو الحساب الذي أنشأ المساحة السحابية الأولى."
                 }
                 registry.getString("workspaceId").orEmpty().also {
-                    check(it.isNotBlank()) { "سجل مالك المساحة السحابية غير مكتمل. راجع إعدادات Firebase." }
+                    check(it.isNotBlank() && it == canonicalWorkspaceId) {
+                        "معرّف مساحة العمل لا يطابق سجل المالك الأصلي. أوقفنا إنشاء مساحة بديلة لحماية بياناتك."
+                    }
                 }
             } else {
-                val legacyWorkspace = transaction.get(workspaceRef(candidateWorkspaceId))
-                if (legacyWorkspace.exists()) {
-                    check(legacyWorkspace.getString("ownerUid") == uid) {
-                        "هذه المساحة السحابية مملوكة لحساب آخر، ولا يمكن تحويل هذا الحساب إلى رئيسي."
-                    }
+                val legacyWorkspace = transaction.get(workspaceRef(canonicalWorkspaceId))
+                check(legacyWorkspace.exists() && legacyWorkspace.getString("ownerUid") == uid) {
+                    "لا يمكن إنشاء حساب رئيسي جديد من هذا الجهاز. يجب استخدام حساب Firebase الذي أنشأ المساحة السحابية الأولى."
                 }
                 transaction.set(
                     registryRef,
                     mapOf(
                         "ownerUid" to uid,
                         "ownerEmail" to ownerEmail,
-                        "workspaceId" to candidateWorkspaceId,
+                        "workspaceId" to canonicalWorkspaceId,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "schemaVersion" to 1
                     )
                 )
-                candidateWorkspaceId
+                canonicalWorkspaceId
             }
         }.await()
 
