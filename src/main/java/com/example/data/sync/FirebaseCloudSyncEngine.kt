@@ -967,13 +967,12 @@ class FirebaseCloudSyncEngine(
             }
         }
 
-        val changedRecordsQuery = if (syncState.lastRecordsUpdatedAt > 0L) {
-            workspace.collection("records")
-                .whereGreaterThanOrEqualTo("updatedAt", Timestamp(Date(syncState.lastRecordsUpdatedAt)))
-                .orderBy("updatedAt")
-        } else {
-            workspace.collection("records")
-        }
+        // Avoid a historical collection download from the listener on startup.
+        // syncOnce performs the single bootstrap read; this listener watches future writes.
+        val recordsListenerCursor = maxOf(syncState.lastRecordsUpdatedAt, System.currentTimeMillis())
+        val changedRecordsQuery = workspace.collection("records")
+            .whereGreaterThan("updatedAt", Timestamp(Date(recordsListenerCursor)))
+            .orderBy("updatedAt")
         listenerRegistrations += changedRecordsQuery
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -987,13 +986,10 @@ class FirebaseCloudSyncEngine(
                 }
             }
 
-        val changedAuditQuery = if (syncState.lastAuditTimestamp > 0L) {
-            workspace.collection("auditLogs")
-                .whereGreaterThanOrEqualTo("timestamp", syncState.lastAuditTimestamp)
-                .orderBy("timestamp")
-        } else {
-            workspace.collection("auditLogs")
-        }
+        val auditListenerCursor = maxOf(syncState.lastAuditTimestamp, System.currentTimeMillis())
+        val changedAuditQuery = workspace.collection("auditLogs")
+            .whereGreaterThan("timestamp", auditListenerCursor)
+            .orderBy("timestamp")
         listenerRegistrations += changedAuditQuery
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -1106,10 +1102,20 @@ class FirebaseCloudSyncEngine(
         val remoteDocs = recordsQuery.get(com.google.firebase.firestore.Source.SERVER).await().documents
         val remoteById = remoteDocs.associate { doc ->
             doc.id to recordFromDocument(doc.id, doc.data ?: emptyMap())
-        }
+        }.toMutableMap()
         val newestRecordTimestamp = remoteDocs.mapNotNull { it.getTimestamp("updatedAt")?.toDate()?.time }
             .maxOrNull()
         val localById = repository.exportAllEntitiesForCloud().associateBy { it.docId }
+        // Fetch exact cloud documents only for locally removed entities so tombstones
+        // retain their original entity type and local ID without a collection scan.
+        val locallyRemovedIds = baseline.hashes.keys - localById.keys - remoteById.keys
+        locallyRemovedIds.forEach { id ->
+            val snapshot = recordsRef.document(id)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+            if (snapshot.exists()) {
+                remoteById[id] = recordFromDocument(id, snapshot.data ?: emptyMap())
+            }
+        }
         val merged = linkedMapOf<String, CloudEntityRecord>()
         val writes = mutableListOf<CloudEntityRecord>()
         val conflictsToArchive = mutableListOf<Triple<CloudEntityRecord, CloudEntityRecord, String>>()
