@@ -2,6 +2,8 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -71,6 +73,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val cloudBackupRepo = app.cloudBackupRepository
     private val cloudSyncEngine = app.cloudSyncEngine
     private val notificationManager = AppNotificationManager(application)
+    private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (FirebaseAuth.getInstance().currentUser != null) {
+                CloudSyncWorker.requestImmediate(application)
+                viewModelScope.launch { pullFromMainOnce(silent = true) }
+            }
+        }
+    }
 
     // Preferences & Theme
     val theme: StateFlow<AppTheme> = preferences.themeFlow
@@ -296,6 +307,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val mainFirebaseRefreshMutex = Mutex()
 
     init {
+        runCatching { connectivityManager?.registerDefaultNetworkCallback(connectivityCallback) }
         startMultiDeviceCoordinator()
     }
 
@@ -402,6 +414,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         super.onCleared()
         subSyncJob?.cancel()
         cloudSyncEngine.stopRealtimeListeners()
+        runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
     }
 
     // Granular Multi-Device Permissions. Warehouse-scoped actions require grants for every target warehouse.
