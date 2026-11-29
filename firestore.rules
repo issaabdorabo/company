@@ -129,7 +129,7 @@ service cloud.firestore {
           : kind == 'adjustment'
             ? hasWarehousePermission(workspaceId, payload.warehouseId, 'canAdjustWarehouseIds', 'canAdjust')
           : kind == 'association'
-            ? (deleting
+            ? (payload.isRemoved == true
                 ? (hasWarehousePermission(workspaceId, payload.warehouseId, 'canDeleteItemWarehouseIds', 'canDeleteItem')
                     || hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory'))
                 : (p.canAddItems == true
