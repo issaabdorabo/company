@@ -137,8 +137,16 @@ class InventoryRepository(
         itemDao.updateItem(item)
     }
 
+    /**
+     * The item catalogue is the master source. Deleting an item here removes its
+     * association from every warehouse in the same Room transaction, then removes
+     * the catalogue row. Voucher lines and audit/history rows are deliberately kept.
+     */
     suspend fun deleteItem(item: Item) = withContext(Dispatchers.IO) {
-        itemDao.deleteItem(item)
+        database.withTransaction {
+            warehouseItemAssociationDao.markItemRemovedFromAllWarehouses(item.id)
+            itemDao.deleteItem(item)
+        }
     }
 
     suspend fun itemHasTransactions(itemId: Long): Boolean = withContext(Dispatchers.IO) {
