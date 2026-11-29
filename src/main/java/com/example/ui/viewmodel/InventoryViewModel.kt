@@ -1176,6 +1176,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetItemIds: Set<Long> = emptySet(),
         targetVoucherIds: Set<Long> = emptySet()
     ) {
+        notificationManager.notifyOperation(
+            title = notificationTitle,
+            details = notificationDetails,
+            isRemoteSubDeviceAlert = false
+        )
+        // Persist the audit event before starting cloud reconciliation. Previously
+        // these ran in separate coroutines, allowing sync to finish before the log insert.
         viewModelScope.launch {
             repository.recordOperation(
                 OperationAuditLog(
@@ -1186,20 +1193,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     details = notificationDetails
                 )
             )
+            CloudSyncWorker.requestImmediate(getApplication())
+            runCatching { cloudSyncEngine.syncOnce() }
+                .onSuccess { _lastSyncError.value = null }
+                .onFailure { error ->
+                    _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها تلقائياً: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                }
         }
-        notificationManager.notifyOperation(
-            title = notificationTitle,
-            details = notificationDetails,
-            isRemoteSubDeviceAlert = false
-        )
-        propagateDataChange(
-            action = action,
-            operationTitle = notificationTitle,
-            operationDetails = notificationDetails,
-            warehouseIds = warehouseIds,
-            targetItemIds = targetItemIds,
-            targetVoucherIds = targetVoucherIds
-        )
     }
 
     private fun propagateDataChange(
@@ -1421,6 +1421,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
+            if (isMainDevice.value) {
+                cloudSyncEngine.awaitSubDeviceReceipt(
+                    warehouseIds = setOf(warehouseId),
+                    operationTitle = "طلب اعتماد تعديل المخزون"
+                )
+            }
             repository.adjustWarehouseStock(warehouseId, itemId, newQuantity, reasonNote)
             _userMessage.emit("تم تعديل كمية المخزون وتوثيق السبب بنجاح")
             notifyAndPropagate(
@@ -2039,6 +2045,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     createdBy = voucher.createdBy.ifBlank { userName.value.ifBlank { "مستخدم التطبيق" } },
                     deviceName = voucher.deviceName.ifBlank { if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" } },
                     numberingWarehouseId = voucher.numberingWarehouseId ?: numberingWarehouseId
+                )
+            }
+            if (isMainDevice.value) {
+                cloudSyncEngine.awaitSubDeviceReceipt(
+                    warehouseIds = warehouseIds,
+                    operationTitle = "طلب اعتماد $actionName (${savedVoucher.voucherNumber})"
                 )
             }
             repository.saveVoucherWithItems(savedVoucher, items)
