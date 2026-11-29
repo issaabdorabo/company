@@ -742,7 +742,20 @@ class InventoryRepository(
         itemId: Long
     ) = withContext(Dispatchers.IO) {
         database.withTransaction {
-            warehouseItemAssociationDao.markItemRemoved(warehouseId, itemId)
+            // Some items enter a warehouse through opening stock or vouchers without
+            // an explicit warehouse_items row. Updating only an existing row then
+            // affects zero rows, so the item remains visible. Always persist a
+            // removal tombstone for this warehouse/item pair.
+            val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+            warehouseItemAssociationDao.insertAssociation(
+                (existingAssociation ?: WarehouseItemAssociation(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    customMinStock = null,
+                    isRemoved = true
+                )).copy(isRemoved = true)
+            )
             val currentStock = getWarehouseItemStockQty(warehouseId, itemId)
             if (currentStock > 0.0001) {
                 adjustWarehouseStock(
