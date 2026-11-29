@@ -278,67 +278,69 @@ class FirebaseCloudSyncEngine(
             ?: throw IllegalStateException("حساب Firebase الحالي لا يحتوي على بريد إلكتروني")
         ensureFirestoreNetwork()
 
-        val candidateWorkspaceId = preferences.ensureWorkspaceCode()
+        val localWorkspaceId = preferences.ensureWorkspaceCode()
+        val freshWorkspaceId = SecurityUtils.generateWorkspaceCode()
         val installId = preferences.getOrCreateInstallationId()
         val registryRef = mainWorkspaceRegistryRef()
-        val ownerDirectory = firestore.collection("accountDirectory")
-            .document(sha256(ownerEmail)).get(Source.SERVER).await()
+        val ownerDirectoryRef = firestore.collection("accountDirectory").document(sha256(ownerEmail))
+        val ownerDirectory = ownerDirectoryRef.get(Source.SERVER).await()
         val directoryOwnerUid = ownerDirectory.getString("ownerUid").orEmpty()
         val directoryWorkspaceId = ownerDirectory.getString("workspaceId").orEmpty()
         if (ownerDirectory.exists()) {
             check(directoryOwnerUid == uid && directoryWorkspaceId.isNotBlank()) {
-                "هذا البريد مرتبط بمساحة سحابية يملكها حساب آخر. لا يمكن تعيين هذا الحساب كرئيسي."
+                "هذا البريد مرتبط بحساب Firebase آخر. لا يمكن استخدامه لإنشاء مساحة رئيسية."
             }
         }
-        // On a replacement phone use the canonical workspace already published
-        // in the owner's email directory. A new secondary account has no such
-        // directory record and its random local workspace ID will not exist.
-        val existingRegistry = registryRef.get(Source.SERVER).await()
-        val registeredWorkspaceId = existingRegistry.getString("workspaceId").orEmpty()
-        if (existingRegistry.exists()) {
-            check(existingRegistry.getString("ownerUid") == uid && registeredWorkspaceId.isNotBlank()) {
-                "هذا الحساب ليس مالك المساحة السحابية الأصلية، ولا يمكنه إعادة تهيئتها."
-            }
-        }
-        // Prefer the immutable owner directory, then the singleton registry.
-        // This lets the original owner recover even if one metadata document
-        // was accidentally deleted, without minting a second workspace.
-        val canonicalWorkspaceId = directoryWorkspaceId
-            .ifBlank { registeredWorkspaceId }
-            .ifBlank { candidateWorkspaceId }
 
-        // Claim the singleton only against an existing workspace whose original
-        // ownerUid is this Firebase UID. A fresh account with a random local ID
-        // cannot claim MAIN or create a second workspace.
+        // The singleton is authoritative while its workspace root still exists.
+        // If the root was deleted, the first authenticated user to initialize
+        // the app atomically claims a fresh workspace ID and becomes its owner.
+        val preferredWorkspaceId = directoryWorkspaceId.ifBlank { localWorkspaceId }
         val workspaceId = firestore.runTransaction { transaction ->
             val registry = transaction.get(registryRef)
             if (registry.exists()) {
-                val registeredOwnerUid = registry.getString("ownerUid").orEmpty()
-                check(registeredOwnerUid == uid) {
-                    "هذا الحساب ليس مالك مساحة مخزني الذكي. الحساب الرئيسي الوحيد هو الحساب الذي أنشأ المساحة السحابية الأولى."
+                val oldWorkspaceId = registry.getString("workspaceId").orEmpty()
+                check(oldWorkspaceId.isNotBlank()) {
+                    "سجل المالك موجود لكنه لا يحتوي على معرّف مساحة العمل."
                 }
-                registry.getString("workspaceId").orEmpty().also {
-                    check(it.isNotBlank() && it == canonicalWorkspaceId) {
-                        "معرّف مساحة العمل لا يطابق سجل المالك الأصلي. أوقفنا إنشاء مساحة بديلة لحماية بياناتك."
+                val oldWorkspace = transaction.get(workspaceRef(oldWorkspaceId))
+                if (oldWorkspace.exists()) {
+                    check(registry.getString("ownerUid") == uid &&
+                        oldWorkspace.getString("ownerUid") == uid) {
+                        "هذه المساحة السحابية مملوكة لحساب آخر."
                     }
+                    check(directoryWorkspaceId.isBlank() || directoryWorkspaceId == oldWorkspaceId) {
+                        "دليل البريد لا يطابق مساحة العمل الرئيسية."
+                    }
+                    oldWorkspaceId
+                } else {
+                    // Workspace root was deleted. Recreate as a clean workspace
+                    // under the first account that reaches this transaction.
+                    transaction.update(
+                        registryRef,
+                        mapOf(
+                            "ownerUid" to uid,
+                            "ownerEmail" to ownerEmail,
+                            "ownerDirectoryId" to sha256(ownerEmail),
+                            "workspaceId" to freshWorkspaceId,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "schemaVersion" to 1
+                        )
+                    )
+                    freshWorkspaceId
                 }
             } else {
-                val legacyWorkspace = transaction.get(workspaceRef(canonicalWorkspaceId))
-                // Recovery is permitted only when the original email directory
-                // proves the same Firebase UID already owned this exact workspace.
-                // This repairs a deleted singleton/workspace document without
-                // allowing another account to claim MAIN.
-                if (ownerDirectory.exists()) {
-                    check(directoryOwnerUid == uid && directoryWorkspaceId == canonicalWorkspaceId) {
-                        "تعذر إثبات ملكية المساحة القديمة لهذا الحساب. لن ننشئ مالكًا رئيسيًا جديدًا."
+                val previousWorkspace = transaction.get(workspaceRef(preferredWorkspaceId))
+                val chosenWorkspaceId = if (previousWorkspace.exists()) {
+                    check(previousWorkspace.getString("ownerUid") == uid) {
+                        "معرّف مساحة العمل مرتبط بحساب آخر؛ أوقفنا التهيئة لحماية البيانات."
                     }
-                    check(!legacyWorkspace.exists() || legacyWorkspace.getString("ownerUid") == uid) {
-                        "معرّف المساحة مرتبط بمالك آخر؛ أوقفنا إعادة التهيئة لحماية البيانات."
-                    }
+                    preferredWorkspaceId
                 } else {
-                    check(legacyWorkspace.exists() && legacyWorkspace.getString("ownerUid") == uid) {
-                        "سجل المالك الأصلي غير موجود. يلزم استرجاعه إداريًا من Firebase قبل بدء مساحة جديدة."
-                    }
+                    // No singleton and no workspace root: this is a clean bootstrap.
+                    // Firestore transaction serialization makes only the first user
+                    // able to establish the singleton.
+                    freshWorkspaceId
                 }
                 transaction.set(
                     registryRef,
@@ -346,12 +348,12 @@ class FirebaseCloudSyncEngine(
                         "ownerUid" to uid,
                         "ownerEmail" to ownerEmail,
                         "ownerDirectoryId" to sha256(ownerEmail),
-                        "workspaceId" to canonicalWorkspaceId,
+                        "workspaceId" to chosenWorkspaceId,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "schemaVersion" to 1
                     )
                 )
-                canonicalWorkspaceId
+                chosenWorkspaceId
             }
         }.await()
 
@@ -371,7 +373,7 @@ class FirebaseCloudSyncEngine(
             SetOptions.merge()
         ).await()
 
-        firestore.collection("accountDirectory").document(sha256(ownerEmail)).set(
+        ownerDirectoryRef.set(
             mapOf(
                 "email" to ownerEmail,
                 "ownerUid" to uid,
