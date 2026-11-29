@@ -1071,10 +1071,13 @@ class FirebaseCloudSyncEngine(
                     remote
                 }
                 localChanged && remoteChanged && localHash != remoteHash -> {
+                    // A true conflict must never silently overwrite the shared cloud stock.
+                    // Preserve the local operation in the conflict document and keep the
+                    // already-committed shared version until an authorized resolution.
                     conflictsToArchive.add(
                         Triple(localToRecord(local!!, workspaceId, uid), remote!!, baseHash.orEmpty())
                     )
-                    localToRecord(local!!, workspaceId, uid)
+                    remote
                 }
                 localDeleted -> CloudEntityRecord(
                     id = id,
@@ -1133,8 +1136,10 @@ class FirebaseCloudSyncEngine(
                             "isDeleted" to remoteVersion.isDeleted,
                             "updatedByUid" to remoteVersion.updatedByUid
                         ),
-                        "resolution" to if (remoteWon) "REMOTE_VERSION_SELECTED" else "LOCAL_VERSION_SELECTED",
+                        "resolution" to "PENDING",
+                        "status" to "PENDING",
                         "createdByUid" to uid,
+                        "operationCreatorUid" to localVersion.updatedByUid,
                         "createdByDeviceId" to installationId,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
