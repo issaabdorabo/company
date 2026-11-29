@@ -162,20 +162,18 @@ service cloud.firestore {
     match /system/{systemDocId} {
       allow get: if signedIn() && systemDocId == 'mainWorkspace';
       allow list: if false;
+      // First-ever bootstrap is allowed only while the singleton is absent.
+      // If a workspace root was deleted, the singleton may be reassigned once
+      // by the first authenticated account that initializes a fresh workspace.
       allow create: if signedIn()
         && systemDocId == 'mainWorkspace'
         && !exists(mainWorkspaceRegistryPath())
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.workspaceId is string
         && request.resource.data.ownerEmail is string
-        // Normal first claim: the pre-existing workspace proves the owner UID.
-        // Recovery claim: an immutable, pre-existing email directory proves that
-        // this same UID owned this exact workspace before the singleton was lost.
         && (
-          (
-            exists(workspacePath(request.resource.data.workspaceId))
-            && get(workspacePath(request.resource.data.workspaceId)).data.ownerUid == request.auth.uid
-          )
+          !exists(workspacePath(request.resource.data.workspaceId))
+          || get(workspacePath(request.resource.data.workspaceId)).data.ownerUid == request.auth.uid
           || (
             request.resource.data.ownerDirectoryId is string
             && exists(/databases/$(database)/documents/accountDirectory/$(request.resource.data.ownerDirectoryId))
@@ -184,7 +182,13 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/accountDirectory/$(request.resource.data.ownerDirectoryId)).data.email == request.resource.data.ownerEmail
           )
         );
-      allow update, delete: if false;
+      allow update: if signedIn()
+        && systemDocId == 'mainWorkspace'
+        && !exists(workspacePath(resource.data.workspaceId))
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.workspaceId is string
+        && request.resource.data.ownerEmail is string;
+      allow delete: if false;
     }
 
     // Email-hash directory: only the immutable owner of the canonical workspace
@@ -201,10 +205,18 @@ service cloud.firestore {
       allow update: if signedIn()
         && resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.workspaceId == resource.data.workspaceId
-        && isCanonicalWorkspaceOwner(resource.data.workspaceId)
         && request.resource.data.email == resource.data.email
-        && request.resource.data.status == 'ACTIVE';
+        && request.resource.data.status == 'ACTIVE'
+        && (
+          (
+            request.resource.data.workspaceId == resource.data.workspaceId
+            && isCanonicalWorkspaceOwner(resource.data.workspaceId)
+          )
+          || (
+            !exists(workspacePath(resource.data.workspaceId))
+            && isCanonicalWorkspaceOwner(request.resource.data.workspaceId)
+          )
+        );
       allow delete: if false;
     }
 
