@@ -334,23 +334,37 @@ service cloud.firestore {
 
       match /records/{recordId} {
         allow read: if isActiveMember(workspaceId);
-        allow create: if isActiveMember(workspaceId)
-          && request.resource.data.workspaceId == workspaceId
-          && canWriteRecord(workspaceId, recordId, request.resource.data, false);
-        allow update: if isActiveMember(workspaceId)
-          && request.resource.data.workspaceId == workspaceId
-          && canWriteRecord(
-            workspaceId,
-            recordId,
-            request.resource.data.isDeleted == true ? resource.data : request.resource.data,
-            request.resource.data.isDeleted == true
+
+        // The canonical workspace owner always has full record-management access.
+        // Secondary users remain restricted by their individual warehouse grants.
+        allow create: if isOwner(workspaceId)
+          || (
+            isActiveMember(workspaceId)
+            && request.resource.data.workspaceId == workspaceId
+            && canWriteRecord(workspaceId, recordId, request.resource.data, false)
           );
+
+        allow update: if isOwner(workspaceId)
+          || (
+            isActiveMember(workspaceId)
+            && request.resource.data.workspaceId == workspaceId
+            && canWriteRecord(
+              workspaceId,
+              recordId,
+              request.resource.data.isDeleted == true ? resource.data : request.resource.data,
+              request.resource.data.isDeleted == true
+            )
+          );
+
+        // Inventory records use isDeleted tombstones so all devices retain
+        // deletion history and sync does not recreate physically removed rows.
         allow delete: if false;
       }
 
       match /auditLogs/{logId} {
         allow read, create, update: if isActiveMember(workspaceId);
-        allow delete: if false;
+        // Only the owner may remove shared audit entries.
+        allow delete: if isOwner(workspaceId);
       }
 
       // Owner sends a short-lived operation notice; only its intended active
