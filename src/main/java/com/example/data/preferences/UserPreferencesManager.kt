@@ -405,6 +405,33 @@ class UserPreferencesManager(private val context: Context) {
         }
     }
 
+    suspend fun markSubDeviceUnlinked() {
+        context.dataStore.edit { prefs ->
+            // Keep this Firebase account in SUB mode after an unlink. The owner UID
+            // is the only account allowed to become MAIN; retain workspace/slot identity
+            // so this same account can submit a fresh join request later.
+            prefs[KEY_DEVICE_ROLE] = DeviceRole.SUB.name
+            prefs[KEY_MAIN_HOST_URL] = "cloud://${prefs[KEY_WORKSPACE_CODE].orEmpty()}"
+            prefs[KEY_SUB_SESSION_TOKEN] = ""
+            prefs[KEY_IS_KICKED] = false
+            prefs[KEY_LAST_APPLIED_REVISION] = 0L
+            prefs[KEY_PERM_ADD_ITEMS] = false
+            prefs[KEY_PERM_INWARD] = false
+            prefs[KEY_PERM_DISBURSE] = false
+            prefs[KEY_PERM_EDIT_DELETE] = false
+            prefs[KEY_PERM_EDIT_INVENTORY] = false
+            prefs[KEY_PERM_DELETE_ITEM] = false
+            prefs[KEY_PERM_EDIT_ISSUE] = false
+            prefs[KEY_PERM_DELETE_ISSUE] = false
+            prefs[KEY_PERM_EDIT_SUPPLY] = false
+            prefs[KEY_PERM_DELETE_SUPPLY] = false
+            prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = false
+            prefs[KEY_PERM_BACKUP] = false
+            prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = false
+            prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = "[]"
+        }
+    }
+
     suspend fun clearSubPairingAndSwitchToMain() {
         context.dataStore.edit { prefs ->
             prefs[KEY_DEVICE_ROLE] = DeviceRole.MAIN.name

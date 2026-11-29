@@ -1132,9 +1132,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             subSyncJob = null
             cloudSyncEngine.stopRealtimeListeners()
             repository.clearAllUserData(preserveAuditLogs = false)
-            preferences.clearSubPairingAndSwitchToMain()
+            preferences.markSubDeviceUnlinked()
             _lastSyncError.value = null
-            _userMessage.emit("تم رفع التغييرات وتسجيل فك الارتباط، ثم مسح البيانات المحلية لهذا الجهاز")
+            _userMessage.emit("تم رفع التغييرات وتسجيل فك الارتباط، وبقي الحساب فرعياً لإعادة طلب الانضمام عند الحاجة")
         }
     }
     fun dismissKickedAlert() {
