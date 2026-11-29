@@ -376,8 +376,40 @@ service cloud.firestore {
         allow delete: if isOwner(workspaceId);
       }
 
+      function canAccessConflict(conflictData) {
+        return isOwner(workspaceId)
+          || (isActiveMember(workspaceId)
+            && (
+              conflictData.createdByUid == request.auth.uid
+              || conflictData.operationCreatorUid == request.auth.uid
+            ));
+      }
+
       match /conflicts/{conflictId} {
-        allow read, create, update: if isActiveMember(workspaceId);
+        // Only the owner and the member who submitted the conflicting operation
+        // (or the member who detected it) may read its details.
+        allow get, list: if canAccessConflict(resource.data);
+        allow create: if isActiveMember(workspaceId)
+          && request.resource.data.workspaceId == workspaceId
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.resolution == 'PENDING'
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.operationCreatorUid is string
+          && request.resource.data.recordId is string
+          && request.resource.data.localVersion is map
+          && request.resource.data.remoteVersion is map;
+        // A pending conflict can be resolved exactly once by the owner or
+        // the original operation author. The immutable snapshots cannot be changed.
+        allow update: if canAccessConflict(resource.data)
+          && resource.data.status == 'PENDING'
+          && request.resource.data.status == 'RESOLVED'
+          && request.resource.data.createdByUid == resource.data.createdByUid
+          && request.resource.data.operationCreatorUid == resource.data.operationCreatorUid
+          && request.resource.data.recordId == resource.data.recordId
+          && request.resource.data.localVersion == resource.data.localVersion
+          && request.resource.data.remoteVersion == resource.data.remoteVersion
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'resolution', 'resolvedByUid', 'resolvedAt', 'resolutionNote', 'chosenVersion']);
         allow delete: if false;
       }
     }
