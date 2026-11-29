@@ -429,28 +429,47 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         val perms = devicePermissions.value
         if (perms.isMainDevice) {
-            if (warehouseIds.isEmpty()) {
+            // The main user may view all warehouses and reports, but must not
+            // change stock in any warehouse assigned to an active secondary device.
+            // This is enforced before running the operation, regardless of whether
+            // the secondary device is currently online.
+            val stockMutation = action in setOf(
+                DeviceAction.INWARD,
+                DeviceAction.DISBURSEMENT,
+                DeviceAction.DISBURSE_OR_TRANSFER,
+                DeviceAction.TRANSFER,
+                DeviceAction.EDIT_OR_DELETE,
+                DeviceAction.ADJUST_STOCK,
+                DeviceAction.EDIT_INVENTORY,
+                DeviceAction.EDIT_SERIALS,
+                DeviceAction.DELETE_ITEM,
+                DeviceAction.EDIT_ISSUE_VOUCHER,
+                DeviceAction.DELETE_ISSUE_VOUCHER,
+                DeviceAction.EDIT_SUPPLY_VOUCHER,
+                DeviceAction.DELETE_SUPPLY_VOUCHER
+            )
+            if (!stockMutation || warehouseIds.isEmpty()) {
                 onAllowed()
                 return
             }
             viewModelScope.launch {
                 val linkedOwners = preferences.getLinkedSubDevicesSnapshot().filter { slot ->
-                    !slot.isKicked && (
-                        slot.canViewAllWarehouses ||
-                            slot.warehousePermissions.any { grant ->
-                                grant.warehouseId in warehouseIds && grant.canView
-                            }
-                        )
+                    !slot.isKicked && !slot.wasUnlinked &&
+                        (
+                            slot.canViewAllWarehouses ||
+                                slot.warehousePermissions.any { grant ->
+                                    grant.warehouseId in warehouseIds && grant.canView
+                                }
+                            )
                 }
-                val offlineDevice = linkedOwners.firstOrNull { slot ->
-                    !runCatching { cloudSyncEngine.isSubDeviceOnline(slot.id) }.getOrDefault(false)
-                }
-                if (offlineDevice != null) {
+                val linkedWarehouse = linkedOwners.firstOrNull()
+                if (linkedWarehouse != null) {
                     _userMessage.emit(
-                        "لا يمكن تنفيذ العملية على هذا المخزن الآن؛ الجهاز الفرعي المرتبط به (" +
-                            offlineDevice.deviceName +
-                            ") غير متصل بالسحابة. أعد المحاولة بعد عودة اتصاله."
+                        "لا يمكن للمستخدم الرئيسي تعديل مخزون هذا المخزن لأنه مرتبط بالمستخدم الفرعي (" +
+                            linkedWarehouse.deviceName +
+                            "). يمكنك تعديل مخازن غير المرتبطة بأي مستخدم فرعي."
                     )
+                    onDenied()
                 } else {
                     onAllowed()
                 }
