@@ -1081,10 +1081,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private suspend fun handleSubDeviceKicked(reason: String) {
-        subSyncJob?.cancel()
-        subSyncJob = null
-        // A kicked device must discard the previous account's complete local dataset,
-        // including audit logs and private attachments, as soon as the revoke is received.
+        // Keep the cloud coordinator and member listener alive while access is revoked.
+        // The owner may reactivate this same UID; the next server-confirmed ACTIVE state
+        // restores the session marker and permissions without asking the user to pair again.
+        // Clear the previous workspace data immediately, but do not stop the retry loop.
         repository.clearAllUserData(preserveAuditLogs = false)
         preferences.markSubDeviceKicked()
         _kickedAlertMessage.value = "$reason\nتم مسح البيانات المتزامنة من هذا الجهاز."
