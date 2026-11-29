@@ -953,12 +953,13 @@ class FirebaseCloudSyncEngine(
         if (role.name != "MAIN") {
             listenerRegistrations += workspace.collection("operationRequests")
                 .whereEqualTo("targetUid", uid)
-                .whereEqualTo("status", "PENDING")
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         onError(error.localizedMessage ?: "تعذر استقبال طلبات اعتماد العمليات")
                     } else {
-                        snapshot?.documentChanges?.filter { it.type.name == "ADDED" }?.forEach { change ->
+                        snapshot?.documentChanges?.filter {
+                            it.type.name == "ADDED" && it.document.getString("status") == "PENDING"
+                        }?.forEach { change ->
                             change.document.reference.update(
                                 mapOf(
                                     "status" to "RECEIVED",
