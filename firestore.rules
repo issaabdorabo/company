@@ -353,6 +353,29 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Owner sends a short-lived operation notice; only its intended active
+      // recipient may acknowledge receipt. This is a receipt, not approval.
+      match /operationRequests/{requestId} {
+        allow create: if isOwner(workspaceId)
+          && request.resource.data.workspaceId == workspaceId
+          && request.resource.data.targetUid is string
+          && exists(memberPath(workspaceId, request.resource.data.targetUid))
+          && get(memberPath(workspaceId, request.resource.data.targetUid)).data.status == 'ACTIVE'
+          && request.resource.data.status == 'PENDING';
+        allow get, list: if isOwner(workspaceId)
+          || (isActiveMember(workspaceId) && resource.data.targetUid == request.auth.uid);
+        allow update: if isOwner(workspaceId)
+          || (
+            isActiveMember(workspaceId)
+            && resource.data.targetUid == request.auth.uid
+            && resource.data.status == 'PENDING'
+            && request.resource.data.status == 'RECEIVED'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'receivedAt', 'receivedByInstallationId'])
+          );
+        allow delete: if isOwner(workspaceId);
+      }
+
       match /conflicts/{conflictId} {
         allow read, create, update: if isActiveMember(workspaceId);
         allow delete: if false;
