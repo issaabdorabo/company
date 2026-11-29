@@ -429,51 +429,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         val perms = devicePermissions.value
         if (perms.isMainDevice) {
-            // The main user may view all warehouses and reports, but must not
-            // change stock in any warehouse assigned to an active secondary device.
-            // This is enforced before running the operation, regardless of whether
-            // the secondary device is currently online.
-            val stockMutation = action in setOf(
-                DeviceAction.INWARD,
-                DeviceAction.DISBURSEMENT,
-                DeviceAction.DISBURSE_OR_TRANSFER,
-                DeviceAction.TRANSFER,
-                DeviceAction.EDIT_OR_DELETE,
-                DeviceAction.ADJUST_STOCK,
-                DeviceAction.EDIT_INVENTORY,
-                DeviceAction.EDIT_SERIALS,
-                DeviceAction.DELETE_ITEM,
-                DeviceAction.EDIT_ISSUE_VOUCHER,
-                DeviceAction.DELETE_ISSUE_VOUCHER,
-                DeviceAction.EDIT_SUPPLY_VOUCHER,
-                DeviceAction.DELETE_SUPPLY_VOUCHER
-            )
-            if (!stockMutation || warehouseIds.isEmpty()) {
-                onAllowed()
-                return
-            }
-            viewModelScope.launch {
-                val linkedOwners = preferences.getLinkedSubDevicesSnapshot().filter { slot ->
-                    !slot.isKicked && !slot.wasUnlinked &&
-                        (
-                            slot.canViewAllWarehouses ||
-                                slot.warehousePermissions.any { grant ->
-                                    grant.warehouseId in warehouseIds && grant.canView
-                                }
-                            )
-                }
-                val linkedWarehouse = linkedOwners.firstOrNull()
-                if (linkedWarehouse != null) {
-                    _userMessage.emit(
-                        "لا يمكن للمستخدم الرئيسي تعديل مخزون هذا المخزن لأنه مرتبط بالمستخدم الفرعي (" +
-                            linkedWarehouse.deviceName +
-                            "). يمكنك تعديل مخازن غير المرتبطة بأي مستخدم فرعي."
-                    )
-                    onDenied()
-                } else {
-                    onAllowed()
-                }
-            }
+            // The main user is the workspace owner and has unrestricted access
+            // to every operation and every warehouse. Secondary-device grants
+            // limit secondary users only; they never restrict the owner.
+            onAllowed()
             return
         }
         if (perms.isKicked) {
