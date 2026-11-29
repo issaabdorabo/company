@@ -377,7 +377,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                         }
                                         listenersStarted = true
                                     } else {
-                                        cloudSyncEngine.heartbeat()
+                                        // Reconcile both remote changes and local offline edits on every
+                                        // coordinator cycle. Snapshot listeners provide instant updates;
+                                        // this pass guarantees delivery after connectivity is restored.
+                                        cloudSyncEngine.syncOnce()
                                     }
                                 }.onSuccess {
                                     _lastSyncError.value = null
@@ -1073,7 +1076,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** Refresh remote records and permissions when the user navigates between screens. */
     fun syncOnNavigation() {
-        if (subSessionToken.value.isBlank() && !isMainDevice.value) return
+        // Firebase email-linked sub-devices do not use the legacy LAN session token.
+        // Always reconcile the authenticated workspace when opening/navigating screens.
+        if (FirebaseAuth.getInstance().currentUser == null) return
         viewModelScope.launch { pullFromMainOnce(silent = true) }
     }
 
