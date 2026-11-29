@@ -918,6 +918,7 @@ class FirebaseCloudSyncEngine(
         }
         check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل سحابية مرتبطة بهذا الجهاز" }
         val workspace = workspaceRef(workspaceId)
+        val installationId = preferences.getOrCreateInstallationId()
         val lastSecurityState = linkedMapOf<String, String>()
 
         fun requestSync(reason: String) {
@@ -962,7 +963,7 @@ class FirebaseCloudSyncEngine(
                                 mapOf(
                                     "status" to "RECEIVED",
                                     "receivedAt" to FieldValue.serverTimestamp(),
-                                    "receivedByInstallationId" to preferences.getOrCreateInstallationId()
+                                    "receivedByInstallationId" to installationId
                                 )
                             ).addOnFailureListener { failure ->
                                 onError(failure.localizedMessage ?: "تعذر تأكيد استلام طلب العملية")
