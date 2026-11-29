@@ -130,9 +130,10 @@ service cloud.firestore {
             ? hasWarehousePermission(workspaceId, payload.warehouseId, 'canAdjustWarehouseIds', 'canAdjust')
           : kind == 'association'
             ? (payload.isRemoved == true
-                ? (hasWarehousePermission(workspaceId, payload.warehouseId, 'canDeleteItemWarehouseIds', 'canDeleteItem')
+                ? ((p.canDeleteItemWarehouseIds is list && payload.warehouseId in p.canDeleteItemWarehouseIds)
                     || hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory'))
-                : (hasWarehousePermission(workspaceId, payload.warehouseId, 'canAddItemWarehouseIds', 'canAddItems')
+                : ((p.canAddItemWarehouseIds is list && payload.warehouseId in p.canAddItemWarehouseIds)
+                    || (p.canViewAllWarehouses == true && p.canAddItems == true)
                     || hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory')))
           : kind == 'serial'
             ? hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory')
