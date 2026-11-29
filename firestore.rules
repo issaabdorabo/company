@@ -168,11 +168,22 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.workspaceId is string
         && request.resource.data.ownerEmail is string
-        // The singleton must point to a workspace that already existed and was
-        // created by this same Firebase UID. This prevents a fresh secondary
-        // installation from claiming MAIN just because it opened first.
-        && exists(workspacePath(request.resource.data.workspaceId))
-        && get(workspacePath(request.resource.data.workspaceId)).data.ownerUid == request.auth.uid;
+        // Normal first claim: the pre-existing workspace proves the owner UID.
+        // Recovery claim: an immutable, pre-existing email directory proves that
+        // this same UID owned this exact workspace before the singleton was lost.
+        && (
+          (
+            exists(workspacePath(request.resource.data.workspaceId))
+            && get(workspacePath(request.resource.data.workspaceId)).data.ownerUid == request.auth.uid
+          )
+          || (
+            request.resource.data.ownerDirectoryId is string
+            && exists(/databases/$(database)/documents/accountDirectory/$(request.resource.data.ownerDirectoryId))
+            && get(/databases/$(database)/documents/accountDirectory/$(request.resource.data.ownerDirectoryId)).data.ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/accountDirectory/$(request.resource.data.ownerDirectoryId)).data.workspaceId == request.resource.data.workspaceId
+            && get(/databases/$(database)/documents/accountDirectory/$(request.resource.data.ownerDirectoryId)).data.email == request.resource.data.ownerEmail
+          )
+        );
       allow update, delete: if false;
     }
 

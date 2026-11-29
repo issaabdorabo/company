@@ -312,14 +312,28 @@ class FirebaseCloudSyncEngine(
                 }
             } else {
                 val legacyWorkspace = transaction.get(workspaceRef(canonicalWorkspaceId))
-                check(legacyWorkspace.exists() && legacyWorkspace.getString("ownerUid") == uid) {
-                    "لا يمكن إنشاء حساب رئيسي جديد من هذا الجهاز. يجب استخدام حساب Firebase الذي أنشأ المساحة السحابية الأولى."
+                // Recovery is permitted only when the original email directory
+                // proves the same Firebase UID already owned this exact workspace.
+                // This repairs a deleted singleton/workspace document without
+                // allowing another account to claim MAIN.
+                if (ownerDirectory.exists()) {
+                    check(directoryOwnerUid == uid && directoryWorkspaceId == canonicalWorkspaceId) {
+                        "تعذر إثبات ملكية المساحة القديمة لهذا الحساب. لن ننشئ مالكًا رئيسيًا جديدًا."
+                    }
+                    check(!legacyWorkspace.exists() || legacyWorkspace.getString("ownerUid") == uid) {
+                        "معرّف المساحة مرتبط بمالك آخر؛ أوقفنا إعادة التهيئة لحماية البيانات."
+                    }
+                } else {
+                    check(legacyWorkspace.exists() && legacyWorkspace.getString("ownerUid") == uid) {
+                        "سجل المالك الأصلي غير موجود. يلزم استرجاعه إداريًا من Firebase قبل بدء مساحة جديدة."
+                    }
                 }
                 transaction.set(
                     registryRef,
                     mapOf(
                         "ownerUid" to uid,
                         "ownerEmail" to ownerEmail,
+                        "ownerDirectoryId" to sha256(ownerEmail),
                         "workspaceId" to canonicalWorkspaceId,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "schemaVersion" to 1
