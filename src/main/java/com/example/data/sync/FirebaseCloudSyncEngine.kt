@@ -1272,8 +1272,11 @@ class FirebaseCloudSyncEngine(
         val workspaceSnapshot = workspace.get().await()
         val ownerUid = workspaceSnapshot.getString("ownerUid").orEmpty()
         val ownerInstallationId = workspaceSnapshot.getString("mainInstallationId").orEmpty()
-        val members = workspace.collection("members").get().await().documents
-
+        // A secondary member is allowed to read only its own membership document.
+        // Listing the whole members collection here caused PERMISSION_DENIED on every
+        // sub-device sync, preventing its audit entries from reaching the shared log.
+        val currentMemberSnapshot = workspace.collection("members").document(uid).get().await()
+        val currentMember = currentMemberSnapshot.takeIf { it.exists() }
         data class AuditActor(
             val uid: String,
             val deviceSlotId: String,
@@ -1284,21 +1287,16 @@ class FirebaseCloudSyncEngine(
         val actorByDeviceName = linkedMapOf(
             "الجهاز الرئيسي" to AuditActor(ownerUid, "", ownerInstallationId, "MAIN")
         )
-        members.forEach { member ->
-            val name = member.getString("deviceName").orEmpty().trim()
-            if (name.isNotBlank() && name !in actorByDeviceName) {
-                actorByDeviceName[name] = AuditActor(
-                    uid = member.getString("uid") ?: member.id,
-                    deviceSlotId = member.getString("deviceSlotId").orEmpty(),
-                    installationId = member.getString("installationId").orEmpty(),
-                    role = member.getString("role").orEmpty()
-                )
-            }
-        }
-
-        val currentMember = members.firstOrNull { it.id == uid }
         val currentDeviceName = currentMember?.getString("deviceName").orEmpty()
-            .ifBlank { if (currentMember?.getString("role") == "MAIN") "الجهاز الرئيسي" else "" }
+            .ifBlank { if (currentMember?.getString("role") == "MAIN" || uid == ownerUid) "الجهاز الرئيسي" else "" }
+        if (currentDeviceName.isNotBlank()) {
+            actorByDeviceName[currentDeviceName] = AuditActor(
+                uid = uid,
+                deviceSlotId = currentMember?.getString("deviceSlotId").orEmpty(),
+                installationId = currentMember?.getString("installationId").orEmpty().ifBlank { installationId },
+                role = currentMember?.getString("role").orEmpty().ifBlank { if (uid == ownerUid) "MAIN" else "SUB" }
+            )
+        }
         val currentActor = AuditActor(
             uid = uid,
             deviceSlotId = currentMember?.getString("deviceSlotId").orEmpty(),
