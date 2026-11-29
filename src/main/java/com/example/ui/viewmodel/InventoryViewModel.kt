@@ -377,6 +377,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (role == DeviceRole.MAIN || workspaceId.isNotBlank()) {
                     subSyncJob = launch {
                         var listenersStarted = false
+                        var lastFullSyncAt = 0L
                         while (isActive) {
                             if (FirebaseAuth.getInstance().currentUser != null) {
                                 runCatching {
@@ -384,9 +385,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                         if (role == DeviceRole.MAIN) {
                                             cloudSyncEngine.ensureMainWorkspace()
                                         }
-                                        // Start Firestore snapshot listeners before attempting a full
-                                        // data reconciliation. A denied record write must not disable
-                                        // real-time inbound updates for the rest of the session.
                                         cloudSyncEngine.startRealtimeListeners(viewModelScope) { message ->
                                             if (message.contains("إيقاف ارتباط") || message.contains("طرد")) {
                                                 viewModelScope.launch { handleSubDeviceKicked(message) }
@@ -396,16 +394,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                         }
                                         listenersStarted = true
                                     }
-                                    // Keep presence independent from inventory write permissions.
-                                    // Heartbeat refreshes the authenticated member's online/last-seen state.
+                                    // Presence heartbeat stays frequent, but do not download the
+                                    // entire records collection every 30 seconds. Full reconciliation
+                                    // is a safety-net; realtime listeners and local operation triggers
+                                    // perform the immediate syncs.
                                     cloudSyncEngine.heartbeat()
-                                    // Reconcile local queued changes and remote records after listeners are active.
-                                    cloudSyncEngine.syncOnce()
+                                    val now = System.currentTimeMillis()
+                                    if (lastFullSyncAt == 0L || now - lastFullSyncAt >= 5 * 60_000L) {
+                                        cloudSyncEngine.syncOnce()
+                                        lastFullSyncAt = now
+                                    }
                                 }.onSuccess {
                                     _lastSyncError.value = null
                                 }.onFailure { error ->
-                                    // Keep already registered snapshot listeners alive when a data
-                                    // record is denied; retry the failed reconciliation next cycle.
                                     _lastSyncError.value = error.localizedMessage
                                         ?: "تعذر تحديث الاتصال والمزامنة السحابية"
                                 }
