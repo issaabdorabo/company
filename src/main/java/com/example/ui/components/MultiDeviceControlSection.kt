@@ -698,7 +698,7 @@ private fun SubDeviceManagementCard(
                 Column(modifier = Modifier.weight(1f).clickable { expanded = !expanded }) {
                     Text(slot.deviceName + if (expanded) "  ▴" else "  ▾", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     val isOnline = slot.isClaimed && !slot.isKicked &&
-                        System.currentTimeMillis() - slot.lastSeenAt < 15_000L
+                        System.currentTimeMillis() - slot.lastSeenAt < 90_000L
                     val statusText = when {
                         slot.isKicked -> "🚫 مطرود وموقوف"
                         isOnline -> "🟢 متصل الآن"
