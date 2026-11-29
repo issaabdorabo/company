@@ -312,6 +312,9 @@ interface WarehouseItemAssociationDao {
     @Query("UPDATE warehouse_items SET isRemoved = 1 WHERE warehouseId = :warehouseId AND itemId = :itemId")
     suspend fun markItemRemoved(warehouseId: Long, itemId: Long)
 
+    @Query("UPDATE warehouse_items SET isRemoved = 1 WHERE itemId = :itemId")
+    suspend fun markItemRemovedFromAllWarehouses(itemId: Long)
+
     @Query("DELETE FROM warehouse_items WHERE warehouseId = :warehouseId AND itemId = :itemId")
     suspend fun deleteAssociation(warehouseId: Long, itemId: Long)
 
