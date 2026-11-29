@@ -2050,7 +2050,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (isMainDevice.value) {
                 cloudSyncEngine.awaitSubDeviceReceipt(
                     warehouseIds = warehouseIds,
-                    operationTitle = "طلب اعتماد $actionName (${savedVoucher.voucherNumber})"
+                    operationTitle = "طلب اعتماد ${voucher.voucherType.name} (${savedVoucher.voucherNumber})"
                 )
             }
             repository.saveVoucherWithItems(savedVoucher, items)
