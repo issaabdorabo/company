@@ -1169,7 +1169,14 @@ class FirebaseCloudSyncEngine(
 
             if (chosen != null) {
                 merged[id] = chosen
-                if (remote == null || signature(remote) != signature(chosen)) writes.add(chosen)
+                val mustUpload = if (remote != null) {
+                    signature(remote) != signature(chosen)
+                } else {
+                    // A missing remote document in a delta response means "unchanged"
+                    // when a baseline exists, not "missing in Firestore".
+                    baseHash == null || localChanged || localDeleted
+                }
+                if (mustUpload) writes.add(chosen)
             }
         }
 
