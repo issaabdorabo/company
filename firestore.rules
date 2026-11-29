@@ -132,7 +132,7 @@ service cloud.firestore {
             ? (payload.isRemoved == true
                 ? (hasWarehousePermission(workspaceId, payload.warehouseId, 'canDeleteItemWarehouseIds', 'canDeleteItem')
                     || hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory'))
-                : (p.canAddItems == true
+                : (hasWarehousePermission(workspaceId, payload.warehouseId, 'canAddItemWarehouseIds', 'canAddItems')
                     || hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory')))
           : kind == 'serial'
             ? hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory')
