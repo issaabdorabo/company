@@ -458,6 +458,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER, DeviceAction.TRANSFER -> perms.canDisburse
                         DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
                         DeviceAction.ADJUST_STOCK, DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> perms.canEditInventory
+                        DeviceAction.ADD_ITEM_TO_WAREHOUSE -> perms.canAddItems
+                        DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> perms.canDeleteItem
                         DeviceAction.DELETE_ITEM -> perms.canDeleteItem
                         DeviceAction.EDIT_ISSUE_VOUCHER -> perms.canEditIssueVoucher
                         DeviceAction.DELETE_ISSUE_VOUCHER -> perms.canDeleteIssueVoucher
@@ -477,6 +479,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.ADJUST_STOCK -> grant.canView && grant.canAdjust
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEdit
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
+                    DeviceAction.ADD_ITEM_TO_WAREHOUSE -> grant.canView && (grant.canAddItem || grant.canEditInventory)
+                    DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> grant.canView && (grant.canDeleteItem || grant.canEditInventory)
                     DeviceAction.DELETE_ITEM -> perms.canDeleteItem && grant.canView && grant.canDeleteItem
                     DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canView && grant.canEdit && perms.canEditIssueVoucher
                     DeviceAction.DELETE_ISSUE_VOUCHER -> grant.canView && perms.canDeleteIssueVoucher
@@ -496,6 +500,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             // Inventory and serial edits without an explicit warehouse are allowed only for
             // legacy configurations; current UI always supplies the affected warehouse IDs.
             DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS, DeviceAction.ADJUST_STOCK -> legacyGlobalGrant && perms.canEditInventory
+            DeviceAction.ADD_ITEM_TO_WAREHOUSE -> legacyGlobalGrant && perms.canAddItems
+            DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> legacyGlobalGrant && perms.canDeleteItem
             DeviceAction.DELETE_ITEM -> perms.canDeleteItem
             DeviceAction.EDIT_ISSUE_VOUCHER -> perms.canEditIssueVoucher
             DeviceAction.DELETE_ISSUE_VOUCHER -> perms.canDeleteIssueVoucher
@@ -1267,7 +1273,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onDone: () -> Unit
     ) {
         runAuthorizedAction(
-            action = DeviceAction.EDIT_INVENTORY,
+            action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
             warehouseIds = setOf(warehouseId),
             deniedMessage = "لا تملك صلاحية إضافة أصناف إلى هذا المخزن"
         ) {
@@ -1276,7 +1282,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             repository.addItemDirectlyToWarehouse(warehouseId, itemId, quantity, minStockAlert)
             _userMessage.emit("تمت إضافة الصنف داخل المخزن بنجاح")
             notifyAndPropagate(
-                action = DeviceAction.EDIT_INVENTORY,
+                action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
                 notificationTitle = "إضافة صنف لمخزن",
                 notificationDetails = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}",
                 warehouseIds = setOf(warehouseId),
@@ -1292,7 +1298,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onDone: () -> Unit = {}
     ) {
         runAuthorizedAction(
-            action = DeviceAction.EDIT_INVENTORY,
+            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
             warehouseIds = setOf(warehouseId),
             deniedMessage = "لا تملك صلاحية حذف الأصناف من هذا المخزن"
         ) {
@@ -1301,7 +1307,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             repository.removeItemFromWarehouse(warehouseId, itemId)
             _userMessage.emit("تم حذف الصنف نهائياً من هذا المخزن")
             notifyAndPropagate(
-                action = DeviceAction.EDIT_INVENTORY,
+                action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                 notificationTitle = "حذف صنف من مخزن",
                 notificationDetails = "تم إزالة ($itemName) نهائياً من ($warehouseName)",
                 warehouseIds = setOf(warehouseId),
@@ -2752,6 +2758,8 @@ enum class DeviceAction {
     EDIT_CATALOG_ITEMS,
     EDIT_INVENTORY,
     EDIT_SERIALS,
+    ADD_ITEM_TO_WAREHOUSE,
+    REMOVE_ITEM_FROM_WAREHOUSE,
     DELETE_ITEM,
     EDIT_ISSUE_VOUCHER,
     DELETE_ISSUE_VOUCHER,
