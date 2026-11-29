@@ -1036,7 +1036,7 @@ class FirebaseCloudSyncEngine(
         refreshMainDevicePresence(workspaceId, role.name == "MAIN")
 
         val recordsRef = workspace.collection("records")
-        val remoteDocs = recordsRef.get().await().documents
+        val remoteDocs = recordsRef.get(com.google.firebase.firestore.Source.SERVER).await().documents
         val remoteById = remoteDocs.associate { doc ->
             doc.id to recordFromDocument(doc.id, doc.data ?: emptyMap())
         }
@@ -1313,7 +1313,7 @@ class FirebaseCloudSyncEngine(
 
         val localLogs = repository.operationAuditLogs.first()
         val localIds = localLogs.map(::auditDocumentId).toSet()
-        val remoteSnapshot = auditRef.get().await()
+        val remoteSnapshot = auditRef.get(com.google.firebase.firestore.Source.SERVER).await()
         val remoteIds = remoteSnapshot.documents.map { it.id }.toSet()
         val newLogs = localLogs.filter { auditDocumentId(it) !in remoteIds }
 
