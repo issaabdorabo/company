@@ -92,7 +92,12 @@ class FirebaseCloudSyncEngine(
         return File(appContext.noBackupFilesDir, "cloud-sync-$key.json")
     }
 
-    private data class SyncState(val hashes: MutableMap<String, String> = linkedMapOf())
+    private data class SyncState(
+        val hashes: MutableMap<String, String> = linkedMapOf(),
+        var lastRecordsUpdatedAt: Long = 0L,
+        var lastAuditTimestamp: Long = 0L,
+        val uploadedAuditIds: MutableSet<String> = linkedSetOf()
+    )
 
     private fun readState(file: File): SyncState {
         if (!file.exists()) return SyncState()
@@ -105,16 +110,35 @@ class FirebaseCloudSyncEngine(
                 val key = keys.next()
                 hashes[key] = hashesJson.optString(key)
             }
-            SyncState(hashes)
+            val uploaded = linkedSetOf<String>()
+            val uploadedJson = json.optJSONArray("uploadedAuditIds")
+            if (uploadedJson != null) {
+                for (index in 0 until uploadedJson.length()) {
+                    uploadedJson.optString(index).takeIf(String::isNotBlank)?.let(uploaded::add)
+                }
+            }
+            SyncState(
+                hashes = hashes,
+                lastRecordsUpdatedAt = json.optLong("lastRecordsUpdatedAt", 0L),
+                lastAuditTimestamp = json.optLong("lastAuditTimestamp", 0L),
+                uploadedAuditIds = uploaded
+            )
         }.getOrDefault(SyncState())
     }
 
     private fun writeState(file: File, state: SyncState) {
         val hashes = JSONObject()
         state.hashes.forEach { (key, value) -> hashes.put(key, value) }
+        val uploaded = org.json.JSONArray()
+        state.uploadedAuditIds.forEach(uploaded::put)
+        val json = JSONObject()
+            .put("hashes", hashes)
+            .put("lastRecordsUpdatedAt", state.lastRecordsUpdatedAt)
+            .put("lastAuditTimestamp", state.lastAuditTimestamp)
+            .put("uploadedAuditIds", uploaded)
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(JSONObject().put("hashes", hashes).toString())
+        tmp.writeText(json.toString())
         if (!tmp.renameTo(file)) {
             file.writeText(tmp.readText())
             tmp.delete()
@@ -926,6 +950,7 @@ class FirebaseCloudSyncEngine(
         val workspace = workspaceRef(workspaceId)
         val installationId = preferences.getOrCreateInstallationId()
         val lastSecurityState = linkedMapOf<String, String>()
+        val syncState = readState(stateFile(workspaceId, installationId))
         var firstRecordsSnapshot = true
         var firstAuditSnapshot = true
 
@@ -942,7 +967,14 @@ class FirebaseCloudSyncEngine(
             }
         }
 
-        listenerRegistrations += workspace.collection("records")
+        val changedRecordsQuery = if (syncState.lastRecordsUpdatedAt > 0L) {
+            workspace.collection("records")
+                .whereGreaterThanOrEqualTo("updatedAt", Timestamp(Date(syncState.lastRecordsUpdatedAt)))
+                .orderBy("updatedAt")
+        } else {
+            workspace.collection("records")
+        }
+        listenerRegistrations += changedRecordsQuery
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     onError(error.localizedMessage ?: "انقطع مستمع بيانات المخزون")
@@ -955,7 +987,14 @@ class FirebaseCloudSyncEngine(
                 }
             }
 
-        listenerRegistrations += workspace.collection("auditLogs")
+        val changedAuditQuery = if (syncState.lastAuditTimestamp > 0L) {
+            workspace.collection("auditLogs")
+                .whereGreaterThanOrEqualTo("timestamp", syncState.lastAuditTimestamp)
+                .orderBy("timestamp")
+        } else {
+            workspace.collection("auditLogs")
+        }
+        listenerRegistrations += changedAuditQuery
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     onError(error.localizedMessage ?: "انقطع مستمع سجل العمليات")
@@ -1053,13 +1092,24 @@ class FirebaseCloudSyncEngine(
         refreshMainDevicePresence(workspaceId, role.name == "MAIN")
 
         val recordsRef = workspace.collection("records")
-        val remoteDocs = recordsRef.get(com.google.firebase.firestore.Source.SERVER).await().documents
+        val file = stateFile(workspaceId, installationId)
+        val baseline = readState(file)
+        // Legacy installs without a cursor perform one bootstrap read. Every later
+        // reconciliation fetches only records whose server timestamp changed.
+        val recordsQuery = if (baseline.lastRecordsUpdatedAt > 0L) {
+            recordsRef
+                .whereGreaterThanOrEqualTo("updatedAt", Timestamp(Date(baseline.lastRecordsUpdatedAt)))
+                .orderBy("updatedAt")
+        } else {
+            recordsRef
+        }
+        val remoteDocs = recordsQuery.get(com.google.firebase.firestore.Source.SERVER).await().documents
         val remoteById = remoteDocs.associate { doc ->
             doc.id to recordFromDocument(doc.id, doc.data ?: emptyMap())
         }
+        val newestRecordTimestamp = remoteDocs.mapNotNull { it.getTimestamp("updatedAt")?.toDate()?.time }
+            .maxOrNull()
         val localById = repository.exportAllEntitiesForCloud().associateBy { it.docId }
-        val file = stateFile(workspaceId, installationId)
-        val baseline = readState(file)
         val merged = linkedMapOf<String, CloudEntityRecord>()
         val writes = mutableListOf<CloudEntityRecord>()
         val conflictsToArchive = mutableListOf<Triple<CloudEntityRecord, CloudEntityRecord, String>>()
@@ -1204,7 +1254,9 @@ class FirebaseCloudSyncEngine(
             }
         }
 
-        baseline.hashes.clear()
+        // Keep the per-record baseline for conflict detection, but advance the remote
+        // cursor only after successful application and uploads. A one-millisecond
+        // overlap is avoided by using an inclusive timestamp query and idempotent merge.
         val actualLocalAfterMerge = repository.exportAllEntitiesForCloud().associateBy { it.docId }
         mergedList.forEach { record ->
             baseline.hashes[record.id] = if (record.isDeleted) {
@@ -1213,9 +1265,12 @@ class FirebaseCloudSyncEngine(
                 actualLocalAfterMerge[record.id]?.let(::signature) ?: signature(record)
             }
         }
-        writeState(file, baseline)
+        if (newestRecordTimestamp != null) {
+            baseline.lastRecordsUpdatedAt = maxOf(baseline.lastRecordsUpdatedAt, newestRecordTimestamp)
+        }
 
-        val auditCount = syncAuditLogs(workspaceId)
+        val auditCount = syncAuditLogs(workspaceId, baseline)
+        writeState(file, baseline)
         CloudSyncResult(
             uploaded = uploaded,
             downloaded = mergedList.count { rec ->
@@ -1281,7 +1336,7 @@ class FirebaseCloudSyncEngine(
         }
     }
 
-    private suspend fun syncAuditLogs(workspaceId: String): Int {
+    private suspend fun syncAuditLogs(workspaceId: String, syncState: SyncState): Int {
         val workspace = workspaceRef(workspaceId)
         val auditRef = workspace.collection("auditLogs")
         val uid = requireUserUid()
@@ -1328,9 +1383,22 @@ class FirebaseCloudSyncEngine(
 
         val localLogs = repository.operationAuditLogs.first()
         val localIds = localLogs.map(::auditDocumentId).toSet()
-        val remoteSnapshot = auditRef.get(com.google.firebase.firestore.Source.SERVER).await()
+        // First sync after upgrading an older installation imports the historical log
+        // once. Subsequent calls query only the timestamp window that may have changed.
+        val remoteAuditQuery = if (syncState.lastAuditTimestamp > 0L) {
+            auditRef
+                .whereGreaterThanOrEqualTo("timestamp", syncState.lastAuditTimestamp)
+                .orderBy("timestamp")
+        } else {
+            auditRef
+        }
+        val remoteSnapshot = remoteAuditQuery.get(com.google.firebase.firestore.Source.SERVER).await()
         val remoteIds = remoteSnapshot.documents.map { it.id }.toSet()
-        val newLogs = localLogs.filter { auditDocumentId(it) !in remoteIds }
+        syncState.uploadedAuditIds.addAll(remoteIds)
+        val newLogs = localLogs.filter {
+            val id = auditDocumentId(it)
+            id !in syncState.uploadedAuditIds && id !in remoteIds
+        }
 
         newLogs.chunked(450).forEach { chunk ->
             val batch = firestore.batch()
@@ -1356,6 +1424,7 @@ class FirebaseCloudSyncEngine(
                 batch.set(auditRef.document(docId), data)
             }
             batch.commit().await()
+            chunk.forEach { syncState.uploadedAuditIds.add(auditDocumentId(it)) }
         }
 
         // Older audit documents were stored without UID/slot metadata. Backfill
@@ -1381,6 +1450,13 @@ class FirebaseCloudSyncEngine(
                 )
             }
             batch.commit().await()
+        }
+
+        val newestAuditTimestamp = remoteSnapshot.documents.mapNotNull {
+            (it.get("timestamp") as? Number)?.toLong()
+        }.maxOrNull()
+        if (newestAuditTimestamp != null) {
+            syncState.lastAuditTimestamp = maxOf(syncState.lastAuditTimestamp, newestAuditTimestamp)
         }
 
         val incoming = remoteSnapshot.documents.mapNotNull { doc ->
