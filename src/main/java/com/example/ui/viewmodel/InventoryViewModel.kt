@@ -1305,7 +1305,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
             repository.removeItemFromWarehouse(warehouseId, itemId)
-            _userMessage.emit("تم حذف الصنف نهائياً من هذا المخزن")
+            _userMessage.emit("تم حذف الصنف من هذا المخزن فقط، وما زال موجوداً في شاشة الأصناف وبقية المخازن")
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                 notificationTitle = "حذف صنف من مخزن",
