@@ -793,7 +793,8 @@ private fun WarehousePermissionsEditor(
                 PermissionSwitchRow("تعديل الأرصدة والتعديلات المخزنية", current.canAdjust) { enabled -> update { it.copy(canAdjust = enabled) } }
                 PermissionSwitchRow("التعديلات العامة داخل المخزن", current.canEdit) { enabled -> update { it.copy(canEdit = enabled) } }
                 PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
-                PermissionSwitchRow("حذف الأصناف المرتبطة بهذا المخزن", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
+                PermissionSwitchRow("إضافة صنف إلى هذا المخزن", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
+                PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
                 PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
                 }
             }
