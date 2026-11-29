@@ -108,7 +108,9 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                             Text("تم تحديد ${selectedIds.size}", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             OutlinedButton(onClick = { selectedIds.clear() }) { Text("إلغاء التحديد") }
                             Button(onClick = { selectedIds.clear(); selectedIds.addAll(filteredLogs.map { it.id }) }) { Text("تحديد الكل") }
-                            Button(onClick = { viewModel.deleteOperationLogs(selectedIds.toList()); selectedIds.clear() }) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف") }
+                            if (isMainDevice) {
+                                Button(onClick = { viewModel.deleteOperationLogs(selectedIds.toList()); selectedIds.clear() }) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف") }
+                            }
                         }
                     } else {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
