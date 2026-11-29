@@ -121,7 +121,9 @@ fun TransactionsScreen(
     var voucherToExport by remember { mutableStateOf<VoucherWithItems?>(null) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
-    val vouchers = snapshot?.vouchers ?: emptyList()
+    // Read vouchers from the dedicated permission-scoped live flow so both the
+    // owner and linked devices render the same shared transaction stream.
+    val vouchers by viewModel.vouchers.collectAsState()
     val warehouses = snapshot?.warehouses ?: emptyList()
     val items = snapshot?.items ?: emptyList()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
