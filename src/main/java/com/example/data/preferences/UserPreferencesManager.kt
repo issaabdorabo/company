@@ -374,6 +374,13 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = permissions.canViewAllWarehouses
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = encodeWarehousePermissions(permissions.warehousePermissions)
             prefs[KEY_IS_KICKED] = permissions.isKicked
+            // A kicked Firestore member has its local session token cleared. Restore the
+            // cloud-account marker only after the server confirms ACTIVE permissions.
+            if (!permissions.isKicked && prefs[KEY_DEVICE_ROLE] == DeviceRole.SUB.name &&
+                prefs[KEY_SUB_SESSION_TOKEN].isNullOrBlank()
+            ) {
+                prefs[KEY_SUB_SESSION_TOKEN] = "FIRESTORE_ACCOUNT"
+            }
         }
     }
 
