@@ -646,6 +646,8 @@ class FirebaseCloudSyncEngine(
                 mapOf(
                     "status" to if (kicked) "KICKED" else "ACTIVE",
                     "online" to false,
+                    // Prevent a stale recent heartbeat from showing a kicked device as online.
+                    "lastSeenAt" to if (kicked) FieldValue.delete() else FieldValue.delete(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -1038,7 +1040,9 @@ class FirebaseCloudSyncEngine(
         val members = workspaceRef(workspaceId).collection("members").get().await()
         val memberStateBySlot = members.documents.mapNotNull { doc ->
             val slotId = doc.getString("deviceSlotId") ?: return@mapNotNull null
-            val timestamp = doc.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L
+            val timestamp = if (doc.getBoolean("online") == true) {
+                doc.getTimestamp("lastSeenAt")?.toDate()?.time ?: 0L
+            } else 0L
             val status = doc.getString("status").orEmpty()
             slotId to (timestamp to status)
         }.toMap()
