@@ -293,7 +293,19 @@ class FirebaseCloudSyncEngine(
         // On a replacement phone use the canonical workspace already published
         // in the owner's email directory. A new secondary account has no such
         // directory record and its random local workspace ID will not exist.
-        val canonicalWorkspaceId = directoryWorkspaceId.ifBlank { candidateWorkspaceId }
+        val existingRegistry = registryRef.get(Source.SERVER).await()
+        val registeredWorkspaceId = existingRegistry.getString("workspaceId").orEmpty()
+        if (existingRegistry.exists()) {
+            check(existingRegistry.getString("ownerUid") == uid && registeredWorkspaceId.isNotBlank()) {
+                "هذا الحساب ليس مالك المساحة السحابية الأصلية، ولا يمكنه إعادة تهيئتها."
+            }
+        }
+        // Prefer the immutable owner directory, then the singleton registry.
+        // This lets the original owner recover even if one metadata document
+        // was accidentally deleted, without minting a second workspace.
+        val canonicalWorkspaceId = directoryWorkspaceId
+            .ifBlank { registeredWorkspaceId }
+            .ifBlank { candidateWorkspaceId }
 
         // Claim the singleton only against an existing workspace whose original
         // ownerUid is this Firebase UID. A fresh account with a random local ID
