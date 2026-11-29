@@ -1120,10 +1120,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
     fun dismissKickedAlert() {
-        viewModelScope.launch {
-            _kickedAlertMessage.value = null
-            preferences.clearSubPairingAndSwitchToMain()
-        }
+        // Dismissing the warning must not erase the retained SUB role/workspace identity.
+        // Keeping them allows automatic recovery when the owner changes the same member
+        // back to ACTIVE in Firestore.
+        _kickedAlertMessage.value = null
     }
 
     private fun notifyAndPropagate(
