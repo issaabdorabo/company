@@ -647,7 +647,7 @@ class FirebaseCloudSyncEngine(
                     "status" to if (kicked) "KICKED" else "ACTIVE",
                     "online" to false,
                     // Prevent a stale recent heartbeat from showing a kicked device as online.
-                    "lastSeenAt" to if (kicked) FieldValue.delete() else FieldValue.delete(),
+                    "lastSeenAt" to FieldValue.delete(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
