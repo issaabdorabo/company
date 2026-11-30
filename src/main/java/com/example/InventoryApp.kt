@@ -25,12 +25,16 @@ class InventoryApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        CloudSyncWorker.schedule(this)
-        // Create reference lookups only. Never insert demonstration warehouses, items,
-        // suppliers, beneficiaries or vouchers into a user's real inventory.
-        // Existing Room data is left untouched.
+        // Remove only the known test stock data once on each installation. Master
+        // records and Google Drive backups are deliberately preserved. Run cleanup
+        // before scheduling cloud sync so deleted demo vouchers cannot be re-uploaded.
         applicationScope.launch {
+            if (!preferencesManager.hasCompletedDemoInventoryCleanup()) {
+                repository.clearDemonstrationInventoryData()
+                preferencesManager.markDemoInventoryCleanupCompleted()
+            }
             repository.ensureDefaultLookupRecords()
+            CloudSyncWorker.schedule(this@InventoryApp)
         }
     }
 }
