@@ -1610,14 +1610,31 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             .filter { it.itemId == item.id && !it.isRemoved }
             .map { it.warehouseId }
             .toSet()
-        runAuthorizedAction(DeviceAction.DELETE_ITEM, warehouseIds = itemWarehouseIds, deniedMessage = "لا تملك صلاحية حذف هذا الصنف من المخازن المرتبطة به") {
+        // Catalogue deletion is global. A linked user proves the grant against one
+        // visible warehouse, rather than needing access to every warehouse that
+        // happens to contain the catalogue item.
+        val authorizationWarehouses = if (isMainDevice.value) {
+            itemWarehouseIds
+        } else {
+            devicePermissions.value.warehousePermissions.firstOrNull { it.canView }
+                ?.warehouseId?.let(::setOf).orEmpty()
+        }
+        if (!isMainDevice.value && authorizationWarehouses.isEmpty()) {
+            viewModelScope.launch { _userMessage.emit("لا يوجد مخزن مرئي يمكن التحقق من صلاحية حذف الصنف منه") }
+            return
+        }
+        runAuthorizedAction(
+            DeviceAction.DELETE_ITEM,
+            warehouseIds = authorizationWarehouses,
+            deniedMessage = "لا تملك صلاحية حذف هذا الصنف من دليل الأصناف"
+        ) {
             repository.deleteItem(item)
-            _userMessage.emit("تم حذف الصنف نهائياً")
+            _userMessage.emit("تم حذف الصنف نهائياً من دليل الأصناف")
             notifyAndPropagate(
                 action = DeviceAction.DELETE_ITEM,
-                notificationTitle = "حذف صنف",
+                notificationTitle = "حذف صنف من دليل الأصناف",
                 notificationDetails = "تم حذف الصنف (${item.name}) من الدليل",
-                warehouseIds = itemWarehouseIds,
+                warehouseIds = authorizationWarehouses,
                 targetItemIds = setOf(item.id)
             )
         }
