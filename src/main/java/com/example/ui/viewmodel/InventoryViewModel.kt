@@ -702,7 +702,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                         val restoredPermissions = DevicePermissions(
                             isMainDevice = false,
-                            canAddItems = remoteGrants.any { it.permissions["canAddItems"]?.toString()?.toBoolean() == true },
+                            canAddItems = remoteGrants.any { it.permissions["canAddCatalogItem"]?.toString()?.toBoolean() == true },
                             canInward = warehouseGrants.any { it.canInward },
                             canDisburse = warehouseGrants.any { it.canDisburse },
                             canEditDelete = warehouseGrants.any { it.canEdit },
@@ -848,7 +848,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(canDeleteItem))
-                        put("canAddItems", kotlinx.serialization.json.JsonPrimitive(canAddItems))
+                        put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(canAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canEditIssueVoucher))
                         put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canDeleteIssueVoucher))
                         put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(canEditSupplyVoucher))
