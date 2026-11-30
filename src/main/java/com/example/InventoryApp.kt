@@ -13,6 +13,8 @@ import com.example.data.preferences.UserPreferencesManager
 import com.example.data.repository.InventoryRepository
 import com.example.data.sync.FirebaseCloudSyncEngine
 import com.example.data.sync.CloudSyncWorker
+import com.example.data.sync.SupabaseSyncEngine
+import com.example.data.sync.SupabaseSyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +29,7 @@ class InventoryApp : Application() {
     val cloudBackupRepository by lazy { CloudBackupRepository(this) }
     val cloudOperationRepository by lazy { SupabaseOperationRepository() }
     val cloudSyncEngine by lazy { FirebaseCloudSyncEngine(this, repository, preferencesManager) }
+    val supabaseSyncEngine by lazy { SupabaseSyncEngine(this, repository, preferencesManager, cloudOperationRepository) }
 
     override fun onCreate() {
         super.onCreate()
@@ -61,6 +64,7 @@ class InventoryApp : Application() {
             }
 
             CloudSyncWorker.schedule(this@InventoryApp)
+            SupabaseSyncWorker.schedule(this@InventoryApp)
         }
     }
 }
