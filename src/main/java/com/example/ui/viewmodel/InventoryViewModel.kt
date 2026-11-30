@@ -1263,22 +1263,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _isSyncingNow.value = true
             runCatching {
-                cloudSyncEngine.syncOnce()
+                app.supabaseSyncEngine.syncOnce()
             }.onSuccess { result ->
                 _lastSyncError.value = null
                 _isCloudConnected.value = true
                 preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
-                val conflictNotice = if (result.conflictsArchived > 0) {
-                    " • تم حفظ ${result.conflictsArchived} تعارض في السحابة للمراجعة"
-                } else {
-                    ""
-                }
                 _userMessage.emit(
-                    "اكتملت المزامنة السحابية: رفع ${result.uploaded} وتحديث ${result.downloaded} سجل" + conflictNotice
+                    "اكتملت مزامنة العمليات عبر Supabase: رفع ${result.uploaded} واستلام ${result.downloaded} عملية"
                 )
             }.onFailure { error ->
                 _isCloudConnected.value = false
-                _lastSyncError.value = error.localizedMessage ?: "تعذرت المزامنة السحابية"
+                _lastSyncError.value = error.localizedMessage ?: "تعذرت المزامنة عبر Supabase"
                 _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
             }
             _isSyncingNow.value = false
@@ -1287,10 +1282,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** Refresh remote records and permissions when the user navigates between screens. */
     fun syncOnNavigation() {
-        // Firebase email-linked sub-devices do not use the legacy LAN session token.
-        // Always reconcile the authenticated workspace when opening/navigating screens.
-        if (FirebaseAuth.getInstance().currentUser == null) return
-        viewModelScope.launch { pullFromMainOnce(silent = true) }
+        viewModelScope.launch {
+            runCatching { SupabaseAuthClient.awaitInitialization() }
+            if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return@launch
+            pullFromMainOnce(silent = true)
+        }
     }
 
     
@@ -1298,14 +1294,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun pullFromMainOnce(silent: Boolean) = subSyncMutex.withLock {
         if (!silent) _isSyncingNow.value = true
         try {
-            cloudSyncEngine.syncOnce()
+            app.supabaseSyncEngine.syncOnce()
             _lastSyncError.value = null
             _isCloudConnected.value = true
             preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
-            if (!silent) _userMessage.emit("تمت المزامنة السحابية بنجاح عبر الإنترنت")
+            if (!silent) _userMessage.emit("تمت مزامنة العمليات والصلاحيات عبر Supabase")
         } catch (error: Exception) {
             _isCloudConnected.value = false
-            val message = error.localizedMessage ?: "تعذر الوصول إلى Firestore"
+            val message = error.localizedMessage ?: "تعذر الوصول إلى Supabase"
             if (message.contains("إيقاف ارتباط") || message.contains("غير معتمد")) {
                 handleSubDeviceKicked(message)
             } else {
