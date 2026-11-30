@@ -16,7 +16,6 @@ import kotlinx.serialization.json.jsonObject
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.time.Instant
 import java.util.UUID
 
 data class SupabaseSyncResult(
@@ -93,7 +92,7 @@ class SupabaseSyncEngine(
             JSONObject()
                 .put("clientOperationId", eventId)
                 .put("operationType", operationType)
-                .put("warehouseLocalIds", JSONArray().also { ids -> warehouseIds.sorted().forEach(ids::put) })
+                .put("warehouseLocalIds", JSONArray().also { ids -> warehouseIds.sorted().forEach { id -> ids.put(id) } })
                 .put("payload", payload)
                 .put("title", title)
                 .put("details", details)
@@ -187,7 +186,7 @@ class SupabaseSyncEngine(
             }
             else -> throw IllegalStateException("نوع عملية Supabase غير مدعوم: ${payload["kind"]}")
         }
-        val timestamp = runCatching { Instant.parse(event.createdAt).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
+        val timestamp = System.currentTimeMillis()
         repository.recordOperation(
             OperationAuditLog(
                 timestamp = timestamp,
