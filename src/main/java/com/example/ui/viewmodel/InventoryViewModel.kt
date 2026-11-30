@@ -244,7 +244,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         source.copy(
             warehouses = visibleWarehouses,
             // Keep the workspace catalogue shared; stock quantities and rows below remain warehouse-scoped.
-            items = source.items,
+            items = visibleItems,
             vouchers = visibleVouchers,
             warehouseSummaries = visibleSummaries,
             itemStockInfos = scopedItemStocks,
