@@ -28,6 +28,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.ItemStockInfo
 import com.example.data.model.SmallerUnit
@@ -306,6 +307,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val itemStatuses: StateFlow<List<ItemStatus>> = repository.allItemStatuses
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val serialSubUnits: StateFlow<List<SerialSubUnit>> = repository.allSerialSubUnits
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // UI Feedback Messages
@@ -1341,7 +1345,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseIds: Set<Long> = emptySet(),
         targetItemIds: Set<Long> = emptySet(),
         targetVoucherIds: Set<Long> = emptySet(),
-        supabaseOnly: Boolean = false
+        supabaseOnly: Boolean = false,
+        includeSerialSubUnits: Boolean = false
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
@@ -1362,8 +1367,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             )
             // Voucher data already travels in its own VOUCHER_UPSERT / VOUCHER_DELETE event.
-            // All other mutations travel as audit events for both devices.
+            // All other mutations queue a scoped entity delta plus a shared audit event.
             if (!supabaseOnly) {
+                runCatching {
+                    app.supabaseSyncEngine.enqueueEntitySnapshot(
+                        operationType = action?.name ?: "GENERAL",
+                        warehouseIds = warehouseIds,
+                        targetItemIds = targetItemIds,
+                        targetVoucherIds = targetVoucherIds,
+                        includeSerialSubUnits = includeSerialSubUnits,
+                        title = notificationTitle,
+                        details = notificationDetails,
+                        actorName = actorName,
+                        deviceName = actorDevice
+                    )
+                }.onFailure { error ->
+                    _lastSyncError.value = "تم حفظ التغيير محلياً، وتعذر إدراجه في مزامنة بيانات المخزون: ${error.localizedMessage}"
+                }
                 val scopedWarehouses = warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
                 if (scopedWarehouses.isNotEmpty()) {
                     runCatching {
@@ -2110,6 +2130,67 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteSmallerUnitSafely(unit: SmallerUnit, onResult: (Boolean) -> Unit = {}) {
         deleteChildUnitSafely(unit, onResult)
+    }
+
+    // Serial sub-unit options are owned by the main device. Linked users can only select values.
+    fun saveSerialSubUnit(name: String, onDone: (Long) -> Unit = {}) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("إدارة الوحدات الفرعية متاحة للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.insertSerialSubUnit(name) }
+                .onSuccess { id ->
+                    notifyAndPropagate(
+                        action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                        notificationTitle = "إضافة وحدة فرعية للأرقام التسلسلية",
+                        notificationDetails = "تمت إضافة الوحدة الفرعية (${name.trim()})",
+                        includeSerialSubUnits = true
+                    )
+                    onDone(id)
+                }
+                .onFailure { _userMessage.emit(it.localizedMessage ?: "تعذرت إضافة الوحدة الفرعية") }
+        }
+    }
+
+    fun updateSerialSubUnit(unit: SerialSubUnit, newName: String, onDone: () -> Unit = {}) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("تعديل الوحدات الفرعية متاح للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.updateSerialSubUnit(unit, newName) }
+                .onSuccess {
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_CATALOG_ITEMS,
+                        notificationTitle = "تعديل وحدة فرعية للأرقام التسلسلية",
+                        notificationDetails = "تم تعديل الوحدة الفرعية إلى (${newName.trim()})",
+                        includeSerialSubUnits = true
+                    )
+                    onDone()
+                }
+                .onFailure { _userMessage.emit(it.localizedMessage ?: "تعذر تعديل الوحدة الفرعية") }
+        }
+    }
+
+    fun deleteSerialSubUnit(unit: SerialSubUnit, onDone: () -> Unit = {}) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("حذف الوحدات الفرعية متاح للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.deleteSerialSubUnit(unit) }
+                .onSuccess {
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_CATALOG_ITEMS,
+                        notificationTitle = "حذف وحدة فرعية للأرقام التسلسلية",
+                        notificationDetails = "تم حذف الوحدة الفرعية (${unit.name}) من قائمة الاختيار",
+                        includeSerialSubUnits = true
+                    )
+                    onDone()
+                }
+                .onFailure { _userMessage.emit(it.localizedMessage ?: "تعذر حذف الوحدة الفرعية") }
+        }
     }
 
     // Item Status Operations
@@ -2894,7 +2975,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val old = if (candidate.id > 0L) oldRows.firstOrNull { it.id == candidate.id }
                 else oldRows.firstOrNull { it.unitIndex == candidate.unitIndex }
             old == null || old.serialNumber != candidate.serialNumber ||
-                old.status != candidate.status || old.notes != candidate.notes
+                old.subUnit != candidate.subUnit || old.status != candidate.status || old.notes != candidate.notes
         }
     }
 
