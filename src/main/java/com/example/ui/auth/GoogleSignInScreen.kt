@@ -36,6 +36,9 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseUser
+import com.example.data.cloud.SupabaseAuthClient
+import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -81,9 +84,14 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                                 loading = true
                                 errorMessage = null
                                 try {
+                                    val rawNonce = UUID.randomUUID().toString()
+                                    val hashedNonce = MessageDigest.getInstance("SHA-256")
+                                        .digest(rawNonce.toByteArray())
+                                        .joinToString("") { "%02x".format(it) }
                                     val googleIdOption = GetGoogleIdOption.Builder()
                                         .setFilterByAuthorizedAccounts(false)
                                         .setServerClientId(context.getString(com.example.R.string.default_web_client_id))
+                                        .setNonce(hashedNonce)
                                         .setAutoSelectEnabled(false)
                                         .build()
                                     val request = GetCredentialRequest.Builder()
@@ -99,6 +107,9 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                                         }
                                         else -> throw IllegalStateException("لم يتم اختيار حساب Google صالح.")
                                     }
+                                    // Establish the Supabase Auth session from the same Google identity token.
+                                    // Firebase Auth remains temporarily enabled for legacy app/Drive integration.
+                                    SupabaseAuthClient.signInWithGoogleIdToken(googleIdCredential.idToken, rawNonce)
                                     val firebaseCredential = GoogleAuthProvider.getCredential(googleIdCredential.idToken, null)
                                     val authResult = FirebaseAuth.getInstance().signInWithCredential(firebaseCredential).await()
                                     val user = authResult.user ?: throw IllegalStateException("تعذّر إكمال تسجيل الدخول.")
@@ -107,7 +118,7 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                                     errorMessage = if (e.message?.contains("No credentials", ignoreCase = true) == true) {
                                         "لم يتم العثور على حساب Google. أضف حساباً إلى الهاتف ثم حاول مجدداً."
                                     } else {
-                                        "تعذّر تسجيل الدخول. تحقق من الإنترنت وإعدادات Firebase ثم حاول مجدداً."
+                                        "تعذّر تسجيل الدخول إلى خدمات التطبيق. تحقق من الإنترنت وإعدادات Google وSupabase ثم حاول مجدداً."
                                     }
                                 } finally {
                                     loading = false
