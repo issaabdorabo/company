@@ -722,14 +722,20 @@ private fun UnitSerialCard(
     itemName: String,
     serialRecord: ItemUnitSerialRecord,
     statusOptions: List<String>,
+    subUnitOptions: List<String>,
+    canManageSubUnits: Boolean,
     isSelected: Boolean,
     onToggleSelect: () -> Unit,
     onUpdate: (ItemUnitSerialRecord) -> Unit,
     onAddNewStatus: () -> Unit,
     onEditStatus: (String) -> Unit,
-    onDeleteStatus: (String) -> Unit
+    onDeleteStatus: (String) -> Unit,
+    onAddNewSubUnit: () -> Unit,
+    onEditSubUnit: (String) -> Unit,
+    onDeleteSubUnit: (String) -> Unit
 ) {
     var statusDropdownExpanded by remember { mutableStateOf(false) }
+    var subUnitDropdownExpanded by remember { mutableStateOf(false) }
 
     val statusColor = when (serialRecord.status) {
         "موجود" -> SuccessGreen
@@ -810,9 +816,90 @@ private fun UnitSerialCard(
                     },
                     label = { Text("الرقم المميز / السيريال") },
                     placeholder = { Text("SN-000$unitNumber") },
-                    modifier = Modifier.weight(1.2f),
+                    modifier = Modifier.weight(1.1f),
                     singleLine = true
                 )
+
+                // Main device manages the options; every linked user can select a value.
+                Box(modifier = Modifier.weight(1f)) {
+                    ExposedDropdownMenuBox(
+                        expanded = subUnitDropdownExpanded,
+                        onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = serialRecord.subUnit,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("الوحدة الفرعية") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subUnitDropdownExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth().testTag("serial_subunit_dropdown_$unitNumber")
+                        )
+                        ExposedDropdownMenu(
+                            expanded = subUnitDropdownExpanded,
+                            onDismissRequest = { subUnitDropdownExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("بدون وحدة فرعية") },
+                                onClick = {
+                                    onUpdate(serialRecord.copy(subUnit = ""))
+                                    subUnitDropdownExpanded = false
+                                }
+                            )
+                            subUnitOptions.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(option, modifier = Modifier.weight(1f), maxLines = 1)
+                                            if (canManageSubUnits) {
+                                                IconButton(
+                                                    onClick = {
+                                                        subUnitDropdownExpanded = false
+                                                        onEditSubUnit(option)
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Edit, contentDescription = "تعديل الوحدة الفرعية", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        subUnitDropdownExpanded = false
+                                                        onDeleteSubUnit(option)
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "حذف الوحدة الفرعية", tint = DangerRed, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        onUpdate(serialRecord.copy(subUnit = option))
+                                        subUnitDropdownExpanded = false
+                                    }
+                                )
+                            }
+                            if (canManageSubUnits) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("إضافة وحدة فرعية", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        }
+                                    },
+                                    onClick = {
+                                        subUnitDropdownExpanded = false
+                                        onAddNewSubUnit()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Status Dropdown with inline Edit & Delete for unused statuses
                 Box(modifier = Modifier.weight(1f)) {
