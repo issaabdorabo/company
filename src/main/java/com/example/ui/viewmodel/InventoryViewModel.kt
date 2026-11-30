@@ -580,8 +580,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun isTransientCloudFailure(error: Throwable): Boolean {
         val message = (error.message ?: error.toString()).lowercase()
-        return listOf("timeout", "timed out", "network", "offline", "connection", "unreachable",
-            "unknownhost", "socket", "failed to connect", "no address associated").any(message::contains)
+        return listOf(
+            "timeout", "timed out", "network", "offline", "connection", "unreachable",
+            "unknownhost", "unknown host", "unable to resolve host", "socket",
+            "failed to connect", "no address associated", "connection refused",
+            "network is unreachable", "could not connect"
+        ).any { token -> message.contains(token) }
     }
 
     private fun runAuthorizedAction(
