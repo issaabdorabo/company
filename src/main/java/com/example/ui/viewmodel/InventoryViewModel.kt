@@ -356,17 +356,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         ).joinToString("|")
                         key !in knownAuditKeys
                     }
-                    newlyAddedLogs.filter { log ->
-                        val currentDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value
-                        log.deviceName.isNotBlank() &&
-                            !log.deviceName.equals(currentDeviceName, ignoreCase = true)
-                    }.forEach { log ->
-                        notificationManager.notifyOperation(
-                            title = "عملية جديدة من " + log.deviceName + ": " + log.title,
-                            details = "بواسطة " + log.actorName + " • " + log.details,
-                            isRemoteSubDeviceAlert = true
-                        )
-                    }
                     if (newlyAddedLogs.isNotEmpty() && !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
                         SupabaseSyncWorker.requestImmediate(getApplication())
                     }
