@@ -141,6 +141,7 @@ class SupabaseSyncEngine(
         targetItemIds: Set<Long>,
         targetVoucherIds: Set<Long>,
         includeSerialSubUnits: Boolean = false,
+        deletedSerialSubUnitIds: Set<Long> = emptySet(),
         title: String,
         details: String,
         actorName: String,
@@ -206,6 +207,18 @@ class SupabaseSyncEngine(
             }
         }
 
+        if (includeSerialSubUnits) {
+            deletedSerialSubUnitIds.forEach { id ->
+                selected.removeAll { it.entityType == "serial_sub_unit" && it.localId == id }
+                selected += CloudEntityUpsert(
+                    docId = "serial_sub_unit_$id",
+                    entityType = "serial_sub_unit",
+                    localId = id,
+                    payload = mapOf("id" to id),
+                    isDeleted = true
+                )
+            }
+        }
         if (selected.isEmpty()) return@withLock
         val permissionAnchor = if (role == DeviceRole.SUB && (scopedIds.isEmpty() || isCatalogDelete)) {
             val catalogAllowed = when (operationType) {
