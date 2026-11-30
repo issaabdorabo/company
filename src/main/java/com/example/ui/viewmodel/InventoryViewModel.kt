@@ -39,13 +39,11 @@ import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.repository.StockSnapshot
-import com.example.data.sync.CloudSyncWorker
 import com.example.data.sync.SupabaseSyncWorker
 import com.example.data.sync.CloudJoinRequest
 import com.example.ui.theme.AppTheme
 import com.example.util.AppNotificationManager
 import com.example.util.SecurityUtils
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,9 +84,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
                     SupabaseSyncWorker.requestImmediate(application)
                     pullFromMainOnce(silent = true)
-                }
-                if (FirebaseAuth.getInstance().currentUser != null) {
-                    CloudSyncWorker.requestImmediate(application)
                 }
             }
         }
@@ -380,62 +375,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 hasInitialAuditSnapshot = true
             }
             }
-            combine(
-                preferences.deviceRoleFlow,
-                preferences.workspaceCodeFlow
-            ) { role, workspaceId ->
-                role to workspaceId
-            }.collect { (role, workspaceId) ->
-                subSyncJob?.cancel()
-                subSyncJob = null
-                cloudSyncEngine.stopRealtimeListeners()
 
-                // Keep the sub-device coordinator alive after a remote kick. The
-                // workspace and Firebase UID are retained locally, so when the owner
-                // reactivates the same member the next sync restores permissions/data
-                // automatically without asking for the owner's email or device name.
-                if (role == DeviceRole.MAIN || workspaceId.isNotBlank()) {
-                    subSyncJob = launch {
-                        var listenersStarted = false
-                        var lastFullSyncAt = 0L
-                        while (isActive) {
-                            if (FirebaseAuth.getInstance().currentUser != null) {
-                                runCatching {
-                                    if (!listenersStarted) {
-                                        if (role == DeviceRole.MAIN) {
-                                            cloudSyncEngine.ensureMainWorkspace()
-                                        }
-                                        cloudSyncEngine.startRealtimeListeners(viewModelScope) { message ->
-                                            if (message.contains("إيقاف ارتباط") || message.contains("طرد")) {
-                                                viewModelScope.launch { handleSubDeviceKicked(message) }
-                                            } else {
-                                                _lastSyncError.value = message
-                                            }
-                                        }
-                                        listenersStarted = true
-                                    }
-                                    // Presence heartbeat stays frequent, but do not download the
-                                    // entire records collection every 30 seconds. Full reconciliation
-                                    // is a safety-net; realtime listeners and local operation triggers
-                                    // perform the immediate syncs.
-                                    cloudSyncEngine.heartbeat()
-                                    val now = System.currentTimeMillis()
-                                    if (lastFullSyncAt == 0L || now - lastFullSyncAt >= 5 * 60_000L) {
-                                        cloudSyncEngine.syncOnce()
-                                        lastFullSyncAt = now
-                                    }
-                                }.onSuccess {
-                                    _lastSyncError.value = null
-                                }.onFailure { error ->
-                                    _lastSyncError.value = error.localizedMessage
-                                        ?: "تعذر تحديث الاتصال والمزامنة السحابية"
-                                }
-                            }
-                            delay(30_000L)
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1255,7 +1195,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     appliedRevision = 1L
                 )
                 cloudSyncEngine.initializeNewSubDevice(paired.workspaceId)
-                CloudSyncWorker.requestImmediate(getApplication())
+                SupabaseSyncWorker.requestImmediate(getApplication())
                 _lastSyncError.value = null
                 _isCloudConnected.value = true
                 _userMessage.emit("تم ربط الجهاز الفرعي (${paired.deviceName}) عبر الإنترنت ومزامنة بياناته")
@@ -1415,11 +1355,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
                     }
             } else {
-                CloudSyncWorker.requestImmediate(getApplication())
-                runCatching { cloudSyncEngine.syncOnce() }
+                SupabaseSyncWorker.requestImmediate(getApplication())
+                runCatching { app.supabaseSyncEngine.syncOnce() }
                     .onSuccess { _lastSyncError.value = null }
                     .onFailure { error ->
-                        _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته تلقائياً: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                        _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase تلقائياً: ${error.localizedMessage ?: "لا يوجد اتصال"}"
                     }
             }
         }
@@ -1433,14 +1373,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetItemIds: Set<Long> = emptySet(),
         targetVoucherIds: Set<Long> = emptySet()
     ) {
-        // Room is the durable offline copy. The sync worker compares it with the last
-        // acknowledged cloud baseline and sends only changed records/tombstones.
-        CloudSyncWorker.requestImmediate(getApplication())
+        // Room remains the local source of truth; Supabase carries collaboration sync.
+        SupabaseSyncWorker.requestImmediate(getApplication())
         viewModelScope.launch {
-            runCatching { cloudSyncEngine.syncOnce() }
+            runCatching { app.supabaseSyncEngine.syncOnce() }
                 .onSuccess { _lastSyncError.value = null }
                 .onFailure { error ->
-                    _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته تلقائياً عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                    _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
                 }
         }
     }
