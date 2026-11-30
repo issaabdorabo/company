@@ -775,6 +775,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             permissions = restoredPermissions,
                             appliedRevision = 1L
                         )
+                        SupabaseSyncWorker.requestImmediate(getApplication())
                         _accountJoinStatus.value = "APPROVED"
                         _isCloudConnected.value = true
                         _pairingError.value = null
