@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
@@ -969,6 +970,52 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         _createdDeviceCredentials.value = null
     }
 
+    private suspend fun persistSubDeviceWarehousePermissions(
+        userId: String,
+        permissions: DevicePermissions
+    ) {
+        val workspaceId = preferences.getSupabaseWorkspaceId()
+        check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل Supabase لهذا الجهاز" }
+        val allWarehouses = repository.allWarehouses.first()
+        val selected = if (permissions.canViewAllWarehouses) {
+            allWarehouses.map { warehouse ->
+                WarehousePermission(
+                    warehouseId = warehouse.id, canView = true,
+                    canInward = permissions.canInward, canDisburse = permissions.canDisburse,
+                    canTransfer = permissions.canDisburse, canAdjust = permissions.canEditInventory,
+                    canReports = true, canEdit = permissions.canEditDelete,
+                    canEditInventory = permissions.canEditInventory,
+                    canDeleteItem = permissions.canDeleteItem, canAddItem = permissions.canAddItems
+                )
+            }
+        } else permissions.warehousePermissions
+        val grants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
+        selected.forEach { grant ->
+            val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
+                ?: throw IllegalStateException("المخزن المحدد للصلاحيات غير موجود")
+            val cloudId = cloudOperationRepository.ensureCloudWarehouse(workspaceId, warehouse.id, warehouse.name)
+            grants[cloudId] = kotlinx.serialization.json.buildJsonObject {
+                put("canView", kotlinx.serialization.json.JsonPrimitive(grant.canView))
+                put("canInward", kotlinx.serialization.json.JsonPrimitive(grant.canInward))
+                put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
+                put("canTransfer", kotlinx.serialization.json.JsonPrimitive(grant.canTransfer))
+                put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
+                put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
+                put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
+                put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
+                put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
+                put("canAddItems", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
+                put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteIssueVoucher))
+                put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditSupplyVoucher))
+                put("canDeleteSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteSupplyVoucher))
+                put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(permissions.canEditCatalogItems))
+                put("canBackup", kotlinx.serialization.json.JsonPrimitive(permissions.canBackup))
+            }
+        }
+        cloudOperationRepository.saveWarehousePermissions(workspaceId, userId, grants)
+    }
+
     fun updateSubDevicePermissions(
         slotId: String,
         canAddItems: Boolean,
@@ -1009,8 +1056,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 current[idx] = updated
                 preferences.saveLinkedSubDevices(current)
-                runCatching { cloudSyncEngine.updatePermissions(slotId, updated.toPermissions()) }
-                    .onFailure { _lastSyncError.value = it.localizedMessage ?: "تعذر إرسال الصلاحيات إلى Firestore" }
+                runCatching {
+                    if (slotId.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
+                        persistSubDeviceWarehousePermissions(slotId, updated.toPermissions())
+                    } else {
+                        cloudSyncEngine.updatePermissions(slotId, updated.toPermissions())
+                    }
+                }.onFailure {
+                    _lastSyncError.value = it.localizedMessage ?: "تعذر إرسال الصلاحيات إلى Supabase"
+                }
                 preferences.incrementSyncRevision()
                 _userMessage.emit("تم تحديث صلاحيات ${updated.deviceName} سحابياً")
             }
