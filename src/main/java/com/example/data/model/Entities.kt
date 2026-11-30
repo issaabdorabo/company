@@ -282,9 +282,16 @@ data class ItemUnitSerialRecord(
     val itemId: Long,
     val unitIndex: Int, // 1, 2, 3...
     val serialNumber: String = "",
+    val subUnit: String = "",
     val status: String = "موجود", // موجود، مفقود، مدمر، عاطل
     val notes: String = "",
     val disbursedVoucherId: Long? = null,
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "serial_sub_units")
+data class SerialSubUnit(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String
 )
 
