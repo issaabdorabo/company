@@ -21,8 +21,11 @@ class CloudSyncWorker(
 
     override suspend fun doWork(): Result {
         if (FirebaseAuth.getInstance().currentUser == null) return Result.success()
+        val app = applicationContext as InventoryApp
+        // WorkManager may restore a previously scheduled job before Application's
+        // one-time test-data cleanup finishes. Never upload the old demo stock.
+        if (!app.preferencesManager.hasCompletedDemoInventoryCleanup()) return Result.retry()
         return runCatching {
-            val app = applicationContext as InventoryApp
             app.cloudSyncEngine.syncOnce()
         }.fold(
             onSuccess = { Result.success() },
