@@ -11,8 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,7 +82,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiDeviceControlSection(
     viewModel: InventoryViewModel
@@ -551,20 +548,27 @@ fun MultiDeviceControlSection(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                PermissionBadge("الاطلاع والتقارير", true)
-                                PermissionBadge("إضافة أصناف ومخازن", devicePermissions.canAddItems)
-                                PermissionBadge("تسجيل الوارد", devicePermissions.canInward)
-                                PermissionBadge("صرف وتحويل", devicePermissions.canDisburse)
-                                PermissionBadge("تعديل الأصناف داخل الدليل", devicePermissions.canEditCatalogItems)
-                                PermissionBadge("حذف الأصناف", devicePermissions.canDeleteItem)
-                                PermissionBadge("تعديل أوامر الصرف", devicePermissions.canEditIssueVoucher)
-                                PermissionBadge("حذف أوامر الصرف", devicePermissions.canDeleteIssueVoucher)
-                                PermissionBadge("تعديل أوامر التوريد", devicePermissions.canEditSupplyVoucher)
-                                PermissionBadge("حذف أوامر التوريد", devicePermissions.canDeleteSupplyVoucher)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PermissionBadge("الاطلاع والتقارير", true)
+                                    PermissionBadge("إضافة أصناف ومخازن", devicePermissions.canAddItems)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PermissionBadge("تسجيل الوارد", devicePermissions.canInward)
+                                    PermissionBadge("صرف وتحويل", devicePermissions.canDisburse)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PermissionBadge("تعديل الأصناف داخل الدليل", devicePermissions.canEditCatalogItems)
+                                    PermissionBadge("حذف الأصناف", devicePermissions.canDeleteItem)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PermissionBadge("تعديل أوامر الصرف", devicePermissions.canEditIssueVoucher)
+                                    PermissionBadge("حذف أوامر الصرف", devicePermissions.canDeleteIssueVoucher)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PermissionBadge("تعديل أوامر التوريد", devicePermissions.canEditSupplyVoucher)
+                                    PermissionBadge("حذف أوامر التوريد", devicePermissions.canDeleteSupplyVoucher)
+                                }
                             }
                         }
                     }
