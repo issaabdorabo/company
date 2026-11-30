@@ -73,6 +73,30 @@ data class SupabasePairingRedemption(
  * Uses authenticated RPCs and table RLS. A stable clientOperationId must be generated
  * locally once and retained in the local outbox until the server accepts the event.
  */
+
+@Serializable
+data class SupabasePendingStockOperation(
+    @SerialName("operation_id") val operationId: String,
+    @SerialName("workspace_id") val workspaceId: String,
+    @SerialName("client_operation_id") val clientOperationId: String,
+    @SerialName("actor_user_id") val actorUserId: String,
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("operation_type") val operationType: String,
+    @SerialName("warehouse_ids") val warehouseIds: List<String>,
+    val payload: JsonObject,
+    val status: String,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("receipt_id") val receiptId: String
+)
+
+@Serializable
+data class SupabaseWarehousePermissionRow(
+    @SerialName("warehouse_id") val warehouseId: String,
+    @SerialName("local_id") val localId: Long,
+    @SerialName("warehouse_name") val warehouseName: String,
+    val permissions: JsonObject
+)
+
 class SupabaseOperationRepository {
     private val client get() = SupabaseAuthClient.client
 
@@ -294,4 +318,69 @@ class SupabaseOperationRepository {
         client.postgrest["operation_audit_logs"].select {
             filter { eq("workspace_id", workspaceId) }
         }.decodeList<SupabaseOperationAudit>().sortedBy { it.createdAt }
+
+    /** Persist the owner's per-warehouse grants in Supabase, replacing the member's prior grants. */
+    suspend fun saveWarehousePermissions(
+        workspaceId: String,
+        userId: String,
+        grants: Map<String, JsonObject>
+    ): Int {
+        require(workspaceId.isNotBlank() && userId.isNotBlank()) { "هوية مساحة العمل أو المستخدم غير موجودة" }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_user", JsonPrimitive(userId))
+            putJsonArray("p_grants") {
+                grants.toSortedMap().forEach { (warehouseId, permissions) ->
+                    add(buildJsonObject {
+                        put("warehouse_id", JsonPrimitive(warehouseId))
+                        put("permissions", permissions)
+                    })
+                }
+            }
+        }
+        return client.postgrest.rpc("save_warehouse_permissions", args).decodeAs<Int>()
+    }
+
+    /** Read only the signed-in member's grants; local warehouse IDs are returned for Room mapping. */
+    suspend fun getMyWarehousePermissions(workspaceId: String): List<SupabaseWarehousePermissionRow> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val args = buildJsonObject { put("p_workspace", JsonPrimitive(workspaceId)) }
+        return client.postgrest.rpc("get_my_warehouse_permissions", args)
+            .decodeList<SupabaseWarehousePermissionRow>()
+    }
+
+    /** Queue durable delivery receipts for all other active member devices touching this operation's warehouses. */
+    suspend fun enqueueOperationReceipts(operationId: String): Int {
+        require(operationId.isNotBlank()) { "معرّف العملية غير موجود" }
+        val args = buildJsonObject { put("p_operation_id", JsonPrimitive(operationId)) }
+        return client.postgrest.rpc("enqueue_stock_operation_receipts", args).decodeAs<Int>()
+    }
+
+    /** Pull pending operations addressed to this exact registered device. */
+    suspend fun listPendingOperations(
+        deviceId: String,
+        after: String = "1970-01-01T00:00:00Z",
+        limit: Int = 200
+    ): List<SupabasePendingStockOperation> {
+        require(deviceId.isNotBlank()) { "هوية الجهاز غير موجودة" }
+        val args = buildJsonObject {
+            put("p_device", JsonPrimitive(deviceId))
+            put("p_after", JsonPrimitive(after))
+            put("p_limit", JsonPrimitive(limit.coerceIn(1, 500)))
+        }
+        return client.postgrest.rpc("list_pending_stock_operations", args)
+            .decodeList<SupabasePendingStockOperation>()
+    }
+
+    /** Acknowledge receipt only after the event has been applied durably to Room. */
+    suspend fun acknowledgeOperationReceived(operationId: String, deviceId: String) {
+        require(operationId.isNotBlank() && deviceId.isNotBlank()) { "بيانات تأكيد الاستلام غير مكتملة" }
+        val args = buildJsonObject {
+            put("p_operation_id", JsonPrimitive(operationId))
+            put("p_device", JsonPrimitive(deviceId))
+        }
+        client.postgrest.rpc("acknowledge_cloud_operation_received", args)
+    }
+
+
 }
