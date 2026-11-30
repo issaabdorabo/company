@@ -395,12 +395,18 @@ class SupabaseSyncEngine(
         preferences.updateSubDevicePermissions(
             DevicePermissions(
                 isMainDevice = false,
-                canAddItems = rows.any { flag(it, "canAddCatalogItem") },
+                canAddItems = rows.any { row ->
+                    val key = if (row.permissions.containsKey("canAddCatalogItem")) "canAddCatalogItem" else "canAddItems"
+                    flag(row, key)
+                },
                 canInward = rows.any { flag(it, "canInward") },
                 canDisburse = rows.any { flag(it, "canDisburse") },
                 canEditDelete = rows.any { flag(it, "canEdit") },
                 canEditInventory = rows.any { flag(it, "canEditInventory") },
-                canDeleteItem = rows.any { flag(it, "canDeleteCatalogItem") },
+                canDeleteItem = rows.any { row ->
+                    val key = if (row.permissions.containsKey("canDeleteCatalogItem")) "canDeleteCatalogItem" else "canDeleteItem"
+                    flag(row, key)
+                },
                 canEditIssueVoucher = rows.any { flag(it, "canEditIssueVoucher") },
                 canDeleteIssueVoucher = rows.any { flag(it, "canDeleteIssueVoucher") },
                 canEditSupplyVoucher = rows.any { flag(it, "canEditSupplyVoucher") },
