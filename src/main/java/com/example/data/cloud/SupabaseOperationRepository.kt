@@ -1,6 +1,7 @@
 package com.example.data.cloud
 
 import io.github.jan.supabase.postgrest.postgrest
+import com.example.data.preferences.UserPreferencesManager
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -43,12 +44,57 @@ data class SupabaseOperationAudit(
     @SerialName("created_at") val createdAt: String
 )
 
+data class SupabaseDeviceIdentity(
+    val userId: String,
+    val workspaceId: String,
+    val deviceId: String
+)
+
 /**
  * Uses authenticated RPCs and table RLS. A stable clientOperationId must be generated
  * locally once and retained in the local outbox until the server accepts the event.
  */
 class SupabaseOperationRepository {
     private val client get() = SupabaseAuthClient.client
+
+    /**
+     * Creates or restores the authenticated owner's workspace and registers this
+     * installation as a cloud device. Both RPCs are idempotent for the same user
+     * and installation fingerprint; no inventory rows or snapshots are uploaded.
+     */
+    suspend fun ensureMainDeviceIdentity(
+        preferences: UserPreferencesManager,
+        workspaceName: String,
+        deviceName: String
+    ): SupabaseDeviceIdentity {
+        SupabaseAuthClient.awaitInitialization()
+        val userId = SupabaseAuthClient.currentUserIdOrNull()
+            ?: throw IllegalStateException("جلسة Supabase غير موجودة؛ سجّل الدخول بحساب Google أولاً")
+
+        val cleanWorkspaceName = workspaceName.trim().ifBlank { "مخزني الذكي" }
+        val workspaceArgs = buildJsonObject {
+            put("p_name", JsonPrimitive(cleanWorkspaceName))
+        }
+        val workspaceId = client.postgrest.rpc("create_workspace", workspaceArgs)
+            .decodeAs<String>()
+            .trim()
+        require(workspaceId.isNotBlank()) { "لم يُرجع Supabase هوية مساحة العمل" }
+
+        val installationId = preferences.getOrCreateInstallationId()
+        val cleanDeviceName = deviceName.trim().ifBlank { "جهاز Android" }
+        val deviceArgs = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device_name", JsonPrimitive(cleanDeviceName))
+            put("p_device_fingerprint", JsonPrimitive(installationId))
+        }
+        val deviceId = client.postgrest.rpc("register_cloud_device", deviceArgs)
+            .decodeAs<String>()
+            .trim()
+        require(deviceId.isNotBlank()) { "لم يُرجع Supabase هوية الجهاز" }
+
+        preferences.saveSupabaseIdentity(userId, workspaceId, deviceId)
+        return SupabaseDeviceIdentity(userId, workspaceId, deviceId)
+    }
 
     suspend fun submitOperation(
         workspaceId: String,
