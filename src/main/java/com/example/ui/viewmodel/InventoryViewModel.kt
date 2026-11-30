@@ -73,6 +73,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val preferences = app.preferencesManager
     private val cloudBackupRepo = app.cloudBackupRepository
     private val cloudSyncEngine = app.cloudSyncEngine
+    private val cloudOperationRepository = app.cloudOperationRepository
     private val notificationManager = AppNotificationManager(application)
     private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
@@ -577,35 +578,39 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun refreshMainServerInfo() {
-        // A refresh only verifies the Firebase account/workspace and reloads approval
-        // requests. Background coordinator owns inventory sync; running syncOnce here
-        // created duplicate concurrent Firestore work and surfaced coroutine cancellations.
         app.applicationScope.launch(Dispatchers.IO) {
             if (!mainFirebaseRefreshMutex.tryLock()) return@launch
             _isCloudConnected.value = false
             try {
                 check(isMainDevice.value) { "هذا الفحص مخصص للجهاز الرئيسي" }
-                // Bootstrap/refresh the owner's canonical workspace and email directory
-                // before querying requests. The UI can open before the background coordinator
-                // completes its first pass; querying first would fail on a blank workspaceId
-                // and leave the approval list empty even though the sub-device wrote its request.
-                cloudSyncEngine.ensureMainWorkspace()
-                _pendingAccountJoinRequests.value = cloudSyncEngine.getPendingAccountJoinRequests()
+                val identity = cloudOperationRepository.ensureMainDeviceIdentity(
+                    preferences = preferences,
+                    workspaceName = "مخزني الذكي",
+                    deviceName = "الجهاز الرئيسي"
+                )
+                preferences.setCanonicalWorkspaceCode(identity.workspaceId)
+                val rows = cloudOperationRepository.listPendingDeviceJoinRequests(identity.workspaceId)
+                _pendingAccountJoinRequests.value = rows.map { row ->
+                    CloudJoinRequest(
+                        uid = row.requesterUserId,
+                        email = row.requesterEmail,
+                        displayName = row.requesterDisplayName,
+                        deviceName = row.deviceName,
+                        installationId = row.deviceFingerprint,
+                        createdAtMillis = 0L,
+                        requestId = row.id
+                    )
+                }
                 _lastSyncError.value = null
                 _isCloudConnected.value = true
-                _userMessage.emit("اتصال Firebase يعمل. تتم مزامنة البيانات في الخلفية.")
+                _userMessage.emit("اتصال Supabase يعمل. تم تحديث طلبات انضمام الأجهزة.")
             } catch (cancelled: CancellationException) {
-                // Do not display the coroutine implementation name as a Firebase error.
                 _isCloudConnected.value = false
-                _lastSyncError.value = "تم إيقاف فحص الاتصال قبل اكتماله. اضغط تحديث للمحاولة مجدداً."
+                _lastSyncError.value = "تم إيقاف تحديث طلبات الانضمام. حاول مرة أخرى."
             } catch (error: Exception) {
                 _isCloudConnected.value = false
-                val detail = error.localizedMessage ?: error.javaClass.simpleName
-                val endpointDiagnostic = runCatching {
-                    cloudSyncEngine.diagnoseFirestoreEndpoint()
-                }.getOrElse { "تعذر إجراء فحص HTTPS: ${it.localizedMessage ?: it.javaClass.simpleName}" }
-                _lastSyncError.value = "فشل فحص Firebase: $detail\n$endpointDiagnostic"
-                _userMessage.emit(_lastSyncError.value ?: "تعذر تحديث حالة الربط")
+                _lastSyncError.value = "فشل تحديث طلبات Supabase: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                _userMessage.emit(_lastSyncError.value ?: "تعذر تحديث طلبات الانضمام")
             } finally {
                 mainFirebaseRefreshMutex.unlock()
             }
@@ -618,14 +623,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _pairingError.value = null
             _accountJoinStatus.value = null
             try {
-                val ticket = cloudSyncEngine.submitAccountJoinRequest(
-                    ownerEmailInput = ownerEmail,
-                    deviceNameInput = requestedDeviceName,
-                    installationId = preferences.getOrCreateInstallationId()
+                val result = cloudOperationRepository.submitDeviceJoinRequest(
+                    preferences = preferences,
+                    ownerEmail = ownerEmail,
+                    deviceName = requestedDeviceName
                 )
-                _joinRequestWorkspaceId.value = ticket.workspaceId
+                val workspaceId = result["workspace_id"]?.toString()?.trim('"').orEmpty()
+                val owner = result["owner_email"]?.toString()?.trim('"').orEmpty()
+                _joinRequestWorkspaceId.value = workspaceId
                 _accountJoinStatus.value = "PENDING"
-                _userMessage.emit("تم إرسال طلب الانضمام إلى ${ticket.ownerEmail}. انتظر اعتماد المستخدم الرئيسي.")
+                _userMessage.emit("تم إرسال طلب الانضمام إلى $owner. انتظر موافقة المستخدم الرئيسي.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -640,37 +647,40 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun checkAccountJoinApproval() {
         app.applicationScope.launch(Dispatchers.IO) {
-            val workspaceId = _joinRequestWorkspaceId.value
-            val uid = FirebaseAuth.getInstance().currentUser?.uid
-            if (workspaceId.isNullOrBlank() || uid.isNullOrBlank()) {
-                _pairingError.value = "أرسل طلب الانضمام أولاً وسجّل الدخول بحساب الجهاز الفرعي"
-                return@launch
-            }
             _isPairingInProgress.value = true
             try {
-                val request = cloudSyncEngine.checkAccountJoinRequest(workspaceId, uid)
-                when (request["status"] as? String) {
+                val status = cloudOperationRepository.getMyDeviceJoinRequestStatus()
+                if (status == null) {
+                    _accountJoinStatus.value = "ERROR"
+                    _pairingError.value = "لم يتم العثور على طلب انضمام. أعد إرسال الطلب."
+                    return@launch
+                }
+                _joinRequestWorkspaceId.value = status.workspaceId
+                when (status.status) {
                     "PENDING" -> {
                         _accountJoinStatus.value = "PENDING"
                         _userMessage.emit("لا يزال طلبك بانتظار موافقة المستخدم الرئيسي")
                     }
                     "APPROVED" -> {
-                        val paired = cloudSyncEngine.getApprovedAccountJoinInfo(workspaceId, uid)
+                        val userId = SupabaseAuthClient.currentUserIdOrNull()
+                            ?: throw IllegalStateException("انتهت جلسة Supabase. سجّل الدخول مجدداً.")
+                        val deviceId = status.deviceId
+                            ?: throw IllegalStateException("تمت الموافقة لكن هوية الجهاز لم تُنشأ")
+                        preferences.saveSupabaseIdentity(userId, status.workspaceId, deviceId)
+                        preferences.setCanonicalWorkspaceCode(status.workspaceId)
                         preferences.savePairedSubDevice(
-                            hostUrl = "cloud://${paired.workspaceId}",
-                            workspaceCode = paired.workspaceId,
-                            deviceSlotId = paired.deviceSlotId,
-                            deviceName = paired.deviceName,
-                            sessionToken = "FIRESTORE_ACCOUNT",
-                            permissions = paired.permissions,
+                            hostUrl = "cloud://${status.workspaceId}",
+                            workspaceCode = status.workspaceId,
+                            deviceSlotId = status.requestId,
+                            deviceName = status.workspaceName ?: "جهاز فرعي",
+                            sessionToken = "SUPABASE_ACCOUNT",
+                            permissions = DevicePermissions().copy(isMainDevice = false, isKicked = false),
                             appliedRevision = 1L
                         )
-                        cloudSyncEngine.initializeNewSubDevice(paired.workspaceId)
-                        CloudSyncWorker.requestImmediate(getApplication())
                         _accountJoinStatus.value = "APPROVED"
                         _isCloudConnected.value = true
                         _pairingError.value = null
-                        _userMessage.emit("تم اعتماد الحساب وربط الجهاز الفرعي ومزامنة البيانات")
+                        _userMessage.emit("وافق المستخدم الرئيسي. تم ربط الجهاز بهوية مساحة العمل في Supabase.")
                     }
                     "REJECTED" -> {
                         _accountJoinStatus.value = "REJECTED"
@@ -678,13 +688,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     else -> {
                         _accountJoinStatus.value = "ERROR"
-                        _pairingError.value = "لم يتم العثور على طلب الانضمام. أعد إرسال الطلب."
+                        _pairingError.value = "حالة طلب الانضمام غير معروفة. أعد إرسال الطلب."
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _pairingError.value = error.localizedMessage ?: "تعذر التحقق من حالة طلب الاعتماد"
+                _pairingError.value = error.localizedMessage ?: "تعذر التحقق من حالة الطلب"
             } finally {
                 _isPairingInProgress.value = false
             }
@@ -719,7 +729,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     ?: request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
                 passwordSalt = previousSlot?.passwordSalt.orEmpty(),
                 passwordHash = previousSlot?.passwordHash.orEmpty(),
-                sessionToken = "FIREBASE_ACCOUNT",
+                sessionToken = "SUPABASE_ACCOUNT",
                 boundInstallationId = request.installationId,
                 isClaimed = true,
                 isKicked = false,
@@ -742,11 +752,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 updatedAt = System.currentTimeMillis()
             )
             try {
-                cloudSyncEngine.approveAccountJoinRequest(
-                    requesterUid = request.uid,
-                    slotId = slot.id,
-                    permissions = slot.toPermissions()
-                )
+                val approval = cloudOperationRepository.approveDeviceJoinRequest(request.requestId)
+                val approvedDeviceId = approval["device_id"]?.toString()?.trim('"').orEmpty()
+                check(approvedDeviceId.isNotBlank()) { "لم يُرجع Supabase هوية الجهاز المعتمد" }
                 if (existingIndex >= 0) current[existingIndex] = slot else current.add(0, slot)
                 preferences.saveLinkedSubDevices(current)
                 _pendingAccountJoinRequests.value = _pendingAccountJoinRequests.value.filterNot { it.uid == request.uid }
