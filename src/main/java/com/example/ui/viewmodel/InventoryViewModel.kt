@@ -2279,13 +2279,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deniedMessage = "لا تملك صلاحية حذف السند في هذا المخزن"
         ) {
             repository.deleteVoucher(voucherId)
+            val operationName = when (voucherType) {
+                VoucherType.INWARD -> "التوريد"
+                VoucherType.DISBURSEMENT -> "الصرف"
+                VoucherType.TRANSFER -> "التحويل المخزني"
+            }
+            val notifTitle = "حذف عملية $operationName"
+            val notifDetails = "تم حذف السند رقم $voucherId وعكس أرصدة المخزون المرتبطة به"
             runCatching {
                 app.supabaseSyncEngine.enqueueVoucherDelete(
                     voucherId = voucherId,
                     warehouseIds = warehouseIds,
                     operationType = deleteAction.name,
-                    title = "حذف سند مخزني رقم $voucherId",
-                    details = "تم حذف سند ${voucherType.titleAr} رقم $voucherId",
+                    title = notifTitle,
+                    details = notifDetails,
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
                 )
@@ -2294,15 +2301,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _lastSyncError.value = "حُذف السند محلياً، وتعذر إدراجه في طابور Supabase: ${syncError.localizedMessage}"
             }
             _userMessage.emit("تم حذف السند بنجاح")
-            val operationName = when (voucherType) {
-                VoucherType.INWARD -> "التوريد"
-                VoucherType.DISBURSEMENT -> "الصرف"
-                VoucherType.TRANSFER -> "التحويل المخزني"
-            }
             notifyAndPropagate(
                 action = deleteAction,
-                notificationTitle = "حذف عملية " + operationName,
-                notificationDetails = "تم حذف السند رقم " + voucherId + " وعكس أرصدة المخزون المرتبطة به",
+                notificationTitle = notifTitle,
+                notificationDetails = notifDetails,
                 warehouseIds = warehouseIds,
                 targetVoucherIds = setOf(voucherId),
                 supabaseOnly = true
