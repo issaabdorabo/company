@@ -75,6 +75,9 @@ interface ItemDao {
     @Query("SELECT COUNT(*) FROM items")
     suspend fun getCount(): Int
 
+    @Query("UPDATE items SET openingStock = 0.0")
+    suspend fun clearOpeningStocks()
+
     @Query("DELETE FROM items")
     suspend fun clearAll()
 }
