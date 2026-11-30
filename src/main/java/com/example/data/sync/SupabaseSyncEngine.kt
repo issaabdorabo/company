@@ -389,13 +389,13 @@ class SupabaseSyncEngine(
                 canEdit = flag(row, "canEdit"),
                 canEditInventory = flag(row, "canEditInventory"),
                 canDeleteItem = flag(row, "canDeleteItem"),
-                canAddItem = flag(row, "canAddItem")
+                canAddItem = flag(row, "canAddItem", flag(row, "canAddItems"))
             )
         }
         preferences.updateSubDevicePermissions(
             DevicePermissions(
                 isMainDevice = false,
-                canAddItems = rows.any { flag(it, "canAddItems") },
+                canAddItems = rows.any { flag(it, "canAddCatalogItem") },
                 canInward = rows.any { flag(it, "canInward") },
                 canDisburse = rows.any { flag(it, "canDisburse") },
                 canEditDelete = rows.any { flag(it, "canEdit") },
