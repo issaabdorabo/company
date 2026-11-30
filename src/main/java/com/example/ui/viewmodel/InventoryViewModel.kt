@@ -2309,7 +2309,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     voucherId = voucherId,
                     warehouseIds = warehouseIds,
                     operationType = deleteAction.name,
-                    title = "حذف عملية $operationName",
+                    title = "حذف عملية ${voucherType.name}",
                     details = "تم حذف السند رقم $voucherId"
                 )
                 SupabaseSyncWorker.requestImmediate(getApplication())
