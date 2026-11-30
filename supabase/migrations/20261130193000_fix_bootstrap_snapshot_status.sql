@@ -1,5 +1,5 @@
--- Fix the bootstrap snapshot RPC to use a stock_operations status
--- accepted by the existing status check constraint.
+-- Keep the bootstrap RPC's initial state valid, and align the status
+-- constraint with the existing receipt trigger's delivery states.
 DO $$
 DECLARE
   v_def text;
@@ -18,3 +18,17 @@ BEGIN
     EXECUTE v_def;
   END IF;
 END $$;
+
+ALTER TABLE public.stock_operations
+  DROP CONSTRAINT IF EXISTS stock_operations_status_check;
+
+ALTER TABLE public.stock_operations
+  ADD CONSTRAINT stock_operations_status_check
+  CHECK (status = ANY (ARRAY[
+    'PENDING'::text,
+    'ACCEPTED'::text,
+    'REJECTED'::text,
+    'CONFLICT'::text,
+    'PENDING_DELIVERY'::text,
+    'DELIVERED'::text
+  ]));
