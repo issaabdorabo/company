@@ -669,13 +669,49 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             ?: throw IllegalStateException("تمت الموافقة لكن هوية الجهاز لم تُنشأ")
                         preferences.saveSupabaseIdentity(userId, status.workspaceId, deviceId)
                         preferences.setCanonicalWorkspaceCode(status.workspaceId)
+                        val remoteGrants = cloudOperationRepository.getMyWarehousePermissions(status.workspaceId)
+                        val warehouseGrants = remoteGrants.map { row ->
+                            val p = row.permissions
+                            fun flag(key: String, default: Boolean = false) =
+                                p[key]?.let { runCatching { it.toString().toBooleanStrict() }.getOrNull() } ?: default
+                            WarehousePermission(
+                                warehouseId = row.localId,
+                                canView = flag("canView", true),
+                                canInward = flag("canInward"),
+                                canDisburse = flag("canDisburse"),
+                                canTransfer = flag("canTransfer"),
+                                canAdjust = flag("canAdjust"),
+                                canReports = flag("canReports"),
+                                canEdit = flag("canEdit"),
+                                canEditInventory = flag("canEditInventory"),
+                                canDeleteItem = flag("canDeleteItem"),
+                                canAddItem = flag("canAddItems")
+                            )
+                        }
+                        val restoredPermissions = DevicePermissions(
+                            isMainDevice = false,
+                            canAddItems = warehouseGrants.any { it.canAddItem },
+                            canInward = warehouseGrants.any { it.canInward },
+                            canDisburse = warehouseGrants.any { it.canDisburse },
+                            canEditDelete = warehouseGrants.any { it.canEdit },
+                            canEditInventory = warehouseGrants.any { it.canEditInventory },
+                            canDeleteItem = warehouseGrants.any { it.canDeleteItem },
+                            canEditIssueVoucher = remoteGrants.any { it.permissions["canEditIssueVoucher"]?.toString()?.toBoolean() == true },
+                            canDeleteIssueVoucher = remoteGrants.any { it.permissions["canDeleteIssueVoucher"]?.toString()?.toBoolean() == true },
+                            canEditSupplyVoucher = remoteGrants.any { it.permissions["canEditSupplyVoucher"]?.toString()?.toBoolean() == true },
+                            canDeleteSupplyVoucher = remoteGrants.any { it.permissions["canDeleteSupplyVoucher"]?.toString()?.toBoolean() == true },
+                            canEditCatalogItems = remoteGrants.any { it.permissions["canEditCatalogItems"]?.toString()?.toBoolean() == true },
+                            canBackup = remoteGrants.any { it.permissions["canBackup"]?.toString()?.toBoolean() == true },
+                            canViewAllWarehouses = false,
+                            warehousePermissions = warehouseGrants
+                        )
                         preferences.savePairedSubDevice(
                             hostUrl = "cloud://${status.workspaceId}",
                             workspaceCode = status.workspaceId,
                             deviceSlotId = status.requestId,
                             deviceName = preferences.deviceNameFlow.first().ifBlank { "جهاز فرعي" },
                             sessionToken = "SUPABASE_ACCOUNT",
-                            permissions = DevicePermissions().copy(isMainDevice = false, isKicked = false),
+                            permissions = restoredPermissions,
                             appliedRevision = 1L
                         )
                         _accountJoinStatus.value = "APPROVED"
@@ -755,7 +791,53 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val approval = cloudOperationRepository.approveDeviceJoinRequest(request.requestId)
                 val approvedDeviceId = approval["device_id"]?.toString()?.trim('"').orEmpty()
-                check(approvedDeviceId.isNotBlank()) { "لم يُرجع Supabase هوية الجهاز المعتمد" }
+                val workspaceId = approval["workspace_id"]?.toString()?.trim('"').orEmpty()
+                check(approvedDeviceId.isNotBlank() && workspaceId.isNotBlank()) {
+                    "لم يُرجع Supabase هوية الجهاز أو مساحة العمل"
+                }
+
+                // Translate the UI's local warehouse IDs into stable Supabase warehouse UUIDs.
+                // The cloud stores permissions only; inventory rows remain in Room.
+                val allWarehouses = repository.allWarehouses.first()
+                val selectedGrants = if (canViewAllWarehouses) {
+                    allWarehouses.map { warehouse ->
+                        WarehousePermission(
+                            warehouseId = warehouse.id, canView = true,
+                            canInward = canInward, canDisburse = canDisburse,
+                            canTransfer = canDisburse, canAdjust = canEditDelete,
+                            canReports = true, canEdit = canEditDelete,
+                            canEditInventory = false, canDeleteItem = canDeleteItem,
+                            canAddItem = canAddItems
+                        )
+                    }
+                } else warehousePermissions
+                val cloudGrants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
+                selectedGrants.forEach { grant ->
+                    val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
+                        ?: throw IllegalStateException("المخزن المحدد للصلاحيات غير موجود محلياً")
+                    val cloudWarehouseId = cloudOperationRepository.ensureCloudWarehouse(
+                        workspaceId, warehouse.id, warehouse.name
+                    )
+                    cloudGrants[cloudWarehouseId] = kotlinx.serialization.json.buildJsonObject {
+                        put("canView", kotlinx.serialization.json.JsonPrimitive(grant.canView))
+                        put("canInward", kotlinx.serialization.json.JsonPrimitive(grant.canInward))
+                        put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
+                        put("canTransfer", kotlinx.serialization.json.JsonPrimitive(grant.canTransfer))
+                        put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
+                        put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
+                        put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
+                        put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
+                        put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
+                        put("canAddItems", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                        put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canEditIssueVoucher))
+                        put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canDeleteIssueVoucher))
+                        put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(canEditSupplyVoucher))
+                        put("canDeleteSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(canDeleteSupplyVoucher))
+                        put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(canEditCatalogItems))
+                        put("canBackup", kotlinx.serialization.json.JsonPrimitive(canBackup))
+                    }
+                }
+                cloudOperationRepository.saveWarehousePermissions(workspaceId, request.uid, cloudGrants)
                 if (existingIndex >= 0) current[existingIndex] = slot else current.add(0, slot)
                 preferences.saveLinkedSubDevices(current)
                 _pendingAccountJoinRequests.value = _pendingAccountJoinRequests.value.filterNot { it.uid == request.uid }
