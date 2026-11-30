@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,7 +58,9 @@ class SupabaseSyncEngine(
         voucherId: Long,
         operationType: String,
         title: String,
-        details: String
+        details: String,
+        actorName: String,
+        deviceName: String
     ) {
         val snapshot = repository.getVoucherWithItemsById(voucherId)
             ?: throw IllegalStateException("تعذر تجهيز السند للمزامنة")
@@ -66,6 +69,11 @@ class SupabaseSyncEngine(
             .put("kind", "VOUCHER_UPSERT")
             .put("voucher", voucherToJson(voucher))
             .put("items", JSONArray().also { array -> snapshot.items.forEach { array.put(voucherItemToJson(it)) } })
+            .put("auditTitle", title)
+            .put("auditDetails", details)
+            .put("actorName", actorName)
+            .put("deviceName", deviceName)
+            .put("timestamp", System.currentTimeMillis())
         enqueue(
             operationType = operationType,
             warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId),
@@ -80,12 +88,45 @@ class SupabaseSyncEngine(
         warehouseIds: Set<Long>,
         operationType: String,
         title: String,
-        details: String
+        details: String,
+        actorName: String,
+        deviceName: String
     ) {
         enqueue(
             operationType = operationType,
             warehouseIds = warehouseIds,
-            payload = JSONObject().put("kind", "VOUCHER_DELETE").put("voucherId", voucherId),
+            payload = JSONObject()
+                .put("kind", "VOUCHER_DELETE")
+                .put("voucherId", voucherId)
+                .put("auditTitle", title)
+                .put("auditDetails", details)
+                .put("actorName", actorName)
+                .put("deviceName", deviceName)
+                .put("timestamp", System.currentTimeMillis()),
+            title = title,
+            details = details
+        )
+    }
+
+    suspend fun enqueueAuditOperation(
+        operationType: String,
+        warehouseIds: Set<Long>,
+        title: String,
+        details: String,
+        actorName: String,
+        deviceName: String
+    ) {
+        val payload = JSONObject()
+            .put("kind", "AUDIT_LOG")
+            .put("auditTitle", title)
+            .put("auditDetails", details)
+            .put("actorName", actorName)
+            .put("deviceName", deviceName)
+            .put("timestamp", System.currentTimeMillis())
+        enqueue(
+            operationType = operationType,
+            warehouseIds = warehouseIds,
+            payload = payload,
             title = title,
             details = details
         )
@@ -346,7 +387,7 @@ class SupabaseSyncEngine(
                 canEdit = flag(row, "canEdit"),
                 canEditInventory = flag(row, "canEditInventory"),
                 canDeleteItem = flag(row, "canDeleteItem"),
-                canAddItem = flag(row, "canAddItems")
+                canAddItem = flag(row, "canAddItem")
             )
         }
         preferences.updateSubDevicePermissions(
@@ -357,7 +398,7 @@ class SupabaseSyncEngine(
                 canDisburse = rows.any { flag(it, "canDisburse") },
                 canEditDelete = rows.any { flag(it, "canEdit") },
                 canEditInventory = rows.any { flag(it, "canEditInventory") },
-                canDeleteItem = rows.any { flag(it, "canDeleteItem") },
+                canDeleteItem = rows.any { flag(it, "canDeleteCatalogItem") },
                 canEditIssueVoucher = rows.any { flag(it, "canEditIssueVoucher") },
                 canDeleteIssueVoucher = rows.any { flag(it, "canDeleteIssueVoucher") },
                 canEditSupplyVoucher = rows.any { flag(it, "canEditSupplyVoucher") },
@@ -372,7 +413,8 @@ class SupabaseSyncEngine(
 
     private suspend fun applyIncomingEvent(event: com.example.data.cloud.SupabasePendingStockOperation) {
         val payload = event.payload
-        when (payload["kind"]?.toString()?.trim('"')) {
+        val kind = (payload["kind"] as? JsonPrimitive)?.contentOrNull
+        when (kind) {
             "VOUCHER_UPSERT" -> {
                 val voucherJson = JSONObject(payload["voucher"].toString())
                 val voucher = voucherFromJson(voucherJson)
@@ -381,23 +423,31 @@ class SupabaseSyncEngine(
                 repository.applyRemoteVoucherSnapshot(voucher, items)
             }
             "VOUCHER_DELETE" -> {
-                val voucherId = payload["voucherId"]?.toString()?.trim('"')?.toLongOrNull()
+                val voucherId = (payload["voucherId"] as? JsonPrimitive)?.longOrNull
                     ?: throw IllegalStateException("حدث حذف سند غير صالح")
                 repository.deleteVoucher(voucherId)
             }
-            else -> throw IllegalStateException("نوع عملية Supabase غير مدعوم: ${payload["kind"]}")
+            "AUDIT_LOG" -> Unit // The mutation was already applied locally by the sender; deliver its shared activity record.
+            else -> throw IllegalStateException("نوع عملية Supabase غير مدعوم: $kind")
         }
-        val timestamp = System.currentTimeMillis()
-        val auditDetails = "تم استلام العملية السحابية رقم ${event.operationId}"
-        val alreadyLogged = repository.operationAuditLogs.first().any { auditDetails in it.details }
+
+        fun payloadText(key: String): String? =
+            (payload[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val timestamp = (payload["timestamp"] as? JsonPrimitive)?.longOrNull
+            ?: runCatching { Instant.parse(event.createdAt).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
+        val marker = "[cloud-operation:${event.operationId}]"
+        val title = payloadText("auditTitle") ?: "عملية مخزنية واردة"
+        val details = payloadText("auditDetails").orEmpty()
+        val auditDetails = listOf(details, marker).filter { it.isNotBlank() }.joinToString(" • ")
+        val alreadyLogged = repository.operationAuditLogs.first().any { marker in it.details }
         if (!alreadyLogged) {
             repository.recordOperation(
                 OperationAuditLog(
                     timestamp = timestamp,
-                    actorName = event.actorUserId,
-                    deviceName = "جهاز مرتبط",
+                    actorName = payloadText("actorName") ?: event.actorUserId,
+                    deviceName = payloadText("deviceName") ?: "جهاز مرتبط",
                     operationType = event.operationType,
-                    title = "عملية مخزنية واردة من جهاز مرتبط",
+                    title = title,
                     details = auditDetails
                 )
             )
