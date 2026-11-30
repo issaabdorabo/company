@@ -224,10 +224,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val visibleWarehouses = source.warehouses.filter { it.id in allowedIds }
         val visibleStocks = source.warehouseItemStocks.filter { it.warehouseId in allowedIds }
         // Do not reveal the global catalogue to a secondary device that can see only selected stores.
-        val visibleItemIds = visibleStocks.map { it.itemId }.toSet()
-        // The catalogue is shared; stock quantities below still use only visible stores.
-        val visibleItems = source.items
-        val visibleStockItems = source.items.filter { it.id in visibleItemIds }
+        // The catalogue is shared for users who can view at least one warehouse.
+        // Without any visible warehouse, no workspace catalogue is exposed.
+        val visibleItems = if (visibleWarehouses.isNotEmpty()) source.items else emptyList()
         val visibleVouchers = source.vouchers.filter { v ->
             (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in allowedIds) &&
                 (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in allowedIds)
