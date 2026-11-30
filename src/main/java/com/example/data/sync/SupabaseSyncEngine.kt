@@ -11,6 +11,7 @@ import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
 import com.example.data.preferences.UserPreferencesManager
+import com.example.util.AppNotificationManager
 import com.example.data.repository.InventoryRepository
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,6 +54,7 @@ class SupabaseSyncEngine(
     private val appContext = context.applicationContext
     private val mutex = Mutex()
     private val outboxFile = File(appContext.noBackupFilesDir, "supabase-stock-outbox.json")
+    private val notificationManager = AppNotificationManager(appContext)
 
     suspend fun enqueueVoucherUpsert(
         voucherId: Long,
@@ -441,15 +443,24 @@ class SupabaseSyncEngine(
         val auditDetails = listOf(details, marker).filter { it.isNotBlank() }.joinToString(" • ")
         val alreadyLogged = repository.operationAuditLogs.first().any { marker in it.details }
         if (!alreadyLogged) {
+            val actorName = payloadText("actorName") ?: event.actorUserId
+            val actorDevice = payloadText("deviceName") ?: "جهاز مرتبط"
             repository.recordOperation(
                 OperationAuditLog(
                     timestamp = timestamp,
-                    actorName = payloadText("actorName") ?: event.actorUserId,
-                    deviceName = payloadText("deviceName") ?: "جهاز مرتبط",
+                    actorName = actorName,
+                    deviceName = actorDevice,
                     operationType = event.operationType,
                     title = title,
                     details = auditDetails
                 )
+            )
+            // The sync worker may run while the UI/ViewModel is not alive, so post the
+            // notification here after the incoming event is durably applied and logged.
+            notificationManager.notifyOperation(
+                title = "$title • $actorDevice",
+                details = "بواسطة $actorName • $details",
+                isRemoteSubDeviceAlert = true
             )
         }
     }
