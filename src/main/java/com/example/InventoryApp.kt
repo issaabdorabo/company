@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import com.example.data.cloud.CloudBackupRepository
+import com.example.data.cloud.SupabaseOperationRepository
 import com.example.data.database.AppDatabase
 import com.example.data.preferences.UserPreferencesManager
 import com.example.data.repository.InventoryRepository
@@ -19,6 +20,7 @@ class InventoryApp : Application() {
     val repository by lazy { InventoryRepository(database, this) }
     val preferencesManager by lazy { UserPreferencesManager(this) }
     val cloudBackupRepository by lazy { CloudBackupRepository(this) }
+    val cloudOperationRepository by lazy { SupabaseOperationRepository() }
     val cloudSyncEngine by lazy { FirebaseCloudSyncEngine(this, repository, preferencesManager) }
 
     override fun onCreate() {
