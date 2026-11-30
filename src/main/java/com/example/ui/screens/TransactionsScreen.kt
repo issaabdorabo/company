@@ -277,7 +277,7 @@ fun TransactionsScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
-                                Text(operationTypeLabel(log.operationType), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                Text(log.operationType.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 Text(
                                     "${log.deviceName} • ${log.actorName}",
                                     style = MaterialTheme.typography.labelSmall,
