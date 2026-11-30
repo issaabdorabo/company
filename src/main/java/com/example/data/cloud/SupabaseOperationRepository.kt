@@ -184,6 +184,68 @@ class SupabaseOperationRepository {
         return result
     }
 
+
+    @Serializable
+    data class DeviceJoinRequestRow(
+        val id: String,
+        @SerialName("requester_user_id") val requesterUserId: String,
+        @SerialName("requester_email") val requesterEmail: String,
+        @SerialName("requester_display_name") val requesterDisplayName: String,
+        @SerialName("device_name") val deviceName: String,
+        @SerialName("device_fingerprint") val deviceFingerprint: String,
+        @SerialName("created_at") val createdAt: String
+    )
+
+    @Serializable
+    data class DeviceJoinStatusRow(
+        @SerialName("request_id") val requestId: String,
+        @SerialName("workspace_id") val workspaceId: String,
+        val status: String,
+        @SerialName("device_id") val deviceId: String? = null,
+        @SerialName("workspace_name") val workspaceName: String? = null
+    )
+
+    suspend fun submitDeviceJoinRequest(
+        preferences: UserPreferencesManager,
+        ownerEmail: String,
+        deviceName: String
+    ): JsonObject {
+        SupabaseAuthClient.awaitInitialization()
+        require(!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+            "سجّل الدخول بحساب Google أولاً"
+        }
+        val args = buildJsonObject {
+            put("p_owner_email", JsonPrimitive(ownerEmail.trim().lowercase()))
+            put("p_device_name", JsonPrimitive(deviceName.trim().ifBlank { "جهاز فرعي" }))
+            put("p_device_fingerprint", JsonPrimitive(preferences.getOrCreateInstallationId()))
+        }
+        return client.postgrest.rpc("submit_device_join_request", args).decodeAs<JsonObject>()
+    }
+
+    suspend fun listPendingDeviceJoinRequests(workspaceId: String): List<DeviceJoinRequestRow> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val args = buildJsonObject { put("p_workspace", JsonPrimitive(workspaceId)) }
+        return client.postgrest.rpc("list_pending_device_join_requests", args)
+            .decodeList<DeviceJoinRequestRow>()
+    }
+
+    suspend fun approveDeviceJoinRequest(requestId: String): JsonObject {
+        require(requestId.isNotBlank()) { "رقم طلب الانضمام غير موجود" }
+        val args = buildJsonObject { put("p_request_id", JsonPrimitive(requestId)) }
+        return client.postgrest.rpc("approve_device_join_request", args).decodeAs<JsonObject>()
+    }
+
+    suspend fun rejectDeviceJoinRequest(requestId: String): JsonObject {
+        require(requestId.isNotBlank()) { "رقم طلب الانضمام غير موجود" }
+        val args = buildJsonObject { put("p_request_id", JsonPrimitive(requestId)) }
+        return client.postgrest.rpc("reject_device_join_request", args).decodeAs<JsonObject>()
+    }
+
+    suspend fun getMyDeviceJoinRequestStatus(): DeviceJoinStatusRow? =
+        client.postgrest.rpc("get_my_device_join_request_status")
+            .decodeList<DeviceJoinStatusRow>()
+            .firstOrNull()
+
     suspend fun submitOperation(
         workspaceId: String,
         clientOperationId: String,
