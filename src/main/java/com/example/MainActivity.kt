@@ -105,6 +105,7 @@ import com.example.ui.viewmodel.InventoryViewModel
 import com.example.ui.viewmodel.DeviceAction
 import com.example.ui.viewmodel.InventoryViewModelFactory
 import com.example.ui.auth.GoogleSignInScreen
+import com.example.data.cloud.SupabaseAuthClient
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 
@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     val firebaseAuth = remember { FirebaseAuth.getInstance() }
                     var signedInUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth.currentUser) }
+                    var hasSupabaseSession by remember { mutableStateOf(SupabaseAuthClient.currentUserIdOrNull() != null) }
                     DisposableEffect(firebaseAuth) {
                         val listener = FirebaseAuth.AuthStateListener { auth ->
                             signedInUser = auth.currentUser
@@ -141,8 +143,11 @@ class MainActivity : ComponentActivity() {
                         firebaseAuth.addAuthStateListener(listener)
                         onDispose { firebaseAuth.removeAuthStateListener(listener) }
                     }
-                    if (signedInUser == null) {
-                        GoogleSignInScreen(onSignedIn = { signedInUser = it })
+                    if (signedInUser == null || !hasSupabaseSession) {
+                        GoogleSignInScreen(onSignedIn = {
+                            signedInUser = it
+                            hasSupabaseSession = SupabaseAuthClient.currentUserIdOrNull() != null
+                        })
                     } else {
                         MainApp(viewModel = viewModel)
                     }
