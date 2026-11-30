@@ -825,13 +825,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val allWarehouses = repository.allWarehouses.first()
                 val selectedGrants = if (canViewAllWarehouses) {
                     allWarehouses.map { warehouse ->
+                        val configured = warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
                         WarehousePermission(
                             warehouseId = warehouse.id, canView = true,
-                            canInward = canInward, canDisburse = canDisburse,
-                            canTransfer = canDisburse, canAdjust = canEditDelete,
-                            canReports = true, canEdit = canEditDelete,
-                            canEditInventory = false, canDeleteItem = false,
-                            canAddItem = false
+                            canInward = configured?.canInward ?: canInward,
+                            canDisburse = configured?.canDisburse ?: canDisburse,
+                            canTransfer = configured?.canTransfer ?: canDisburse,
+                            canAdjust = configured?.canAdjust ?: canEditDelete,
+                            canReports = configured?.canReports ?: true,
+                            canEdit = configured?.canEdit ?: canEditDelete,
+                            canEditInventory = configured?.canEditInventory ?: false,
+                            canDeleteItem = configured?.canDeleteItem ?: false,
+                            canAddItem = configured?.canAddItem ?: false
                         )
                     }
                 } else warehousePermissions
@@ -864,7 +869,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
                 cloudOperationRepository.saveWarehousePermissions(workspaceId, request.uid, cloudGrants)
-                if (existingIndex >= 0) current[existingIndex] = slot else current.add(0, slot)
+                val storedSlot = slot.copy(warehousePermissions = selectedGrants)
+                if (existingIndex >= 0) current[existingIndex] = storedSlot else current.add(0, storedSlot)
                 preferences.saveLinkedSubDevices(current)
                 _pendingAccountJoinRequests.value = _pendingAccountJoinRequests.value.filterNot { it.uid == request.uid }
                 _userMessage.emit(
@@ -1004,13 +1010,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val allWarehouses = repository.allWarehouses.first()
         val selected = if (permissions.canViewAllWarehouses) {
             allWarehouses.map { warehouse ->
+                val configured = permissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
                 WarehousePermission(
                     warehouseId = warehouse.id, canView = true,
-                    canInward = permissions.canInward, canDisburse = permissions.canDisburse,
-                    canTransfer = permissions.canDisburse, canAdjust = permissions.canEditInventory,
-                    canReports = true, canEdit = permissions.canEditDelete,
-                    canEditInventory = permissions.canEditInventory,
-                    canDeleteItem = false, canAddItem = false
+                    canInward = configured?.canInward ?: permissions.canInward,
+                    canDisburse = configured?.canDisburse ?: permissions.canDisburse,
+                    canTransfer = configured?.canTransfer ?: permissions.canDisburse,
+                    canAdjust = configured?.canAdjust ?: permissions.canEditInventory,
+                    canReports = configured?.canReports ?: true,
+                    canEdit = configured?.canEdit ?: permissions.canEditDelete,
+                    canEditInventory = configured?.canEditInventory ?: permissions.canEditInventory,
+                    canDeleteItem = configured?.canDeleteItem ?: false,
+                    canAddItem = configured?.canAddItem ?: false
                 )
             }
         } else permissions.warehousePermissions
