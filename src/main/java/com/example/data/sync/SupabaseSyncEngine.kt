@@ -3,6 +3,7 @@ package com.example.data.sync
 import android.content.Context
 import com.example.data.cloud.SupabaseOperationRepository
 import com.example.data.cloud.CloudEntityRecord
+import com.example.data.cloud.CloudEntityUpsert
 import com.example.data.cloud.DeviceRole
 import com.example.data.cloud.DevicePermissions
 import com.example.data.cloud.WarehousePermission
@@ -132,6 +133,125 @@ class SupabaseSyncEngine(
             title = title,
             details = details
         )
+    }
+
+    suspend fun enqueueEntitySnapshot(
+        operationType: String,
+        warehouseIds: Set<Long>,
+        targetItemIds: Set<Long>,
+        targetVoucherIds: Set<Long>,
+        includeSerialSubUnits: Boolean = false,
+        title: String,
+        details: String,
+        actorName: String,
+        deviceName: String
+    ) = mutex.withLock {
+        val allRecords = repository.exportAllEntitiesForCloud()
+        val vouchersById = allRecords.filter { it.entityType == "voucher" }.associateBy { it.localId }
+        fun asLong(value: Any?): Long? = when (value) {
+            is Number -> value.toLong()
+            is String -> value.toLongOrNull()
+            else -> null
+        }
+        fun scopeIds(record: CloudEntityUpsert): Set<Long> = when (record.entityType) {
+            "warehouse" -> setOf(record.localId)
+            "association", "adjustment", "serial" ->
+                setOfNotNull(asLong(record.payload["warehouseId"]))
+            "voucher" -> setOfNotNull(
+                asLong(record.payload["sourceWarehouseId"]),
+                asLong(record.payload["destinationWarehouseId"])
+            )
+            "voucher_item" -> {
+                val voucherId = asLong(record.payload["voucherId"])
+                val voucher = voucherId?.let(vouchersById::get)
+                if (voucher == null) emptySet() else setOfNotNull(
+                    asLong(voucher.payload["sourceWarehouseId"]),
+                    asLong(voucher.payload["destinationWarehouseId"])
+                )
+            }
+            else -> emptySet()
+        }
+        val catalogAction = operationType in setOf("ADD_OR_MANAGE_CATALOG", "EDIT_CATALOG_ITEMS", "DELETE_ITEM")
+        val scopedIds = warehouseIds
+        val selected = allRecords.filter { record ->
+            val rowScopes = scopeIds(record)
+            val itemId = asLong(record.payload["itemId"])
+            when (record.entityType) {
+                "serial_sub_unit" -> includeSerialSubUnits
+                "item" -> catalogAction && targetItemIds.isNotEmpty() && record.localId in targetItemIds
+                "category", "unit", "smaller_unit", "item_status", "beneficiary", "supplier", "party" ->
+                    catalogAction && targetItemIds.isEmpty() && !includeSerialSubUnits
+                "warehouse" -> record.localId in scopedIds && operationType in setOf("EDIT_OR_DELETE", "ADD_OR_MANAGE_CATALOG")
+                "association", "adjustment", "serial" ->
+                    rowScopes.any { it in scopedIds } &&
+                        (targetItemIds.isEmpty() || itemId in targetItemIds)
+                else -> false
+            }
+        }.toMutableList()
+
+        // A catalogue deletion removes the Room row, so publish an explicit tombstone.
+        if (operationType == "DELETE_ITEM") {
+            targetItemIds.forEach { id ->
+                selected.removeAll { it.entityType == "item" && it.localId == id }
+                selected += CloudEntityUpsert(
+                    docId = "item_$id",
+                    entityType = "item",
+                    localId = id,
+                    payload = mapOf("id" to id),
+                    isDeleted = true
+                )
+            }
+        }
+
+        if (selected.isEmpty()) return@withLock
+        val role = preferences.deviceRoleFlow.first()
+        val devicePermissions = preferences.devicePermissionsFlow.first()
+        val permissionAnchor = if (role == DeviceRole.SUB && scopedIds.isEmpty()) {
+            val catalogAllowed = when (operationType) {
+                "EDIT_CATALOG_ITEMS" -> devicePermissions.canEditCatalogItems
+                else -> devicePermissions.canAddItems
+            }
+            check(catalogAllowed) { "لا توجد صلاحية لتعديل دليل الأصناف على هذا الجهاز" }
+            devicePermissions.warehousePermissions.firstOrNull { it.canView }?.warehouseId
+                ?: throw IllegalStateException("لا يوجد مخزن مصرح به لاستخدامه في مزامنة دليل الأصناف")
+        } else null
+
+        val recordJson = JSONArray()
+        selected.sortedWith(compareBy({ it.entityType }, { it.docId })).forEach { record ->
+            val recordScopes = scopeIds(record).distinct()
+            recordJson.put(
+                JSONObject()
+                    .put("document_id", record.docId)
+                    .put("entity_type", record.entityType)
+                    .put("local_id", record.localId)
+                    .put("payload", JSONObject(record.payload))
+                    .put("is_deleted", record.isDeleted)
+                    .put("warehouseLocalIds", JSONArray().also { ids ->
+                        recordScopes.forEach { ids.put(it) }
+                    })
+            )
+        }
+        val operationScopes = (scopedIds + setOfNotNull(permissionAnchor) + selected.flatMap(::scopeIds)).toSet()
+        val queue = readQueue()
+        val eventId = UUID.randomUUID().toString()
+        queue.put(
+            JSONObject()
+                .put("clientOperationId", eventId)
+                .put("operationType", operationType)
+                .put("warehouseLocalIds", JSONArray().also { ids ->
+                    operationScopes.sorted().forEach { ids.put(it) }
+                })
+                .put("payload", JSONObject()
+                    .put("kind", "ENTITY_SNAPSHOT")
+                    .put("records", recordJson)
+                    .put("actorName", actorName)
+                    .put("deviceName", deviceName)
+                )
+                .put("title", title)
+                .put("details", details)
+                .put("createdAt", System.currentTimeMillis())
+        )
+        writeQueue(queue)
     }
 
     private suspend fun enqueue(
