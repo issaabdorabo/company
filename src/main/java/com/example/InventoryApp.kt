@@ -63,7 +63,7 @@ class InventoryApp : Application() {
                 Log.w("InventoryApp", "Supabase identity initialization deferred", error)
             }
 
-            CloudSyncWorker.schedule(this@InventoryApp)
+            CloudSyncWorker.cancelScheduled(this@InventoryApp)
             SupabaseSyncWorker.schedule(this@InventoryApp)
         }
     }
