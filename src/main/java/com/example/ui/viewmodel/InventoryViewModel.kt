@@ -2256,7 +2256,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
             val savedVoucherId = repository.saveVoucherWithItems(savedVoucher, items)
-            val operationTitle = if (voucher.id == 0L) "عملية ${actionNamePlaceholder}" else "تعديل سند ${actionNamePlaceholder}"
             runCatching {
                 app.supabaseSyncEngine.enqueueVoucherUpsert(
                     voucherId = savedVoucherId,
@@ -2305,11 +2304,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deniedMessage = "لا تملك صلاحية حذف السند في هذا المخزن"
         ) {
             repository.deleteVoucher(voucherId)
-            val operationName = when (voucherType) {
-                VoucherType.INWARD -> "التوريد"
-                VoucherType.DISBURSEMENT -> "الصرف"
-                VoucherType.TRANSFER -> "التحويل المخزني"
-            }
             runCatching {
                 app.supabaseSyncEngine.enqueueVoucherDelete(
                     voucherId = voucherId,
