@@ -308,7 +308,12 @@ class SupabaseSyncEngine(
                 }
             }
             remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
-            uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap)
+            val existingCloudRows = cloud.listCloudEntityRecords(workspaceId)
+            if (existingCloudRows.none { it.entityType == "warehouse" && !it.isDeleted }) {
+                // Bootstrap once only. Later changes are sent as per-mutation deltas,
+                // never by overwriting the whole shared inventory with a stale device copy.
+                uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap, force = true)
+            }
         } else if (repository.allWarehouses.first().isEmpty()) {
             importInitialSubDeviceSnapshot(workspaceId)
         }
@@ -332,17 +337,69 @@ class SupabaseSyncEngine(
                         }
                     remoteIds += mapped
                 }
-                val operation = cloud.submitOperation(
-                    workspaceId = workspaceId,
-                    clientOperationId = event.getString("clientOperationId"),
-                    deviceId = deviceId,
-                    operationType = event.getString("operationType"),
-                    warehouseIds = remoteIds,
-                    payload = Json.parseToJsonElement(event.getJSONObject("payload").toString()).jsonObject,
-                    title = event.optString("title"),
-                    details = event.optString("details")
-                )
-                cloud.enqueueOperationReceipts(operation.id)
+                val eventPayload = event.getJSONObject("payload")
+                if (eventPayload.optString("kind") == "ENTITY_SNAPSHOT") {
+                    val inputRecords = eventPayload.getJSONArray("records")
+                    val cloudRecords = JSONArray()
+                    for (recordIndex in 0 until inputRecords.length()) {
+                        val input = inputRecords.getJSONObject(recordIndex)
+                        val localScopes = input.optJSONArray("warehouseLocalIds") ?: JSONArray()
+                        val mappedScopes = linkedSetOf<String>()
+                        for (scopeIndex in 0 until localScopes.length()) {
+                            val localScopeId = localScopes.getLong(scopeIndex)
+                            val remoteScope = remoteWarehouseMap[localScopeId]?.warehouseId
+                                ?: throw IllegalStateException("المخزن المحلي $localScopeId غير مربوط بسجلات Supabase")
+                            mappedScopes += remoteScope
+                            remoteIds += remoteScope
+                        }
+                        val scopesToWrite = mappedScopes.toList()
+                        if (scopesToWrite.isEmpty()) {
+                            cloudRecords.put(
+                                JSONObject()
+                                    .put("document_id", input.getString("document_id"))
+                                    .put("entity_type", input.getString("entity_type"))
+                                    .put("local_id", input.getLong("local_id"))
+                                    .put("warehouse_id", JSONObject.NULL)
+                                    .put("payload", input.optJSONObject("payload") ?: JSONObject())
+                                    .put("is_deleted", input.optBoolean("is_deleted", false))
+                            )
+                        } else {
+                            scopesToWrite.forEach { remoteScope ->
+                                cloudRecords.put(
+                                    JSONObject()
+                                        .put("document_id", input.getString("document_id"))
+                                        .put("entity_type", input.getString("entity_type"))
+                                        .put("local_id", input.getLong("local_id"))
+                                        .put("warehouse_id", remoteScope)
+                                        .put("payload", input.optJSONObject("payload") ?: JSONObject())
+                                        .put("is_deleted", input.optBoolean("is_deleted", false))
+                                )
+                            }
+                        }
+                    }
+                    cloud.pushCloudEntitySnapshot(
+                        workspaceId = workspaceId,
+                        deviceId = deviceId,
+                        clientOperationId = event.getString("clientOperationId"),
+                        warehouseIds = remoteIds.toList(),
+                        records = Json.parseToJsonElement(cloudRecords.toString()).jsonArray,
+                        operationType = event.getString("operationType"),
+                        title = event.optString("title"),
+                        details = event.optString("details")
+                    )
+                } else {
+                    val operation = cloud.submitOperation(
+                        workspaceId = workspaceId,
+                        clientOperationId = event.getString("clientOperationId"),
+                        deviceId = deviceId,
+                        operationType = event.getString("operationType"),
+                        warehouseIds = remoteIds,
+                        payload = Json.parseToJsonElement(eventPayload.toString()).jsonObject,
+                        title = event.optString("title"),
+                        details = event.optString("details")
+                    )
+                    cloud.enqueueOperationReceipts(operation.id)
+                }
                 uploaded++
             } catch (error: Exception) {
                 remaining.put(event)
@@ -352,6 +409,36 @@ class SupabaseSyncEngine(
             }
         }
         writeQueue(remaining)
+
+        // Merge the latest authorized cloud inventory rows on every device and every sync.
+        // Voucher headers/lines remain receipt-driven events; merging their older bootstrap
+        // rows here could roll back a newer voucher already received from the other device.
+        val cloudRows = cloud.listCloudEntityRecords(workspaceId)
+            .filterNot { it.entityType == "voucher" || it.entityType == "voucher_item" }
+        if (cloudRows.isNotEmpty()) {
+            val mergeRecords = cloudRows.map { row ->
+                CloudEntityRecord(
+                    id = row.documentId,
+                    workspaceId = row.workspaceId,
+                    entityType = row.entityType,
+                    localId = row.localId,
+                    payload = row.payload.mapValues { (_, value) ->
+                        when {
+                            value is JsonPrimitive && value.isString -> value.content
+                            value is JsonPrimitive -> value.booleanOrNull
+                                ?: value.longOrNull
+                                ?: value.doubleOrNull
+                                ?: value.content
+                            else -> value.toString()
+                        }
+                    },
+                    isDeleted = row.isDeleted
+                )
+            }
+            val merged = repository.mergeDatabaseFromCloudEntities(mergeRecords)
+            // Room keeps local attachment URIs; merge failures are surfaced to retry the sync.
+            check(merged.warehouses >= 0) { "تعذر دمج بيانات المخزون السحابية" }
+        }
 
         // Apply only operations with a durable receipt addressed to this exact device.
         val pending = cloud.listPendingOperations(deviceId)
@@ -388,7 +475,8 @@ class SupabaseSyncEngine(
     private suspend fun uploadMainInventorySnapshot(
         workspaceId: String,
         deviceId: String,
-        remoteWarehouseMap: Map<Long, com.example.data.cloud.SupabaseWarehouseMapRow>
+        remoteWarehouseMap: Map<Long, com.example.data.cloud.SupabaseWarehouseMapRow>,
+        force: Boolean = false
     ) {
         val exported = repository.exportAllEntitiesForCloud().sortedWith(compareBy({ it.entityType }, { it.docId }))
         if (exported.isEmpty()) return
@@ -444,7 +532,7 @@ class SupabaseSyncEngine(
             .digest(snapshotText.toByteArray(Charsets.UTF_8))
             .joinToString("") { byte -> "%02x".format(byte) }
         val hashFile = File(appContext.noBackupFilesDir, "supabase-bootstrap-$workspaceId.sha256")
-        if (hashFile.exists() && hashFile.readText().trim() == hash) return
+        if (!force && hashFile.exists() && hashFile.readText().trim() == hash) return
 
         val warehouseIds = remoteWarehouseMap.values.map { it.warehouseId }.distinct()
         val jsonRecords = Json.parseToJsonElement(snapshotText).jsonArray
