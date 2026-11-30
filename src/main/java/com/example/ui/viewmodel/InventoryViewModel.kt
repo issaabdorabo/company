@@ -1384,7 +1384,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }.onFailure { error ->
                     _lastSyncError.value = "تم حفظ التغيير محلياً، وتعذر إدراجه في مزامنة بيانات المخزون: ${error.localizedMessage}"
                 }
-                val scopedWarehouses = warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
+                val scopedWarehouses = when {
+                    isMainDevice.value -> warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
+                    action in setOf(DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.EDIT_CATALOG_ITEMS, DeviceAction.DELETE_ITEM) ->
+                        devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
+                    warehouseIds.isNotEmpty() -> warehouseIds
+                    else -> devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
+                }
                 if (scopedWarehouses.isNotEmpty()) {
                     runCatching {
                         app.supabaseSyncEngine.enqueueAuditOperation(
