@@ -53,9 +53,9 @@ private fun buildDetailedSignInError(stage: String, error: Throwable): String {
     val details = causes.joinToString(" ← ")
         .replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer [محجوب]")
         .replace(Regex("\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b"), "[رمز دخول محجوب]")
-        .replace(Regex("(?i)(access_token|refresh_token|id_token|client_secret)=?[^\\s&,]+"), "$1=[محجوب]")
+        .replace(Regex("(?i)(access_token|refresh_token|id_token|client_secret)=?[^\\s&,]+"), "\$1=[محجوب]")
         .take(700).ifBlank { "لم تُرجع الخدمة تفاصيل إضافية." }
-    return "فشل تسجيل الدخول في المرحلة: $stage.\\nالتفاصيل: $details"
+    return "فشل تسجيل الدخول في المرحلة: $stage.\nالتفاصيل: $details"
 }
 @Composable
 fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
