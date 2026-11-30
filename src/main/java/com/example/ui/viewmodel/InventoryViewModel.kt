@@ -81,9 +81,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            if (FirebaseAuth.getInstance().currentUser != null) {
-                CloudSyncWorker.requestImmediate(application)
-                viewModelScope.launch { pullFromMainOnce(silent = true) }
+            viewModelScope.launch {
+                runCatching { SupabaseAuthClient.awaitInitialization() }
+                if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+                    SupabaseSyncWorker.requestImmediate(application)
+                    pullFromMainOnce(silent = true)
+                }
+                if (FirebaseAuth.getInstance().currentUser != null) {
+                    CloudSyncWorker.requestImmediate(application)
+                }
             }
         }
     }
@@ -312,6 +318,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
 
     private var subSyncJob: Job? = null
+    private var supabaseSyncJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
 
@@ -321,6 +328,22 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun startMultiDeviceCoordinator() {
+        supabaseSyncJob?.cancel()
+        supabaseSyncJob = viewModelScope.launch {
+            runCatching { SupabaseAuthClient.awaitInitialization() }
+            while (isActive) {
+                if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+                    runCatching { app.supabaseSyncEngine.syncOnce() }
+                        .onFailure { error ->
+                            val message = error.localizedMessage.orEmpty()
+                            if (message.isNotBlank() && !isTransientCloudFailure(error)) {
+                                _lastSyncError.value = message
+                            }
+                        }
+                }
+                delay(15_000L)
+            }
+        }
         viewModelScope.launch {
             launch {
             var hasInitialAuditSnapshot = false
@@ -349,15 +372,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             isRemoteSubDeviceAlert = true
                         )
                     }
-                    if (newlyAddedLogs.isNotEmpty() && FirebaseAuth.getInstance().currentUser != null) {
-                        CloudSyncWorker.requestImmediate(getApplication())
-                        viewModelScope.launch {
-                            runCatching { cloudSyncEngine.syncOnce() }
-                                .onFailure { error ->
-                                    _lastSyncError.value = error.localizedMessage
-                                        ?: "تم حفظ سجل العملية محلياً وسيتم رفعه عند توفر الاتصال"
-                                }
-                        }
+                    if (newlyAddedLogs.isNotEmpty() && !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+                        SupabaseSyncWorker.requestImmediate(getApplication())
                     }
                 }
                 knownAuditKeys = currentKeys
@@ -426,6 +442,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         super.onCleared()
         subSyncJob?.cancel()
+        supabaseSyncJob?.cancel()
         cloudSyncEngine.stopRealtimeListeners()
         runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
     }
