@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.os.Build
+import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -37,6 +39,10 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseUser
 import com.example.data.cloud.SupabaseAuthClient
+import com.example.data.cloud.SupabaseOperationRepository
+import com.example.data.cloud.DeviceRole
+import com.example.data.preferences.UserPreferencesManager
+import kotlinx.coroutines.flow.first
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -126,6 +132,26 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                                     // Supabase owns cloud collaboration auth; Firebase remains for legacy app/Drive integration.
                                     failedStage = "التحقق من حساب Google وإنشاء جلسة Supabase"
                                     SupabaseAuthClient.signInWithGoogleIdToken(googleIdCredential.idToken, rawNonce)
+
+                                    // The first account creates the owner workspace. If this is a
+                                    // secondary account, create_workspace rejects it while the
+                                    // user can continue to the QR invitation flow.
+                                    runCatching {
+                                        val preferences = UserPreferencesManager(context)
+                                        if (preferences.deviceRoleFlow.first() == DeviceRole.MAIN) {
+                                            SupabaseOperationRepository().ensureMainDeviceIdentity(
+                                                preferences = preferences,
+                                                workspaceName = preferences.orgNameFlow.first(),
+                                                deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
+                                                    .filter { it.isNotBlank() }
+                                                    .joinToString(" ")
+                                                    .ifBlank { "Android Main Device" }
+                                            )
+                                        }
+                                    }.onFailure { identityError ->
+                                        Log.w("GoogleSignIn", "Supabase workspace identity not created yet", identityError)
+                                    }
+
                                     failedStage = "تسجيل الحساب في Firebase (خدمات التطبيق والنسخ الاحتياطي)"
                                     val firebaseCredential = GoogleAuthProvider.getCredential(googleIdCredential.idToken, null)
                                     val authResult = FirebaseAuth.getInstance().signInWithCredential(firebaseCredential).await()
