@@ -40,6 +40,7 @@ import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.repository.StockSnapshot
 import com.example.data.sync.CloudSyncWorker
+import com.example.data.sync.SupabaseSyncWorker
 import com.example.data.sync.CloudJoinRequest
 import com.example.ui.theme.AppTheme
 import com.example.util.AppNotificationManager
@@ -521,6 +522,51 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         checkPermission(DeviceAction.EDIT_OR_DELETE, onSubDeviceWarning, onAllowed = onAllowed)
     }
 
+    private suspend fun verifySupabaseWarehousePermission(
+        action: DeviceAction,
+        warehouseIds: Set<Long>
+    ) {
+        if (warehouseIds.isEmpty()) return
+        SupabaseAuthClient.awaitInitialization()
+        check(!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+            "جلسة Supabase غير موجودة. سجّل الدخول بحساب Google."
+        }
+        var workspaceId = preferences.getSupabaseWorkspaceId()
+        var deviceId = preferences.getSupabaseDeviceId()
+        if (preferences.deviceRoleFlow.first() == DeviceRole.MAIN && (workspaceId.isBlank() || deviceId.isBlank())) {
+            val identity = cloudOperationRepository.ensureMainDeviceIdentity(
+                preferences, preferences.orgNameFlow.first(), deviceName.value.ifBlank { "الجهاز الرئيسي" }
+            )
+            workspaceId = identity.workspaceId
+            deviceId = identity.deviceId
+        }
+        check(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "هوية جهاز Supabase غير مكتملة. أعد اعتماد ربط الجهاز."
+        }
+        val remoteMap = cloudOperationRepository.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+        val remoteIds = linkedSetOf<String>()
+        val main = preferences.deviceRoleFlow.first() == DeviceRole.MAIN
+        for (localId in warehouseIds) {
+            val remoteId = remoteMap[localId]?.warehouseId ?: if (main) {
+                val warehouse = warehouses.value.firstOrNull { it.id == localId }
+                    ?: throw IllegalStateException("المخزن المحدد غير موجود")
+                cloudOperationRepository.ensureCloudWarehouse(workspaceId, localId, warehouse.name)
+            } else {
+                throw IllegalStateException("لا توجد صلاحية سحابية لهذا المخزن. اطلب من المالك إعادة منحها.")
+            }
+            remoteIds += remoteId
+        }
+        cloudOperationRepository.checkCloudWarehouseAccess(
+            workspaceId, deviceId, action.name, remoteIds
+        )
+    }
+
+    private fun isTransientCloudFailure(error: Throwable): Boolean {
+        val message = (error.message ?: error.toString()).lowercase()
+        return listOf("timeout", "timed out", "network", "offline", "connection", "unreachable",
+            "unknownhost", "socket", "failed to connect", "no address associated").any(message::contains)
+    }
+
     private fun runAuthorizedAction(
         action: DeviceAction,
         warehouseIds: Set<Long> = emptySet(),
@@ -532,7 +578,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             warehouseIds = warehouseIds,
             onDenied = { viewModelScope.launch { _userMessage.emit(deniedMessage) } }
         ) {
-            viewModelScope.launch { operation() }
+            viewModelScope.launch {
+                try {
+                    try {
+                        verifySupabaseWarehousePermission(action, warehouseIds)
+                    } catch (cloudError: Exception) {
+                        // Offline work is allowed only after the local grant check above.
+                        // Supabase revalidates the event before accepting it when connectivity returns.
+                        if (!isTransientCloudFailure(cloudError)) throw cloudError
+                        _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
+                    }
+                    operation()
+                } catch (error: Exception) {
+                    _userMessage.emit(error.localizedMessage ?: deniedMessage)
+                }
+            }
         }
     }
 
@@ -1309,7 +1369,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         notificationDetails: String,
         warehouseIds: Set<Long> = emptySet(),
         targetItemIds: Set<Long> = emptySet(),
-        targetVoucherIds: Set<Long> = emptySet()
+        targetVoucherIds: Set<Long> = emptySet(),
+        supabaseOnly: Boolean = false
     ) {
         notificationManager.notifyOperation(
             title = notificationTitle,
@@ -1328,12 +1389,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     details = notificationDetails
                 )
             )
-            CloudSyncWorker.requestImmediate(getApplication())
-            runCatching { cloudSyncEngine.syncOnce() }
-                .onSuccess { _lastSyncError.value = null }
-                .onFailure { error ->
-                    _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها تلقائياً: ${error.localizedMessage ?: "لا يوجد اتصال"}"
-                }
+            if (supabaseOnly) {
+                SupabaseSyncWorker.requestImmediate(getApplication())
+                runCatching { app.supabaseSyncEngine.syncOnce() }
+                    .onSuccess { _lastSyncError.value = null }
+                    .onFailure { error ->
+                        _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                    }
+            } else {
+                CloudSyncWorker.requestImmediate(getApplication())
+                runCatching { cloudSyncEngine.syncOnce() }
+                    .onSuccess { _lastSyncError.value = null }
+                    .onFailure { error ->
+                        _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته تلقائياً: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                    }
+            }
         }
     }
 
@@ -2185,13 +2255,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     numberingWarehouseId = voucher.numberingWarehouseId ?: numberingWarehouseId
                 )
             }
-            if (isMainDevice.value) {
-                cloudSyncEngine.awaitSubDeviceReceipt(
-                    warehouseIds = warehouseIds,
-                    operationTitle = "طلب اعتماد ${voucher.voucherType.name} (${savedVoucher.voucherNumber})"
+            val savedVoucherId = repository.saveVoucherWithItems(savedVoucher, items)
+            val operationTitle = if (voucher.id == 0L) "عملية ${actionNamePlaceholder}" else "تعديل سند ${actionNamePlaceholder}"
+            runCatching {
+                app.supabaseSyncEngine.enqueueVoucherUpsert(
+                    voucherId = savedVoucherId,
+                    operationType = action.name,
+                    title = "عملية مخزنية: ${savedVoucher.voucherNumber}",
+                    details = "المستخدم: ${userName.value} • الجهاز: ${savedVoucher.deviceName}"
                 )
+                SupabaseSyncWorker.requestImmediate(getApplication())
+            }.onFailure { syncError ->
+                _lastSyncError.value = "حُفظ السند محلياً، وتعذر إدراجه في طابور Supabase: ${syncError.localizedMessage}"
             }
-            repository.saveVoucherWithItems(savedVoucher, items)
             val actionName = when (voucher.voucherType) {
                 VoucherType.INWARD -> "التوريد"
                 VoucherType.TRANSFER -> "التحويل المخزني"
@@ -2211,7 +2287,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notificationTitle = notifTitle,
                 notificationDetails = notifDetails,
                 warehouseIds = warehouseIds,
-                targetVoucherIds = if (voucher.id != 0L) setOf(voucher.id) else emptySet()
+                targetVoucherIds = setOf(savedVoucherId),
+                supabaseOnly = true
             )
             onDone()
         }
@@ -2227,13 +2304,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             warehouseIds = warehouseIds,
             deniedMessage = "لا تملك صلاحية حذف السند في هذا المخزن"
         ) {
-            if (isMainDevice.value) {
-                cloudSyncEngine.awaitSubDeviceReceipt(
-                    warehouseIds = warehouseIds,
-                    operationTitle = "طلب اعتماد حذف " + voucherType.name + " (رقم " + voucherId + ")"
-                )
-            }
             repository.deleteVoucher(voucherId)
+            val operationName = when (voucherType) {
+                VoucherType.INWARD -> "التوريد"
+                VoucherType.DISBURSEMENT -> "الصرف"
+                VoucherType.TRANSFER -> "التحويل المخزني"
+            }
+            runCatching {
+                app.supabaseSyncEngine.enqueueVoucherDelete(
+                    voucherId = voucherId,
+                    warehouseIds = warehouseIds,
+                    operationType = deleteAction.name,
+                    title = "حذف عملية $operationName",
+                    details = "تم حذف السند رقم $voucherId"
+                )
+                SupabaseSyncWorker.requestImmediate(getApplication())
+            }.onFailure { syncError ->
+                _lastSyncError.value = "حُذف السند محلياً، وتعذر إدراجه في طابور Supabase: ${syncError.localizedMessage}"
+            }
             _userMessage.emit("تم حذف السند بنجاح")
             val operationName = when (voucherType) {
                 VoucherType.INWARD -> "التوريد"
@@ -2245,7 +2333,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notificationTitle = "حذف عملية " + operationName,
                 notificationDetails = "تم حذف السند رقم " + voucherId + " وعكس أرصدة المخزون المرتبطة به",
                 warehouseIds = warehouseIds,
-                targetVoucherIds = setOf(voucherId)
+                targetVoucherIds = setOf(voucherId),
+                supabaseOnly = true
             )
         }
     }
