@@ -729,7 +729,7 @@ private fun SubDeviceManagementCard(
                 }
             }
             if (expanded && !slot.isKicked) {
-                PermissionSwitchRow("إضافة أصناف ومخازن إلى الدليل", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems) }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { editCatalogItems = it; publish() }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات والوحدات)", editGeneral) { editGeneral = it; publish() }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -853,7 +853,7 @@ private fun CreateSubDeviceDialog(
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الجهاز / الموظف") }, modifier = Modifier.fillMaxWidth().testTag("new_sub_device_name_input"), singleLine = true, isError = duplicateName)
                 if (duplicateName) Text("هذا الاسم مستخدم لجهاز مسجل مسبقاً. اختر اسماً مختلفاً.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 Text("الصلاحيات العامة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("إضافة أصناف ومخازن إلى الدليل", canAdd) { canAdd = it }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAdd) { canAdd = it }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", canEditCatalogItems) { canEditCatalogItems = it }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات والوحدات)", canEditGeneral) { canEditGeneral = it }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
