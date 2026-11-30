@@ -14,6 +14,7 @@ import com.example.data.model.ItemStatus
 import com.example.data.model.ItemStockInfo
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.SmallerUnit
 import com.example.data.model.StockAdjustmentLog
@@ -54,6 +55,7 @@ class InventoryRepository(
     private val adjustmentDao = database.stockAdjustmentDao()
     private val warehouseItemAssociationDao = database.warehouseItemAssociationDao()
     private val itemUnitSerialDao = database.itemUnitSerialDao()
+    private val serialSubUnitDao = database.serialSubUnitDao()
     private val auditLogDao = database.operationAuditLogDao()
 
     val allWarehouses: Flow<List<Warehouse>> = warehouseDao.getAllWarehouses()
@@ -68,6 +70,7 @@ class InventoryRepository(
     val allUnits: Flow<List<ItemUnit>> = unitDao.getAllUnits()
     val allSmallerUnits: Flow<List<SmallerUnit>> = smallerUnitDao.getAllSmallerUnits()
     val allItemStatuses: Flow<List<ItemStatus>> = itemStatusDao.getAllStatuses()
+    val allSerialSubUnits: Flow<List<SerialSubUnit>> = serialSubUnitDao.getAll()
     val allAssociations: Flow<List<WarehouseItemAssociation>> = warehouseItemAssociationDao.getAllAssociations()
 
     private val idCounter = AtomicLong(0L)
@@ -896,6 +899,32 @@ class InventoryRepository(
 
     suspend fun getSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+    }
+
+    suspend fun getSerialSubUnits(): List<SerialSubUnit> = withContext(Dispatchers.IO) {
+        serialSubUnitDao.getAllList()
+    }
+
+    suspend fun insertSerialSubUnit(name: String): Long = withContext(Dispatchers.IO) {
+        val clean = name.trim()
+        require(clean.isNotBlank()) { "اسم الوحدة الفرعية مطلوب" }
+        require(serialSubUnitDao.getAllList().none { it.name.equals(clean, ignoreCase = true) }) {
+            "اسم الوحدة الفرعية موجود بالفعل"
+        }
+        serialSubUnitDao.insert(SerialSubUnit(id = nextCloudSafeId(), name = clean))
+    }
+
+    suspend fun updateSerialSubUnit(unit: SerialSubUnit, newName: String) = withContext(Dispatchers.IO) {
+        val clean = newName.trim()
+        require(clean.isNotBlank()) { "اسم الوحدة الفرعية مطلوب" }
+        require(serialSubUnitDao.getAllList().none { it.id != unit.id && it.name.equals(clean, ignoreCase = true) }) {
+            "اسم الوحدة الفرعية مستخدم بالفعل"
+        }
+        serialSubUnitDao.update(unit.copy(name = clean))
+    }
+
+    suspend fun deleteSerialSubUnit(unit: SerialSubUnit) = withContext(Dispatchers.IO) {
+        serialSubUnitDao.delete(unit)
     }
 
     suspend fun getNextStartUnitIndex(warehouseId: Long, itemId: Long): Int = withContext(Dispatchers.IO) {
@@ -2208,11 +2237,23 @@ class InventoryRepository(
                         "itemId" to ser.itemId,
                         "unitIndex" to ser.unitIndex,
                         "serialNumber" to ser.serialNumber,
+                        "subUnit" to ser.subUnit,
                         "status" to ser.status,
                         "notes" to ser.notes,
                         "disbursedVoucherId" to ser.disbursedVoucherId,
                         "updatedAt" to ser.updatedAt
                     )
+                )
+            )
+        }
+
+        serialSubUnitDao.getAllList().forEach { unit ->
+            result.add(
+                CloudEntityUpsert(
+                    docId = "serial_sub_unit_${unit.id}",
+                    entityType = "serial_sub_unit",
+                    localId = unit.id,
+                    payload = mapOf("id" to unit.id, "name" to unit.name)
                 )
             )
         }
