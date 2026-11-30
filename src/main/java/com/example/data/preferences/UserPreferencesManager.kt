@@ -58,6 +58,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_CAN_VIEW_ALL_WAREHOUSES = booleanPreferencesKey("can_view_all_warehouses")
         val KEY_WAREHOUSE_PERMISSIONS_JSON = stringPreferencesKey("warehouse_permissions_json")
         val KEY_IS_KICKED = booleanPreferencesKey("is_kicked")
+        val KEY_DEMO_INVENTORY_CLEANUP_V1 = booleanPreferencesKey("demo_inventory_cleanup_v1")
 
         val KEY_PAIRING_FAILED_ATTEMPTS = intPreferencesKey("pairing_failed_attempts")
         val KEY_PAIRING_LOCKED_UNTIL = longPreferencesKey("pairing_locked_until")
@@ -282,6 +283,15 @@ class UserPreferencesManager(private val context: Context) {
             if (timestampMillis > 0L) {
                 prefs[KEY_LAST_CLOUD_BACKUP_AT] = timestampMillis
             }
+        }
+    }
+
+    suspend fun hasCompletedDemoInventoryCleanup(): Boolean =
+        context.dataStore.data.first()[KEY_DEMO_INVENTORY_CLEANUP_V1] ?: false
+
+    suspend fun markDemoInventoryCleanupCompleted() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DEMO_INVENTORY_CLEANUP_V1] = true
         }
     }
 
