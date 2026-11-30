@@ -29,6 +29,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.security.MessageDigest
+import java.time.Instant
 
 data class SupabaseSyncResult(
     val uploaded: Int,
@@ -128,6 +129,7 @@ class SupabaseSyncEngine(
         var downloaded = 0
         val role = preferences.deviceRoleFlow.first()
         cloud.heartbeatDevice(deviceId, "FOREGROUND")
+        if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
         val queue = readQueue()
         var remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
@@ -197,6 +199,27 @@ class SupabaseSyncEngine(
         }
 
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
+    }
+
+    private suspend fun refreshMainDevicePresence(workspaceId: String) {
+        val remoteDevices = cloud.listWorkspaceDevicePresence(workspaceId)
+            .filterNot { it.isRevoked }
+            .associateBy { it.deviceFingerprint }
+        val localSlots = preferences.getLinkedSubDevicesSnapshot()
+        val refreshed = localSlots.map { slot ->
+            val remote = remoteDevices[slot.boundInstallationId]
+            val lastSeen = remote?.lastSeenAt?.let { value ->
+                runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+            }
+            if (lastSeen != null && lastSeen != slot.lastSeenAt) {
+                slot.copy(lastSeenAt = lastSeen)
+            } else {
+                slot
+            }
+        }
+        // Persist the latest cloud timestamps so the device-management UI's 90-second
+        // online/offline indicator reflects Supabase heartbeats, not stale LAN/Firebase state.
+        preferences.saveLinkedSubDevices(refreshed)
     }
 
     private suspend fun uploadMainInventorySnapshot(
