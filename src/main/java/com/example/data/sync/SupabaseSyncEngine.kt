@@ -2,6 +2,9 @@ package com.example.data.sync
 
 import android.content.Context
 import com.example.data.cloud.SupabaseOperationRepository
+import com.example.data.cloud.DeviceRole
+import com.example.data.cloud.DevicePermissions
+import com.example.data.cloud.WarehousePermission
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
@@ -115,6 +118,8 @@ class SupabaseSyncEngine(
         var uploaded = 0
         var downloaded = 0
         val role = preferences.deviceRoleFlow.first()
+        cloud.heartbeatDevice(deviceId, "FOREGROUND")
+        if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
         val queue = readQueue()
         val remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
 
@@ -169,6 +174,46 @@ class SupabaseSyncEngine(
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
     }
 
+    private suspend fun refreshSubDevicePermissions(workspaceId: String) {
+        val rows = cloud.getMyWarehousePermissions(workspaceId)
+        fun flag(row: com.example.data.cloud.SupabaseWarehousePermissionRow, key: String, default: Boolean = false): Boolean =
+            row.permissions[key]?.toString()?.trim('"')?.toBooleanStrictOrNull() ?: default
+        val grants = rows.map { row ->
+            WarehousePermission(
+                warehouseId = row.localId,
+                canView = flag(row, "canView", true),
+                canInward = flag(row, "canInward"),
+                canDisburse = flag(row, "canDisburse"),
+                canTransfer = flag(row, "canTransfer"),
+                canAdjust = flag(row, "canAdjust"),
+                canReports = flag(row, "canReports"),
+                canEdit = flag(row, "canEdit"),
+                canEditInventory = flag(row, "canEditInventory"),
+                canDeleteItem = flag(row, "canDeleteItem"),
+                canAddItem = flag(row, "canAddItems")
+            )
+        }
+        preferences.updateSubDevicePermissions(
+            DevicePermissions(
+                isMainDevice = false,
+                canAddItems = rows.any { flag(it, "canAddItems") },
+                canInward = rows.any { flag(it, "canInward") },
+                canDisburse = rows.any { flag(it, "canDisburse") },
+                canEditDelete = rows.any { flag(it, "canEdit") },
+                canEditInventory = rows.any { flag(it, "canEditInventory") },
+                canDeleteItem = rows.any { flag(it, "canDeleteItem") },
+                canEditIssueVoucher = rows.any { flag(it, "canEditIssueVoucher") },
+                canDeleteIssueVoucher = rows.any { flag(it, "canDeleteIssueVoucher") },
+                canEditSupplyVoucher = rows.any { flag(it, "canEditSupplyVoucher") },
+                canDeleteSupplyVoucher = rows.any { flag(it, "canDeleteSupplyVoucher") },
+                canEditCatalogItems = rows.any { flag(it, "canEditCatalogItems") },
+                canBackup = rows.any { flag(it, "canBackup") },
+                canViewAllWarehouses = false,
+                warehousePermissions = grants
+            )
+        )
+    }
+
     private suspend fun applyIncomingEvent(event: com.example.data.cloud.SupabasePendingStockOperation) {
         val payload = event.payload
         when (payload["kind"]?.toString()?.trim('"')) {
@@ -187,16 +232,20 @@ class SupabaseSyncEngine(
             else -> throw IllegalStateException("نوع عملية Supabase غير مدعوم: ${payload["kind"]}")
         }
         val timestamp = System.currentTimeMillis()
-        repository.recordOperation(
-            OperationAuditLog(
-                timestamp = timestamp,
-                actorName = event.actorUserId,
-                deviceName = "جهاز مرتبط",
-                operationType = event.operationType,
-                title = "عملية مخزنية واردة من جهاز مرتبط",
-                details = "تم استلام العملية السحابية رقم ${event.operationId}"
+        val auditDetails = "تم استلام العملية السحابية رقم ${event.operationId}"
+        val alreadyLogged = repository.operationAuditLogs.first().any { auditDetails in it.details }
+        if (!alreadyLogged) {
+            repository.recordOperation(
+                OperationAuditLog(
+                    timestamp = timestamp,
+                    actorName = event.actorUserId,
+                    deviceName = "جهاز مرتبط",
+                    operationType = event.operationType,
+                    title = "عملية مخزنية واردة من جهاز مرتبط",
+                    details = auditDetails
+                )
             )
-        )
+        }
     }
 
     private fun readQueue(): JSONArray = if (!outboxFile.exists()) JSONArray() else
