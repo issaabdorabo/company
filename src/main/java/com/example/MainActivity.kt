@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -135,7 +136,18 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     val firebaseAuth = remember { FirebaseAuth.getInstance() }
                     var signedInUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth.currentUser) }
-                    var hasSupabaseSession by remember { mutableStateOf(SupabaseAuthClient.currentUserIdOrNull() != null) }
+                    var hasSupabaseSession by remember { mutableStateOf(false) }
+                    var isAuthInitializing by remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        try {
+                            SupabaseAuthClient.awaitInitialization()
+                            hasSupabaseSession = SupabaseAuthClient.currentUserIdOrNull() != null
+                        } catch (_: Exception) {
+                            hasSupabaseSession = SupabaseAuthClient.currentUserIdOrNull() != null
+                        } finally {
+                            isAuthInitializing = false
+                        }
+                    }
                     DisposableEffect(firebaseAuth) {
                         val listener = FirebaseAuth.AuthStateListener { auth ->
                             signedInUser = auth.currentUser
@@ -143,13 +155,15 @@ class MainActivity : ComponentActivity() {
                         firebaseAuth.addAuthStateListener(listener)
                         onDispose { firebaseAuth.removeAuthStateListener(listener) }
                     }
-                    if (signedInUser == null || !hasSupabaseSession) {
-                        GoogleSignInScreen(onSignedIn = {
+                    when {
+                        isAuthInitializing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                        signedInUser == null || !hasSupabaseSession -> GoogleSignInScreen(onSignedIn = {
                             signedInUser = it
                             hasSupabaseSession = SupabaseAuthClient.currentUserIdOrNull() != null
                         })
-                    } else {
-                        MainApp(viewModel = viewModel)
+                        else -> MainApp(viewModel = viewModel)
                     }
                 }
             }
