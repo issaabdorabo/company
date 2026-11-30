@@ -702,12 +702,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                         val restoredPermissions = DevicePermissions(
                             isMainDevice = false,
-                            canAddItems = remoteGrants.any { it.permissions["canAddCatalogItem"]?.toString()?.toBoolean() == true },
+                            canAddItems = remoteGrants.any { row ->
+                                val permissions = row.permissions
+                                val key = if (permissions.containsKey("canAddCatalogItem")) "canAddCatalogItem" else "canAddItems"
+                                permissions[key]?.toString()?.toBoolean() == true
+                            },
                             canInward = warehouseGrants.any { it.canInward },
                             canDisburse = warehouseGrants.any { it.canDisburse },
                             canEditDelete = warehouseGrants.any { it.canEdit },
                             canEditInventory = warehouseGrants.any { it.canEditInventory },
-                            canDeleteItem = remoteGrants.any { it.permissions["canDeleteCatalogItem"]?.toString()?.toBoolean() == true },
+                            canDeleteItem = remoteGrants.any { row ->
+                                val permissions = row.permissions
+                                val key = if (permissions.containsKey("canDeleteCatalogItem")) "canDeleteCatalogItem" else "canDeleteItem"
+                                permissions[key]?.toString()?.toBoolean() == true
+                            },
                             canEditIssueVoucher = remoteGrants.any { it.permissions["canEditIssueVoucher"]?.toString()?.toBoolean() == true },
                             canDeleteIssueVoucher = remoteGrants.any { it.permissions["canDeleteIssueVoucher"]?.toString()?.toBoolean() == true },
                             canEditSupplyVoucher = remoteGrants.any { it.permissions["canEditSupplyVoucher"]?.toString()?.toBoolean() == true },
