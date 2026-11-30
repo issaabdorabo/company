@@ -241,7 +241,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val visibleStockMap = source.stockMap.filterKeys { it.first in allowedIds }
         source.copy(
             warehouses = visibleWarehouses,
-            items = visibleItems,
+            // Keep the workspace catalogue shared; stock quantities and rows below remain warehouse-scoped.
+            items = source.items,
             vouchers = visibleVouchers,
             warehouseSummaries = visibleSummaries,
             itemStockInfos = scopedItemStocks,
