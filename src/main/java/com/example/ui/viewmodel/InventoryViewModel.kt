@@ -2082,12 +2082,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             warehouseIds = warehouseIds,
             deniedMessage = "لا تملك صلاحية حذف السند في هذا المخزن"
         ) {
+            if (isMainDevice.value) {
+                cloudSyncEngine.awaitSubDeviceReceipt(
+                    warehouseIds = warehouseIds,
+                    operationTitle = "طلب اعتماد حذف " + voucherType.name + " (رقم " + voucherId + ")"
+                )
+            }
             repository.deleteVoucher(voucherId)
             _userMessage.emit("تم حذف السند بنجاح")
+            val operationName = when (voucherType) {
+                VoucherType.INWARD -> "التوريد"
+                VoucherType.DISBURSEMENT -> "الصرف"
+                VoucherType.TRANSFER -> "التحويل المخزني"
+            }
             notifyAndPropagate(
                 action = deleteAction,
-                notificationTitle = "حذف سند مخزني",
-                notificationDetails = "تم حذف السند وعكس أرصدة المخزون المرتبطة به",
+                notificationTitle = "حذف عملية " + operationName,
+                notificationDetails = "تم حذف السند رقم " + voucherId + " وعكس أرصدة المخزون المرتبطة به",
                 warehouseIds = warehouseIds,
                 targetVoucherIds = setOf(voucherId)
             )
