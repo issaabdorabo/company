@@ -126,9 +126,8 @@ fun ItemUnitSerialTrackingScreen(
         (dbStatuses.map { it.name } + serialsList.map { it.status }.filter { it.isNotBlank() }).distinct()
             .ifEmpty { listOf("موجود", "مفقود", "مدمر", "عاطل") }
     }
-    val subUnitOptions = remember(dbSubUnits, serialsList.toList()) {
-        (dbSubUnits.map { it.name } + serialsList.map { it.subUnit }.filter { it.isNotBlank() })
-            .distinct().sortedBy { it.lowercase(Locale.getDefault()) }
+    val subUnitOptions = remember(dbSubUnits) {
+        dbSubUnits.map { it.name }.distinct().sortedBy { it.lowercase(Locale.getDefault()) }
     }
     var statusFilter by remember { mutableStateOf<String?>(null) }
     var subUnitFilter by remember { mutableStateOf<String?>(null) }
@@ -805,7 +804,7 @@ private fun UnitSerialCard(
 
             // Row 2: Serial Input & Status Dropdown
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -816,12 +815,12 @@ private fun UnitSerialCard(
                     },
                     label = { Text("الرقم المميز / السيريال") },
                     placeholder = { Text("SN-000$unitNumber") },
-                    modifier = Modifier.weight(1.1f),
+                    modifier = Modifier.width(160.dp),
                     singleLine = true
                 )
 
                 // Main device manages the options; every linked user can select a value.
-                Box(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.width(160.dp)) {
                     ExposedDropdownMenuBox(
                         expanded = subUnitDropdownExpanded,
                         onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
@@ -902,7 +901,7 @@ private fun UnitSerialCard(
                 }
 
                 // Status Dropdown with inline Edit & Delete for unused statuses
-                Box(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.width(140.dp)) {
                     ExposedDropdownMenuBox(
                         expanded = statusDropdownExpanded,
                         onExpandedChange = { statusDropdownExpanded = !statusDropdownExpanded },
