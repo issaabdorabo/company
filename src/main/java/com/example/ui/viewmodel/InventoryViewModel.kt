@@ -19,6 +19,7 @@ import com.example.data.cloud.GoogleOAuthHelper
 import com.example.data.cloud.LinkedSubDevice
 import com.example.data.cloud.WarehousePermission
 import com.example.data.cloud.OAuthTokenResult
+import com.example.data.cloud.SupabaseAuthClient
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.BackupRecord
 import com.example.data.model.Beneficiary
@@ -672,7 +673,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             hostUrl = "cloud://${status.workspaceId}",
                             workspaceCode = status.workspaceId,
                             deviceSlotId = status.requestId,
-                            deviceName = status.workspaceName ?: "جهاز فرعي",
+                            deviceName = preferences.deviceNameFlow.first().ifBlank { "جهاز فرعي" },
                             sessionToken = "SUPABASE_ACCOUNT",
                             permissions = DevicePermissions().copy(isMainDevice = false, isKicked = false),
                             appliedRevision = 1L
