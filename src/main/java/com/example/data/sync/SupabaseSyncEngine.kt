@@ -172,7 +172,10 @@ class SupabaseSyncEngine(
             else -> emptySet()
         }
         val catalogAction = operationType in setOf("ADD_OR_MANAGE_CATALOG", "EDIT_CATALOG_ITEMS", "DELETE_ITEM")
-        val scopedIds = warehouseIds
+        val role = preferences.deviceRoleFlow.first()
+        val devicePermissions = preferences.devicePermissionsFlow.first()
+        val isCatalogDelete = operationType == "DELETE_ITEM"
+        val scopedIds = if (isCatalogDelete && role == DeviceRole.SUB) emptySet() else warehouseIds
         val selected = allRecords.filter { record ->
             val rowScopes = scopeIds(record)
             val itemId = asLong(record.payload["itemId"])
@@ -183,7 +186,7 @@ class SupabaseSyncEngine(
                     catalogAction && targetItemIds.isEmpty() && !includeSerialSubUnits
                 "warehouse" -> record.localId in scopedIds && operationType in setOf("EDIT_OR_DELETE", "ADD_OR_MANAGE_CATALOG")
                 "association", "adjustment", "serial" ->
-                    rowScopes.any { it in scopedIds } &&
+                    !isCatalogDelete && rowScopes.any { it in scopedIds } &&
                         (targetItemIds.isEmpty() || itemId in targetItemIds)
                 else -> false
             }
@@ -204,11 +207,10 @@ class SupabaseSyncEngine(
         }
 
         if (selected.isEmpty()) return@withLock
-        val role = preferences.deviceRoleFlow.first()
-        val devicePermissions = preferences.devicePermissionsFlow.first()
-        val permissionAnchor = if (role == DeviceRole.SUB && scopedIds.isEmpty()) {
+        val permissionAnchor = if (role == DeviceRole.SUB && (scopedIds.isEmpty() || isCatalogDelete)) {
             val catalogAllowed = when (operationType) {
                 "EDIT_CATALOG_ITEMS" -> devicePermissions.canEditCatalogItems
+                "DELETE_ITEM" -> devicePermissions.canDeleteItem
                 else -> devicePermissions.canAddItems
             }
             check(catalogAllowed) { "لا توجد صلاحية لتعديل دليل الأصناف على هذا الجهاز" }
@@ -231,7 +233,11 @@ class SupabaseSyncEngine(
                     })
             )
         }
-        val operationScopes = (scopedIds + setOfNotNull(permissionAnchor) + selected.flatMap(::scopeIds)).toSet()
+        val operationScopes = if (isCatalogDelete && role == DeviceRole.SUB) {
+            setOfNotNull(permissionAnchor)
+        } else {
+            (scopedIds + setOfNotNull(permissionAnchor) + selected.flatMap(::scopeIds)).toSet()
+        }
         val queue = readQueue()
         val eventId = UUID.randomUUID().toString()
         queue.put(
