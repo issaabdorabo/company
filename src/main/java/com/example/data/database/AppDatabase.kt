@@ -30,6 +30,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.SmallerUnit
 import com.example.data.model.StockAdjustmentLog
@@ -74,9 +75,10 @@ class DatabaseConverters {
         StockAdjustmentLog::class,
         WarehouseItemAssociation::class,
         ItemUnitSerialRecord::class,
+        SerialSubUnit::class,
         OperationAuditLog::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -95,6 +97,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun stockAdjustmentDao(): StockAdjustmentDao
     abstract fun warehouseItemAssociationDao(): WarehouseItemAssociationDao
     abstract fun itemUnitSerialDao(): ItemUnitSerialDao
+    abstract fun serialSubUnitDao(): SerialSubUnitDao
     abstract fun operationAuditLogDao(): OperationAuditLogDao
 
     companion object {
@@ -139,6 +142,12 @@ abstract class AppDatabase : RoomDatabase() {
                 "CREATE TABLE IF NOT EXISTS `item_unit_serials` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `warehouseId` INTEGER NOT NULL, `itemId` INTEGER NOT NULL, `unitIndex` INTEGER NOT NULL, `serialNumber` TEXT NOT NULL, `status` TEXT NOT NULL, `notes` TEXT NOT NULL, `disbursedVoucherId` INTEGER, `updatedAt` INTEGER NOT NULL)"
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_item_unit_serials_warehouseId_itemId` ON `item_unit_serials` (`warehouseId`, `itemId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `serial_sub_units` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)"
+            )
+            if (!hasColumn(db, "item_unit_serials", "subUnit")) {
+                db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `subUnit` TEXT NOT NULL DEFAULT ''")
+            }
 
             if (!hasColumn(db, "items", "attachmentUri")) {
                 db.execSQL("ALTER TABLE `items` ADD COLUMN `attachmentUri` TEXT")
@@ -291,6 +300,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureUpgradeTablesAndColumns(db)
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -307,7 +322,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_8,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
