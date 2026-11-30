@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -126,6 +127,7 @@ fun WarehouseDetailsScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
+    var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
 
     var showAddItemDialog by remember { mutableStateOf(false) }
     var showDisbursementDialog by remember { mutableStateOf(false) }
@@ -152,11 +154,15 @@ fun WarehouseDetailsScreen(
     val suppliers by viewModel.suppliers.collectAsState()
     val parties by viewModel.parties.collectAsState()
 
-    val filteredItems = remember(rawItemsInWarehouse, searchQuery, sortByStock) {
-        val list = if (searchQuery.isBlank()) rawItemsInWarehouse
-        else rawItemsInWarehouse.filter {
-            it.itemName.contains(searchQuery, ignoreCase = true)
-        }
+    val categoryByItemId = remember(allCatalogItems) { allCatalogItems.associate { it.id to it.category.ifBlank { "عام" } } }
+    val categoryCounts = remember(rawItemsInWarehouse, categoryByItemId) {
+        rawItemsInWarehouse.groupingBy { categoryByItemId[it.itemId] ?: "عام" }.eachCount().toSortedMap()
+    }
+    val filteredItems = remember(rawItemsInWarehouse, searchQuery, sortByStock, selectedCategoryFilter, categoryByItemId) {
+        val byCategory = if (selectedCategoryFilter == null) rawItemsInWarehouse
+            else rawItemsInWarehouse.filter { (categoryByItemId[it.itemId] ?: "عام") == selectedCategoryFilter }
+        val list = if (searchQuery.isBlank()) byCategory
+        else byCategory.filter { it.itemName.contains(searchQuery, ignoreCase = true) }
 
         if (sortByStock) {
             list.sortedByDescending { it.currentStock }
@@ -330,7 +336,31 @@ fun WarehouseDetailsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            // Warehouse inventory can be narrowed by the catalogue category.
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedCategoryFilter == null,
+                        onClick = { selectedCategoryFilter = null },
+                        label = { Text("كل الفئات (${rawItemsInWarehouse.size})") },
+                        modifier = Modifier.testTag("warehouse_category_all_filter")
+                    )
+                }
+                items(categoryCounts.keys.toList()) { category ->
+                    FilterChip(
+                        selected = selectedCategoryFilter == category,
+                        onClick = { selectedCategoryFilter = if (selectedCategoryFilter == category) null else category },
+                        label = { Text("$category (${categoryCounts[category] ?: 0})") },
+                        modifier = Modifier.testTag("warehouse_category_filter_$category")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (filteredItems.isEmpty()) {
                 Box(
