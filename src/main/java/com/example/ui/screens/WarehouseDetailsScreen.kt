@@ -377,7 +377,7 @@ fun WarehouseDetailsScreen(
                             },
                             onDelete = {
                                 viewModel.checkPermission(
-                                    action = DeviceAction.EDIT_OR_DELETE,
+                                    action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                                     warehouseIds = setOf(warehouse.id),
                                     onDenied = { restrictedActionName = "حذف الصنف من المخزن" }
                                 ) {
