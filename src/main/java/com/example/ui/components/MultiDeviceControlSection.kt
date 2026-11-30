@@ -733,7 +733,7 @@ private fun SubDeviceManagementCard(
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { editCatalogItems = it; publish() }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات والوحدات)", editGeneral) { editGeneral = it; publish() }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("حذف صنف من الدليل", deleteItem) { deleteItem = it; publish() }
+                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem) { deleteItem = it; publish() }
                 Text("صلاحيات أوامر الصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("تعديل أمر الصرف / التحويل", editIssue) { editIssue = it; publish() }
                 PermissionSwitchRow("حذف أمر الصرف / التحويل", deleteIssue) { deleteIssue = it; publish() }
@@ -797,7 +797,7 @@ private fun WarehousePermissionsEditor(
                 PermissionSwitchRow("تعديل الأرصدة والتعديلات المخزنية", current.canAdjust) { enabled -> update { it.copy(canAdjust = enabled) } }
                 PermissionSwitchRow("التعديلات العامة داخل المخزن", current.canEdit) { enabled -> update { it.copy(canEdit = enabled) } }
                 PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
-                PermissionSwitchRow("إضافة صنف موجود إلى هذا المخزن فقط", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
+                PermissionSwitchRow("إضافة صنف موجود من الدليل إلى هذا المخزن فقط", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
                 PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
                 PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
                 }
@@ -857,7 +857,7 @@ private fun CreateSubDeviceDialog(
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", canEditCatalogItems) { canEditCatalogItems = it }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات والوحدات)", canEditGeneral) { canEditGeneral = it }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("حذف صنف من الدليل", canDeleteItem) { canDeleteItem = it }
+                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", canDeleteItem) { canDeleteItem = it }
                 Text("صلاحيات أوامر الصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("تعديل أمر الصرف / التحويل", canEditIssue) { canEditIssue = it }
                 PermissionSwitchRow("حذف أمر الصرف / التحويل", canDeleteIssue) { canDeleteIssue = it }
