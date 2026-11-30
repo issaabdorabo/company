@@ -242,8 +242,9 @@ fun WarehouseDetailsScreen(
                 Button(
                     onClick = {
                         viewModel.checkPermission(
-                            action = DeviceAction.ADD_OR_MANAGE_CATALOG,
-                            onDenied = { restrictedActionName = "إضافة أصناف للمخزن" }
+                            action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
+                            warehouseIds = setOf(warehouse.id),
+                            onDenied = { restrictedActionName = "إضافة صنف إلى هذا المخزن" }
                         ) {
                             showAddItemDialog = true
                         }
