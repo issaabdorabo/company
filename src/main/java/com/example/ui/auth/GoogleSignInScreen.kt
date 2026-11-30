@@ -39,9 +39,24 @@ import com.google.firebase.auth.FirebaseUser
 import com.example.data.cloud.SupabaseAuthClient
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+/** Shows the failing authentication stage and safe underlying provider details. */
+private fun buildDetailedSignInError(stage: String, error: Throwable): String {
+    val causes = generateSequence(error) { it.cause }.take(5).mapNotNull { cause ->
+        val message = cause.message?.trim()?.takeIf { it.isNotBlank() }
+        val type = cause::class.simpleName ?: "Exception"
+        if (message == null) type else "$type: $message"
+    }.distinct().toList()
+    val details = causes.joinToString(" ← ")
+        .replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer [محجوب]")
+        .replace(Regex("\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b"), "[رمز دخول محجوب]")
+        .replace(Regex("(?i)(access_token|refresh_token|id_token|client_secret)=?[^\\s&,]+"), "$1=[محجوب]")
+        .take(700).ifBlank { "لم تُرجع الخدمة تفاصيل إضافية." }
+    return "فشل تسجيل الدخول في المرحلة: $stage.\\nالتفاصيل: $details"
+}
 @Composable
 fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
     val context = LocalContext.current
@@ -83,6 +98,7 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                             scope.launch {
                                 loading = true
                                 errorMessage = null
+                                var failedStage = "الاتصال بخدمة Google واختيار الحساب"
                                 try {
                                     val rawNonce = UUID.randomUUID().toString()
                                     val hashedNonce = MessageDigest.getInstance("SHA-256")
@@ -107,19 +123,19 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                                         }
                                         else -> throw IllegalStateException("لم يتم اختيار حساب Google صالح.")
                                     }
-                                    // Establish the Supabase Auth session from the same Google identity token.
-                                    // Firebase Auth remains temporarily enabled for legacy app/Drive integration.
+                                    // Supabase owns cloud collaboration auth; Firebase remains for legacy app/Drive integration.
+                                    failedStage = "التحقق من حساب Google وإنشاء جلسة Supabase"
                                     SupabaseAuthClient.signInWithGoogleIdToken(googleIdCredential.idToken, rawNonce)
+                                    failedStage = "تسجيل الحساب في Firebase (خدمات التطبيق والنسخ الاحتياطي)"
                                     val firebaseCredential = GoogleAuthProvider.getCredential(googleIdCredential.idToken, null)
                                     val authResult = FirebaseAuth.getInstance().signInWithCredential(firebaseCredential).await()
-                                    val user = authResult.user ?: throw IllegalStateException("تعذّر إكمال تسجيل الدخول.")
+                                    val user = authResult.user ?: throw IllegalStateException("أعاد Firebase نتيجة تسجيل دخول دون مستخدم.")
+                                    failedStage = "تهيئة التطبيق بعد تسجيل الدخول"
                                     onSignedIn(user)
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
-                                    errorMessage = if (e.message?.contains("No credentials", ignoreCase = true) == true) {
-                                        "لم يتم العثور على حساب Google. أضف حساباً إلى الهاتف ثم حاول مجدداً."
-                                    } else {
-                                        "تعذّر تسجيل الدخول إلى خدمات التطبيق. تحقق من الإنترنت وإعدادات Google وSupabase ثم حاول مجدداً."
-                                    }
+                                    errorMessage = buildDetailedSignInError(failedStage, e)
                                 } finally {
                                     loading = false
                                 }
