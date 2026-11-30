@@ -238,3 +238,10 @@ grant execute on function public.get_my_warehouse_permissions(uuid) to authentic
 grant execute on function public.get_my_workspace_warehouse_map(uuid) to authenticated;
 grant execute on function public.enqueue_stock_operation_receipts(uuid) to authenticated;
 grant execute on function public.list_pending_stock_operations(uuid,timestamptz,integer) to authenticated;
+
+-- These two RPCs are the write/acknowledgement boundary for authenticated devices.
+-- Their bodies validate auth.uid(), workspace membership, device ownership and event identity.
+revoke all on function public.submit_stock_operation(uuid,uuid,uuid,text,uuid[],jsonb,text,text) from public, anon;
+grant execute on function public.submit_stock_operation(uuid,uuid,uuid,text,uuid[],jsonb,text,text) to authenticated;
+revoke all on function public.acknowledge_cloud_operation_received(uuid,uuid) from public, anon;
+grant execute on function public.acknowledge_cloud_operation_received(uuid,uuid) to authenticated;
