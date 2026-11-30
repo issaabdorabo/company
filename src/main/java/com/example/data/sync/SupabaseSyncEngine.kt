@@ -39,7 +39,7 @@ data class SupabaseSyncResult(
 
 /**
  * Local-first operation transport. Room remains the inventory source of truth.
- * Only voucher events and their minimal audit metadata are sent to Supabase.
+ * The owner publishes a scoped bootstrap snapshot; later changes travel as operation events.
  * Pending events are stored in an app-private durable file until acknowledged.
  */
 class SupabaseSyncEngine(
@@ -204,7 +204,7 @@ class SupabaseSyncEngine(
         deviceId: String,
         remoteWarehouseMap: Map<Long, com.example.data.cloud.SupabaseWarehouseMapRow>
     ) {
-        val exported = repository.exportAllEntitiesForCloud()
+        val exported = repository.exportAllEntitiesForCloud().sortedWith(compareBy({ it.entityType }, { it.docId }))
         if (exported.isEmpty()) return
 
         fun localWarehouseId(value: Any?): Long? = when (value) {
@@ -216,14 +216,6 @@ class SupabaseSyncEngine(
             if (localId == null) return null
             return remoteWarehouseMap[localId]?.warehouseId
                 ?: throw IllegalStateException("المخزن المحلي $localId غير مسجل في Supabase")
-        }
-
-        val voucherScopes = exported.filter { it.entityType == "voucher" }.associate { record ->
-            val ids = listOfNotNull(
-                localWarehouseId(record.payload["sourceWarehouseId"]),
-                localWarehouseId(record.payload["destinationWarehouseId"])
-            ).distinct().mapNotNull(::remoteId)
-            record.localId to ids
         }
 
         val recordsJson = JSONArray()
