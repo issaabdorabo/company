@@ -407,6 +407,15 @@ class SupabaseOperationRepository {
 
 
 
+    suspend fun heartbeatDevice(deviceId: String, appState: String = "FOREGROUND") {
+        require(deviceId.isNotBlank()) { "هوية الجهاز غير موجودة" }
+        val args = buildJsonObject {
+            put("p_device", JsonPrimitive(deviceId))
+            put("p_app_state", JsonPrimitive(appState))
+        }
+        client.postgrest.rpc("heartbeat_device", args)
+    }
+
     suspend fun getMyWorkspaceWarehouseMap(workspaceId: String): List<SupabaseWarehouseMapRow> {
         require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
         val args = buildJsonObject { put("p_workspace", JsonPrimitive(workspaceId)) }
