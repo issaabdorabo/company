@@ -569,6 +569,7 @@ class UserPreferencesManager(private val context: Context) {
                                 put("canEdit", grant.canEdit)
                                 put("canEditInventory", grant.canEditInventory)
                                 put("canDeleteItem", grant.canDeleteItem)
+                                put("canAddItem", grant.canAddItem)
                             })
                         }
                     })
@@ -645,6 +646,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("canEdit", grant.canEdit)
                 put("canEditInventory", grant.canEditInventory)
                 put("canDeleteItem", grant.canDeleteItem)
+                put("canAddItem", grant.canAddItem)
             })
         }
         return arr.toString()
@@ -666,7 +668,8 @@ class UserPreferencesManager(private val context: Context) {
                     canReports = obj.optBoolean("canReports", false),
                     canEdit = obj.optBoolean("canEdit", false),
                     canEditInventory = obj.optBoolean("canEditInventory", obj.optBoolean("canEdit", false)),
-                    canDeleteItem = obj.optBoolean("canDeleteItem", obj.optBoolean("canEdit", false))
+                    canDeleteItem = obj.optBoolean("canDeleteItem", obj.optBoolean("canEdit", false)),
+                    canAddItem = obj.optBoolean("canAddItem", false)
                 ))
             }
         }
