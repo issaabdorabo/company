@@ -248,8 +248,12 @@ class SupabaseSyncEngine(
         }
     }
 
-    private fun readQueue(): JSONArray = if (!outboxFile.exists()) JSONArray() else
-        runCatching { JSONArray(outboxFile.readText()) }.getOrDefault(JSONArray())
+    private fun readQueue(): JSONArray {
+        if (!outboxFile.exists()) return JSONArray()
+        // Never discard an unreadable outbox silently: preserving the file is safer
+        // than losing operations that may not yet have reached Supabase.
+        return JSONArray(outboxFile.readText())
+    }
 
     private fun writeQueue(queue: JSONArray) {
         outboxFile.parentFile?.mkdirs()
