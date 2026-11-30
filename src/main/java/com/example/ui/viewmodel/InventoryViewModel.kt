@@ -1432,12 +1432,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveWarehouse(warehouse: Warehouse, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             if (warehouse.id == 0L) {
-                repository.insertWarehouse(warehouse)
+                val newWarehouseId = repository.insertWarehouse(warehouse)
                 _userMessage.emit("تمت إضافة المخزن بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.ADD_OR_MANAGE_CATALOG,
                     notificationTitle = "إضافة مخزن جديد",
-                    notificationDetails = "تم إضافة المخزن (${warehouse.name}) — أمين المخزن: ${warehouse.managerName}"
+                    notificationDetails = "تم إضافة المخزن (${warehouse.name}) — أمين المخزن: ${warehouse.managerName}",
+                    warehouseIds = setOf(newWarehouseId)
                 )
             } else {
                 runAuthorizedAction(
@@ -1563,12 +1564,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveItem(item: Item, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             if (item.id == 0L) {
-                repository.insertItem(item)
+                val newItemId = repository.insertItem(item)
                 _userMessage.emit("تمت إضافة الصنف بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.ADD_OR_MANAGE_CATALOG,
                     notificationTitle = "إضافة صنف جديد",
-                    notificationDetails = "تم إضافة الصنف (${item.name}) بالوحدة (${item.unit})"
+                    notificationDetails = "تم إضافة الصنف (${item.name}) بالوحدة (${item.unit})",
+                    targetItemIds = setOf(newItemId)
                 )
             } else {
                 checkPermission(
