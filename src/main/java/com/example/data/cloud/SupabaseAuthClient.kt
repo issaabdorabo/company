@@ -44,6 +44,8 @@ object SupabaseAuthClient {
         client.auth.signOut()
     }
 
+    suspend fun awaitInitialization() { client.auth.awaitInitialization() }
+
     fun currentUserIdOrNull(): String? = client.auth.currentSessionOrNull()?.user?.id
 
     fun currentUserEmailOrNull(): String? = client.auth.currentSessionOrNull()?.user?.email
