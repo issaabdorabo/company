@@ -90,6 +90,13 @@ data class SupabasePendingStockOperation(
 )
 
 @Serializable
+data class SupabaseWarehouseMapRow(
+    @SerialName("warehouse_id") val warehouseId: String,
+    @SerialName("local_id") val localId: Long,
+    @SerialName("warehouse_name") val warehouseName: String
+)
+
+@Serializable
 data class SupabaseWarehousePermissionRow(
     @SerialName("warehouse_id") val warehouseId: String,
     @SerialName("local_id") val localId: Long,
@@ -396,6 +403,35 @@ class SupabaseOperationRepository {
             put("p_device", JsonPrimitive(deviceId))
         }
         client.postgrest.rpc("acknowledge_cloud_operation_received", args)
+    }
+
+
+
+    suspend fun getMyWorkspaceWarehouseMap(workspaceId: String): List<SupabaseWarehouseMapRow> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val args = buildJsonObject { put("p_workspace", JsonPrimitive(workspaceId)) }
+        return client.postgrest.rpc("get_my_workspace_warehouse_map", args)
+            .decodeList<SupabaseWarehouseMapRow>()
+    }
+
+    suspend fun checkCloudWarehouseAccess(
+        workspaceId: String,
+        deviceId: String,
+        operationType: String,
+        warehouseIds: Set<String>
+    ): Boolean {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank() && warehouseIds.isNotEmpty()) {
+            "بيانات التحقق من صلاحية المخزن غير مكتملة"
+        }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device", JsonPrimitive(deviceId))
+            put("p_operation_type", JsonPrimitive(operationType))
+            putJsonArray("p_warehouse_ids") {
+                warehouseIds.sorted().forEach { add(JsonPrimitive(it)) }
+            }
+        }
+        return client.postgrest.rpc("check_cloud_warehouse_access", args).decodeAs<Boolean>()
     }
 
 
