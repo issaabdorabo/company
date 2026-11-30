@@ -97,6 +97,16 @@ data class SupabaseWarehouseMapRow(
 )
 
 @Serializable
+data class SupabaseCloudEntityRow(
+    @SerialName("document_id") val documentId: String,
+    @SerialName("workspace_id") val workspaceId: String,
+    @SerialName("entity_type") val entityType: String,
+    @SerialName("local_id") val localId: Long,
+    val payload: JsonObject,
+    @SerialName("is_deleted") val isDeleted: Boolean = false
+)
+
+@Serializable
 data class SupabaseWarehousePermissionRow(
     @SerialName("warehouse_id") val warehouseId: String,
     @SerialName("local_id") val localId: Long,
@@ -406,6 +416,43 @@ class SupabaseOperationRepository {
     }
 
 
+
+    /**
+     * Uploads a full owner-authored bootstrap snapshot. The database function validates
+     * the signed-in workspace member, device ownership, and every warehouse scope.
+     */
+    suspend fun pushCloudEntitySnapshot(
+        workspaceId: String,
+        deviceId: String,
+        clientOperationId: String,
+        warehouseIds: List<String>,
+        records: kotlinx.serialization.json.JsonArray
+    ) {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank() && clientOperationId.isNotBlank()) {
+            "بيانات رفع نسخة المخزون غير مكتملة"
+        }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device", JsonPrimitive(deviceId))
+            put("p_client_operation_id", JsonPrimitive(clientOperationId))
+            put("p_operation_type", JsonPrimitive("BOOTSTRAP_SYNC"))
+            putJsonArray("p_warehouse_ids") {
+                warehouseIds.distinct().sorted().forEach { add(JsonPrimitive(it)) }
+            }
+            put("p_title", JsonPrimitive("تحديث بيانات المخزون"))
+            put("p_details", JsonPrimitive("مزامنة بيانات المخازن والأصناف"))
+            put("p_records", records)
+        }
+        client.postgrest.rpc("push_cloud_entity_snapshot", args).decodeAs<String>()
+    }
+
+    /** Reads only rows permitted by cloud_entity_records RLS for the current user. */
+    suspend fun listCloudEntityRecords(workspaceId: String): List<SupabaseCloudEntityRow> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        return client.postgrest["cloud_entity_records"].select {
+            filter { eq("workspace_id", workspaceId) }
+        }.decodeList<SupabaseCloudEntityRow>()
+    }
 
     suspend fun heartbeatDevice(deviceId: String, appState: String = "FOREGROUND") {
         require(deviceId.isNotBlank()) { "هوية الجهاز غير موجودة" }
