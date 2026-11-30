@@ -257,21 +257,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val allWarehouseAssociations: StateFlow<List<WarehouseItemAssociation>> =
         repository.allAssociations.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // The item directory is a shared workspace-wide catalogue. Any linked user
+    // who can view at least one warehouse sees the same catalogue; quantities,
+    // associations, and transactions remain filtered by their granted warehouses
+    // in stockSnapshot and the warehouse-specific flows.
     val items: StateFlow<List<Item>> = combine(
         repository.allItems,
-        repository.allAssociations,
         warehouses,
         devicePermissions
-    ) { allItems, associations, visibleWarehouses, perms ->
-        if (perms.isMainDevice || perms.canViewAllWarehouses) allItems
-        else {
-            val visibleWarehouseIds = visibleWarehouses.map { it.id }.toSet()
-            val visibleItemIds = associations.asSequence()
-                .filter { !it.isRemoved && it.warehouseId in visibleWarehouseIds }
-                .map { it.itemId }
-                .toSet()
-            allItems.filter { it.id in visibleItemIds }
-        }
+    ) { allItems, visibleWarehouses, perms ->
+        if (perms.isMainDevice || visibleWarehouses.isNotEmpty()) allItems else emptyList()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val beneficiaries: StateFlow<List<Beneficiary>> = repository.allBeneficiaries
