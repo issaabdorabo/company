@@ -124,6 +124,8 @@ fun TransactionsScreen(
     // Read vouchers from the dedicated permission-scoped live flow so both the
     // owner and linked devices render the same shared transaction stream.
     val vouchers by viewModel.vouchers.collectAsState()
+    val operationLogs by viewModel.operationAuditLogs.collectAsState()
+    val recentOperationLogs = remember(operationLogs) { operationLogs.sortedByDescending { it.timestamp }.take(5) }
     val warehouses = snapshot?.warehouses ?: emptyList()
     val items = snapshot?.items ?: emptyList()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
@@ -250,7 +252,57 @@ fun TransactionsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (recentOperationLogs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("آخر العمليات والتعديلات", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("آخر 5 حركات", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(recentOperationLogs, key = { it.id }) { log ->
+                        Card(
+                            modifier = Modifier.width(270.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                                Text(operationTypeLabel(log.operationType), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    "${log.deviceName} • ${log.actorName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    log.details,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3
+                                )
+                                Text(
+                                    SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(log.timestamp)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            } else {
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
             // Search input
             OutlinedTextField(
