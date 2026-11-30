@@ -52,7 +52,8 @@ data class CloudJoinRequest(
     val displayName: String,
     val deviceName: String,
     val installationId: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val requestId: String = ""
 )
 
 data class CloudJoinTicket(
