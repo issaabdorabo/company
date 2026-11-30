@@ -442,8 +442,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEdit
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
                     DeviceAction.ADD_ITEM_TO_WAREHOUSE -> grant.canView && grant.canAddItem
-                    DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> grant.canView && (grant.canDeleteItem || grant.canEditInventory)
-                    DeviceAction.DELETE_ITEM -> perms.canDeleteItem && grant.canView && grant.canDeleteItem
+                    DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> grant.canView && grant.canDeleteItem
+                    // Catalogue deletion is a separate global grant, not a warehouse delete grant.
+                    DeviceAction.DELETE_ITEM -> perms.canDeleteItem && grant.canView
                     DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canView && grant.canEdit && perms.canEditIssueVoucher
                     DeviceAction.DELETE_ISSUE_VOUCHER -> grant.canView && perms.canDeleteIssueVoucher
                     DeviceAction.EDIT_SUPPLY_VOUCHER -> grant.canView && grant.canEdit && perms.canEditSupplyVoucher
@@ -707,17 +708,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canEdit = flag("canEdit"),
                                 canEditInventory = flag("canEditInventory"),
                                 canDeleteItem = flag("canDeleteItem"),
-                                canAddItem = flag("canAddItems")
+                                canAddItem = flag("canAddItem")
                             )
                         }
                         val restoredPermissions = DevicePermissions(
                             isMainDevice = false,
-                            canAddItems = warehouseGrants.any { it.canAddItem },
+                            canAddItems = remoteGrants.any { it.permissions["canAddItems"]?.toString()?.toBoolean() == true },
                             canInward = warehouseGrants.any { it.canInward },
                             canDisburse = warehouseGrants.any { it.canDisburse },
                             canEditDelete = warehouseGrants.any { it.canEdit },
                             canEditInventory = warehouseGrants.any { it.canEditInventory },
-                            canDeleteItem = warehouseGrants.any { it.canDeleteItem },
+                            canDeleteItem = remoteGrants.any { it.permissions["canDeleteCatalogItem"]?.toString()?.toBoolean() == true },
                             canEditIssueVoucher = remoteGrants.any { it.permissions["canEditIssueVoucher"]?.toString()?.toBoolean() == true },
                             canDeleteIssueVoucher = remoteGrants.any { it.permissions["canDeleteIssueVoucher"]?.toString()?.toBoolean() == true },
                             canEditSupplyVoucher = remoteGrants.any { it.permissions["canEditSupplyVoucher"]?.toString()?.toBoolean() == true },
@@ -829,8 +830,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canInward = canInward, canDisburse = canDisburse,
                             canTransfer = canDisburse, canAdjust = canEditDelete,
                             canReports = true, canEdit = canEditDelete,
-                            canEditInventory = false, canDeleteItem = canDeleteItem,
-                            canAddItem = canAddItems
+                            canEditInventory = false, canDeleteItem = false,
+                            canAddItem = false
                         )
                     }
                 } else warehousePermissions
@@ -851,7 +852,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
                         put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
                         put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
-                        put("canAddItems", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                        put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                        put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(canDeleteItem))
+                        put("canAddItems", kotlinx.serialization.json.JsonPrimitive(canAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canEditIssueVoucher))
                         put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canDeleteIssueVoucher))
                         put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(canEditSupplyVoucher))
@@ -1007,7 +1010,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canTransfer = permissions.canDisburse, canAdjust = permissions.canEditInventory,
                     canReports = true, canEdit = permissions.canEditDelete,
                     canEditInventory = permissions.canEditInventory,
-                    canDeleteItem = permissions.canDeleteItem, canAddItem = permissions.canAddItems
+                    canDeleteItem = false, canAddItem = false
                 )
             }
         } else permissions.warehousePermissions
@@ -1026,7 +1029,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
                 put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
                 put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
-                put("canAddItems", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
+                put("canAddItems", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
                 put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteIssueVoucher))
                 put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditSupplyVoucher))
@@ -1330,38 +1335,49 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetVoucherIds: Set<Long> = emptySet(),
         supabaseOnly: Boolean = false
     ) {
+        val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
+        val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
         notificationManager.notifyOperation(
             title = notificationTitle,
             details = notificationDetails,
             isRemoteSubDeviceAlert = false
         )
-        // Persist the audit event before starting cloud reconciliation. Previously
-        // these ran in separate coroutines, allowing sync to finish before the log insert.
+        // Persist the local audit record first, then queue a durable cloud event.
         viewModelScope.launch {
             repository.recordOperation(
                 OperationAuditLog(
-                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                    actorName = actorName,
+                    deviceName = actorDevice,
                     operationType = action?.name ?: "GENERAL",
                     title = notificationTitle,
                     details = notificationDetails
                 )
             )
-            if (supabaseOnly) {
-                SupabaseSyncWorker.requestImmediate(getApplication())
-                runCatching { app.supabaseSyncEngine.syncOnce() }
-                    .onSuccess { _lastSyncError.value = null }
-                    .onFailure { error ->
-                        _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+            // Voucher data already travels in its own VOUCHER_UPSERT / VOUCHER_DELETE event.
+            // All other mutations travel as audit events for both devices.
+            if (!supabaseOnly) {
+                val scopedWarehouses = warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
+                if (scopedWarehouses.isNotEmpty()) {
+                    runCatching {
+                        app.supabaseSyncEngine.enqueueAuditOperation(
+                            operationType = action?.name ?: "GENERAL",
+                            warehouseIds = scopedWarehouses,
+                            title = notificationTitle,
+                            details = notificationDetails,
+                            actorName = actorName,
+                            deviceName = actorDevice
+                        )
+                    }.onFailure { error ->
+                        _lastSyncError.value = "تم حفظ سجل العملية محلياً، وتعذر وضع إشعارها في طابور Supabase: ${error.localizedMessage}"
                     }
-            } else {
-                SupabaseSyncWorker.requestImmediate(getApplication())
-                runCatching { app.supabaseSyncEngine.syncOnce() }
-                    .onSuccess { _lastSyncError.value = null }
-                    .onFailure { error ->
-                        _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase تلقائياً: ${error.localizedMessage ?: "لا يوجد اتصال"}"
-                    }
+                }
             }
+            SupabaseSyncWorker.requestImmediate(getApplication())
+            runCatching { app.supabaseSyncEngine.syncOnce() }
+                .onSuccess { _lastSyncError.value = null }
+                .onFailure { error ->
+                    _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                }
         }
     }
 
@@ -2218,7 +2234,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     voucherId = savedVoucherId,
                     operationType = action.name,
                     title = "عملية مخزنية: ${savedVoucher.voucherNumber}",
-                    details = "المستخدم: ${userName.value} • الجهاز: ${savedVoucher.deviceName}"
+                    details = "المستخدم: ${userName.value} • الجهاز: ${savedVoucher.deviceName}",
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    deviceName = savedVoucher.deviceName
                 )
                 SupabaseSyncWorker.requestImmediate(getApplication())
             }.onFailure { syncError ->
@@ -2266,8 +2284,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     voucherId = voucherId,
                     warehouseIds = warehouseIds,
                     operationType = deleteAction.name,
-                    title = "حذف عملية ${voucherType.name}",
-                    details = "تم حذف السند رقم $voucherId"
+                    title = "حذف سند مخزني رقم $voucherId",
+                    details = "تم حذف سند ${voucherType.titleAr} رقم $voucherId",
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
                 )
                 SupabaseSyncWorker.requestImmediate(getApplication())
             }.onFailure { syncError ->
