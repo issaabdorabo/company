@@ -2229,19 +2229,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
             val savedVoucherId = repository.saveVoucherWithItems(savedVoucher, items)
-            runCatching {
-                app.supabaseSyncEngine.enqueueVoucherUpsert(
-                    voucherId = savedVoucherId,
-                    operationType = action.name,
-                    title = "عملية مخزنية: ${savedVoucher.voucherNumber}",
-                    details = "المستخدم: ${userName.value} • الجهاز: ${savedVoucher.deviceName}",
-                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    deviceName = savedVoucher.deviceName
-                )
-                SupabaseSyncWorker.requestImmediate(getApplication())
-            }.onFailure { syncError ->
-                _lastSyncError.value = "حُفظ السند محلياً، وتعذر إدراجه في طابور Supabase: ${syncError.localizedMessage}"
-            }
             val actionName = when (voucher.voucherType) {
                 VoucherType.INWARD -> "التوريد"
                 VoucherType.TRANSFER -> "التحويل المخزني"
@@ -2255,6 +2242,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 "تعديل سند $actionName (${savedVoucher.voucherNumber})"
             }
             val notifDetails = "الأصناف: $itemSummary • إجمالي الكمية: $totalQty"
+            runCatching {
+                app.supabaseSyncEngine.enqueueVoucherUpsert(
+                    voucherId = savedVoucherId,
+                    operationType = action.name,
+                    title = notifTitle,
+                    details = notifDetails,
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    deviceName = savedVoucher.deviceName
+                )
+                SupabaseSyncWorker.requestImmediate(getApplication())
+            }.onFailure { syncError ->
+                _lastSyncError.value = "حُفظ السند محلياً، وتعذر إدراجه في طابور Supabase: ${syncError.localizedMessage}"
+            }
             _userMessage.emit("تم حفظ $actionName بنجاح")
             notifyAndPropagate(
                 action = action,
