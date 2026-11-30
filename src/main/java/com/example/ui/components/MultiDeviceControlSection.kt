@@ -323,7 +323,7 @@ fun MultiDeviceControlSection(
                             )
                         } else if (!isCloudConnected) {
                             Text(
-                                text = "اضغط «فحص اتصال Firebase» للتحقق من الوصول إلى الخادم قبل إنشاء دعوة جديدة.",
+                                text = "تأكد من تسجيل الدخول بحساب المالك في Supabase، ثم حدّث القائمة لعرض طلبات الانضمام.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -338,18 +338,18 @@ fun MultiDeviceControlSection(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("تحديث طلبات اعتماد الحسابات")
+                    Text("تحديث طلبات الانضمام")
                 }
 
                 HorizontalDivider()
                 Text(
-                    text = "طلبات انضمام الحسابات (${pendingAccountJoinRequests.size})",
+                    text = "طلبات الانضمام الجديدة (${pendingAccountJoinRequests.size})",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
                 if (pendingAccountJoinRequests.isEmpty()) {
                     Text(
-                        "لا توجد طلبات اعتماد معلقة حالياً. سجّل المستخدم الفرعي الدخول ثم أدخل بريدك الرئيسي من جهازه لإرسال الطلب.",
+                        "لا توجد طلبات معلقة. سيظهر هنا البريد الإلكتروني لكل مستخدم يطلب الانضمام إلى مساحة عملك.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -365,7 +365,7 @@ fun MultiDeviceControlSection(
                                 Button(
                                     onClick = { requestToApprove = request },
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("مراجعة الحساب وتحديد الصلاحيات") }
+                                ) { Text("عرض البريد وتحديد الصلاحيات والموافقة") }
                             }
                         }
                     }
@@ -407,7 +407,7 @@ fun MultiDeviceControlSection(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "سجّل الدخول بحساب Firebase الخاص بهذا الجهاز، ثم أدخل بريد المستخدم الرئيسي لإرسال طلب الانضمام. لا يلزم باركود أو كلمة مرور ربط.",
+                            "سجّل الدخول بحساب Google على هذا الجهاز، ثم أدخل البريد الإلكتروني للمستخدم الرئيسي. سيصله طلبك للموافقة عليه؛ لا حاجة إلى باركود أو كلمة مرور.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(12.dp)
@@ -417,14 +417,14 @@ fun MultiDeviceControlSection(
                     OutlinedTextField(
                         value = hostInput,
                         onValueChange = { hostInput = it },
-                        label = { Text("بريد حساب المستخدم الرئيسي") },
+                        label = { Text("البريد الإلكتروني للمستخدم الرئيسي") },
                         modifier = Modifier.fillMaxWidth().testTag("main_account_email_input"),
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = codeInput,
                         onValueChange = { codeInput = it },
-                        label = { Text("اسم هذا الجهاز / المستخدم") },
+                        label = { Text("اسم الجهاز الفرعي") },
                         modifier = Modifier.fillMaxWidth().testTag("sub_device_name_input"),
                         singleLine = true
                     )
@@ -445,7 +445,7 @@ fun MultiDeviceControlSection(
                             onClick = { viewModel.checkAccountJoinApproval() },
                             enabled = !isPairingInProgress,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("تحديث حالة طلب الاعتماد") }
+                        ) { Text("التحقق من موافقة المالك") }
                     } else {
                         Button(
                             onClick = { viewModel.submitAccountJoinRequest(hostInput, codeInput) },
@@ -460,7 +460,7 @@ fun MultiDeviceControlSection(
                             } else {
                                 Icon(Icons.Default.Link, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("إرسال طلب الانضمام")
+                                Text("إرسال طلب للمالك")
                             }
                         }
                     }
