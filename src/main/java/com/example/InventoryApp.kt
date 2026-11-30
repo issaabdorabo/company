@@ -44,7 +44,7 @@ class InventoryApp : Application() {
             repository.ensureDefaultLookupRecords()
 
             // Restore the Supabase workspace/device identity for an already signed-in
-            // main device. Firebase sync remains enabled until later migration stages pass.
+            // main device. Firestore collaboration sync is disabled; Supabase is the only collaboration transport.
             runCatching {
                 SupabaseAuthClient.awaitInitialization()
                 if (SupabaseAuthClient.currentUserIdOrNull() != null &&
