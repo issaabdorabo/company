@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +49,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.SerialSubUnit
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseItemStock
 import com.example.ui.components.SimpleConfirmDialog
@@ -108,6 +112,8 @@ fun ItemUnitSerialTrackingScreen(
     val appUserName by viewModel.userName.collectAsState()
     val orgName by viewModel.orgName.collectAsState()
     val dbStatuses by viewModel.itemStatuses.collectAsState()
+    val dbSubUnits by viewModel.serialSubUnits.collectAsState()
+    val isMainDevice by viewModel.isMainDevice.collectAsState()
 
     val totalCount = itemStock.currentStock.toInt().coerceAtLeast(0)
 
@@ -120,6 +126,16 @@ fun ItemUnitSerialTrackingScreen(
         (dbStatuses.map { it.name } + serialsList.map { it.status }.filter { it.isNotBlank() }).distinct()
             .ifEmpty { listOf("موجود", "مفقود", "مدمر", "عاطل") }
     }
+    val subUnitOptions = remember(dbSubUnits, serialsList.toList()) {
+        (dbSubUnits.map { it.name } + serialsList.map { it.subUnit }.filter { it.isNotBlank() })
+            .distinct().sortedBy { it.lowercase(Locale.getDefault()) }
+    }
+    var statusFilter by remember { mutableStateOf<String?>(null) }
+    var subUnitFilter by remember { mutableStateOf<String?>(null) }
+
+    var showAddSubUnitDialog by remember { mutableStateOf(false) }
+    var subUnitToEdit by remember { mutableStateOf<SerialSubUnit?>(null) }
+    var subUnitToDelete by remember { mutableStateOf<SerialSubUnit?>(null) }
 
     var showAddStatusDialog by remember { mutableStateOf(false) }
     var statusToEdit by remember { mutableStateOf<ItemStatus?>(null) }
@@ -127,6 +143,22 @@ fun ItemUnitSerialTrackingScreen(
     var statusBlockedMessage by remember { mutableStateOf<String?>(null) }
     var showExportDialog by remember { mutableStateOf(false) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
+
+    val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter) {
+        serialsList.filter { serial ->
+            (statusFilter == null || serial.status.ifBlank { "موجود" } == statusFilter) &&
+                (subUnitFilter == null ||
+                    if (subUnitFilter == "__NONE__") serial.subUnit.isBlank()
+                    else serial.subUnit == subUnitFilter)
+        }
+    }
+    val statusCounts = remember(serialsList.toList()) {
+        (statusOptions.map { it to serialsList.count { serial -> serial.status.ifBlank { "موجود" } == it } }).toMap()
+    }
+    val subUnitCounts = remember(serialsList.toList(), subUnitOptions) {
+        subUnitOptions.associateWith { option -> serialsList.count { it.subUnit == option } }
+    }
+    val noSubUnitCount = remember(serialsList.toList()) { serialsList.count { it.subUnit.isBlank() } }
 
     // Load active non-disbursed serial records from DB
     LaunchedEffect(warehouse.id, itemStock.itemId, totalCount) {
@@ -298,6 +330,55 @@ fun ItemUnitSerialTrackingScreen(
                 }
             }
 
+            // Filter tabs show live counts for both status and sub-unit.
+            Text("الفرز حسب الحالة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                item {
+                    FilterChip(
+                        selected = statusFilter == null,
+                        onClick = { statusFilter = null },
+                        label = { Text("الكل (${serialsList.size})") },
+                        modifier = Modifier.testTag("serial_status_filter_all")
+                    )
+                }
+                items(statusOptions) { option ->
+                    FilterChip(
+                        selected = statusFilter == option,
+                        onClick = { statusFilter = if (statusFilter == option) null else option },
+                        label = { Text("$option (${statusCounts[option] ?: 0})") },
+                        modifier = Modifier.testTag("serial_status_filter_$option")
+                    )
+                }
+            }
+
+            Text("الفرز حسب الوحدة الفرعية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                item {
+                    FilterChip(
+                        selected = subUnitFilter == null,
+                        onClick = { subUnitFilter = null },
+                        label = { Text("الكل (${serialsList.size})") },
+                        modifier = Modifier.testTag("serial_subunit_filter_all")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = subUnitFilter == "__NONE__",
+                        onClick = { subUnitFilter = if (subUnitFilter == "__NONE__") null else "__NONE__" },
+                        label = { Text("بدون وحدة ($noSubUnitCount)") },
+                        modifier = Modifier.testTag("serial_subunit_filter_none")
+                    )
+                }
+                items(subUnitOptions) { option ->
+                    FilterChip(
+                        selected = subUnitFilter == option,
+                        onClick = { subUnitFilter = if (subUnitFilter == option) null else option },
+                        label = { Text("$option (${subUnitCounts[option] ?: 0})") },
+                        modifier = Modifier.testTag("serial_subunit_filter_$option")
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
 
             if (serialsList.isEmpty()) {
@@ -311,30 +392,35 @@ fun ItemUnitSerialTrackingScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            } else if (filteredSerials.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("لا توجد أرقام تسلسلية تطابق الفلتر المحدد", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             } else {
-                // Unit serial rows list keyed by stable unitIndex
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 20.dp)
                 ) {
-                    itemsIndexed(serialsList, key = { _, rec -> rec.unitIndex }) { index, serialRec ->
-                        val unitNumber = index + 1
+                    itemsIndexed(filteredSerials, key = { _, rec -> rec.unitIndex }) { _, serialRec ->
                         val unitKey = serialRec.unitIndex
                         val isSelected = selectedUnitIndices.contains(unitKey)
 
                         UnitSerialCard(
-                            unitNumber = unitNumber,
+                            unitNumber = serialRec.unitIndex,
                             itemName = itemStock.itemName,
                             serialRecord = serialRec,
                             statusOptions = statusOptions,
+                            subUnitOptions = subUnitOptions,
+                            canManageSubUnits = isMainDevice,
                             isSelected = isSelected,
                             onToggleSelect = {
                                 if (isSelected) selectedUnitIndices.remove(unitKey)
                                 else selectedUnitIndices.add(unitKey)
                             },
                             onUpdate = { updated ->
-                                serialsList[index] = updated
+                                val originalIndex = serialsList.indexOfFirst { it.unitIndex == unitKey }
+                                if (originalIndex >= 0) serialsList[originalIndex] = updated
                             },
                             onAddNewStatus = {
                                 viewModel.checkPermission(
@@ -344,10 +430,17 @@ fun ItemUnitSerialTrackingScreen(
                                     showAddStatusDialog = true
                                 }
                             },
+                            onAddNewSubUnit = { showAddSubUnitDialog = true },
+                            onEditSubUnit = { name ->
+                                subUnitToEdit = dbSubUnits.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                            },
+                            onDeleteSubUnit = { name ->
+                                subUnitToDelete = dbSubUnits.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                            },
                             onEditStatus = { targetStatusName ->
                                 viewModel.checkPermission(
                                     action = DeviceAction.EDIT_SERIALS,
-                            warehouseIds = setOf(warehouse.id),
+                                    warehouseIds = setOf(warehouse.id),
                                     onDenied = { restrictedActionName = "تعديل حالة الصنف" }
                                 ) {
                                     coroutineScope.launch {
@@ -371,7 +464,7 @@ fun ItemUnitSerialTrackingScreen(
                             onDeleteStatus = { targetStatusName ->
                                 viewModel.checkPermission(
                                     action = DeviceAction.EDIT_SERIALS,
-                            warehouseIds = setOf(warehouse.id),
+                                    warehouseIds = setOf(warehouse.id),
                                     onDenied = { restrictedActionName = "حذف حالة الصنف" }
                                 ) {
                                     coroutineScope.launch {
@@ -403,6 +496,83 @@ fun ItemUnitSerialTrackingScreen(
         SubDeviceRestrictedDialog(
             actionName = restrictedActionName!!,
             onDismiss = { restrictedActionName = null }
+        )
+    }
+
+    // Main-device-only serial sub-unit options. Sub-devices receive and select them.
+    if (showAddSubUnitDialog && isMainDevice) {
+        var newSubUnitName by remember { mutableStateOf("") }
+        var subUnitError by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddSubUnitDialog = false },
+            title = { Text("إضافة وحدة فرعية") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newSubUnitName,
+                        onValueChange = { newSubUnitName = it; subUnitError = "" },
+                        label = { Text("اسم الوحدة الفرعية") },
+                        modifier = Modifier.fillMaxWidth().testTag("add_serial_subunit_name"),
+                        singleLine = true
+                    )
+                    if (subUnitError.isNotBlank()) Text(subUnitError, color = DangerRed)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val clean = newSubUnitName.trim()
+                    when {
+                        clean.isBlank() -> subUnitError = "أدخل اسم الوحدة الفرعية"
+                        subUnitOptions.any { it.equals(clean, ignoreCase = true) } -> subUnitError = "هذه الوحدة موجودة بالفعل"
+                        else -> viewModel.saveSerialSubUnit(clean) { showAddSubUnitDialog = false }
+                    }
+                }) { Text("إضافة") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showAddSubUnitDialog = false }) { Text("إلغاء") } }
+        )
+    }
+
+    subUnitToEdit?.let { target ->
+        var editedName by remember(target) { mutableStateOf(target.name) }
+        var editError by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { subUnitToEdit = null },
+            title = { Text("تعديل الوحدة الفرعية") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it; editError = "" },
+                        label = { Text("اسم الوحدة الفرعية") },
+                        modifier = Modifier.fillMaxWidth().testTag("edit_serial_subunit_name"),
+                        singleLine = true
+                    )
+                    if (editError.isNotBlank()) Text(editError, color = DangerRed)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val clean = editedName.trim()
+                    when {
+                        clean.isBlank() -> editError = "أدخل اسم الوحدة الفرعية"
+                        subUnitOptions.any { it != target.name && it.equals(clean, ignoreCase = true) } ->
+                            editError = "اسم الوحدة مستخدم بالفعل"
+                        else -> viewModel.updateSerialSubUnit(target, clean) { subUnitToEdit = null }
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = { OutlinedButton(onClick = { subUnitToEdit = null }) { Text("إلغاء") } }
+        )
+    }
+
+    subUnitToDelete?.let { target ->
+        SimpleConfirmDialog(
+            title = "تأكيد حذف الوحدة الفرعية",
+            message = "هل تريد حذف الوحدة الفرعية (${target.name}) من قائمة الاختيار؟ ستبقى القيم المسجلة سابقاً على الأرقام التسلسلية كما هي.",
+            confirmButtonText = "نعم، احذف",
+            isDestructive = true,
+            onConfirm = { viewModel.deleteSerialSubUnit(target) { subUnitToDelete = null } },
+            onDismiss = { subUnitToDelete = null }
         )
     }
 
