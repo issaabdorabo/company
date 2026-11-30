@@ -434,7 +434,10 @@ class SupabaseOperationRepository {
         deviceId: String,
         clientOperationId: String,
         warehouseIds: List<String>,
-        records: kotlinx.serialization.json.JsonArray
+        records: kotlinx.serialization.json.JsonArray,
+        operationType: String = "BOOTSTRAP_SYNC",
+        title: String = "تحديث بيانات المخزون",
+        details: String = "مزامنة بيانات المخازن والأصناف"
     ) {
         require(workspaceId.isNotBlank() && deviceId.isNotBlank() && clientOperationId.isNotBlank()) {
             "بيانات رفع نسخة المخزون غير مكتملة"
@@ -443,12 +446,12 @@ class SupabaseOperationRepository {
             put("p_workspace", JsonPrimitive(workspaceId))
             put("p_device", JsonPrimitive(deviceId))
             put("p_client_operation_id", JsonPrimitive(clientOperationId))
-            put("p_operation_type", JsonPrimitive("BOOTSTRAP_SYNC"))
+            put("p_operation_type", JsonPrimitive(operationType))
             putJsonArray("p_warehouse_ids") {
                 warehouseIds.distinct().sorted().forEach { add(JsonPrimitive(it)) }
             }
-            put("p_title", JsonPrimitive("تحديث بيانات المخزون"))
-            put("p_details", JsonPrimitive("مزامنة بيانات المخازن والأصناف"))
+            put("p_title", JsonPrimitive(title))
+            put("p_details", JsonPrimitive(details))
             put("p_records", records)
         }
         client.postgrest.rpc("push_cloud_entity_snapshot", args).decodeAs<String>()
