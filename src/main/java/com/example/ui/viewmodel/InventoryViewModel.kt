@@ -1346,7 +1346,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetItemIds: Set<Long> = emptySet(),
         targetVoucherIds: Set<Long> = emptySet(),
         supabaseOnly: Boolean = false,
-        includeSerialSubUnits: Boolean = false
+        includeSerialSubUnits: Boolean = false,
+        deletedSerialSubUnitIds: Set<Long> = emptySet()
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
@@ -1376,6 +1377,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         targetItemIds = targetItemIds,
                         targetVoucherIds = targetVoucherIds,
                         includeSerialSubUnits = includeSerialSubUnits,
+                        deletedSerialSubUnitIds = deletedSerialSubUnitIds,
                         title = notificationTitle,
                         details = notificationDetails,
                         actorName = actorName,
@@ -2210,7 +2212,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         action = DeviceAction.EDIT_CATALOG_ITEMS,
                         notificationTitle = "حذف وحدة فرعية للأرقام التسلسلية",
                         notificationDetails = "تم حذف الوحدة الفرعية (${unit.name}) من قائمة الاختيار",
-                        includeSerialSubUnits = true
+                        includeSerialSubUnits = true,
+                        deletedSerialSubUnitIds = setOf(unit.id)
                     )
                     onDone()
                 }
