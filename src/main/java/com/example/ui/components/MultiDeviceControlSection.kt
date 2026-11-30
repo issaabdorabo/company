@@ -162,7 +162,7 @@ fun MultiDeviceControlSection(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "ربط سحابي عبر Firebase؛ يعمل بين شبكات مختلفة باستخدام حساب Google المعتمد",
+                        text = "طلبات الانضمام والموافقة عبر Supabase باستخدام البريد الإلكتروني، دون الحاجة إلى شبكة محلية",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -270,9 +270,9 @@ fun MultiDeviceControlSection(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = when {
-                                        isCloudConnected && lastSyncError.isNullOrBlank() -> "تم التحقق من اتصال Firebase"
-                                        !lastSyncError.isNullOrBlank() -> "تعذر الاتصال بـ Firebase"
-                                        else -> "لم يتم التحقق من اتصال Firebase بعد"
+                                        isCloudConnected && lastSyncError.isNullOrBlank() -> "تم التحقق من اتصال Supabase"
+                                        !lastSyncError.isNullOrBlank() -> "تعذر الاتصال بـ Supabase"
+                                        else -> "لم يتم التحقق من اتصال Supabase بعد"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
@@ -305,7 +305,7 @@ fun MultiDeviceControlSection(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text("طريقة الربط", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("حساب Firebase مع اعتماد المستخدم الرئيسي", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text("حساب Google مع موافقة المستخدم الرئيسي عبر Supabase", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                         OutlinedButton(
@@ -313,7 +313,7 @@ fun MultiDeviceControlSection(
                             modifier = Modifier.fillMaxWidth().testTag("regen_workspace_code_btn"),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("فحص اتصال Firebase", fontSize = 11.sp)
+                            Text("فحص اتصال Supabase", fontSize = 11.sp)
                         }
                         if (!lastSyncError.isNullOrBlank()) {
                             Text(
@@ -513,7 +513,7 @@ fun MultiDeviceControlSection(
                                 )
                             }
                             Text(
-                                text = "طريقة الربط: حساب Firebase مع اعتماد المستخدم الرئيسي",
+                                text = "طريقة الربط: طلب بالبريد الإلكتروني وموافقة المالك عبر Supabase",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
