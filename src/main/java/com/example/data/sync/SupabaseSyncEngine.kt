@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import android.content.Context
 import com.example.data.cloud.SupabaseOperationRepository
+import com.example.data.cloud.CloudEntityRecord
 import com.example.data.cloud.DeviceRole
 import com.example.data.cloud.DevicePermissions
 import com.example.data.cloud.WarehousePermission
@@ -16,10 +17,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.doubleOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.security.MessageDigest
 
 data class SupabaseSyncResult(
     val uploaded: Int,
@@ -121,7 +130,23 @@ class SupabaseSyncEngine(
         cloud.heartbeatDevice(deviceId, "FOREGROUND")
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
         val queue = readQueue()
-        val remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+        var remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+
+        // The owner publishes the initial inventory catalog and warehouse-scoped records.
+        // A sub-device imports this snapshot only while it has no local warehouses, so a
+        // later sync can never wipe local work or its pending operation outbox.
+        if (role == DeviceRole.MAIN) {
+            val localWarehouses = repository.allWarehouses.first()
+            localWarehouses.forEach { warehouse ->
+                if (remoteWarehouseMap[warehouse.id] == null) {
+                    cloud.ensureCloudWarehouse(workspaceId, warehouse.id, warehouse.name)
+                }
+            }
+            remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+            uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap)
+        } else if (repository.allWarehouses.first().isEmpty()) {
+            importInitialSubDeviceSnapshot(workspaceId)
+        }
 
         // Upload first. If any step fails, retain the stable idempotency key in the outbox.
         val remaining = JSONArray()
@@ -172,6 +197,122 @@ class SupabaseSyncEngine(
         }
 
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
+    }
+
+    private suspend fun uploadMainInventorySnapshot(
+        workspaceId: String,
+        deviceId: String,
+        remoteWarehouseMap: Map<Long, com.example.data.cloud.SupabaseWarehouseMapRow>
+    ) {
+        val exported = repository.exportAllEntitiesForCloud()
+        if (exported.isEmpty()) return
+
+        fun localWarehouseId(value: Any?): Long? = when (value) {
+            is Number -> value.toLong()
+            is String -> value.toLongOrNull()
+            else -> null
+        }
+        fun remoteId(localId: Long?): String? {
+            if (localId == null) return null
+            return remoteWarehouseMap[localId]?.warehouseId
+                ?: throw IllegalStateException("المخزن المحلي $localId غير مسجل في Supabase")
+        }
+
+        val voucherScopes = exported.filter { it.entityType == "voucher" }.associate { record ->
+            val ids = listOfNotNull(
+                localWarehouseId(record.payload["sourceWarehouseId"]),
+                localWarehouseId(record.payload["destinationWarehouseId"])
+            ).distinct().mapNotNull(::remoteId)
+            record.localId to ids
+        }
+
+        val recordsJson = JSONArray()
+        exported.forEach { record ->
+            val localScopeIds: List<Long> = when (record.entityType) {
+                "warehouse" -> listOf(record.localId)
+                "association", "adjustment", "serial" ->
+                    listOfNotNull(localWarehouseId(record.payload["warehouseId"]))
+                "voucher" -> listOfNotNull(
+                    localWarehouseId(record.payload["sourceWarehouseId"]),
+                    localWarehouseId(record.payload["destinationWarehouseId"])
+                ).distinct()
+                "voucher_item" -> {
+                    val voucherId = localWarehouseId(record.payload["voucherId"])
+                    val voucher = exported.firstOrNull { it.entityType == "voucher" && it.localId == voucherId }
+                    if (voucher == null) emptyList() else listOfNotNull(
+                        localWarehouseId(voucher.payload["sourceWarehouseId"]),
+                        localWarehouseId(voucher.payload["destinationWarehouseId"])
+                    ).distinct()
+                }
+                else -> emptyList()
+            }
+            val scopeIds = if (localScopeIds.isEmpty()) listOf<String?>(null)
+                else localScopeIds.map(::remoteId)
+            scopeIds.distinct().forEach { scopeId ->
+                recordsJson.put(
+                    JSONObject()
+                        .put("document_id", record.docId)
+                        .put("entity_type", record.entityType)
+                        .put("local_id", record.localId)
+                        .put("warehouse_id", scopeId ?: JSONObject.NULL)
+                        .put("payload", JSONObject(record.payload))
+                        .put("is_deleted", record.isDeleted)
+                )
+            }
+        }
+
+        val snapshotText = recordsJson.toString()
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(snapshotText.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte) }
+        val hashFile = File(appContext.noBackupFilesDir, "supabase-bootstrap-$workspaceId.sha256")
+        if (hashFile.exists() && hashFile.readText().trim() == hash) return
+
+        val warehouseIds = remoteWarehouseMap.values.map { it.warehouseId }.distinct()
+        val jsonRecords = Json.parseToJsonElement(snapshotText).jsonArray
+        cloud.pushCloudEntitySnapshot(
+            workspaceId = workspaceId,
+            deviceId = deviceId,
+            clientOperationId = UUID.randomUUID().toString(),
+            warehouseIds = warehouseIds,
+            records = jsonRecords
+        )
+        val temp = File(hashFile.parentFile, hashFile.name + ".tmp")
+        temp.writeText(hash)
+        if (!temp.renameTo(hashFile)) {
+            hashFile.writeText(hash)
+            temp.delete()
+        }
+    }
+
+    private suspend fun importInitialSubDeviceSnapshot(workspaceId: String) {
+        val remoteRows = cloud.listCloudEntityRecords(workspaceId)
+        val warehouseCount = remoteRows.count { it.entityType == "warehouse" && !it.isDeleted }
+        if (warehouseCount == 0) return
+
+        val records = remoteRows.map { row ->
+            CloudEntityRecord(
+                id = row.documentId,
+                workspaceId = row.workspaceId,
+                entityType = row.entityType,
+                localId = row.localId,
+                payload = row.payload.mapValues { (_, value) ->
+                    when {
+                        value is JsonPrimitive && value.isString -> value.content
+                        value is JsonPrimitive -> value.booleanOrNull
+                            ?: value.longOrNull
+                            ?: value.doubleOrNull
+                            ?: value.content
+                        else -> value.toString()
+                    }
+                },
+                isDeleted = row.isDeleted
+            )
+        }
+        val result = repository.replaceDatabaseFromCloudEntitiesSafely(records)
+        check(result.isSuccess) {
+            result.exceptionOrNull()?.message ?: "تعذر تحميل بيانات المخازن إلى الجهاز الفرعي"
+        }
     }
 
     private suspend fun refreshSubDevicePermissions(workspaceId: String) {
