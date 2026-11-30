@@ -1812,6 +1812,23 @@ class InventoryRepository(
             )
     }
 
+    /**
+     * One-time cleanup of the demonstration inventory previously bundled with test builds.
+     * Keeps master data (warehouses, items, units, categories, suppliers and parties),
+     * but removes stock-affecting vouchers, adjustments, serial test rows and their audit
+     * entries, and resets every item's opening balance. Google Drive backups are untouched.
+     */
+    suspend fun clearDemonstrationInventoryData() = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            voucherDao.clearAllVoucherItems()
+            voucherDao.clearAllVouchers()
+            adjustmentDao.clearAll()
+            itemUnitSerialDao.clearAll()
+            itemDao.clearOpeningStocks()
+            auditLogDao.clearAll()
+        }
+    }
+
     suspend fun clearAllUserData(preserveAuditLogs: Boolean = false) = withContext(Dispatchers.IO) {
         database.withTransaction {
             itemUnitSerialDao.clearAll()
