@@ -978,6 +978,29 @@ class InventoryRepository(
         }
     }
 
+    suspend fun getVoucherWithItemsById(voucherId: Long): VoucherWithItems? =
+        withContext(Dispatchers.IO) { voucherDao.getVoucherById(voucherId) }
+
+    /** Apply an already-authorized remote voucher event without creating another cloud event. */
+    suspend fun applyRemoteVoucherSnapshot(
+        voucher: Voucher,
+        items: List<VoucherItem>
+    ) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val now = System.currentTimeMillis()
+            itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+            val existing = voucherDao.getVoucherById(voucher.id)
+            if (existing == null) voucherDao.insertVoucher(voucher) else voucherDao.updateVoucher(voucher)
+            voucherDao.deleteVoucherItemsByVoucherId(voucher.id)
+            val normalized = items.map { item -> item.copy(voucherId = voucher.id) }
+            if (normalized.isNotEmpty()) voucherDao.insertVoucherItems(normalized)
+            if (voucher.voucherType != VoucherType.INWARD) {
+                val serialIds = normalized.mapNotNull { it.sourceSerialRecordId }.filter { it > 0L }.distinct()
+                if (serialIds.isNotEmpty()) itemUnitSerialDao.markSerialsDisbursed(serialIds, voucher.id, now)
+            }
+        }
+    }
+
     suspend fun deleteVoucher(voucherId: Long) = withContext(Dispatchers.IO) {
         database.withTransaction {
             val now = System.currentTimeMillis()
