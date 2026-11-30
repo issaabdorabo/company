@@ -225,14 +225,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val visibleStocks = source.warehouseItemStocks.filter { it.warehouseId in allowedIds }
         // Do not reveal the global catalogue to a secondary device that can see only selected stores.
         val visibleItemIds = visibleStocks.map { it.itemId }.toSet()
-        val visibleItems = source.items.filter { it.id in visibleItemIds }
+        // The catalogue is shared; stock quantities below still use only visible stores.
+        val visibleItems = source.items
+        val visibleStockItems = source.items.filter { it.id in visibleItemIds }
         val visibleVouchers = source.vouchers.filter { v ->
             (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in allowedIds) &&
                 (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in allowedIds)
         }
         val scopedItemStocks = visibleItems.map { item ->
-            val qty = visibleStocks.filter { it.itemId == item.id }.sumOf { it.currentStock }
-            val combinedMinStock = visibleStocks.filter { it.itemId == item.id }.sumOf { it.minStockLevel }
+            val itemWarehouseRows = visibleStocks.filter { it.itemId == item.id }
+            val qty = itemWarehouseRows.sumOf { it.currentStock }
+            val combinedMinStock = itemWarehouseRows.sumOf { it.minStockLevel }
                 .takeIf { it > 0.0 } ?: item.minStockLevel
             val low = qty > 0.0001 && qty <= combinedMinStock
             ItemStockInfo(item, qty, qty * item.purchasePrice, low, qty <= 0.0001)
