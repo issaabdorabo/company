@@ -2264,15 +2264,25 @@ class InventoryRepository(
     suspend fun replaceDatabaseFromCloudEntitiesSafely(
         records: List<CloudEntityRecord>
     ): Result<CloudRecoverySummary> = runCatching {
-        replaceDatabaseFromCloudEntitiesInternal(records)
+        replaceDatabaseFromCloudEntitiesInternal(records, replaceAll = true)
     }
 
     suspend fun replaceDatabaseFromCloudEntities(records: List<CloudEntityRecord>) {
-        replaceDatabaseFromCloudEntitiesInternal(records)
+        replaceDatabaseFromCloudEntitiesInternal(records, replaceAll = true)
+    }
+
+    /**
+     * Apply only cloud rows visible to this device. Unlike the initial restore, this
+     * path never clears local tables, so a restricted sub-device keeps unrelated
+     * warehouse data and local work while receiving new shared records.
+     */
+    suspend fun mergeDatabaseFromCloudEntities(records: List<CloudEntityRecord>): CloudRecoverySummary {
+        return replaceDatabaseFromCloudEntitiesInternal(records, replaceAll = false)
     }
 
     private suspend fun replaceDatabaseFromCloudEntitiesInternal(
-        records: List<CloudEntityRecord>
+        records: List<CloudEntityRecord>,
+        replaceAll: Boolean
     ): CloudRecoverySummary = withContext(Dispatchers.IO) {
         val active = records.filter { !it.isDeleted }
 
@@ -2350,6 +2360,7 @@ class InventoryRepository(
         val vouchers = mutableListOf<Voucher>()
         val voucherItems = mutableListOf<VoucherItem>()
         val serials = mutableListOf<ItemUnitSerialRecord>()
+        val serialSubUnits = mutableListOf<SerialSubUnit>()
 
         active.forEach { rec ->
             val p = rec.payload
@@ -2610,6 +2621,7 @@ class InventoryRepository(
                                 itemId = iId,
                                 unitIndex = asInt(p, "unitIndex", 1),
                                 serialNumber = asStr(p, "serialNumber"),
+                                subUnit = asStr(p, "subUnit"),
                                 status = asStr(p, "status", "موجود"),
                                 notes = asStr(p, "notes"),
                                 disbursedVoucherId = asNullableLong(p, "disbursedVoucherId"),
@@ -2618,24 +2630,47 @@ class InventoryRepository(
                         )
                     }
                 }
+                "serial_sub_unit" -> {
+                    val id = asLong(p, "id", rec.localId)
+                    val name = asStr(p, "name").trim()
+                    if (id > 0L && name.isNotBlank()) {
+                        serialSubUnits.add(SerialSubUnit(id = id, name = name))
+                    }
+                }
             }
         }
 
         database.withTransaction {
-            itemUnitSerialDao.clearAll()
-            voucherDao.clearAllVoucherItems()
-            voucherDao.clearAllVouchers()
-            adjustmentDao.clearAll()
-            warehouseItemAssociationDao.clearAll()
-            beneficiaryDao.clearAll()
-            supplierDao.clearAll()
-            warehousePartyDao.clearAll()
-            categoryDao.clearAll()
-            unitDao.clearAll()
-            smallerUnitDao.clearAll()
-            itemStatusDao.clearAll()
-            itemDao.clearAll()
-            warehouseDao.clearAll()
+            if (replaceAll) {
+                itemUnitSerialDao.clearAll()
+                serialSubUnitDao.clearAll()
+                voucherDao.clearAllVoucherItems()
+                voucherDao.clearAllVouchers()
+                adjustmentDao.clearAll()
+                warehouseItemAssociationDao.clearAll()
+                beneficiaryDao.clearAll()
+                supplierDao.clearAll()
+                warehousePartyDao.clearAll()
+                categoryDao.clearAll()
+                unitDao.clearAll()
+                smallerUnitDao.clearAll()
+                itemStatusDao.clearAll()
+                itemDao.clearAll()
+                warehouseDao.clearAll()
+            } else {
+                // Apply explicit cloud tombstones without clearing unrelated local rows.
+                records.filter { it.isDeleted }.forEach { deleted ->
+                    when (deleted.entityType) {
+                        "item" -> {
+                            itemDao.deleteItemById(deleted.localId)
+                            warehouseItemAssociationDao.markItemRemovedFromAllWarehouses(deleted.localId)
+                        }
+                        "serial" -> itemUnitSerialDao.deleteSerialById(deleted.localId)
+                        "serial_sub_unit" -> serialSubUnitDao.deleteById(deleted.localId)
+                        "voucher" -> voucherDao.deleteVoucherById(deleted.localId)
+                    }
+                }
+            }
 
             warehouses.forEach { warehouseDao.insertWarehouse(it) }
             items.forEach { itemDao.insertItem(it) }
@@ -2655,6 +2690,7 @@ class InventoryRepository(
             if (serials.isNotEmpty()) {
                 itemUnitSerialDao.insertOrUpdateSerials(serials)
             }
+            serialSubUnits.forEach { serialSubUnitDao.insert(it) }
         }
 
         return@withContext CloudRecoverySummary(
