@@ -22,6 +22,7 @@ import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import kotlinx.coroutines.flow.Flow
 
@@ -71,6 +72,9 @@ interface ItemDao {
 
     @Delete
     suspend fun deleteItem(item: Item)
+
+    @Query("DELETE FROM items WHERE id = :id")
+    suspend fun deleteItemById(id: Long)
 
     @Query("SELECT COUNT(*) FROM items")
     suspend fun getCount(): Int
@@ -466,6 +470,9 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials WHERE id = :id LIMIT 1")
     suspend fun getSerialById(id: Long): ItemUnitSerialRecord?
 
+    @Query("DELETE FROM item_unit_serials WHERE id = :id")
+    suspend fun deleteSerialById(id: Long)
+
     @Query("UPDATE item_unit_serials SET disbursedVoucherId = :voucherId, updatedAt = :updatedAt WHERE id IN (:ids)")
     suspend fun markSerialsDisbursed(ids: List<Long>, voucherId: Long, updatedAt: Long)
 
@@ -489,6 +496,30 @@ interface ItemUnitSerialDao {
 }
 
 
+
+@Dao
+interface SerialSubUnitDao {
+    @Query("SELECT * FROM serial_sub_units ORDER BY name COLLATE NOCASE ASC")
+    fun getAll(): Flow<List<SerialSubUnit>>
+
+    @Query("SELECT * FROM serial_sub_units ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAllList(): List<SerialSubUnit>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(unit: SerialSubUnit): Long
+
+    @Update
+    suspend fun update(unit: SerialSubUnit)
+
+    @Delete
+    suspend fun delete(unit: SerialSubUnit)
+
+    @Query("DELETE FROM serial_sub_units WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM serial_sub_units")
+    suspend fun clearAll()
+}
 
 @Dao
 interface OperationAuditLogDao {
