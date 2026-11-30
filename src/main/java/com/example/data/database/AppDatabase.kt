@@ -15,6 +15,7 @@ import com.example.data.dao.ItemDao
 import com.example.data.dao.ItemStatusDao
 import com.example.data.dao.ItemUnitDao
 import com.example.data.dao.ItemUnitSerialDao
+import com.example.data.dao.SerialSubUnitDao
 import com.example.data.dao.OperationAuditLogDao
 import com.example.data.dao.SmallerUnitDao
 import com.example.data.dao.StockAdjustmentDao
