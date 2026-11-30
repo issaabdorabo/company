@@ -97,6 +97,14 @@ data class SupabaseWarehouseMapRow(
 )
 
 @Serializable
+data class SupabaseWorkspaceDevicePresenceRow(
+    val id: String,
+    @SerialName("device_fingerprint") val deviceFingerprint: String,
+    @SerialName("last_seen_at") val lastSeenAt: String? = null,
+    @SerialName("is_revoked") val isRevoked: Boolean = false
+)
+
+@Serializable
 data class SupabaseCloudEntityRow(
     @SerialName("document_id") val documentId: String,
     @SerialName("workspace_id") val workspaceId: String,
@@ -444,6 +452,14 @@ class SupabaseOperationRepository {
             put("p_records", records)
         }
         client.postgrest.rpc("push_cloud_entity_snapshot", args).decodeAs<String>()
+    }
+
+    /** Owner-readable device heartbeat rows; devices RLS hides other workspaces. */
+    suspend fun listWorkspaceDevicePresence(workspaceId: String): List<SupabaseWorkspaceDevicePresenceRow> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        return client.postgrest["devices"].select {
+            filter { eq("workspace_id", workspaceId) }
+        }.decodeList<SupabaseWorkspaceDevicePresenceRow>()
     }
 
     /** Reads only rows permitted by cloud_entity_records RLS for the current user. */
