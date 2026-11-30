@@ -1,6 +1,11 @@
 package com.example
 
 import android.app.Application
+import android.os.Build
+import android.util.Log
+import com.example.data.cloud.SupabaseAuthClient
+import com.example.data.cloud.DeviceRole
+import kotlinx.coroutines.flow.first
 import com.example.data.cloud.CloudBackupRepository
 import com.example.data.cloud.SupabaseOperationRepository
 import com.example.data.database.AppDatabase
@@ -34,6 +39,27 @@ class InventoryApp : Application() {
                 preferencesManager.markDemoInventoryCleanupCompleted()
             }
             repository.ensureDefaultLookupRecords()
+
+            // Restore the Supabase workspace/device identity for an already signed-in
+            // main device. Firebase sync remains enabled until later migration stages pass.
+            runCatching {
+                SupabaseAuthClient.awaitInitialization()
+                if (SupabaseAuthClient.currentUserIdOrNull() != null &&
+                    preferencesManager.deviceRoleFlow.first() == DeviceRole.MAIN
+                ) {
+                    cloudOperationRepository.ensureMainDeviceIdentity(
+                        preferences = preferencesManager,
+                        workspaceName = preferencesManager.orgNameFlow.first(),
+                        deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                            .ifBlank { "Android Main Device" }
+                    )
+                }
+            }.onFailure { error ->
+                Log.w("InventoryApp", "Supabase identity initialization deferred", error)
+            }
+
             CloudSyncWorker.schedule(this@InventoryApp)
         }
     }
