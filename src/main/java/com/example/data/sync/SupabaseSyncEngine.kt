@@ -10,6 +10,7 @@ import com.example.data.preferences.UserPreferencesManager
 import com.example.data.repository.InventoryRepository
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.json.JSONArray
