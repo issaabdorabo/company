@@ -480,7 +480,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.ADJUST_STOCK -> grant.canView && grant.canAdjust
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEdit
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
-                    DeviceAction.ADD_ITEM_TO_WAREHOUSE -> grant.canView && (grant.canAddItem || grant.canEditInventory)
+                    DeviceAction.ADD_ITEM_TO_WAREHOUSE -> grant.canView && grant.canAddItem
                     DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> grant.canView && (grant.canDeleteItem || grant.canEditInventory)
                     DeviceAction.DELETE_ITEM -> perms.canDeleteItem && grant.canView && grant.canDeleteItem
                     DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canView && grant.canEdit && perms.canEditIssueVoucher
