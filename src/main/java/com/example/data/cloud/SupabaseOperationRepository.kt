@@ -319,6 +319,22 @@ class SupabaseOperationRepository {
             filter { eq("workspace_id", workspaceId) }
         }.decodeList<SupabaseOperationAudit>().sortedBy { it.createdAt }
 
+    /** Map a local Room warehouse ID to its stable Supabase UUID without uploading stock data. */
+    suspend fun ensureCloudWarehouse(
+        workspaceId: String,
+        localWarehouseId: Long,
+        warehouseName: String
+    ): String {
+        require(workspaceId.isNotBlank() && localWarehouseId > 0L) { "بيانات المخزن غير مكتملة" }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_local_id", JsonPrimitive(localWarehouseId))
+            put("p_name", JsonPrimitive(warehouseName))
+            put("p_data", buildJsonObject { })
+        }
+        return client.postgrest.rpc("ensure_cloud_warehouse", args).decodeAs<String>().trim()
+    }
+
     /** Persist the owner's per-warehouse grants in Supabase, replacing the member's prior grants. */
     suspend fun saveWarehousePermissions(
         workspaceId: String,
