@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import java.security.SecureRandom
 
 /**
  * Durable, idempotent operation transport for the local-first inventory database.
@@ -48,6 +49,24 @@ data class SupabaseDeviceIdentity(
     val userId: String,
     val workspaceId: String,
     val deviceId: String
+)
+
+data class SupabasePairingInvite(
+    val code: String,
+    val expiresAt: String,
+    val workspaceId: String,
+    val deviceSlotId: String
+)
+
+@Serializable
+data class SupabasePairingRedemption(
+    @SerialName("workspace_id") val workspaceId: String,
+    @SerialName("workspace_name") val workspaceName: String,
+    @SerialName("main_device_id") val mainDeviceId: String,
+    @SerialName("device_slot_id") val deviceSlotId: String,
+    @SerialName("session_token") val sessionToken: String,
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("expires_at") val expiresAt: String
 )
 
 /**
@@ -94,6 +113,75 @@ class SupabaseOperationRepository {
 
         preferences.saveSupabaseIdentity(userId, workspaceId, deviceId)
         return SupabaseDeviceIdentity(userId, workspaceId, deviceId)
+    }
+
+    /**
+     * Creates a short-lived, single-use Supabase QR pairing code for a slot that
+     * already belongs to the main device. The raw code is returned only to the
+     * caller so the existing QR UI can display it; only its hash is stored server-side.
+     */
+    suspend fun createDevicePairingInvite(
+        preferences: UserPreferencesManager,
+        deviceSlotId: String,
+        ttlSeconds: Int = 1800
+    ): SupabasePairingInvite {
+        val workspaceId = preferences.getSupabaseWorkspaceId()
+        val mainDeviceId = preferences.getSupabaseDeviceId()
+        require(workspaceId.isNotBlank() && mainDeviceId.isNotBlank()) {
+            "يجب إنشاء هوية مساحة العمل والجهاز الرئيسي أولاً"
+        }
+        require(deviceSlotId.isNotBlank()) { "معرّف خانة الجهاز الفرعي غير موجود" }
+        require(ttlSeconds in 60..1800) { "مدة صلاحية دعوة الربط غير صالحة" }
+
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val random = SecureRandom()
+        val code = buildString(20) {
+            repeat(20) { append(alphabet[random.nextInt(alphabet.length)]) }
+        }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_main_device", JsonPrimitive(mainDeviceId))
+            put("p_slot", JsonPrimitive(deviceSlotId))
+            put("p_code", JsonPrimitive(code))
+            put("p_ttl_seconds", JsonPrimitive(ttlSeconds))
+        }
+        val response = client.postgrest.rpc("create_device_pairing_invite", args)
+            .decodeAs<JsonObject>()
+        val expiresAt = response["expires_at"]?.toString()?.trim('"').orEmpty()
+        require(expiresAt.isNotBlank()) { "لم يُرجع Supabase تاريخ انتهاء دعوة الربط" }
+        return SupabasePairingInvite(code, expiresAt, workspaceId, deviceSlotId)
+    }
+
+    /**
+     * Redeems a single-use pairing code for the currently authenticated Google/Supabase
+     * account and persists the returned workspace/device identity locally.
+     */
+    suspend fun redeemDevicePairingInvite(
+        preferences: UserPreferencesManager,
+        code: String,
+        deviceName: String
+    ): SupabasePairingRedemption {
+        SupabaseAuthClient.awaitInitialization()
+        val userId = SupabaseAuthClient.currentUserIdOrNull()
+            ?: throw IllegalStateException("سجّل الدخول بحساب Google أولاً")
+        val cleanCode = code.trim().uppercase()
+        val cleanName = deviceName.trim().ifBlank { "جهاز Android فرعي" }
+        require(cleanCode.matches(Regex("^[A-HJ-NP-Z2-9]{20}$"))) {
+            "رمز الربط غير صالح"
+        }
+        val args = buildJsonObject {
+            put("p_code", JsonPrimitive(cleanCode))
+            put("p_device_name", JsonPrimitive(cleanName))
+            put("p_device_fingerprint", JsonPrimitive(preferences.getOrCreateInstallationId()))
+        }
+        val result = client.postgrest.rpc("redeem_device_pairing_invite", args)
+            .decodeAs<SupabasePairingRedemption>()
+        require(result.workspaceId.isNotBlank() && result.deviceId.isNotBlank()) {
+            "لم يُرجع Supabase هوية مساحة العمل والجهاز"
+        }
+        preferences.saveSupabaseIdentity(userId, result.workspaceId, result.deviceId)
+        preferences.setCanonicalWorkspaceCode(result.workspaceId)
+        return result
     }
 
     suspend fun submitOperation(
