@@ -29,6 +29,9 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_THEME = stringPreferencesKey("app_theme")
         val KEY_USER_NAME = stringPreferencesKey("user_name")
         val KEY_ORG_NAME = stringPreferencesKey("organization_name")
+        val KEY_SUPABASE_USER_ID = stringPreferencesKey("supabase_user_id")
+        val KEY_SUPABASE_WORKSPACE_ID = stringPreferencesKey("supabase_workspace_id")
+        val KEY_SUPABASE_DEVICE_ID = stringPreferencesKey("supabase_device_id")
 
         // Direct Multi-Device Sync & Pairing Keys (No Google Auth / No Fingerprint)
         val KEY_INSTALLATION_ID = stringPreferencesKey("installation_id")
@@ -292,6 +295,34 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun markDemoInventoryCleanupCompleted() {
         context.dataStore.edit { prefs ->
             prefs[KEY_DEMO_INVENTORY_CLEANUP_V1] = true
+        }
+    }
+
+    suspend fun saveSupabaseIdentity(userId: String, workspaceId: String, deviceId: String) {
+        require(userId.isNotBlank() && workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "بيانات هوية Supabase غير مكتملة"
+        }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SUPABASE_USER_ID] = userId
+            prefs[KEY_SUPABASE_WORKSPACE_ID] = workspaceId
+            prefs[KEY_SUPABASE_DEVICE_ID] = deviceId
+        }
+    }
+
+    suspend fun getSupabaseUserId(): String =
+        context.dataStore.data.first()[KEY_SUPABASE_USER_ID].orEmpty()
+
+    suspend fun getSupabaseWorkspaceId(): String =
+        context.dataStore.data.first()[KEY_SUPABASE_WORKSPACE_ID].orEmpty()
+
+    suspend fun getSupabaseDeviceId(): String =
+        context.dataStore.data.first()[KEY_SUPABASE_DEVICE_ID].orEmpty()
+
+    suspend fun clearSupabaseIdentity() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(KEY_SUPABASE_USER_ID)
+            prefs.remove(KEY_SUPABASE_WORKSPACE_ID)
+            prefs.remove(KEY_SUPABASE_DEVICE_ID)
         }
     }
 
