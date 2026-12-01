@@ -361,17 +361,55 @@ fun MultiDeviceControlSection(
                     )
                 } else {
                     pendingAccountJoinRequests.forEach { request ->
+                        val previousSlot = linkedSubDevices.firstOrNull { it.id == request.uid }
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(request.deviceName.ifBlank { request.displayName.ifBlank { "جهاز فرعي" } }, fontWeight = FontWeight.Bold)
+                                Text(
+                                    previousSlot?.deviceName?.takeIf { it.isNotBlank() }
+                                        ?: request.deviceName.ifBlank { request.displayName.ifBlank { "جهاز فرعي" } },
+                                    fontWeight = FontWeight.Bold
+                                )
                                 Text(request.email, style = MaterialTheme.typography.bodySmall)
+                                if (previousSlot != null) {
+                                    Text(
+                                        "حساب سبق اعتماده. ستُستعاد صلاحياته واسمه وسجلاته السابقة بعد موافقتك.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SuccessGreen
+                                    )
+                                }
                                 Button(
-                                    onClick = { requestToApprove = request },
+                                    onClick = {
+                                        if (previousSlot != null) {
+                                            viewModel.approveAccountJoinRequest(
+                                                request.copy(deviceName = previousSlot.deviceName),
+                                                previousSlot.canAddItems,
+                                                previousSlot.canInward,
+                                                previousSlot.canDisburse,
+                                                previousSlot.canEditDelete,
+                                                previousSlot.canBackup,
+                                                previousSlot.canViewAllWarehouses,
+                                                previousSlot.warehousePermissions,
+                                                previousSlot.canDeleteItem,
+                                                previousSlot.canEditIssueVoucher,
+                                                previousSlot.canDeleteIssueVoucher,
+                                                previousSlot.canEditSupplyVoucher,
+                                                previousSlot.canDeleteSupplyVoucher,
+                                                previousSlot.canEditCatalogItems
+                                            )
+                                        } else {
+                                            requestToApprove = request
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("عرض البريد وتحديد الصلاحيات والموافقة") }
+                                ) {
+                                    Text(
+                                        if (previousSlot != null) "إعادة اعتماد واستعادة الجهاز السابق"
+                                        else "تحديد الصلاحيات والموافقة"
+                                    )
+                                }
                             }
                         }
                     }
@@ -662,7 +700,8 @@ fun MultiDeviceControlSection(
         CreateSubDeviceDialog(
             warehouses = availableWarehouses,
             existingDeviceNames = linkedSubDevices.map { it.deviceName },
-            initialName = request.deviceName.ifBlank { request.displayName },
+            initialName = linkedSubDevices.firstOrNull { it.id == request.uid }?.deviceName
+                ?.takeIf { it.isNotBlank() } ?: request.deviceName.ifBlank { request.displayName },
             onDismiss = { requestToApprove = null },
             onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
                 val approvedRequest = request.copy(deviceName = name)

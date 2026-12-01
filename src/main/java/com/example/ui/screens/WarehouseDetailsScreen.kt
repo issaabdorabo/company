@@ -448,43 +448,37 @@ fun WarehouseDetailsScreen(
         )
     }
 
-    // The original pencil edits shared catalogue details for the owner and stock for this warehouse.
+    // Main and sub users use the same warehouse-only quantity/minimum/reason editor.
     itemToAdjust?.let { targetStock ->
-        EditWarehouseItemDialog(
+        AdjustStockQuantityDialog(
             itemStock = targetStock,
-            catalogItem = allCatalogItems.firstOrNull { it.id == targetStock.itemId },
-            allowCatalogEdit = isMainDevice,
             onDismiss = { itemToAdjust = null },
-            onConfirm = { updatedItem, newQty, newMinStock, reasonNote ->
-                val saveWarehouseStock = {
-                    val quantityChanged = newQty != targetStock.currentStock.toInt().toDouble()
-                    val minimumChanged = newMinStock != targetStock.minStockLevel
-                    when {
-                        quantityChanged -> viewModel.adjustWarehouseStock(
-                            warehouseId = warehouse.id,
-                            itemId = targetStock.itemId,
-                            newQuantity = newQty,
-                            reasonNote = reasonNote
-                        ) {
+            onConfirm = { newQty, newMinStock, reasonNote ->
+                val quantityChanged = newQty != targetStock.currentStock.toInt().toDouble()
+                val minimumChanged = newMinStock != targetStock.minStockLevel
+                when {
+                    quantityChanged -> viewModel.adjustWarehouseStock(
+                        warehouseId = warehouse.id,
+                        itemId = targetStock.itemId,
+                        newQuantity = newQty,
+                        reasonNote = reasonNote
+                    ) {
+                        if (minimumChanged) {
                             viewModel.updateWarehouseItemMinStock(
                                 warehouseId = warehouse.id,
                                 itemId = targetStock.itemId,
                                 customMinStock = newMinStock
                             ) { itemToAdjust = null }
+                        } else {
+                            itemToAdjust = null
                         }
-                        minimumChanged -> viewModel.updateWarehouseItemMinStock(
-                            warehouseId = warehouse.id,
-                            itemId = targetStock.itemId,
-                            customMinStock = newMinStock
-                        ) { itemToAdjust = null }
-                        else -> itemToAdjust = null
                     }
-                }
-                val originalItem = allCatalogItems.firstOrNull { it.id == targetStock.itemId }
-                if (isMainDevice && updatedItem != null && updatedItem != originalItem) {
-                    viewModel.saveItem(updatedItem, onDone = saveWarehouseStock)
-                } else {
-                    saveWarehouseStock()
+                    minimumChanged -> viewModel.updateWarehouseItemMinStock(
+                        warehouseId = warehouse.id,
+                        itemId = targetStock.itemId,
+                        customMinStock = newMinStock
+                    ) { itemToAdjust = null }
+                    else -> itemToAdjust = null
                 }
             }
         )
@@ -1044,25 +1038,19 @@ private fun AddItemToWarehouseDialog(
 }
 
 @Composable
-private fun EditWarehouseItemDialog(
+private fun AdjustStockQuantityDialog(
     itemStock: WarehouseItemStock,
-    catalogItem: Item?,
-    allowCatalogEdit: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (Item?, Double, Double, String) -> Unit
+    onConfirm: (Double, Double, String) -> Unit
 ) {
-    var name by remember(itemStock.itemId) { mutableStateOf(catalogItem?.name.orEmpty()) }
-    var barcode by remember(itemStock.itemId) { mutableStateOf(catalogItem?.barcode.orEmpty()) }
-    var category by remember(itemStock.itemId) { mutableStateOf(catalogItem?.category.orEmpty()) }
-    var unit by remember(itemStock.itemId) { mutableStateOf(catalogItem?.unit ?: itemStock.itemUnit) }
-    var packageUnit by remember(itemStock.itemId) { mutableStateOf(catalogItem?.packageUnit ?: itemStock.packageUnit) }
-    var purchasePrice by remember(itemStock.itemId) { mutableStateOf((catalogItem?.purchasePrice ?: itemStock.purchasePrice).toString()) }
-    var salePrice by remember(itemStock.itemId) { mutableStateOf((catalogItem?.salePrice ?: 0.0).toString()) }
-    var notes by remember(itemStock.itemId) { mutableStateOf(catalogItem?.notes.orEmpty()) }
-    var newQtyText by remember(itemStock.itemId) { mutableStateOf(itemStock.currentStock.toInt().toString()) }
-    var customMinStockText by remember(itemStock.itemId) { mutableStateOf(itemStock.minStockLevel.toInt().toString()) }
-    var reasonNote by remember(itemStock.itemId) { mutableStateOf("") }
-    var error by remember(itemStock.itemId) { mutableStateOf("") }
+    var newQtyText by remember(itemStock.warehouseId, itemStock.itemId) {
+        mutableStateOf(itemStock.currentStock.toInt().toString())
+    }
+    var customMinStockText by remember(itemStock.warehouseId, itemStock.itemId) {
+        mutableStateOf(itemStock.minStockLevel.toInt().toString())
+    }
+    var reasonNote by remember(itemStock.warehouseId, itemStock.itemId) { mutableStateOf("") }
+    var error by remember(itemStock.warehouseId, itemStock.itemId) { mutableStateOf("") }
 
     val currentQty = itemStock.currentStock.toInt()
     val enteredQty = newQtyText.toIntOrNull() ?: currentQty
@@ -1071,31 +1059,31 @@ private fun EditWarehouseItemDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("تعديل الصنف: ${itemStock.itemName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                text = "تعديل بيانات ورصيد: ${itemStock.itemName}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (allowCatalogEdit && catalogItem != null) {
-                    Text("بيانات الصنف في الدليل المشترك", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("هذه البيانات مشتركة وتنعكس على الصنف في المخازن الأخرى.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(name, { name = it; error = "" }, label = { Text("اسم الصنف *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(barcode, { barcode = it }, label = { Text("الباركود") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(category, { category = it }, label = { Text("التصنيف") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(unit, { unit = it }, label = { Text("الوحدة الصغرى *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(packageUnit, { packageUnit = it }, label = { Text("الوحدة الكبرى *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(purchasePrice, { purchasePrice = it; error = "" }, label = { Text("سعر الشراء") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                    OutlinedTextField(salePrice, { salePrice = it; error = "" }, label = { Text("سعر البيع") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                    OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظات الصنف") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
-                    HorizontalDivider()
-                }
-                Text("رصيد هذا المخزن", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Text("الرصيد الحالي: ${itemStock.currentStock.toInt()} ${itemStock.itemUnit}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = "الرصيد الفعلي الحالي: ${itemStock.currentStock.toInt()} ${itemStock.itemUnit}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     value = newQtyText,
-                    onValueChange = { newQtyText = it.filter { ch -> ch.isDigit() }; error = "" },
+                    onValueChange = {
+                        newQtyText = it.filter(Char::isDigit)
+                        error = ""
+                    },
                     label = { Text("الكمية الفعلية الجديدة *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
@@ -1103,7 +1091,10 @@ private fun EditWarehouseItemDialog(
                 )
                 OutlinedTextField(
                     value = customMinStockText,
-                    onValueChange = { customMinStockText = it.filter { ch -> ch.isDigit() }; error = "" },
+                    onValueChange = {
+                        customMinStockText = it.filter(Char::isDigit)
+                        error = ""
+                    },
                     label = { Text("حد إعادة الطلب الخاص بالمخزن *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
@@ -1111,46 +1102,58 @@ private fun EditWarehouseItemDialog(
                 )
                 OutlinedTextField(
                     value = reasonNote,
-                    onValueChange = { reasonNote = it; error = "" },
-                    label = { Text(if (isStockChanged) "سبب تعديل المخزون (إجباري) *" else "ملاحظات التعديل (اختياري)") },
-                    placeholder = { Text(if (isStockChanged) "مثال: تسوية جردية، تصحيح إدخال سابق، تلف..." else "ملاحظات إضافية...") },
+                    onValueChange = {
+                        reasonNote = it
+                        error = ""
+                    },
+                    label = {
+                        Text(
+                            if (isStockChanged) "سبب تعديل المخزون (إجباري) *"
+                            else "سبب التعديل / ملاحظات (اختياري)"
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            if (isStockChanged) "مثال: تسوية جردية، تصحيح إدخال سابق، تلف..."
+                            else "ملاحظات إضافية..."
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
                     isError = error.isNotBlank()
                 )
-                if (error.isNotBlank()) Text(error, color = DangerRed, style = MaterialTheme.typography.bodySmall)
+                if (error.isNotBlank()) {
+                    Text(error, color = DangerRed, style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val qty = newQtyText.toDoubleOrNull()
-                val minStock = customMinStockText.toDoubleOrNull()
-                val buy = purchasePrice.toDoubleOrNull()
-                val sell = salePrice.toDoubleOrNull()
-                when {
-                    qty == null || qty < 0.0 -> error = "يرجى إدخال كمية صحيحة"
-                    minStock == null || minStock < 0.0 -> error = "أدخل حد إعادة طلب صحيحاً"
-                    isStockChanged && reasonNote.isBlank() -> error = "إضافة سبب تعديل المخزون إجباري عند تعديل كمية الرصيد!"
-                    allowCatalogEdit && catalogItem != null && name.trim().isBlank() -> error = "اسم الصنف مطلوب"
-                    allowCatalogEdit && catalogItem != null && (buy == null || buy < 0.0 || sell == null || sell < 0.0) -> error = "أدخل أسعاراً صحيحة"
-                    allowCatalogEdit && catalogItem != null && (unit.isBlank() || packageUnit.isBlank()) -> error = "أدخل الوحدتين الصغرى والكبرى"
-                    else -> {
-                        val updatedItem = if (allowCatalogEdit && catalogItem != null) catalogItem.copy(
-                            name = name.trim(),
-                            barcode = barcode.trim(),
-                            category = category.trim().ifBlank { "عام" },
-                            unit = unit.trim(),
-                            packageUnit = packageUnit.trim(),
-                            purchasePrice = buy ?: catalogItem.purchasePrice,
-                            salePrice = sell ?: catalogItem.salePrice,
-                            notes = notes.trim()
-                        ) else null
-                        onConfirm(updatedItem, qty, minStock, if (reasonNote.isBlank()) "تعديل حد إعادة الطلب" else reasonNote.trim())
+            Button(
+                onClick = {
+                    val qty = newQtyText.toDoubleOrNull()
+                    if (qty == null || qty < 0.0) {
+                        error = "يرجى إدخال كمية صحيحة"
+                        return@Button
                     }
+                    val minStock = customMinStockText.toDoubleOrNull()
+                    if (minStock == null || minStock < 0.0) {
+                        error = "يرجى إدخال حد إعادة طلب صحيح"
+                        return@Button
+                    }
+                    if (isStockChanged && reasonNote.isBlank()) {
+                        error = "إضافة سبب تعديل المخزون إجباري عند تعديل كمية الرصيد!"
+                        return@Button
+                    }
+                    val finalReason = if (reasonNote.isBlank()) "تعديل حد إعادة الطلب" else reasonNote.trim()
+                    onConfirm(qty, minStock, finalReason)
                 }
-            }) { Text("حفظ التعديلات") }
+            ) {
+                Text("تأكيد التعديل")
+            }
         },
-        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("إلغاء") } }
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) { Text("إلغاء") }
+        }
     )
 }
 

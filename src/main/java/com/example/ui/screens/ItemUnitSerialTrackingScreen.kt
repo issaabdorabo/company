@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -45,6 +46,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -68,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,9 +120,16 @@ fun ItemUnitSerialTrackingScreen(
 
     val totalCount = itemStock.currentStock.toInt().coerceAtLeast(0)
 
-    // Serials State List (holds only active, non-disbursed units)
-    val serialsList = remember { mutableStateListOf<ItemUnitSerialRecord>() }
-    val selectedUnitIndices = remember { mutableStateListOf<Int>() }
+    // Keep editor state isolated per warehouse/item when moving between serialized items.
+    val serialsList = remember(warehouse.id, itemStock.itemId) {
+        mutableStateListOf<ItemUnitSerialRecord>()
+    }
+    val selectedUnitIndices = remember(warehouse.id, itemStock.itemId) {
+        mutableStateListOf<Int>()
+    }
+    var isLoadingSerials by remember(warehouse.id, itemStock.itemId) { mutableStateOf(true) }
+    var serialLoadError by remember(warehouse.id, itemStock.itemId) { mutableStateOf<String?>(null) }
+    var serialReloadToken by remember(warehouse.id, itemStock.itemId) { mutableStateOf(0) }
 
     // DB-backed status options merged with any status values on loaded records
     val statusOptions = remember(dbStatuses, serialsList.toList()) {
@@ -159,29 +169,54 @@ fun ItemUnitSerialTrackingScreen(
     }
     val noSubUnitCount = remember(serialsList.toList()) { serialsList.count { it.subUnit.isBlank() } }
 
-    // Load active non-disbursed serial records from DB
-    LaunchedEffect(warehouse.id, itemStock.itemId, totalCount) {
-        val existing = viewModel.getSerialsList(warehouse.id, itemStock.itemId)
-        var nextIdx = viewModel.getNextStartUnitIndex(warehouse.id, itemStock.itemId)
-
-        val activeRecords = existing.take(totalCount).toMutableList()
-        while (activeRecords.size < totalCount) {
-            activeRecords.add(
-                ItemUnitSerialRecord(
-                    warehouseId = warehouse.id,
-                    itemId = itemStock.itemId,
-                    unitIndex = nextIdx++,
-                    serialNumber = "",
-                    status = "موجود",
-                    notes = ""
-                )
+    // Load serial rows defensively. Legacy duplicate indices or a database-read error
+    // must produce an on-screen error, not terminate the whole Activity.
+    LaunchedEffect(warehouse.id, itemStock.itemId, totalCount, serialReloadToken) {
+        isLoadingSerials = true
+        serialLoadError = null
+        try {
+            val existing = viewModel.getSerialsList(warehouse.id, itemStock.itemId)
+            val uniqueExisting = existing
+                .groupBy { it.unitIndex }
+                .values
+                .mapNotNull { rows -> rows.maxByOrNull { it.updatedAt } }
+                .sortedBy { it.unitIndex }
+                .take(totalCount)
+            var nextIdx = maxOf(
+                viewModel.getNextStartUnitIndex(warehouse.id, itemStock.itemId),
+                (uniqueExisting.maxOfOrNull { it.unitIndex } ?: 0) + 1
             )
-        }
 
-        serialsList.clear()
-        serialsList.addAll(activeRecords)
-        val validUnitIndices = activeRecords.map { it.unitIndex }.toSet()
-        selectedUnitIndices.removeAll { it !in validUnitIndices }
+            val activeRecords = uniqueExisting.toMutableList()
+            while (activeRecords.size < totalCount) {
+                activeRecords.add(
+                    ItemUnitSerialRecord(
+                        warehouseId = warehouse.id,
+                        itemId = itemStock.itemId,
+                        unitIndex = nextIdx++,
+                        serialNumber = "",
+                        status = "موجود",
+                        notes = ""
+                    )
+                )
+            }
+
+            serialsList.clear()
+            serialsList.addAll(activeRecords)
+            val validUnitIndices = activeRecords.map { it.unitIndex }.toSet()
+            selectedUnitIndices.removeAll { it !in validUnitIndices }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e(
+                "ItemUnitSerialTracking",
+                "Failed to load serial rows for warehouse=${warehouse.id}, item=${itemStock.itemId}",
+                error
+            )
+            serialLoadError = error.localizedMessage ?: "تعذر تحميل الأرقام التسلسلية لهذا الصنف"
+        } finally {
+            isLoadingSerials = false
+        }
     }
 
     Scaffold(
@@ -380,7 +415,28 @@ fun ItemUnitSerialTrackingScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            if (serialsList.isEmpty()) {
+            if (isLoadingSerials) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator()
+                        Text("جارٍ تحميل الأرقام التسلسلية...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else if (serialLoadError != null) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = WarningOrange, modifier = Modifier.size(34.dp))
+                        Text(serialLoadError.orEmpty(), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                        OutlinedButton(onClick = { serialReloadToken += 1 }) { Text("إعادة المحاولة") }
+                    }
+                }
+            } else if (serialsList.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -401,7 +457,13 @@ fun ItemUnitSerialTrackingScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 20.dp)
                 ) {
-                    itemsIndexed(filteredSerials, key = { _, rec -> rec.unitIndex }) { _, serialRec ->
+                    itemsIndexed(
+                        items = filteredSerials,
+                        key = { index, rec ->
+                            if (rec.id > 0L) "serial-id-${rec.id}"
+                            else "serial-new-${rec.warehouseId}-${rec.itemId}-${rec.unitIndex}-$index"
+                        }
+                    ) { _, serialRec ->
                         val unitKey = serialRec.unitIndex
                         val isSelected = selectedUnitIndices.contains(unitKey)
 

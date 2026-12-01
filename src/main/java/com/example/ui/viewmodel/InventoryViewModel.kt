@@ -819,10 +819,26 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
             val existingIndex = current.indexOfFirst { it.id == request.uid }
             val previousSlot = current.getOrNull(existingIndex)
+
+            // Preserve the same logical sub-device record when an already approved account
+            // requests approval for a new app installation.
+            val restoredCanAddItems = previousSlot?.canAddItems ?: canAddItems
+            val restoredCanInward = previousSlot?.canInward ?: canInward
+            val restoredCanDisburse = previousSlot?.canDisburse ?: canDisburse
+            val restoredCanEditDelete = previousSlot?.canEditDelete ?: canEditDelete
+            val restoredCanEditInventory = previousSlot?.canEditInventory ?: false
+            val restoredCanDeleteItem = previousSlot?.canDeleteItem ?: canDeleteItem
+            val restoredCanEditIssue = previousSlot?.canEditIssueVoucher ?: canEditIssueVoucher
+            val restoredCanDeleteIssue = previousSlot?.canDeleteIssueVoucher ?: canDeleteIssueVoucher
+            val restoredCanEditSupply = previousSlot?.canEditSupplyVoucher ?: canEditSupplyVoucher
+            val restoredCanDeleteSupply = previousSlot?.canDeleteSupplyVoucher ?: canDeleteSupplyVoucher
+            val restoredCanEditCatalog = previousSlot?.canEditCatalogItems ?: canEditCatalogItems
+            val restoredCanBackup = previousSlot?.canBackup ?: canBackup
+            val restoredCanViewAll = previousSlot?.canViewAllWarehouses ?: canViewAllWarehouses
+            val restoredWarehousePermissions = previousSlot?.warehousePermissions ?: warehousePermissions
+
             val slot = LinkedSubDevice(
                 id = request.uid,
-                // Keep the same label so historical audit entries stay associated
-                // with this logical Firebase account after it is linked again.
                 deviceName = previousSlot?.deviceName?.takeIf { it.isNotBlank() }
                     ?: request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
                 passwordSalt = previousSlot?.passwordSalt.orEmpty(),
@@ -832,20 +848,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 isClaimed = true,
                 isKicked = false,
                 wasUnlinked = false,
-                canAddItems = canAddItems,
-                canInward = canInward,
-                canDisburse = canDisburse,
-                canEditDelete = canEditDelete,
-                canEditInventory = false,
-                canDeleteItem = canDeleteItem,
-                canEditIssueVoucher = canEditIssueVoucher,
-                canDeleteIssueVoucher = canDeleteIssueVoucher,
-                canEditSupplyVoucher = canEditSupplyVoucher,
-                canDeleteSupplyVoucher = canDeleteSupplyVoucher,
-                canEditCatalogItems = canEditCatalogItems,
-                canBackup = canBackup,
-                canViewAllWarehouses = canViewAllWarehouses,
-                warehousePermissions = warehousePermissions,
+                canAddItems = restoredCanAddItems,
+                canInward = restoredCanInward,
+                canDisburse = restoredCanDisburse,
+                canEditDelete = restoredCanEditDelete,
+                canEditInventory = restoredCanEditInventory,
+                canDeleteItem = restoredCanDeleteItem,
+                canEditIssueVoucher = restoredCanEditIssue,
+                canDeleteIssueVoucher = restoredCanDeleteIssue,
+                canEditSupplyVoucher = restoredCanEditSupply,
+                canDeleteSupplyVoucher = restoredCanDeleteSupply,
+                canEditCatalogItems = restoredCanEditCatalog,
+                canBackup = restoredCanBackup,
+                canViewAllWarehouses = restoredCanViewAll,
+                warehousePermissions = restoredWarehousePermissions,
                 createdAt = previousSlot?.createdAt ?: System.currentTimeMillis(),
                 updatedAt = System.currentTimeMillis()
             )
@@ -860,23 +876,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 // Translate the UI's local warehouse IDs into stable Supabase warehouse UUIDs.
                 // The cloud stores permissions only; inventory rows remain in Room.
                 val allWarehouses = repository.allWarehouses.first()
-                val selectedGrants = if (canViewAllWarehouses) {
+                val selectedGrants = if (restoredCanViewAll) {
                     allWarehouses.map { warehouse ->
-                        val configured = warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+                        val configured = restoredWarehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
                         WarehousePermission(
                             warehouseId = warehouse.id, canView = true,
-                            canInward = configured?.canInward ?: canInward,
-                            canDisburse = configured?.canDisburse ?: canDisburse,
-                            canTransfer = configured?.canTransfer ?: canDisburse,
-                            canAdjust = configured?.canAdjust ?: canEditDelete,
+                            canInward = configured?.canInward ?: restoredCanInward,
+                            canDisburse = configured?.canDisburse ?: restoredCanDisburse,
+                            canTransfer = configured?.canTransfer ?: restoredCanDisburse,
+                            canAdjust = configured?.canAdjust ?: restoredCanEditDelete,
                             canReports = configured?.canReports ?: true,
-                            canEdit = configured?.canEdit ?: canEditDelete,
-                            canEditInventory = configured?.canEditInventory ?: false,
-                            canDeleteItem = configured?.canDeleteItem ?: false,
-                            canAddItem = configured?.canAddItem ?: false
+                            canEdit = configured?.canEdit ?: restoredCanEditDelete,
+                            canEditInventory = configured?.canEditInventory ?: restoredCanEditInventory,
+                            canDeleteItem = configured?.canDeleteItem ?: restoredCanDeleteItem,
+                            canAddItem = configured?.canAddItem ?: restoredCanAddItems
                         )
                     }
-                } else warehousePermissions
+                } else restoredWarehousePermissions
                 val cloudGrants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
                 selectedGrants.forEach { grant ->
                     val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
@@ -893,16 +909,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                         put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
                         put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
-                        put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
+                        put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.restoredCanDeleteItem))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
-                        put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(canDeleteItem))
-                        put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(canAddItems))
-                        put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canEditIssueVoucher))
-                        put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(canDeleteIssueVoucher))
-                        put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(canEditSupplyVoucher))
-                        put("canDeleteSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(canDeleteSupplyVoucher))
-                        put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(canEditCatalogItems))
-                        put("canBackup", kotlinx.serialization.json.JsonPrimitive(canBackup))
+                        put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
+                        put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
+                        put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
+                        put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteIssue))
+                        put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditSupply))
+                        put("canDeleteSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteSupply))
+                        put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(restoredCanEditCatalog))
+                        put("canBackup", kotlinx.serialization.json.JsonPrimitive(restoredCanBackup))
                     }
                 }
                 cloudOperationRepository.saveWarehousePermissions(workspaceId, request.uid, cloudGrants)
