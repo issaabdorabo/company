@@ -524,6 +524,10 @@ class SupabaseSyncEngine(
             downloaded++
         }
 
+        // Warehouse deletion cascades its permission rows server-side. Refresh again
+        // after applying incoming deletion receipts so sub-devices drop cached grants.
+        if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
+
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
     }
 
@@ -718,6 +722,47 @@ class SupabaseSyncEngine(
                 val voucherId = (payload["voucherId"] as? JsonPrimitive)?.longOrNull
                     ?: throw IllegalStateException("حدث حذف سند غير صالح")
                 repository.deleteVoucher(voucherId)
+            }
+            "ENTITY_DELETIONS" -> {
+                val deletedRows = payload["deleted_records"] as? JsonArray
+                    ?: throw IllegalStateException("حدث الحذف السحابي بلا قائمة سجلات")
+                val deletionRecords = deletedRows.mapNotNull { value ->
+                    val row = value as? JsonObject ?: return@mapNotNull null
+                    val entityType = (row["entity_type"] as? JsonPrimitive)?.contentOrNull
+                        ?: return@mapNotNull null
+                    val localId = (row["local_id"] as? JsonPrimitive)?.longOrNull
+                        ?: return@mapNotNull null
+                    val documentId = (row["document_id"] as? JsonPrimitive)?.contentOrNull
+                        ?: "${entityType}_$localId"
+                    CloudEntityRecord(
+                        id = documentId,
+                        workspaceId = event.workspaceId,
+                        entityType = entityType,
+                        localId = localId,
+                        isDeleted = true
+                    )
+                }
+                check(deletionRecords.isNotEmpty()) { "قائمة الحذف السحابي فارغة أو غير صالحة" }
+                repository.mergeDatabaseFromCloudEntities(deletionRecords)
+
+                val deletedWarehouseIds = deletionRecords
+                    .filter { it.entityType == "warehouse" }
+                    .map { it.localId }
+                    .toSet()
+                if (deletedWarehouseIds.isNotEmpty()) {
+                    val slots = preferences.getLinkedSubDevicesSnapshot()
+                    preferences.saveLinkedSubDevices(
+                        slots.map { slot ->
+                            val remainingGrants = slot.warehousePermissions
+                                .filterNot { it.warehouseId in deletedWarehouseIds }
+                            if (remainingGrants.size == slot.warehousePermissions.size) slot
+                            else slot.copy(
+                                warehousePermissions = remainingGrants,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        }
+                    )
+                }
             }
             "AUDIT_LOG" -> Unit // The mutation was already applied locally by the sender; deliver its shared activity record.
             null -> {

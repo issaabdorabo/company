@@ -609,7 +609,9 @@ fun MultiDeviceControlSection(
                                         canAddItem = devicePermissions.canAddItems
                                     )
                                 }
-                            } else devicePermissions.warehousePermissions.filter { it.canView }
+                            } else devicePermissions.warehousePermissions.filter { grant ->
+                                grant.canView && availableWarehouses.any { it.id == grant.warehouseId }
+                            }
 
                             if (shownGrants.isEmpty()) {
                                 Text(
@@ -787,7 +789,11 @@ private fun SubDeviceManagementCard(
 ) {
     var canBackup by remember(slot.id) { mutableStateOf(slot.canBackup) }
     var canViewAll by remember(slot.id) { mutableStateOf(slot.canViewAllWarehouses) }
-    var grants by remember(slot.id) { mutableStateOf(slot.warehousePermissions) }
+    var grants by remember(slot.id, slot.warehousePermissions, warehouses) {
+        mutableStateOf(slot.warehousePermissions.filter { grant ->
+            warehouses.any { it.id == grant.warehouseId }
+        })
+    }
     var editCatalogItems by remember(slot.id) { mutableStateOf(slot.canEditCatalogItems) }
     var deleteItem by remember(slot.id) { mutableStateOf(slot.canDeleteItem) }
     var editIssue by remember(slot.id) { mutableStateOf(slot.canEditIssueVoucher) }

@@ -895,7 +895,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canAddItem = configured?.canAddItem ?: restoredCanAddItems
                         )
                     }
-                } else restoredWarehousePermissions
+                } else restoredWarehousePermissions.filter { grant ->
+                    allWarehouses.any { it.id == grant.warehouseId }
+                }
                 val cloudGrants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
                 selectedGrants.forEach { grant ->
                     val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
@@ -1080,7 +1082,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canAddItem = configured?.canAddItem ?: false
                 )
             }
-        } else permissions.warehousePermissions
+        } else permissions.warehousePermissions.filter { grant ->
+            allWarehouses.any { it.id == grant.warehouseId }
+        }
         val grants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
         selected.forEach { grant ->
             val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
@@ -1409,6 +1413,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+        val propagationOperationType = if (deletedWarehouseIds.isNotEmpty()) "DELETE_WAREHOUSE"
+        else action?.name ?: "GENERAL"
         notificationManager.notifyOperation(
             title = notificationTitle,
             details = notificationDetails,
@@ -1434,7 +1440,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (!supabaseOnly) {
                 runCatching {
                     app.supabaseSyncEngine.enqueueEntitySnapshot(
-                        operationType = action?.name ?: "GENERAL",
+                        operationType = propagationOperationType,
                         warehouseIds = warehouseIds,
                         targetItemIds = targetItemIds,
                         targetVoucherIds = targetVoucherIds,
@@ -1458,10 +1464,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseIds.isNotEmpty() -> warehouseIds
                     else -> devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
                 }
-                if (scopedWarehouses.isNotEmpty()) {
+                if (scopedWarehouses.isNotEmpty() && deletedWarehouseIds.isEmpty()) {
                     runCatching {
                         app.supabaseSyncEngine.enqueueAuditOperation(
-                            operationType = action?.name ?: "GENERAL",
+                            operationType = propagationOperationType,
                             warehouseIds = scopedWarehouses,
                             title = notificationTitle,
                             details = notificationDetails,
@@ -1549,11 +1555,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deniedMessage = "لا تملك صلاحية حذف هذا المخزن"
         ) {
             repository.deleteWarehouse(warehouse)
-            _userMessage.emit("تم حذف المخزن نهائياً")
+            if (isMainDevice.value) {
+                val deletedAt = System.currentTimeMillis()
+                val slots = preferences.getLinkedSubDevicesSnapshot()
+                preferences.saveLinkedSubDevices(
+                    slots.map { slot ->
+                        slot.copy(
+                            warehousePermissions = slot.warehousePermissions
+                                .filterNot { it.warehouseId == warehouse.id },
+                            updatedAt = deletedAt
+                        )
+                    }
+                )
+            }
+            _userMessage.emit("تم حذف المخزن محلياً، وسيُحذف نهائياً من Supabase وتُزال صلاحياته عند اكتمال المزامنة")
             notifyAndPropagate(
                 action = DeviceAction.EDIT_OR_DELETE,
                 notificationTitle = "حذف مخزن",
-                notificationDetails = "تم حذف المخزن (${warehouse.name}) من النظام",
+                notificationDetails = "تم حذف المخزن (${warehouse.name}) نهائياً من مساحة العمل",
                 warehouseIds = setOf(warehouse.id),
                 deletedWarehouseIds = setOf(warehouse.id),
                 deletedWarehouseNames = mapOf(warehouse.id to warehouse.name)
