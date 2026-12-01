@@ -1558,7 +1558,8 @@ class FirebaseCloudSyncEngine(
                 canEdit = g("canEdit"),
                 canEditInventory = g("canEditInventory", g("canEdit")),
                 canDeleteItem = g("canDeleteItem", g("canEdit")),
-                canAddItem = g("canAddItem")
+                canAddItem = g("canAddItem"),
+                canDeleteWarehouse = g("canDeleteWarehouse")
             )
         } ?: emptyList()
         return DevicePermissions(
