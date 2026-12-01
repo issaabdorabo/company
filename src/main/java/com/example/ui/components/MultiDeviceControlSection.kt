@@ -726,13 +726,15 @@ private fun PermissionBadge(label: String, granted: Boolean) {
 private fun formatDeviceLastSeen(lastSeenAt: Long, now: Long): String {
     if (lastSeenAt <= 0L) return "لم يسجل اتصالاً بعد"
     val elapsed = (now - lastSeenAt).coerceAtLeast(0L)
-    return when {
+    val relative = when {
         elapsed < 10_000L -> "الآن"
         elapsed < 60_000L -> "منذ ${elapsed / 1_000L} ثانية"
         elapsed < 60 * 60_000L -> "منذ ${elapsed / 60_000L} دقيقة"
         elapsed < 24 * 60 * 60_000L -> "منذ ${elapsed / 3_600_000L} ساعة"
-        else -> SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(lastSeenAt))
+        else -> "منذ ${elapsed / 86_400_000L} يوم"
     }
+    val absolute = SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.getDefault()).format(Date(lastSeenAt))
+    return "$absolute • $relative"
 }
 
 @Composable
