@@ -2667,6 +2667,7 @@ class InventoryRepository(
                         }
                         "serial" -> itemUnitSerialDao.deleteSerialById(deleted.localId)
                         "serial_sub_unit" -> serialSubUnitDao.deleteById(deleted.localId)
+                        "item_status" -> itemStatusDao.deleteStatus(ItemStatus(id = deleted.localId, name = ""))
                         "voucher" -> voucherDao.deleteVoucherById(deleted.localId)
                     }
                 }

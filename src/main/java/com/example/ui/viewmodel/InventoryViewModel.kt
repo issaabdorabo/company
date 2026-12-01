@@ -1345,7 +1345,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetVoucherIds: Set<Long> = emptySet(),
         supabaseOnly: Boolean = false,
         includeSerialSubUnits: Boolean = false,
-        deletedSerialSubUnitIds: Set<Long> = emptySet()
+        deletedSerialSubUnitIds: Set<Long> = emptySet(),
+        deletedItemStatusIds: Set<Long> = emptySet()
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
@@ -1376,6 +1377,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         targetVoucherIds = targetVoucherIds,
                         includeSerialSubUnits = includeSerialSubUnits,
                         deletedSerialSubUnitIds = deletedSerialSubUnitIds,
+                        deletedItemStatusIds = deletedItemStatusIds,
                         title = notificationTitle,
                         details = notificationDetails,
                         actorName = actorName,
@@ -2219,9 +2221,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Item Status Operations
+    // Item Status definitions are managed by the workspace owner only.
+    // Sub-users may still select an existing status while creating stock documents.
     fun saveItemStatus(statusName: String, onDone: (Long) -> Unit = {}) {
         viewModelScope.launch {
+            if (!isMainDevice.value) {
+                _userMessage.emit("إضافة حالات الأصناف متاحة للمستخدم الرئيسي فقط")
+                return@launch
+            }
             val trimmed = statusName.trim()
             if (trimmed.isBlank()) return@launch
             val id = repository.insertItemStatus(ItemStatus(name = trimmed))
@@ -2245,16 +2252,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long? = null,
         onResult: (Boolean) -> Unit = {}
     ) {
-        runAuthorizedAction(
-            action = DeviceAction.EDIT_OR_DELETE,
-            warehouseIds = setOfNotNull(warehouseId),
-            deniedMessage = "لا تملك صلاحية تعديل حالات الأصناف في هذا المخزن"
-        ) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch {
+                _userMessage.emit("تعديل حالات الأصناف متاح للمستخدم الرئيسي فقط")
+                onResult(false)
+            }
+            return
+        }
+        viewModelScope.launch {
             val ok = repository.updateItemStatusSafely(existing, newName)
             if (ok) {
                 _userMessage.emit("تم تعديل الحالة بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_CATALOG_ITEMS,
                     notificationTitle = "تعديل حالة صنف",
                     notificationDetails = "تم تعديل الحالة من (${existing.name}) إلى (${newName.trim()})",
                     warehouseIds = setOfNotNull(warehouseId)
@@ -2271,19 +2281,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long? = null,
         onResult: (Boolean) -> Unit = {}
     ) {
-        runAuthorizedAction(
-            action = DeviceAction.EDIT_OR_DELETE,
-            warehouseIds = setOfNotNull(warehouseId),
-            deniedMessage = "لا تملك صلاحية حذف حالات الأصناف في هذا المخزن"
-        ) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch {
+                _userMessage.emit("حذف حالات الأصناف متاح للمستخدم الرئيسي فقط")
+                onResult(false)
+            }
+            return
+        }
+        viewModelScope.launch {
             val ok = repository.deleteItemStatusSafely(status)
             if (ok) {
                 _userMessage.emit("تم حذف الحالة (${status.name}) بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_CATALOG_ITEMS,
                     notificationTitle = "حذف حالة صنف",
                     notificationDetails = "تم حذف الحالة (${status.name})",
-                    warehouseIds = setOfNotNull(warehouseId)
+                    warehouseIds = setOfNotNull(warehouseId),
+                    deletedItemStatusIds = setOf(status.id)
                 )
             } else {
                 _userMessage.emit("لا يمكن حذف الحالة (${status.name}) لوجود عمليات أو وحدات مرقمة تستخدمها!")

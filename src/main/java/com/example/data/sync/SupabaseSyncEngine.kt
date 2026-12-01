@@ -142,6 +142,7 @@ class SupabaseSyncEngine(
         targetVoucherIds: Set<Long>,
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
+        deletedItemStatusIds: Set<Long> = emptySet(),
         title: String,
         details: String,
         actorName: String,
@@ -183,8 +184,10 @@ class SupabaseSyncEngine(
             when (record.entityType) {
                 "serial_sub_unit" -> includeSerialSubUnits
                 "item" -> catalogAction && targetItemIds.isNotEmpty() && record.localId in targetItemIds
-                "category", "unit", "smaller_unit", "item_status", "beneficiary", "supplier", "party" ->
+                "category", "unit", "smaller_unit", "beneficiary", "supplier", "party" ->
                     catalogAction && targetItemIds.isEmpty() && !includeSerialSubUnits
+                "item_status" ->
+                    catalogAction && role == DeviceRole.MAIN && targetItemIds.isEmpty() && !includeSerialSubUnits
                 "warehouse" -> record.localId in scopedIds && operationType in setOf("EDIT_OR_DELETE", "ADD_OR_MANAGE_CATALOG")
                 "association", "adjustment", "serial" ->
                     !isCatalogDelete && rowScopes.any { it in scopedIds } &&
@@ -218,6 +221,16 @@ class SupabaseSyncEngine(
                     isDeleted = true
                 )
             }
+        }
+        deletedItemStatusIds.forEach { id ->
+            selected.removeAll { it.entityType == "item_status" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "item_status_$id",
+                entityType = "item_status",
+                localId = id,
+                payload = mapOf("id" to id),
+                isDeleted = true
+            )
         }
         if (selected.isEmpty()) return@withLock
         val permissionAnchor = if (role == DeviceRole.SUB && (scopedIds.isEmpty() || isCatalogDelete)) {
@@ -473,10 +486,10 @@ class SupabaseSyncEngine(
     private suspend fun refreshMainDevicePresence(workspaceId: String) {
         val remoteDevices = cloud.listWorkspaceDevicePresence(workspaceId)
             .filterNot { it.isRevoked }
-            .associateBy { it.deviceFingerprint }
+            .associateBy { it.deviceFingerprint.trim().lowercase() }
         val localSlots = preferences.getLinkedSubDevicesSnapshot()
         val refreshed = localSlots.map { slot ->
-            val remote = remoteDevices[slot.boundInstallationId]
+            val remote = remoteDevices[slot.boundInstallationId.trim().lowercase()]
             val lastSeen = remote?.lastSeenAt?.let { value ->
                 runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
             }

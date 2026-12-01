@@ -701,12 +701,16 @@ private fun SubDeviceManagementCard(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(modifier = Modifier.weight(1f).clickable { expanded = !expanded }) {
                     Text(slot.deviceName + if (expanded) "  ▴" else "  ▾", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    // WorkManager's periodic cloud heartbeat runs at a 15-minute cadence
+                    // and Android may defer it. Use a 30-minute freshness window rather
+                    // than incorrectly marking a recently active device as disconnected.
                     val isOnline = slot.isClaimed && !slot.isKicked &&
-                        System.currentTimeMillis() - slot.lastSeenAt < 90_000L
+                        slot.lastSeenAt > 0L &&
+                        System.currentTimeMillis() - slot.lastSeenAt < 30 * 60 * 1000L
                     val statusText = when {
                         slot.isKicked -> "🚫 مطرود وموقوف"
-                        isOnline -> "🟢 متصل الآن"
-                        slot.isClaimed -> "🟠 مرتبط لكن غير متصل حالياً"
+                        isOnline -> "🟢 نشط خلال آخر 30 دقيقة"
+                        slot.isClaimed -> "🟠 لا يوجد اتصال حديث منذ أكثر من 30 دقيقة"
                         slot.wasUnlinked -> "⚪ تم فك الارتباط بواسطة المستخدم الفرعي"
                         else -> "🟡 بانتظار ربط الجهاز الفرعي"
                     }
