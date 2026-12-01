@@ -866,207 +866,200 @@ private fun UnitSerialCard(
                 }
             }
 
-            // Swipe horizontally on narrow screens for serial number and sub-unit.
+            // All four fields share one horizontal row; swipe on narrow screens.
+            // A single scroll container avoids nested horizontal-scroll measurement crashes.
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
-                                    value = serialRecord.serialNumber,
-                                    onValueChange = {
-                                        onUpdate(serialRecord.copy(serialNumber = it))
-                                    },
-                                    label = { Text("الرقم المميز / السيريال") },
-                                    placeholder = { Text("SN-000$unitNumber") },
-                                    modifier = Modifier.width(160.dp),
-                                    singleLine = true
-                                )
+                                                    value = serialRecord.serialNumber,
+                                                    onValueChange = {
+                                                        onUpdate(serialRecord.copy(serialNumber = it))
+                                                    },
+                                                    label = { Text("الرقم المميز / السيريال") },
+                                                    placeholder = { Text("SN-000$unitNumber") },
+                                                    modifier = Modifier.width(160.dp),
+                                                    singleLine = true
+                                                )
                 // Main device manages the options; every linked user can select a value.
-                                Box(modifier = Modifier.width(160.dp)) {
-                                    ExposedDropdownMenuBox(
-                                        expanded = subUnitDropdownExpanded,
-                                        onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        OutlinedTextField(
-                                            value = serialRecord.subUnit,
-                                            onValueChange = {},
-                                            readOnly = true,
-                                            label = { Text("الوحدة الفرعية") },
-                                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subUnitDropdownExpanded) },
-                                            modifier = Modifier.menuAnchor().fillMaxWidth().testTag("serial_subunit_dropdown_$unitNumber")
-                                        )
-                                        ExposedDropdownMenu(
-                                            expanded = subUnitDropdownExpanded,
-                                            onDismissRequest = { subUnitDropdownExpanded = false }
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("بدون وحدة فرعية") },
-                                                onClick = {
-                                                    onUpdate(serialRecord.copy(subUnit = ""))
-                                                    subUnitDropdownExpanded = false
-                                                }
-                                            )
-                                            subUnitOptions.forEach { option ->
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically
+                                                Box(modifier = Modifier.width(160.dp)) {
+                                                    ExposedDropdownMenuBox(
+                                                        expanded = subUnitDropdownExpanded,
+                                                        onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        OutlinedTextField(
+                                                            value = serialRecord.subUnit,
+                                                            onValueChange = {},
+                                                            readOnly = true,
+                                                            label = { Text("الوحدة الفرعية") },
+                                                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subUnitDropdownExpanded) },
+                                                            modifier = Modifier.menuAnchor().fillMaxWidth().testTag("serial_subunit_dropdown_$unitNumber")
+                                                        )
+                                                        ExposedDropdownMenu(
+                                                            expanded = subUnitDropdownExpanded,
+                                                            onDismissRequest = { subUnitDropdownExpanded = false }
                                                         ) {
-                                                            Text(option, modifier = Modifier.weight(1f), maxLines = 1)
-                                                            if (canManageSubUnits) {
-                                                                IconButton(
-                                                                    onClick = {
-                                                                        subUnitDropdownExpanded = false
-                                                                        onEditSubUnit(option)
-                                                                    },
-                                                                    modifier = Modifier.size(30.dp)
-                                                                ) {
-                                                                    Icon(Icons.Default.Edit, contentDescription = "تعديل الوحدة الفرعية", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                            DropdownMenuItem(
+                                                                text = { Text("بدون وحدة فرعية") },
+                                                                onClick = {
+                                                                    onUpdate(serialRecord.copy(subUnit = ""))
+                                                                    subUnitDropdownExpanded = false
                                                                 }
-                                                                IconButton(
+                                                            )
+                                                            subUnitOptions.forEach { option ->
+                                                                DropdownMenuItem(
+                                                                    text = {
+                                                                        Row(
+                                                                            modifier = Modifier.fillMaxWidth(),
+                                                                            verticalAlignment = Alignment.CenterVertically
+                                                                        ) {
+                                                                            Text(option, modifier = Modifier.weight(1f), maxLines = 1)
+                                                                            if (canManageSubUnits) {
+                                                                                IconButton(
+                                                                                    onClick = {
+                                                                                        subUnitDropdownExpanded = false
+                                                                                        onEditSubUnit(option)
+                                                                                    },
+                                                                                    modifier = Modifier.size(30.dp)
+                                                                                ) {
+                                                                                    Icon(Icons.Default.Edit, contentDescription = "تعديل الوحدة الفرعية", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                                                }
+                                                                                IconButton(
+                                                                                    onClick = {
+                                                                                        subUnitDropdownExpanded = false
+                                                                                        onDeleteSubUnit(option)
+                                                                                    },
+                                                                                    modifier = Modifier.size(30.dp)
+                                                                                ) {
+                                                                                    Icon(Icons.Default.Delete, contentDescription = "حذف الوحدة الفرعية", tint = DangerRed, modifier = Modifier.size(16.dp))
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    onClick = {
+                                                                        onUpdate(serialRecord.copy(subUnit = option))
+                                                                        subUnitDropdownExpanded = false
+                                                                    }
+                                                                )
+                                                            }
+                                                            if (canManageSubUnits) {
+                                                                DropdownMenuItem(
+                                                                    text = {
+                                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                                            Text("إضافة وحدة فرعية", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                                                        }
+                                                                    },
                                                                     onClick = {
                                                                         subUnitDropdownExpanded = false
-                                                                        onDeleteSubUnit(option)
-                                                                    },
-                                                                    modifier = Modifier.size(30.dp)
-                                                                ) {
-                                                                    Icon(Icons.Default.Delete, contentDescription = "حذف الوحدة الفرعية", tint = DangerRed, modifier = Modifier.size(16.dp))
+                                                                        onAddNewSubUnit()
+                                                                    }
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                Box(modifier = Modifier.width(140.dp)) {
+                                                        ExposedDropdownMenuBox(
+                                                            expanded = statusDropdownExpanded,
+                                                            onExpandedChange = { statusDropdownExpanded = !statusDropdownExpanded },
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            OutlinedTextField(
+                                                                value = serialRecord.status.ifBlank { "موجود" },
+                                                                onValueChange = {},
+                                                                readOnly = true,
+                                                                label = { Text("الحالة") },
+                                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusDropdownExpanded) },
+                                                                modifier = Modifier
+                                                                    .menuAnchor()
+                                                                    .fillMaxWidth()
+                                                                    .testTag("serial_status_dropdown_$unitNumber")
+                                                            )
+                                                            ExposedDropdownMenu(
+                                                                expanded = statusDropdownExpanded,
+                                                                onDismissRequest = { statusDropdownExpanded = false }
+                                                            ) {
+                                                                statusOptions.forEach { opt ->
+                                                                    DropdownMenuItem(
+                                                                        text = {
+                                                                            Row(
+                                                                                modifier = Modifier.fillMaxWidth(),
+                                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                                verticalAlignment = Alignment.CenterVertically
+                                                                            ) {
+                                                                                Text(opt, modifier = Modifier.weight(1f), maxLines = 1)
+                                                                                if (canManageStatuses) {
+                                                                                    IconButton(
+                                                                                        onClick = {
+                                                                                            statusDropdownExpanded = false
+                                                                                            onEditStatus(opt)
+                                                                                        },
+                                                                                        modifier = Modifier.size(32.dp)
+                                                                                    ) {
+                                                                                        Icon(
+                                                                                            imageVector = Icons.Default.Edit,
+                                                                                            contentDescription = "تعديل الحالة",
+                                                                                            tint = MaterialTheme.colorScheme.primary,
+                                                                                            modifier = Modifier.size(16.dp)
+                                                                                        )
+                                                                                    }
+                                                                                }
+                                                                                if (canManageStatuses) {
+                                                                                    IconButton(
+                                                                                        onClick = {
+                                                                                            statusDropdownExpanded = false
+                                                                                            onDeleteStatus(opt)
+                                                                                        },
+                                                                                        modifier = Modifier.size(32.dp)
+                                                                                    ) {
+                                                                                        Icon(
+                                                                                            imageVector = Icons.Default.Delete,
+                                                                                            contentDescription = "حذف الحالة",
+                                                                                            tint = DangerRed,
+                                                                                            modifier = Modifier.size(16.dp)
+                                                                                        )
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        },
+                                                                        onClick = {
+                                                                            onUpdate(serialRecord.copy(status = opt))
+                                                                            statusDropdownExpanded = false
+                                                                        }
+                                                                    )
+                                                                }
+                                                                if (canManageStatuses) {
+                                                                    DropdownMenuItem(
+                                                                        text = {
+                                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                                Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                                Text("+ إضافة حالة جديدة", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                                                            }
+                                                                        },
+                                                                        onClick = {
+                                                                            statusDropdownExpanded = false
+                                                                            onAddNewStatus()
+                                                                        }
+                                                                    )
                                                                 }
                                                             }
                                                         }
-                                                    },
-                                                    onClick = {
-                                                        onUpdate(serialRecord.copy(subUnit = option))
-                                                        subUnitDropdownExpanded = false
                                                     }
+                OutlinedTextField(
+                                                    value = serialRecord.notes,
+                                                    onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
+                                                    label = { Text("ملاحظة") },
+                                                    modifier = Modifier.width(180.dp),
+                                                    singleLine = true
                                                 )
-                                            }
-                                            if (canManageSubUnits) {
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                                            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                                            Spacer(modifier = Modifier.width(4.dp))
-                                                            Text("إضافة وحدة فرعية", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                                        }
-                                                    },
-                                                    onClick = {
-                                                        subUnitDropdownExpanded = false
-                                                        onAddNewSubUnit()
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
             }
 
-            // Status and note are a sibling row, not a nested scroll container.
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = Modifier.width(140.dp)) {
-                                        ExposedDropdownMenuBox(
-                                            expanded = statusDropdownExpanded,
-                                            onExpandedChange = { statusDropdownExpanded = !statusDropdownExpanded },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            OutlinedTextField(
-                                                value = serialRecord.status.ifBlank { "موجود" },
-                                                onValueChange = {},
-                                                readOnly = true,
-                                                label = { Text("الحالة") },
-                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusDropdownExpanded) },
-                                                modifier = Modifier
-                                                    .menuAnchor()
-                                                    .fillMaxWidth()
-                                                    .testTag("serial_status_dropdown_$unitNumber")
-                                            )
-                                            ExposedDropdownMenu(
-                                                expanded = statusDropdownExpanded,
-                                                onDismissRequest = { statusDropdownExpanded = false }
-                                            ) {
-                                                statusOptions.forEach { opt ->
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                                verticalAlignment = Alignment.CenterVertically
-                                                            ) {
-                                                                Text(opt, modifier = Modifier.weight(1f), maxLines = 1)
-                                                                if (canManageStatuses) {
-                                                                    IconButton(
-                                                                        onClick = {
-                                                                            statusDropdownExpanded = false
-                                                                            onEditStatus(opt)
-                                                                        },
-                                                                        modifier = Modifier.size(32.dp)
-                                                                    ) {
-                                                                        Icon(
-                                                                            imageVector = Icons.Default.Edit,
-                                                                            contentDescription = "تعديل الحالة",
-                                                                            tint = MaterialTheme.colorScheme.primary,
-                                                                            modifier = Modifier.size(16.dp)
-                                                                        )
-                                                                    }
-                                                                }
-                                                                if (canManageStatuses) {
-                                                                    IconButton(
-                                                                        onClick = {
-                                                                            statusDropdownExpanded = false
-                                                                            onDeleteStatus(opt)
-                                                                        },
-                                                                        modifier = Modifier.size(32.dp)
-                                                                    ) {
-                                                                        Icon(
-                                                                            imageVector = Icons.Default.Delete,
-                                                                            contentDescription = "حذف الحالة",
-                                                                            tint = DangerRed,
-                                                                            modifier = Modifier.size(16.dp)
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        },
-                                                        onClick = {
-                                                            onUpdate(serialRecord.copy(status = opt))
-                                                            statusDropdownExpanded = false
-                                                        }
-                                                    )
-                                                }
-                                                if (canManageStatuses) {
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                                Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                                                Spacer(modifier = Modifier.width(4.dp))
-                                                                Text("+ إضافة حالة جديدة", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                                            }
-                                                        },
-                                                        onClick = {
-                                                            statusDropdownExpanded = false
-                                                            onAddNewStatus()
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                OutlinedTextField(
-                                    value = serialRecord.notes,
-                                    onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
-                                    label = { Text("ملاحظة") },
-                                    modifier = Modifier.width(180.dp),
-                                    singleLine = true
-                                )
-            }
-            }
         }
     }
 }
