@@ -1,10 +1,10 @@
 -- Ensure entity snapshot events are addressed to the same active devices as voucher events.
--- This delivers warehouse/item deletion tombstones and the matching audit/notification events
--- to the owner and every active member with canView on at least one affected warehouse.
+-- This delivers warehouse/item deletion tombstones and related snapshot receipts to the owner
+-- and every active member with canView on an affected warehouse.
 DO $migration$
 DECLARE
   v_def text;
-  v_pos integer;
+  v_old text := '  END IF;' || chr(10) || chr(10) || '  RETURN v_operation_id;';
   v_injection text := $receipts$
   INSERT INTO public.operation_device_receipts(
     workspace_id, operation_id, target_device_id, target_user_id, status
@@ -45,11 +45,14 @@ BEGIN
     'public.push_cloud_entity_snapshot(uuid,uuid,uuid,text,uuid[],text,text,jsonb)'::regprocedure
   );
   IF position('INSERT INTO public.operation_device_receipts' IN v_def) = 0 THEN
-    v_pos := length(v_def) - strpos(reverse(v_def), reverse('  RETURN v_operation_id;')) + 1;
-    IF v_pos < 1 OR strpos(reverse(v_def), reverse('  RETURN v_operation_id;')) = 0 THEN
+    IF position(v_old IN v_def) = 0 THEN
       RAISE EXCEPTION 'Could not locate final return in push_cloud_entity_snapshot';
     END IF;
-    v_def := overlay(v_def placing v_injection from v_pos);
+    v_def := replace(
+      v_def,
+      v_old,
+      '  END IF;' || chr(10) || chr(10) || v_injection || '  RETURN v_operation_id;'
+    );
     EXECUTE v_def;
   END IF;
 END;
