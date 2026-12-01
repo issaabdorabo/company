@@ -337,27 +337,31 @@ fun TransactionsScreen(
                             warehouses = warehouses,
                             dateFormat = dateFormat,
                             onEdit = {
-                                viewModel.checkPermission(
-                                    action = when (vWithItems.voucher.voucherType) {
-                                        VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
-                                        VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.EDIT_ISSUE_VOUCHER
-                                    },
-                                    warehouseIds = setOfNotNull(vWithItems.voucher.sourceWarehouseId, vWithItems.voucher.destinationWarehouseId),
-                                    onDenied = { restrictedActionName = "تعديل السندات والحركات" }
-                                ) {
+                                if (isMainDevice) {
                                     voucherToEdit = vWithItems
+                                } else {
+                                    viewModel.checkPermission(
+                                        action = when (vWithItems.voucher.voucherType) {
+                                            VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
+                                            VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.EDIT_ISSUE_VOUCHER
+                                        },
+                                        warehouseIds = setOfNotNull(vWithItems.voucher.sourceWarehouseId, vWithItems.voucher.destinationWarehouseId),
+                                        onDenied = { restrictedActionName = "تعديل السندات والحركات" }
+                                    ) { voucherToEdit = vWithItems }
                                 }
                             },
                             onDelete = {
-                                viewModel.checkPermission(
-                                    action = when (vWithItems.voucher.voucherType) {
-                                        VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
-                                        VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.DELETE_ISSUE_VOUCHER
-                                    },
-                                    warehouseIds = setOfNotNull(vWithItems.voucher.sourceWarehouseId, vWithItems.voucher.destinationWarehouseId),
-                                    onDenied = { restrictedActionName = "حذف السندات والحركات" }
-                                ) {
+                                if (isMainDevice) {
                                     voucherToDelete = vWithItems
+                                } else {
+                                    viewModel.checkPermission(
+                                        action = when (vWithItems.voucher.voucherType) {
+                                            VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
+                                            VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.DELETE_ISSUE_VOUCHER
+                                        },
+                                        warehouseIds = setOfNotNull(vWithItems.voucher.sourceWarehouseId, vWithItems.voucher.destinationWarehouseId),
+                                        onDenied = { restrictedActionName = "حذف السندات والحركات" }
+                                    ) { voucherToDelete = vWithItems }
                                 }
                             },
                             onExport = { voucherToExport = vWithItems },

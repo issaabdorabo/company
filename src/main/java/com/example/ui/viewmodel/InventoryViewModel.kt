@@ -103,13 +103,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     // Multi-Device States (Zero Google Auth / Zero API Key / Zero Fingerprint)
     val deviceRole: StateFlow<DeviceRole> = preferences.deviceRoleFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DeviceRole.MAIN)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DeviceRole.SUB)
 
     val isMainDevice: StateFlow<Boolean> = preferences.isMainDeviceFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val devicePermissions: StateFlow<DevicePermissions> = preferences.devicePermissionsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DevicePermissions())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DevicePermissions(isMainDevice = false))
 
     val workspaceCode: StateFlow<String> = preferences.workspaceCodeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")

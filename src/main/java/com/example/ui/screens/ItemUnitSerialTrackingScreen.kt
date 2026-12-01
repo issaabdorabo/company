@@ -903,8 +903,9 @@ private fun UnitSerialCard(
                 }
 
             // Status and note share one horizontal row for compact serial-entry cards.
+            // On small screens swipe horizontally to reach both the status and notes fields.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1002,7 +1003,7 @@ private fun UnitSerialCard(
                     value = serialRecord.notes,
                     onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
                     label = { Text("ملاحظة") },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(180.dp),
                     singleLine = true
                 )
             }

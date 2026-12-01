@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -259,7 +261,21 @@ fun MainApp(viewModel: InventoryViewModel) {
             val isExpandedWidth = maxWidth >= 700.dp
 
             Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = Color(0xE6222B38),
+                            contentColor = Color.White,
+                            actionColor = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                },
                 topBar = {
                     Column(
                         modifier = Modifier

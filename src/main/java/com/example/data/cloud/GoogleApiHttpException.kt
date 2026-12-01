@@ -20,8 +20,22 @@ internal fun parseGoogleApiError(
             ?.takeIf { it.isNotBlank() }
             ?: root.optString("message").takeIf { it.isNotBlank() }
     }.getOrNull()
+    val normalizedDetail = detail.orEmpty().lowercase()
+    val driveApiDisabled = statusCode == 403 &&
+        normalizedDetail.contains("drive.googleapis.com") &&
+        (normalizedDetail.contains("has not been used") ||
+            normalizedDetail.contains("disabled") ||
+            normalizedDetail.contains("service_disabled"))
+    val userMessage = if (driveApiDisabled) {
+        "خدمة Google Drive API غير مفعّلة في مشروع التطبيق (mkhzny-c1402، رقم 507835633145). " +
+            "فعّلها من Google Cloud Console عبر: " +
+            "https://console.cloud.google.com/apis/library/drive.googleapis.com?project=mkhzny-c1402 " +
+            "ثم انتظر بضع دقائق وأعد المحاولة."
+    } else {
+        detail ?: fallback
+    }
     return buildString {
-        append(detail ?: fallback)
+        append(userMessage)
         if (statusCode > 0) {
             append(" (HTTP ")
             append(statusCode)

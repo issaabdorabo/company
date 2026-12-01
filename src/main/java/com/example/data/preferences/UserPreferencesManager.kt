@@ -92,11 +92,11 @@ class UserPreferencesManager(private val context: Context) {
     }
 
     val deviceRoleFlow: Flow<DeviceRole> = context.dataStore.data.map { prefs ->
-        val raw = prefs[KEY_DEVICE_ROLE] ?: DeviceRole.MAIN.name
+        val raw = prefs[KEY_DEVICE_ROLE] ?: DeviceRole.SUB.name
         try {
             DeviceRole.valueOf(raw)
         } catch (_: Exception) {
-            DeviceRole.MAIN
+            DeviceRole.SUB
         }
     }
 
@@ -164,9 +164,9 @@ class UserPreferencesManager(private val context: Context) {
 
     val devicePermissionsFlow: Flow<DevicePermissions> = context.dataStore.data.map { prefs ->
         val role = try {
-            DeviceRole.valueOf(prefs[KEY_DEVICE_ROLE] ?: DeviceRole.MAIN.name)
+            DeviceRole.valueOf(prefs[KEY_DEVICE_ROLE] ?: DeviceRole.SUB.name)
         } catch (_: Exception) {
-            DeviceRole.MAIN
+            DeviceRole.SUB
         }
         if (role == DeviceRole.MAIN) {
             DevicePermissions(
