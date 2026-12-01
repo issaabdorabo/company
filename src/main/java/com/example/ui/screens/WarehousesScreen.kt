@@ -245,7 +245,8 @@ fun WarehousesScreen(
                             },
                             onDelete = {
                                 viewModel.checkPermission(
-                                    action = DeviceAction.EDIT_OR_DELETE,
+                                    action = DeviceAction.DELETE_WAREHOUSE,
+                                    warehouseIds = setOf(warehouse.id),
                                     onDenied = { restrictedActionName = "حذف المخزن" }
                                 ) {
                                     coroutineScope.launch {

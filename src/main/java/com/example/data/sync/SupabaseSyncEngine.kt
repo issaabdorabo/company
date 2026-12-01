@@ -753,7 +753,8 @@ class SupabaseSyncEngine(
                 canEdit = flag(row, "canEdit"),
                 canEditInventory = flag(row, "canEditInventory"),
                 canDeleteItem = flag(row, "canDeleteItem"),
-                canAddItem = flag(row, "canAddItem", flag(row, "canAddItems"))
+                canAddItem = flag(row, "canAddItem", flag(row, "canAddItems")),
+                canDeleteWarehouse = flag(row, "canDeleteWarehouse")
             )
         }
         preferences.updateSubDevicePermissions(

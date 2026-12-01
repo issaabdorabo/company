@@ -16,7 +16,8 @@ data class WarehousePermission(
     val canEdit: Boolean = false,
     val canEditInventory: Boolean = canEdit,
     val canDeleteItem: Boolean = canEdit,
-    val canAddItem: Boolean = false
+    val canAddItem: Boolean = false,
+    val canDeleteWarehouse: Boolean = false
 )
 
 data class DevicePermissions(
@@ -40,7 +41,7 @@ data class DevicePermissions(
 ) {
     val isReadOnly: Boolean
         get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems &&
-            warehousePermissions.none { it.canInward || it.canDisburse || it.canTransfer || it.canAdjust || it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem }
+            warehousePermissions.none { it.canInward || it.canDisburse || it.canTransfer || it.canAdjust || it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem || it.canDeleteWarehouse }
 }
 
 data class LinkedSubDevice(

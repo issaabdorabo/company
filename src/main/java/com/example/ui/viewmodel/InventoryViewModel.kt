@@ -451,6 +451,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.ADJUST_STOCK, DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> perms.canEditInventory
                         DeviceAction.ADD_ITEM_TO_WAREHOUSE -> perms.canAddItems
                         DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> perms.canDeleteItem
+                        DeviceAction.DELETE_WAREHOUSE -> perms.canEditDelete
                         DeviceAction.DELETE_ITEM -> perms.canDeleteItem
                         DeviceAction.EDIT_ISSUE_VOUCHER -> perms.canEditIssueVoucher
                         DeviceAction.DELETE_ISSUE_VOUCHER -> perms.canDeleteIssueVoucher
@@ -472,6 +473,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
                     DeviceAction.ADD_ITEM_TO_WAREHOUSE -> grant.canView && grant.canAddItem
                     DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> grant.canView && grant.canDeleteItem
+                    DeviceAction.DELETE_WAREHOUSE -> grant.canView && grant.canDeleteWarehouse
                     // Catalogue deletion is a separate global grant, not a warehouse delete grant.
                     DeviceAction.DELETE_ITEM -> perms.canDeleteItem && grant.canView
                     DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canView && grant.canEdit && perms.canEditIssueVoucher
@@ -494,6 +496,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS, DeviceAction.ADJUST_STOCK -> legacyGlobalGrant && perms.canEditInventory
             DeviceAction.ADD_ITEM_TO_WAREHOUSE -> legacyGlobalGrant && perms.canAddItems
             DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> legacyGlobalGrant && perms.canDeleteItem
+            DeviceAction.DELETE_WAREHOUSE -> legacyGlobalGrant && perms.canEditDelete
             DeviceAction.DELETE_ITEM -> perms.canDeleteItem
             DeviceAction.EDIT_ISSUE_VOUCHER -> perms.canEditIssueVoucher
             DeviceAction.DELETE_ISSUE_VOUCHER -> perms.canDeleteIssueVoucher
@@ -740,7 +743,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canEdit = flag("canEdit"),
                                 canEditInventory = flag("canEditInventory"),
                                 canDeleteItem = flag("canDeleteItem"),
-                                canAddItem = flag("canAddItem")
+                                canAddItem = flag("canAddItem"),
+                                canDeleteWarehouse = flag("canDeleteWarehouse")
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -892,7 +896,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canEdit = configured?.canEdit ?: restoredCanEditDelete,
                             canEditInventory = configured?.canEditInventory ?: restoredCanEditInventory,
                             canDeleteItem = configured?.canDeleteItem ?: restoredCanDeleteItem,
-                            canAddItem = configured?.canAddItem ?: restoredCanAddItems
+                            canAddItem = configured?.canAddItem ?: restoredCanAddItems,
+                            canDeleteWarehouse = configured?.canDeleteWarehouse ?: false
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
@@ -916,6 +921,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
                         put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                        put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
@@ -1079,7 +1085,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canEdit = configured?.canEdit ?: permissions.canEditDelete,
                     canEditInventory = configured?.canEditInventory ?: permissions.canEditInventory,
                     canDeleteItem = configured?.canDeleteItem ?: false,
-                    canAddItem = configured?.canAddItem ?: false
+                    canAddItem = configured?.canAddItem ?: false,
+                    canDeleteWarehouse = configured?.canDeleteWarehouse ?: false
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1101,6 +1108,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
                 put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                 put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
+                put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
@@ -1397,6 +1405,31 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         _kickedAlertMessage.value = null
     }
 
+    private suspend fun queueGeneratedStockVoucher(
+        voucherId: Long?,
+        operationType: String,
+        title: String,
+        details: String
+    ): Boolean {
+        if (voucherId == null) return false
+        return try {
+            app.supabaseSyncEngine.enqueueVoucherUpsert(
+                voucherId = voucherId,
+                operationType = operationType,
+                title = title,
+                details = details,
+                actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            )
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _lastSyncError.value = "تم حفظ التعديل محلياً، لكن تعذر إرسال سند تعديل الرصيد للطرف الآخر: ${error.localizedMessage ?: error.javaClass.simpleName}"
+            false
+        }
+    }
+
     private fun notifyAndPropagate(
         action: DeviceAction? = null,
         notificationTitle: String,
@@ -1405,6 +1438,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetItemIds: Set<Long> = emptySet(),
         targetVoucherIds: Set<Long> = emptySet(),
         supabaseOnly: Boolean = false,
+        cloudAuditViaVoucherEvent: Boolean = false,
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
@@ -1464,7 +1498,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseIds.isNotEmpty() -> warehouseIds
                     else -> devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
                 }
-                if (scopedWarehouses.isNotEmpty() && deletedWarehouseIds.isEmpty()) {
+                if (scopedWarehouses.isNotEmpty() && deletedWarehouseIds.isEmpty() && !cloudAuditViaVoucherEvent) {
                     runCatching {
                         app.supabaseSyncEngine.enqueueAuditOperation(
                             operationType = propagationOperationType,
@@ -1550,7 +1584,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteWarehouse(warehouse: Warehouse) {
         runAuthorizedAction(
-            action = DeviceAction.EDIT_OR_DELETE,
+            action = DeviceAction.DELETE_WAREHOUSE,
             warehouseIds = setOf(warehouse.id),
             deniedMessage = "لا تملك صلاحية حذف هذا المخزن"
         ) {
@@ -1570,7 +1604,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             _userMessage.emit("تم حذف المخزن محلياً، وسيُحذف نهائياً من Supabase وتُزال صلاحياته عند اكتمال المزامنة")
             notifyAndPropagate(
-                action = DeviceAction.EDIT_OR_DELETE,
+                action = DeviceAction.DELETE_WAREHOUSE,
                 notificationTitle = "حذف مخزن",
                 notificationDetails = "تم حذف المخزن (${warehouse.name}) نهائياً من مساحة العمل",
                 warehouseIds = setOf(warehouse.id),
@@ -1594,10 +1628,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
-            repository.addItemDirectlyToWarehouse(warehouseId, itemId, quantity, minStockAlert)
+            val initialStockVoucherId = repository.addItemDirectlyToWarehouse(warehouseId, itemId, quantity, minStockAlert)
+            val voucherEventQueued = queueGeneratedStockVoucher(
+                voucherId = initialStockVoucherId,
+                operationType = "ADD_ITEM_TO_WAREHOUSE",
+                title = "إضافة صنف لمخزن: $itemName",
+                details = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}"
+            )
             _userMessage.emit("تمت إضافة الصنف داخل المخزن بنجاح")
             notifyAndPropagate(
                 action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
+                cloudAuditViaVoucherEvent = voucherEventQueued,
                 notificationTitle = "إضافة صنف لمخزن",
                 notificationDetails = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}",
                 warehouseIds = setOf(warehouseId),
@@ -1619,10 +1660,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
-            repository.removeItemFromWarehouse(warehouseId, itemId)
+            val removalVoucherId = repository.removeItemFromWarehouse(warehouseId, itemId)
+            val voucherEventQueued = queueGeneratedStockVoucher(
+                voucherId = removalVoucherId,
+                operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
+                title = "حذف صنف من مخزن: $itemName",
+                details = "تم إزالة ($itemName) نهائياً من ($warehouseName)"
+            )
             _userMessage.emit("تم حذف الصنف من هذا المخزن فقط، وما زال موجوداً في شاشة الأصناف وبقية المخازن")
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                cloudAuditViaVoucherEvent = voucherEventQueued,
                 notificationTitle = "حذف صنف من مخزن",
                 notificationDetails = "تم إزالة ($itemName) نهائياً من ($warehouseName)",
                 warehouseIds = setOf(warehouseId),
@@ -1746,16 +1794,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
-            if (isMainDevice.value) {
-                cloudSyncEngine.awaitSubDeviceReceipt(
-                    warehouseIds = setOf(warehouseId),
-                    operationTitle = "طلب اعتماد تعديل المخزون"
-                )
-            }
-            repository.adjustWarehouseStock(warehouseId, itemId, newQuantity, reasonNote)
+            val adjustmentVoucherId = repository.adjustWarehouseStock(warehouseId, itemId, newQuantity, reasonNote)
+            val voucherEventQueued = queueGeneratedStockVoucher(
+                voucherId = adjustmentVoucherId,
+                operationType = "ADJUST_STOCK",
+                title = "تسوية مخزون: $itemName",
+                details = "تم تعديل رصيد ($itemName) في ($warehouseName) إلى ${newQuantity.toInt()} — السبب: $reasonNote"
+            )
             _userMessage.emit("تم تعديل كمية المخزون وتوثيق السبب بنجاح")
             notifyAndPropagate(
                 action = DeviceAction.ADJUST_STOCK,
+                cloudAuditViaVoucherEvent = voucherEventQueued,
                 notificationTitle = "تسوية وتعديل مخزون",
                 notificationDetails = "تم تعديل رصيد ($itemName) في ($warehouseName) إلى ${newQuantity.toInt()} — السبب: $reasonNote",
                 warehouseIds = setOf(warehouseId),
@@ -3203,6 +3252,7 @@ enum class DeviceAction {
     EDIT_SUPPLY_VOUCHER,
     DELETE_SUPPLY_VOUCHER,
     ADJUST_STOCK,
+    DELETE_WAREHOUSE,
     VIEW_REPORTS,
     BACKUP_RESTORE
 }

@@ -617,7 +617,8 @@ fun MultiDeviceControlSection(
                                         canEdit = devicePermissions.canEditDelete,
                                         canEditInventory = devicePermissions.canEditInventory,
                                         canDeleteItem = devicePermissions.canDeleteItem,
-                                        canAddItem = devicePermissions.canAddItems
+                                        canAddItem = devicePermissions.canAddItems,
+                                        canDeleteWarehouse = false
                                     )
                                 }
                             } else devicePermissions.warehousePermissions.filter { grant ->
@@ -663,6 +664,7 @@ fun MultiDeviceControlSection(
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 PermissionBadge("حذف من المخزن", grant.canDeleteItem)
+                                                PermissionBadge("حذف المخزن", grant.canDeleteWarehouse)
                                                 PermissionBadge("تعديل الصرف/التحويل", devicePermissions.canEditIssueVoucher)
                                                 PermissionBadge("حذف الصرف/التحويل", devicePermissions.canDeleteIssueVoucher)
                                             }
@@ -931,6 +933,7 @@ private fun WarehousePermissionsEditor(
                 PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
                 PermissionSwitchRow("إضافة صنف موجود من الدليل إلى هذا المخزن فقط", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
                 PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
+                PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled -> update { it.copy(canDeleteWarehouse = enabled) } }
                 PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
                 }
             }

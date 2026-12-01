@@ -756,7 +756,7 @@ class InventoryRepository(
                     newQuantity = quantity,
                     reasonNote = "إضافة صنف أولي للمخزن"
                 )
-            }
+            } else null
         }
     }
 
@@ -787,7 +787,7 @@ class InventoryRepository(
                     newQuantity = 0.0,
                     reasonNote = "حذف الصنف نهائياً من المخزن"
                 )
-            }
+            } else null
         }
     }
 
@@ -838,7 +838,7 @@ class InventoryRepository(
         itemId: Long,
         newQuantity: Double,
         reasonNote: String
-    ) = withContext(Dispatchers.IO) {
+    ): Long? = withContext(Dispatchers.IO) {
         database.withTransaction {
             val currentStock = getWarehouseItemStockQty(warehouseId, itemId)
             val log = StockAdjustmentLog(
@@ -853,6 +853,7 @@ class InventoryRepository(
             adjustmentDao.insertLog(log)
 
             val diff = newQuantity - currentStock
+            var generatedVoucherId: Long? = null
             if (kotlin.math.abs(diff) > 0.0001) {
                 val item = itemDao.getItemById(itemId)
                 val voucherType = if (diff > 0) VoucherType.INWARD else VoucherType.DISBURSEMENT
@@ -871,6 +872,7 @@ class InventoryRepository(
                     notes = "تعديل رصيد: $reasonNote"
                 )
                 val vId = voucherDao.insertVoucher(voucher)
+                generatedVoucherId = vId
                 voucherDao.insertVoucherItems(
                     listOf(
                         VoucherItem(
@@ -888,6 +890,7 @@ class InventoryRepository(
                     )
                 )
             }
+            generatedVoucherId
         }
     }
 
