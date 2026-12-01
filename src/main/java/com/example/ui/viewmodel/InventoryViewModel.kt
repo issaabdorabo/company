@@ -327,6 +327,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val serialSubUnits: StateFlow<List<SerialSubUnit>> = repository.allSerialSubUnits
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val serialRecords: StateFlow<List<ItemUnitSerialRecord>> = repository.allSerialRecords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // UI Feedback Messages
     private val _userMessage = MutableSharedFlow<String>()
     val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
@@ -1400,7 +1403,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         supabaseOnly: Boolean = false,
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
-        deletedItemStatusIds: Set<Long> = emptySet()
+        deletedItemStatusIds: Set<Long> = emptySet(),
+        deletedWarehouseIds: Set<Long> = emptySet(),
+        deletedWarehouseNames: Map<Long, String> = emptyMap()
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
@@ -1436,6 +1441,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         includeSerialSubUnits = includeSerialSubUnits,
                         deletedSerialSubUnitIds = deletedSerialSubUnitIds,
                         deletedItemStatusIds = deletedItemStatusIds,
+                        deletedWarehouseIds = deletedWarehouseIds,
+                        deletedWarehouseNames = deletedWarehouseNames,
                         title = notificationTitle,
                         details = notificationDetails,
                         actorName = actorName,
@@ -1547,7 +1554,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 action = DeviceAction.EDIT_OR_DELETE,
                 notificationTitle = "حذف مخزن",
                 notificationDetails = "تم حذف المخزن (${warehouse.name}) من النظام",
-                warehouseIds = setOf(warehouse.id)
+                warehouseIds = setOf(warehouse.id),
+                deletedWarehouseIds = setOf(warehouse.id),
+                deletedWarehouseNames = mapOf(warehouse.id to warehouse.name)
             )
         }
     }

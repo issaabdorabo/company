@@ -71,6 +71,7 @@ class InventoryRepository(
     val allSmallerUnits: Flow<List<SmallerUnit>> = smallerUnitDao.getAllSmallerUnits()
     val allItemStatuses: Flow<List<ItemStatus>> = itemStatusDao.getAllStatuses()
     val allSerialSubUnits: Flow<List<SerialSubUnit>> = serialSubUnitDao.getAll()
+    val allSerialRecords: Flow<List<ItemUnitSerialRecord>> = itemUnitSerialDao.observeAllSerials()
     val allAssociations: Flow<List<WarehouseItemAssociation>> = warehouseItemAssociationDao.getAllAssociations()
 
     private val idCounter = AtomicLong(0L)
@@ -2661,6 +2662,7 @@ class InventoryRepository(
                 // Apply explicit cloud tombstones without clearing unrelated local rows.
                 records.filter { it.isDeleted }.forEach { deleted ->
                     when (deleted.entityType) {
+                        "warehouse" -> warehouseDao.deleteWarehouseById(deleted.localId)
                         "item" -> {
                             itemDao.deleteItemById(deleted.localId)
                             warehouseItemAssociationDao.markItemRemovedFromAllWarehouses(deleted.localId)

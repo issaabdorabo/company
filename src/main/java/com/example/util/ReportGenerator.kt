@@ -17,9 +17,14 @@ import java.util.Locale
 
 object ReportGenerator {
 
+    enum class PageOrientation { PORTRAIT, LANDSCAPE }
+
     enum class ReportColumn(val id: String, val titleAr: String) {
         SERIAL("serial", "م"),
         VOUCHER_NUMBER("voucher_num", "رقم الحركة"),
+        SERIAL_NUMBER("serial_number", "الرقم التسلسلي"),
+        ITEM_STATUS("item_status", "حالة الصنف"),
+        SUB_UNIT("sub_unit", "الوحدة الفرعية"),
         ITEM_NAME("name", "اسم الصنف"),
         ITEM_UNIT("unit", "الوحدة"),
         WAREHOUSE("warehouse", "المخزن"),
@@ -44,6 +49,9 @@ object ReportGenerator {
         val receiverName: String = "",
         val disburserName: String = "",
         val voucherDate: String = "",
+        val serialNumber: String = "",
+        val itemStatus: String = "",
+        val subUnit: String = "",
         val quantity: Double = 0.0,
         val totalQuantity: Double = 0.0,
         val minStockLevel: Double = 0.0,
@@ -74,10 +82,13 @@ object ReportGenerator {
         customColumnTitles: Map<ReportColumn, String> = emptyMap(),
         columnOrder: List<ReportColumn>? = null,
         columnDisplayModes: Map<ReportColumn, String> = emptyMap(),
-        columnEntityValues: Map<ReportColumn, List<String>> = emptyMap()
+        columnEntityValues: Map<ReportColumn, List<String>> = emptyMap(),
+        pageOrientation: PageOrientation = PageOrientation.PORTRAIT
     ): File {
         val pdfDocument = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 portrait
+        val pageWidth = if (pageOrientation == PageOrientation.LANDSCAPE) 842f else 595f
+        val pageHeight = if (pageOrientation == PageOrientation.LANDSCAPE) 595f else 842f
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth.toInt(), pageHeight.toInt(), 1).create()
         val page = pdfDocument.startPage(pageInfo)
         val canvas: Canvas = page.canvas
 
@@ -88,9 +99,11 @@ object ReportGenerator {
         val dateFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
         val currentDate = dateFormat.format(Date())
 
-        val pageWidth = 595f
         val margin = 24f
         val contentWidth = pageWidth - (margin * 2)
+        val tableBottom = pageHeight - 52f
+        val footerLineY = pageHeight - 32f
+        val footerTextY = pageHeight - 16f
 
         // 1. Header Area (Clean, Right-Aligned RTL)
         paint.color = Color.rgb(30, 41, 59)
@@ -130,6 +143,9 @@ object ReportGenerator {
                 ReportColumn.ITEM_NAME -> 2.4f
                 ReportColumn.ITEM_UNIT -> 0.8f
                 ReportColumn.VOUCHER_NUMBER -> 1.4f
+                ReportColumn.SERIAL_NUMBER -> 1.5f
+                ReportColumn.ITEM_STATUS -> 1.0f
+                ReportColumn.SUB_UNIT -> 1.0f
                 ReportColumn.BENEFICIARY -> 1.3f
                 ReportColumn.RECEIVER -> 1.3f
                 ReportColumn.WAREHOUSE -> 1.3f
@@ -161,6 +177,9 @@ object ReportGenerator {
                         when (col) {
                             ReportColumn.SERIAL -> "${index + 1}"
                             ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
+                            ReportColumn.SERIAL_NUMBER -> row.serialNumber
+                            ReportColumn.ITEM_STATUS -> row.itemStatus
+                            ReportColumn.SUB_UNIT -> row.subUnit
                             ReportColumn.ITEM_NAME -> row.itemName
                             ReportColumn.ITEM_UNIT -> row.itemUnit
                             ReportColumn.WAREHOUSE -> row.warehouseName
@@ -230,7 +249,7 @@ object ReportGenerator {
             }
             val lineCount = (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
             val rowHeight = maxOf(19f, lineCount * 10f + 7f)
-            if (currentY + rowHeight > 790f) return@forEachIndexed
+            if (currentY + rowHeight > tableBottom) return@forEachIndexed
 
             if (rowIndex % 2 == 1) {
                 paint.color = Color.rgb(248, 250, 252)
@@ -254,18 +273,18 @@ object ReportGenerator {
 
         // 4. Bottom Margin Footer
         paint.color = Color.rgb(226, 232, 240)
-        canvas.drawLine(margin, 810f, pageWidth - margin, 810f, paint)
+        canvas.drawLine(margin, footerLineY, pageWidth - margin, footerLineY, paint)
 
         paint.color = Color.rgb(100, 116, 139)
         paint.textSize = 9f
 
         // Right side footer: User Name
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("المستخدم: $appUserName", pageWidth - margin, 826f, paint)
+        canvas.drawText("المستخدم: $appUserName", pageWidth - margin, footerTextY, paint)
 
         // Left side footer: Developer Credit
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("طور بواسطة عيسى عبدربه 771438740", margin, 826f, paint)
+        canvas.drawText("طور بواسطة عيسى عبدربه 771438740", margin, footerTextY, paint)
 
         pdfDocument.finishPage(page)
 
@@ -427,6 +446,9 @@ object ReportGenerator {
                     val raw = when (col) {
                         ReportColumn.SERIAL -> "${index + 1}"
                         ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
+                        ReportColumn.SERIAL_NUMBER -> row.serialNumber
+                        ReportColumn.ITEM_STATUS -> row.itemStatus
+                        ReportColumn.SUB_UNIT -> row.subUnit
                         ReportColumn.ITEM_NAME -> row.itemName
                         ReportColumn.ITEM_UNIT -> row.itemUnit
                         ReportColumn.WAREHOUSE -> row.warehouseName

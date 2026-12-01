@@ -46,6 +46,9 @@ interface WarehouseDao {
     @Delete
     suspend fun deleteWarehouse(warehouse: Warehouse)
 
+    @Query("DELETE FROM warehouses WHERE id = :id")
+    suspend fun deleteWarehouseById(id: Long)
+
     @Query("SELECT COUNT(*) FROM warehouses")
     suspend fun getCount(): Int
 
@@ -487,6 +490,9 @@ interface ItemUnitSerialDao {
 
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     suspend fun getAllSerialsList(): List<ItemUnitSerialRecord>
+
+    @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
+    fun observeAllSerials(): Flow<List<ItemUnitSerialRecord>>
 
     @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND unitIndex > :newCount")
     suspend fun deleteSerialsBeyondCount(warehouseId: Long, itemId: Long, newCount: Int)

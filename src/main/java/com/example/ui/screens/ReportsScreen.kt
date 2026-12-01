@@ -89,6 +89,9 @@ fun ReportsScreen(
     val parties by viewModel.parties.collectAsState()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val itemStatuses by viewModel.itemStatuses.collectAsState()
+    val serialSubUnits by viewModel.serialSubUnits.collectAsState()
+    val allSerialRecords by viewModel.serialRecords.collectAsState()
 
     // 1. Report Category
     // Options: "ALL_STOCK", "OUT_OF_STOCK", "LOW_STOCK", "INWARD", "DISBURSEMENT", "TRANSFER", "ITEM_FLOW"
@@ -111,6 +114,8 @@ fun ReportsScreen(
     val selectedDisbursers = remember { mutableStateListOf<String>() }
     val selectedBeneficiaryEntities = remember { mutableStateListOf<String>() }
     val selectedItemIds = remember { mutableStateListOf<Long>() }
+    val selectedSerialStatuses = remember { mutableStateListOf<String>() }
+    val selectedSerialSubUnits = remember { mutableStateListOf<String>() }
 
     // Multi-entity layout display mode: HORIZONTAL (single unified column) vs VERTICAL (dedicated column per entity)
     var entitiesDisplayMode by remember { mutableStateOf("HORIZONTAL") }
@@ -122,6 +127,9 @@ fun ReportsScreen(
     var showDisburserFilterDialog by remember { mutableStateOf(false) }
     var showBeneficiaryFilterDialog by remember { mutableStateOf(false) }
     var showItemFilterDialog by remember { mutableStateOf(false) }
+    var showSerialStatusFilterDialog by remember { mutableStateOf(false) }
+    var showSerialSubUnitFilterDialog by remember { mutableStateOf(false) }
+    var reportPageOrientation by remember { mutableStateOf(ReportGenerator.PageOrientation.PORTRAIT) }
 
     // Selected columns filter
     val selectedColumns = remember {
@@ -129,6 +137,9 @@ fun ReportsScreen(
             ReportGenerator.ReportColumn.SERIAL,
             ReportGenerator.ReportColumn.VOUCHER_NUMBER,
             ReportGenerator.ReportColumn.ITEM_NAME,
+            ReportGenerator.ReportColumn.SERIAL_NUMBER,
+            ReportGenerator.ReportColumn.ITEM_STATUS,
+            ReportGenerator.ReportColumn.SUB_UNIT,
             ReportGenerator.ReportColumn.ITEM_UNIT,
             ReportGenerator.ReportColumn.WAREHOUSE,
             ReportGenerator.ReportColumn.TOTAL_QUANTITY,
@@ -145,6 +156,16 @@ fun ReportsScreen(
     }
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
     val allItems = snapshot?.items ?: emptyList()
+    val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
+    val serialStatusOptions = remember(itemStatuses, allSerialRecords) {
+        (itemStatuses.map { it.name } + allSerialRecords.map { it.status })
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val serialSubUnitOptions = remember(serialSubUnits, allSerialRecords) {
+        (serialSubUnits.map { it.name } + allSerialRecords.map { it.subUnit })
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val serialById = remember(allSerialRecords) { allSerialRecords.associateBy { it.id } }
     val allVouchers = (snapshot?.vouchers ?: emptyList()).filter { v ->
         (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in reportWarehouseIds) &&
             (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in reportWarehouseIds)
@@ -169,12 +190,25 @@ fun ReportsScreen(
         selectedDisbursers.toList(),
         selectedBeneficiaryEntities.toList(),
         selectedItemIds.toList(),
+        selectedSerialStatuses.toList(),
+        selectedSerialSubUnits.toList(),
+        allSerialRecords,
         entitiesDisplayMode,
         warehouseDisplayMode,
         receiverDisplayMode,
         disburserDisplayMode
     ) {
         val rows = mutableListOf<ReportGenerator.ReportRowData>()
+        val serialFiltersActive = selectedSerialStatuses.isNotEmpty() || selectedSerialSubUnits.isNotEmpty()
+        val matchesSerialFilter: (Long, String, String, Boolean) -> Boolean = { itemId, serialNumber, itemStatus, unitSub ->
+            if (!serialFiltersActive) true
+            else {
+                val serialized = itemId in serialEnabledItemIds || serialNumber.isNotBlank()
+                serialized &&
+                    (selectedSerialStatuses.isEmpty() || itemStatus in selectedSerialStatuses) &&
+                    (selectedSerialSubUnits.isEmpty() || unitSub in selectedSerialSubUnits)
+            }
+        }
 
         val matchesDateRange: (Long) -> Boolean = { date ->
             val afterFrom = fromDateMillis == null || date >= fromDateMillis!!
@@ -198,24 +232,54 @@ fun ReportsScreen(
                 }
 
                 for (stock in filteredStocks) {
-                    rows.add(
-                        ReportGenerator.ReportRowData(
-                            voucherNumber = "-",
-                            warehouseName = stock.warehouseName,
-                            itemName = stock.itemName,
-                            itemUnit = stock.itemUnit,
-                            beneficiaryName = "-",
-                            receiverName = "-",
-                            disburserName = "-",
-                            voucherDate = "-",
-                            quantity = stock.currentStock,
-                            totalQuantity = stock.currentStock,
-                            minStockLevel = stock.minStockLevel,
-                            unitPrice = stock.purchasePrice,
-                            totalValue = stock.currentStock * stock.purchasePrice,
-                            warehouseQuantities = mapOf(stock.warehouseName to stock.currentStock)
+                    if (serialFiltersActive) {
+                        val matchingSerials = allSerialRecords
+                            .filter { it.warehouseId == stock.warehouseId && it.itemId == stock.itemId && it.disbursedVoucherId == null }
+                            .filter { matchesSerialFilter(stock.itemId, it.serialNumber, it.status, it.subUnit) }
+                            .sortedBy { it.unitIndex }
+                        matchingSerials.forEach { serial ->
+                            rows.add(
+                                ReportGenerator.ReportRowData(
+                                    voucherNumber = "-",
+                                    warehouseName = stock.warehouseName,
+                                    itemName = stock.itemName,
+                                    itemUnit = stock.itemUnit,
+                                    serialNumber = serial.serialNumber.ifBlank { "SN-${serial.unitIndex}" },
+                                    itemStatus = serial.status,
+                                    subUnit = serial.subUnit,
+                                    beneficiaryName = "-",
+                                    receiverName = "-",
+                                    disburserName = "-",
+                                    voucherDate = "-",
+                                    quantity = 1.0,
+                                    totalQuantity = 1.0,
+                                    minStockLevel = stock.minStockLevel,
+                                    unitPrice = stock.purchasePrice,
+                                    totalValue = stock.purchasePrice,
+                                    warehouseQuantities = mapOf(stock.warehouseName to 1.0)
+                                )
+                            )
+                        }
+                    } else {
+                        rows.add(
+                            ReportGenerator.ReportRowData(
+                                voucherNumber = "-",
+                                warehouseName = stock.warehouseName,
+                                itemName = stock.itemName,
+                                itemUnit = stock.itemUnit,
+                                beneficiaryName = "-",
+                                receiverName = "-",
+                                disburserName = "-",
+                                voucherDate = "-",
+                                quantity = stock.currentStock,
+                                totalQuantity = stock.currentStock,
+                                minStockLevel = stock.minStockLevel,
+                                unitPrice = stock.purchasePrice,
+                                totalValue = stock.currentStock * stock.purchasePrice,
+                                warehouseQuantities = mapOf(stock.warehouseName to stock.currentStock)
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -260,7 +324,16 @@ fun ReportsScreen(
                     val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                     val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                     for (itm in vWithItems.items) {
-                        if (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) {
+                        val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
+                            ?: allSerialRecords.firstOrNull {
+                                it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
+                                    it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
+                            }
+                        val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
+                        val lineSubUnit = serialRecord?.subUnit.orEmpty()
+                        if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                            matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
+                        ) {
                             val warehouseMovement = when (targetType) {
                                 VoucherType.INWARD -> mapOf(destinationName to itm.quantity)
                                 VoucherType.DISBURSEMENT -> mapOf(sourceName to -itm.quantity)
@@ -277,6 +350,9 @@ fun ReportsScreen(
                                     receiverName = v.receiverName.ifBlank { "-" },
                                     disburserName = v.disburserName.ifBlank { "-" },
                                     voucherDate = dateFormat.format(Date(v.date)),
+                                    serialNumber = itm.serialNumber,
+                                    itemStatus = lineStatus,
+                                    subUnit = lineSubUnit,
                                     quantity = itm.quantity,
                                     totalQuantity = itm.quantity,
                                     minStockLevel = 0.0,
@@ -306,7 +382,16 @@ fun ReportsScreen(
                             val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                             val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                             for (itm in vWithItems.items) {
-                                if (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) {
+                                val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
+                                    ?: allSerialRecords.firstOrNull {
+                                        it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
+                                            it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
+                                    }
+                                val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
+                                val lineSubUnit = serialRecord?.subUnit.orEmpty()
+                                if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                                    matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
+                                ) {
                                     val direction = when (v.voucherType) {
                                         VoucherType.INWARD -> "وارد (+)"
                                         VoucherType.DISBURSEMENT -> "منصرف (-)"
@@ -328,6 +413,9 @@ fun ReportsScreen(
                                             receiverName = v.receiverName.ifBlank { "-" },
                                             disburserName = v.disburserName.ifBlank { "-" },
                                             voucherDate = dateFormat.format(Date(v.date)),
+                                            serialNumber = itm.serialNumber,
+                                            itemStatus = lineStatus,
+                                            subUnit = lineSubUnit,
                                             quantity = itm.quantity,
                                             totalQuantity = itm.quantity,
                                             minStockLevel = 0.0,
@@ -347,11 +435,12 @@ fun ReportsScreen(
             }
         }
 
-        val shouldPivotDimensions =
+        val shouldPivotDimensions = !serialFiltersActive && (
             (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) ||
             (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) ||
             (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) ||
             (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1)
+        )
         val finalRows = if (shouldPivotDimensions) {
             rows.groupBy { it.itemName to it.itemUnit }.map { (_, itemRows) ->
                 val first = itemRows.first()
@@ -611,6 +700,41 @@ fun ReportsScreen(
                         }
                     }
 
+                    if (serialEnabledItemIds.isNotEmpty()) {
+                        Text(
+                            "فلاتر الأصناف ذات الأرقام التسلسلية",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showSerialStatusFilterDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    if (selectedSerialStatuses.isEmpty()) "حالات الأرقام"
+                                    else "الحالات (${selectedSerialStatuses.size})",
+                                    fontSize = 10.sp
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showSerialSubUnitFilterDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    if (selectedSerialSubUnits.isEmpty()) "الوحدات الفرعية"
+                                    else "الوحدات (${selectedSerialSubUnits.size})",
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -733,6 +857,21 @@ fun ReportsScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(text = dynamicReportTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("اتجاه ورقة التقرير", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = reportPageOrientation == ReportGenerator.PageOrientation.PORTRAIT,
+                            onClick = { reportPageOrientation = ReportGenerator.PageOrientation.PORTRAIT },
+                            label = { Text("طولي (A4)") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = reportPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
+                            onClick = { reportPageOrientation = ReportGenerator.PageOrientation.LANDSCAPE },
+                            label = { Text("عرضي (A4)") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
 
                     val activeEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
@@ -762,7 +901,8 @@ fun ReportsScreen(
                                         ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
                                         ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode
                                     ),
-                                    columnEntityValues = activeDimensionColumns
+                                    columnEntityValues = activeDimensionColumns,
+                                    pageOrientation = reportPageOrientation
                                 )
                                 lastGeneratedPdfFile = file
                                 ReportGenerator.viewFile(context, file, "application/pdf")
@@ -792,7 +932,8 @@ fun ReportsScreen(
                                         ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
                                         ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode
                                     ),
-                                    columnEntityValues = activeDimensionColumns
+                                    columnEntityValues = activeDimensionColumns,
+                                    pageOrientation = reportPageOrientation
                                 )
                                 lastGeneratedPdfFile = file
                                 ReportGenerator.shareFile(context, file, "application/pdf", "مشاركة التقرير PDF")
@@ -912,6 +1053,9 @@ fun ReportsScreen(
                                         val colWidth = when (col) {
                                             ReportGenerator.ReportColumn.SERIAL -> 48.dp
                                             ReportGenerator.ReportColumn.VOUCHER_NUMBER -> 110.dp
+                                            ReportGenerator.ReportColumn.SERIAL_NUMBER -> 125.dp
+                                            ReportGenerator.ReportColumn.ITEM_STATUS -> 85.dp
+                                            ReportGenerator.ReportColumn.SUB_UNIT -> 95.dp
                                             ReportGenerator.ReportColumn.ITEM_NAME -> 160.dp
                                             ReportGenerator.ReportColumn.ITEM_UNIT -> 65.dp
                                             ReportGenerator.ReportColumn.WAREHOUSE -> if (warehouseDisplayMode == "VERTICAL") 86.dp else 130.dp
@@ -986,6 +1130,9 @@ fun ReportsScreen(
                                             val colWidth = when (col) {
                                                 ReportGenerator.ReportColumn.SERIAL -> 48.dp
                                                 ReportGenerator.ReportColumn.VOUCHER_NUMBER -> 110.dp
+                                                ReportGenerator.ReportColumn.SERIAL_NUMBER -> 125.dp
+                                                ReportGenerator.ReportColumn.ITEM_STATUS -> 85.dp
+                                                ReportGenerator.ReportColumn.SUB_UNIT -> 95.dp
                                                 ReportGenerator.ReportColumn.ITEM_NAME -> 160.dp
                                                 ReportGenerator.ReportColumn.ITEM_UNIT -> 65.dp
                                                 ReportGenerator.ReportColumn.WAREHOUSE -> if (warehouseDisplayMode == "VERTICAL") 86.dp else 130.dp
@@ -1002,6 +1149,9 @@ fun ReportsScreen(
                                             val text = when (col) {
                                                 ReportGenerator.ReportColumn.SERIAL -> "${index + 1}"
                                                 ReportGenerator.ReportColumn.VOUCHER_NUMBER -> rowItem.voucherNumber
+                                                ReportGenerator.ReportColumn.SERIAL_NUMBER -> rowItem.serialNumber
+                                                ReportGenerator.ReportColumn.ITEM_STATUS -> rowItem.itemStatus
+                                                ReportGenerator.ReportColumn.SUB_UNIT -> rowItem.subUnit
                                                 ReportGenerator.ReportColumn.ITEM_NAME -> rowItem.itemName
                                                 ReportGenerator.ReportColumn.ITEM_UNIT -> rowItem.itemUnit
                                                 ReportGenerator.ReportColumn.WAREHOUSE -> rowItem.warehouseName
@@ -1209,6 +1359,44 @@ fun ReportsScreen(
             allItems = beneficiaries.map { it.name }.sorted(),
             selectedItems = selectedBeneficiaryEntities,
             onDismiss = { showBeneficiaryFilterDialog = false }
+        )
+    }
+
+    // Serial status multi-selection dialog
+    if (showSerialStatusFilterDialog) {
+        MultiSelectDialog(
+            title = "اختيار حالة واحدة أو أكثر للأصناف التسلسلية",
+            allItems = serialStatusOptions,
+            selectedItems = selectedSerialStatuses,
+            onDismiss = {
+                showSerialStatusFilterDialog = false
+                if (selectedSerialStatuses.isNotEmpty()) {
+                    listOf(
+                        ReportGenerator.ReportColumn.SERIAL_NUMBER,
+                        ReportGenerator.ReportColumn.ITEM_STATUS,
+                        ReportGenerator.ReportColumn.SUB_UNIT
+                    ).forEach { if (!selectedColumns.contains(it)) selectedColumns.add(it) }
+                }
+            }
+        )
+    }
+
+    // Serial sub-unit multi-selection dialog
+    if (showSerialSubUnitFilterDialog) {
+        MultiSelectDialog(
+            title = "اختيار وحدة فرعية واحدة أو أكثر",
+            allItems = serialSubUnitOptions,
+            selectedItems = selectedSerialSubUnits,
+            onDismiss = {
+                showSerialSubUnitFilterDialog = false
+                if (selectedSerialSubUnits.isNotEmpty()) {
+                    listOf(
+                        ReportGenerator.ReportColumn.SERIAL_NUMBER,
+                        ReportGenerator.ReportColumn.ITEM_STATUS,
+                        ReportGenerator.ReportColumn.SUB_UNIT
+                    ).forEach { if (!selectedColumns.contains(it)) selectedColumns.add(it) }
+                }
+            }
         )
     }
 

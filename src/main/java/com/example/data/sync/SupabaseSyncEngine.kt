@@ -143,6 +143,8 @@ class SupabaseSyncEngine(
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
+        deletedWarehouseIds: Set<Long> = emptySet(),
+        deletedWarehouseNames: Map<Long, String> = emptyMap(),
         title: String,
         details: String,
         actorName: String,
@@ -229,6 +231,19 @@ class SupabaseSyncEngine(
                 entityType = "item_status",
                 localId = id,
                 payload = mapOf("id" to id),
+                isDeleted = true
+            )
+        }
+        deletedWarehouseIds.forEach { id ->
+            selected.removeAll { it.entityType == "warehouse" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "warehouse_$id",
+                entityType = "warehouse",
+                localId = id,
+                payload = mapOf(
+                    "id" to id,
+                    "name" to deletedWarehouseNames[id].orEmpty()
+                ),
                 isDeleted = true
             )
         }
@@ -358,26 +373,48 @@ class SupabaseSyncEngine(
             importInitialSubDeviceSnapshot(workspaceId)
         }
 
+        // Learn deleted warehouse names from the complete outbox. This matters when a
+        // device creates and deletes a warehouse while offline: older queued events still
+        // need a stable cloud warehouse mapping so the later tombstone can be uploaded.
+        val queuedDeletedWarehouseNames = mutableMapOf<Long, String>()
+        for (queueIndex in 0 until queue.length()) {
+            val queuedPayload = queue.optJSONObject(queueIndex)?.optJSONObject("payload") ?: continue
+            if (queuedPayload.optString("kind") != "ENTITY_SNAPSHOT") continue
+            val queuedRecords = queuedPayload.optJSONArray("records") ?: continue
+            for (recordIndex in 0 until queuedRecords.length()) {
+                val record = queuedRecords.optJSONObject(recordIndex) ?: continue
+                if (record.optString("entity_type") == "warehouse" && record.optBoolean("is_deleted", false)) {
+                    val localId = record.optLong("local_id", 0L)
+                    val name = record.optJSONObject("payload")?.optString("name").orEmpty()
+                    if (localId > 0L && name.isNotBlank()) queuedDeletedWarehouseNames[localId] = name
+                }
+            }
+        }
+
         // Upload first. If any step fails, retain the stable idempotency key in the outbox.
         val remaining = JSONArray()
         for (index in 0 until queue.length()) {
             val event = queue.getJSONObject(index)
             try {
+                val eventPayload = event.getJSONObject("payload")
+                suspend fun resolveRemoteWarehouseId(localId: Long): String {
+                    remoteWarehouseMap[localId]?.warehouseId?.let { return it }
+                    if (role == DeviceRole.MAIN) {
+                        val localName = repository.allWarehouses.first().firstOrNull { it.id == localId }?.name
+                        val name = localName ?: queuedDeletedWarehouseNames[localId]
+                            ?: throw IllegalStateException("لم يتم العثور على المخزن المحلي رقم $localId أو سجل حذفه")
+                        val createdRemoteId = cloud.ensureCloudWarehouse(workspaceId, localId, name)
+                        remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+                        return remoteWarehouseMap[localId]?.warehouseId ?: createdRemoteId
+                    }
+                    throw IllegalStateException("لا توجد صلاحية سحابية للمخزن رقم $localId. اطلب من المالك إعادة منح الصلاحية.")
+                }
+
                 val localIds = event.getJSONArray("warehouseLocalIds")
                 val remoteIds = linkedSetOf<String>()
                 for (i in 0 until localIds.length()) {
-                    val localId = localIds.getLong(i)
-                    val mapped = remoteWarehouseMap[localId]?.warehouseId
-                        ?: if (role == com.example.data.cloud.DeviceRole.MAIN) {
-                            val warehouse = repository.allWarehouses.first().firstOrNull { it.id == localId }
-                                ?: throw IllegalStateException("لم يتم العثور على المخزن المحلي رقم $localId")
-                            cloud.ensureCloudWarehouse(workspaceId, localId, warehouse.name)
-                        } else {
-                            throw IllegalStateException("لا توجد صلاحية سحابية للمخزن رقم $localId. اطلب من المالك إعادة منح الصلاحية.")
-                        }
-                    remoteIds += mapped
+                    remoteIds += resolveRemoteWarehouseId(localIds.getLong(i))
                 }
-                val eventPayload = event.getJSONObject("payload")
                 if (eventPayload.optString("kind") == "ENTITY_SNAPSHOT") {
                     val inputRecords = eventPayload.getJSONArray("records")
                     val cloudRecords = JSONArray()
@@ -387,8 +424,7 @@ class SupabaseSyncEngine(
                         val mappedScopes = linkedSetOf<String>()
                         for (scopeIndex in 0 until localScopes.length()) {
                             val localScopeId = localScopes.getLong(scopeIndex)
-                            val remoteScope = remoteWarehouseMap[localScopeId]?.warehouseId
-                                ?: throw IllegalStateException("المخزن المحلي $localScopeId غير مربوط بسجلات Supabase")
+                            val remoteScope = resolveRemoteWarehouseId(localScopeId)
                             mappedScopes += remoteScope
                             remoteIds += remoteScope
                         }
