@@ -86,7 +86,9 @@ service cloud.firestore {
       return isOwner(workspaceId) || (
         p != null && (
           kind == 'warehouse'
-            ? (p.canAddItems == true || p.canEditDelete == true)
+            ? (deleting
+                ? hasWarehousePermission(workspaceId, payload.warehouseId, 'canDeleteWarehouseIds', 'canDeleteWarehouse')
+                : (p.canAddItems == true || p.canEditDelete == true))
           : kind == 'item'
             ? (deleting
                 ? p.canDeleteItem == true
