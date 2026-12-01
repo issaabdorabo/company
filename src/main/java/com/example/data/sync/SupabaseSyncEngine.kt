@@ -192,7 +192,8 @@ class SupabaseSyncEngine(
                     catalogAction && role == DeviceRole.MAIN && targetItemIds.isEmpty() && !includeSerialSubUnits
                 "warehouse" -> record.localId in scopedIds && operationType in setOf("EDIT_OR_DELETE", "ADD_OR_MANAGE_CATALOG")
                 "association", "adjustment", "serial" ->
-                    !isCatalogDelete && rowScopes.any { it in scopedIds } &&
+                    operationType != "DELETE_WAREHOUSE" && !isCatalogDelete &&
+                        rowScopes.any { it in scopedIds } &&
                         (targetItemIds.isEmpty() || itemId in targetItemIds)
                 else -> false
             }
