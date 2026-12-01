@@ -909,7 +909,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                         put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
                         put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
-                        put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.restoredCanDeleteItem))
+                        put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
