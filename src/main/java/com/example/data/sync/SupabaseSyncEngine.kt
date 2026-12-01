@@ -524,9 +524,11 @@ class SupabaseSyncEngine(
             downloaded++
         }
 
-        // Warehouse deletion cascades its permission rows server-side. Refresh again
-        // after applying incoming deletion receipts so sub-devices drop cached grants.
+        // A deleted warehouse has already removed its server memberships. Refresh the
+        // sub-device grants after applying deletion receipts, and reconcile the owner's
+        // cached permission cards against the remaining local warehouses.
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
+        if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
 
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
     }
@@ -536,20 +538,30 @@ class SupabaseSyncEngine(
             .filterNot { it.isRevoked }
             .associateBy { it.deviceFingerprint.trim().lowercase() }
         val localSlots = preferences.getLinkedSubDevicesSnapshot()
+        val activeWarehouseIds = repository.allWarehouses.first().map { it.id }.toSet()
+        val now = System.currentTimeMillis()
         val refreshed = localSlots.map { slot ->
             val remote = remoteDevices[slot.boundInstallationId.trim().lowercase()]
             val lastSeen = remote?.lastSeenAt?.let { value ->
                 runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
-            }
-            if (lastSeen != null && lastSeen != slot.lastSeenAt) {
-                slot.copy(lastSeenAt = lastSeen)
+            } ?: slot.lastSeenAt
+            // DataStore grants are a cached copy of the server permissions. Remove stale
+            // references to warehouses no longer present locally, but preserve every grant
+            // belonging to a warehouse that still exists and preserve global device flags.
+            val liveWarehouseGrants = slot.warehousePermissions.filter { it.warehouseId in activeWarehouseIds }
+            val grantsChanged = liveWarehouseGrants.size != slot.warehousePermissions.size
+            if (lastSeen != slot.lastSeenAt || grantsChanged) {
+                slot.copy(
+                    lastSeenAt = lastSeen,
+                    warehousePermissions = liveWarehouseGrants,
+                    updatedAt = if (grantsChanged) now else slot.updatedAt
+                )
             } else {
                 slot
             }
         }
-        // Persist the latest cloud timestamps so the device-management UI's 90-second
-        // online/offline indicator reflects Supabase heartbeats, not stale LAN/Firebase state.
-        preferences.saveLinkedSubDevices(refreshed)
+        // Persist heartbeat timestamps and remove cached grants for deleted warehouses.
+        if (refreshed != localSlots) preferences.saveLinkedSubDevices(refreshed)
     }
 
     private suspend fun uploadMainInventorySnapshot(

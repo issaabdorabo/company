@@ -328,6 +328,9 @@ interface WarehouseItemAssociationDao {
     @Query("DELETE FROM warehouse_items WHERE warehouseId = :warehouseId AND itemId = :itemId")
     suspend fun deleteAssociation(warehouseId: Long, itemId: Long)
 
+    @Query("DELETE FROM warehouse_items WHERE warehouseId = :warehouseId")
+    suspend fun deleteAssociationsForWarehouse(warehouseId: Long)
+
     @Query("DELETE FROM warehouse_items")
     suspend fun clearAll()
 }
@@ -345,6 +348,9 @@ interface StockAdjustmentDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: StockAdjustmentLog): Long
+
+    @Query("DELETE FROM stock_adjustments WHERE warehouseId = :warehouseId")
+    suspend fun deleteLogsForWarehouse(warehouseId: Long)
 
     @Query("DELETE FROM stock_adjustments")
     suspend fun clearAll()
@@ -388,6 +394,9 @@ interface VoucherDao {
 
     @Query("DELETE FROM vouchers WHERE id = :id")
     suspend fun deleteVoucherById(id: Long)
+
+    @Query("SELECT id FROM vouchers WHERE sourceWarehouseId = :warehouseId OR destinationWarehouseId = :warehouseId OR numberingWarehouseId = :warehouseId")
+    suspend fun getVoucherIdsForWarehouse(warehouseId: Long): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVoucherItems(items: List<VoucherItem>)
@@ -475,6 +484,9 @@ interface ItemUnitSerialDao {
 
     @Query("DELETE FROM item_unit_serials WHERE id = :id")
     suspend fun deleteSerialById(id: Long)
+
+    @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId")
+    suspend fun deleteSerialsForWarehouse(warehouseId: Long)
 
     @Query("UPDATE item_unit_serials SET disbursedVoucherId = :voucherId, updatedAt = :updatedAt WHERE id IN (:ids)")
     suspend fun markSerialsDisbursed(ids: List<Long>, voucherId: Long, updatedAt: Long)

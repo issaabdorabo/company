@@ -94,7 +94,26 @@ class InventoryRepository(
     }
 
     suspend fun deleteWarehouse(warehouse: Warehouse) = withContext(Dispatchers.IO) {
-        warehouseDao.deleteWarehouse(warehouse)
+        database.withTransaction {
+            hardDeleteWarehouseScopedData(warehouse.id)
+        }
+    }
+
+    /**
+     * Physically remove only rows owned by this warehouse. Shared catalogue rows,
+     * global lookup tables and other warehouses' vouchers/items remain untouched.
+     * The caller runs this inside the Room transaction used by local or cloud deletion.
+     */
+    private suspend fun hardDeleteWarehouseScopedData(warehouseId: Long) {
+        val relatedVoucherIds = voucherDao.getVoucherIdsForWarehouse(warehouseId)
+        relatedVoucherIds.forEach { voucherId ->
+            voucherDao.deleteVoucherItemsByVoucherId(voucherId)
+            voucherDao.deleteVoucherById(voucherId)
+        }
+        warehouseItemAssociationDao.deleteAssociationsForWarehouse(warehouseId)
+        adjustmentDao.deleteLogsForWarehouse(warehouseId)
+        itemUnitSerialDao.deleteSerialsForWarehouse(warehouseId)
+        warehouseDao.deleteWarehouseById(warehouseId)
     }
 
     suspend fun warehouseHasStock(warehouseId: Long): Boolean = withContext(Dispatchers.IO) {
@@ -2662,7 +2681,7 @@ class InventoryRepository(
                 // Apply explicit cloud tombstones without clearing unrelated local rows.
                 records.filter { it.isDeleted }.forEach { deleted ->
                     when (deleted.entityType) {
-                        "warehouse" -> warehouseDao.deleteWarehouseById(deleted.localId)
+                        "warehouse" -> hardDeleteWarehouseScopedData(deleted.localId)
                         "item" -> {
                             itemDao.deleteItemById(deleted.localId)
                             warehouseItemAssociationDao.markItemRemovedFromAllWarehouses(deleted.localId)
