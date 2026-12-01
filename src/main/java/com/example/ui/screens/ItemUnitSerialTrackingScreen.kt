@@ -412,6 +412,7 @@ fun ItemUnitSerialTrackingScreen(
                             statusOptions = statusOptions,
                             subUnitOptions = subUnitOptions,
                             canManageSubUnits = isMainDevice,
+                            canManageStatuses = isMainDevice,
                             isSelected = isSelected,
                             onToggleSelect = {
                                 if (isSelected) selectedUnitIndices.remove(unitKey)
@@ -576,7 +577,7 @@ fun ItemUnitSerialTrackingScreen(
     }
 
     // Add New Custom Status Dialog
-    if (showAddStatusDialog) {
+    if (showAddStatusDialog && isMainDevice) {
         var newStatusName by remember { mutableStateOf("") }
         var statusErr by remember { mutableStateOf("") }
         AlertDialog(
@@ -623,7 +624,7 @@ fun ItemUnitSerialTrackingScreen(
     }
 
     // Edit Unused Status Dialog
-    statusToEdit?.let { targetStatus ->
+    statusToEdit?.takeIf { isMainDevice }?.let { targetStatus ->
         var editedName by remember(targetStatus) { mutableStateOf(targetStatus.name) }
         var editErr by remember { mutableStateOf("") }
         AlertDialog(
@@ -667,7 +668,7 @@ fun ItemUnitSerialTrackingScreen(
     }
 
     // Confirm Delete Unused Status Dialog
-    statusToDelete?.let { targetStatus ->
+    statusToDelete?.takeIf { isMainDevice }?.let { targetStatus ->
         SimpleConfirmDialog(
             title = "تأكيد حذف الحالة",
             message = "هل أنت متأكد من حذف الحالة \"${targetStatus.name}\" نهائياً؟ لا توجد لها أي عمليات أو وحدات مرتبطة بها.",
@@ -723,6 +724,7 @@ private fun UnitSerialCard(
     statusOptions: List<String>,
     subUnitOptions: List<String>,
     canManageSubUnits: Boolean,
+    canManageStatuses: Boolean,
     isSelected: Boolean,
     onToggleSelect: () -> Unit,
     onUpdate: (ItemUnitSerialRecord) -> Unit,
@@ -931,33 +933,37 @@ private fun UnitSerialCard(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(opt, modifier = Modifier.weight(1f), maxLines = 1)
-                                            IconButton(
-                                                onClick = {
-                                                    statusDropdownExpanded = false
-                                                    onEditStatus(opt)
-                                                },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Edit,
-                                                    contentDescription = "تعديل الحالة",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
+                                            if (canManageStatuses) {
+                                                IconButton(
+                                                    onClick = {
+                                                        statusDropdownExpanded = false
+                                                        onEditStatus(opt)
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = "تعديل الحالة",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
                                             }
-                                            IconButton(
-                                                onClick = {
-                                                    statusDropdownExpanded = false
-                                                    onDeleteStatus(opt)
-                                                },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Delete,
-                                                    contentDescription = "حذف الحالة",
-                                                    tint = DangerRed,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
+                                            if (canManageStatuses) {
+                                                IconButton(
+                                                    onClick = {
+                                                        statusDropdownExpanded = false
+                                                        onDeleteStatus(opt)
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "حذف الحالة",
+                                                        tint = DangerRed,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     },
@@ -967,19 +973,21 @@ private fun UnitSerialCard(
                                     }
                                 )
                             }
-                            DropdownMenuItem(
-                                text = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("+ إضافة حالة جديدة", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            if (canManageStatuses) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("+ إضافة حالة جديدة", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        }
+                                    },
+                                    onClick = {
+                                        statusDropdownExpanded = false
+                                        onAddNewStatus()
                                     }
-                                },
-                                onClick = {
-                                    statusDropdownExpanded = false
-                                    onAddNewStatus()
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
