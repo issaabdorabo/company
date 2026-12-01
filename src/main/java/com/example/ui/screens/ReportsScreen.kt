@@ -200,7 +200,7 @@ fun ReportsScreen(
     ) {
         val rows = mutableListOf<ReportGenerator.ReportRowData>()
         val serialFiltersActive = selectedSerialStatuses.isNotEmpty() || selectedSerialSubUnits.isNotEmpty()
-        val matchesSerialFilter: (Long, String, String, Boolean) -> Boolean = { itemId, serialNumber, itemStatus, unitSub ->
+        val matchesSerialFilter: (Long, String, String, String) -> Boolean = { itemId, serialNumber, itemStatus, unitSub ->
             if (!serialFiltersActive) true
             else {
                 val serialized = itemId in serialEnabledItemIds || serialNumber.isNotBlank()
