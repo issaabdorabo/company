@@ -309,6 +309,14 @@ class SupabaseSyncEngine(
         writeQueue(queue)
     }
 
+    /** Frequent lightweight foreground heartbeat, separate from the heavier sync batch. */
+    suspend fun heartbeatNow(appState: String = "FOREGROUND") {
+        com.example.data.cloud.SupabaseAuthClient.awaitInitialization()
+        if (com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return
+        val deviceId = preferences.getSupabaseDeviceId()
+        if (deviceId.isNotBlank()) cloud.heartbeatDevice(deviceId, appState)
+    }
+
     suspend fun syncOnce(): SupabaseSyncResult = mutex.withLock {
         com.example.data.cloud.SupabaseAuthClient.awaitInitialization()
         check(!com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {

@@ -400,8 +400,15 @@ private fun DailyUserActivityCard(
     currentDeviceName: String
 ) {
     val visibleLogs = if (isMainDevice) logs else logs.filter { it.deviceName == currentDeviceName }
-    val now = System.currentTimeMillis()
-    val online = if (isMainDevice) linkedDevices.filter { it.isClaimed && !it.isKicked && now - it.lastSeenAt < 90_000L } else emptyList()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(isMainDevice) {
+        while (isMainDevice) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(5_000L)
+        }
+    }
+    val registeredDevices = if (isMainDevice) linkedDevices.filter { it.isClaimed && !it.isKicked } else emptyList()
+    val online = registeredDevices.filter { it.lastSeenAt > 0L && now - it.lastSeenAt < 40_000L }
     val dayFormat = remember { SimpleDateFormat("MM/dd", Locale.getDefault()) }
     val days = remember(visibleLogs) {
         val calendar = java.util.Calendar.getInstance()
@@ -447,19 +454,48 @@ private fun DailyUserActivityCard(
                 }
             }
             if (isMainDevice) {
-                Text("الأجهزة الفرعية المتصلة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                if (online.isEmpty()) {
-                    Text("لا توجد أجهزة فرعية متصلة حالياً", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("نشاط واتصال الأجهزة الفرعية", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                if (registeredDevices.isEmpty()) {
+                    Text("لا توجد أجهزة فرعية مرتبطة حالياً", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    online.forEach { device ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(device.deviceName, style = MaterialTheme.typography.bodySmall)
-                            Text("متصل", style = MaterialTheme.typography.labelSmall, color = SuccessGreen, fontWeight = FontWeight.Bold)
+                    registeredDevices.forEach { device ->
+                        val deviceOnline = device.lastSeenAt > 0L && now - device.lastSeenAt < 40_000L
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(device.deviceName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "آخر ظهور: ${formatDeviceLastSeen(device.lastSeenAt, now)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                if (deviceOnline) "متصل الآن" else "غير متصل",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (deviceOnline) SuccessGreen else WarningOrange,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun formatDeviceLastSeen(lastSeenAt: Long, now: Long): String {
+    if (lastSeenAt <= 0L) return "لم يسجل اتصالاً بعد"
+    val elapsed = (now - lastSeenAt).coerceAtLeast(0L)
+    return when {
+        elapsed < 10_000L -> "الآن"
+        elapsed < 60_000L -> "منذ ${elapsed / 1_000L} ثانية"
+        elapsed < 60 * 60_000L -> "منذ ${elapsed / 60_000L} دقيقة"
+        elapsed < 24 * 60 * 60_000L -> "منذ ${elapsed / 3_600_000L} ساعة"
+        else -> SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(lastSeenAt))
     }
 }
 

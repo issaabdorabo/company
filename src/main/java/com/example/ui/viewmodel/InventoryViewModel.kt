@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -162,6 +163,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isSyncingNow = MutableStateFlow(false)
     val isSyncingNow: StateFlow<Boolean> = _isSyncingNow.asStateFlow()
 
+    private val _activeOperationCount = MutableStateFlow(0)
+    val isOperationInProgress: StateFlow<Boolean> = _activeOperationCount
+        .map { it > 0 }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private fun beginBusyOperation() {
+        _activeOperationCount.value = _activeOperationCount.value + 1
+    }
+
+    private fun endBusyOperation() {
+        _activeOperationCount.value = (_activeOperationCount.value - 1).coerceAtLeast(0)
+    }
+
     private val _lastSyncError = MutableStateFlow<String?>(null)
     val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
 
@@ -227,9 +241,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // The catalogue is shared for users who can view at least one warehouse.
         // Without any visible warehouse, no workspace catalogue is exposed.
         val visibleItems = if (visibleWarehouses.isNotEmpty()) source.items else emptyList()
+        // A linked user sees an operation when at least one of its warehouses is
+        // explicitly granted to that user. The other endpoint is resolved only against
+        // the visible warehouse list and is never looked up from hidden warehouse data.
         val visibleVouchers = source.vouchers.filter { v ->
-            (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in allowedIds) &&
-                (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in allowedIds)
+            listOfNotNull(v.voucher.sourceWarehouseId, v.voucher.destinationWarehouseId)
+                .any { it in allowedIds }
         }
         val scopedItemStocks = visibleItems.map { item ->
             val itemWarehouseRows = visibleStocks.filter { it.itemId == item.id }
@@ -278,8 +295,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val vouchers: StateFlow<List<VoucherWithItems>> = combine(repository.allVouchers, warehouses) { all, visible ->
         val ids = visible.map { it.id }.toSet()
         all.filter { v ->
-            (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in ids) &&
-                (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in ids)
+            listOfNotNull(v.voucher.sourceWarehouseId, v.voucher.destinationWarehouseId)
+                .any { it in ids }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -316,6 +333,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var subSyncJob: Job? = null
     private var supabaseSyncJob: Job? = null
+    private var presenceHeartbeatJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
 
@@ -325,6 +343,22 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun startMultiDeviceCoordinator() {
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = viewModelScope.launch {
+            runCatching { SupabaseAuthClient.awaitInitialization() }
+            while (isActive) {
+                if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+                    runCatching { app.supabaseSyncEngine.heartbeatNow("FOREGROUND") }
+                        .onFailure { error ->
+                            if (!isTransientCloudFailure(error)) {
+                                _lastSyncError.value = error.localizedMessage
+                            }
+                        }
+                }
+                delay(10_000L)
+            }
+        }
+
         supabaseSyncJob?.cancel()
         supabaseSyncJob = viewModelScope.launch {
             runCatching { SupabaseAuthClient.awaitInitialization() }
@@ -374,6 +408,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         super.onCleared()
         subSyncJob?.cancel()
         supabaseSyncJob?.cancel()
+        presenceHeartbeatJob?.cancel()
         cloudSyncEngine.stopRealtimeListeners()
         runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
     }
@@ -531,6 +566,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             warehouseIds = warehouseIds,
             onDenied = { viewModelScope.launch { _userMessage.emit(deniedMessage) } }
         ) {
+            beginBusyOperation()
             viewModelScope.launch {
                 try {
                     try {
@@ -544,6 +580,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     operation()
                 } catch (error: Exception) {
                     _userMessage.emit(error.localizedMessage ?: deniedMessage)
+                } finally {
+                    endBusyOperation()
                 }
             }
         }
@@ -1355,8 +1393,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             details = notificationDetails,
             isRemoteSubDeviceAlert = false
         )
+        // Keep the whole local audit + cloud propagation flow busy so a repeated tap
+        // cannot submit the same mutation while the durable event is being queued.
+        beginBusyOperation()
         // Persist the local audit record first, then queue a durable cloud event.
         viewModelScope.launch {
+            try {
             repository.recordOperation(
                 OperationAuditLog(
                     actorName = actorName,
@@ -1414,6 +1456,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 .onFailure { error ->
                     _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
                 }
+            } finally {
+                endBusyOperation()
+            }
         }
     }
 

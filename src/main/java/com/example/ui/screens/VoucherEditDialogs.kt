@@ -153,6 +153,26 @@ fun VoucherFormDialog(
         mutableStateOf(initialV?.beneficiaryId ?: beneficiaries.firstOrNull()?.id)
     }
 
+    // For a disbursement, candidates come only from stock physically present in
+    // the selected source warehouse. Existing lines are retained only while
+    // editing the same source warehouse; serial-based preselected lines are kept.
+    val eligibleItems = remember(items, stockMap, sourceWarehouseId, voucherType, initialV, initialVoucherWithItems, preselectedLineItems) {
+        if (voucherType != VoucherType.DISBURSEMENT) {
+            items
+        } else if (sourceWarehouseId == null) {
+            emptyList()
+        } else {
+            val existingIds = if (initialV?.sourceWarehouseId == sourceWarehouseId) {
+                initialVoucherWithItems?.items?.map { it.itemId }.orEmpty().toSet()
+            } else emptySet()
+            val preselectedIds = preselectedLineItems?.map { it.itemId }?.toSet().orEmpty()
+            items.filter { item ->
+                (stockMap[Pair(sourceWarehouseId!!, item.id)] ?: 0.0) > 0.0001 ||
+                    item.id in existingIds || item.id in preselectedIds
+            }
+        }
+    }
+
     var notes by remember { mutableStateOf(initialV?.notes ?: "") }
     var attachmentUri by remember { mutableStateOf(initialV?.attachmentUri) }
     var attachmentType by remember { mutableStateOf(initialV?.attachmentType) }
@@ -164,9 +184,37 @@ fun VoucherFormDialog(
                 addAll(preselectedLineItems)
             } else if (initialVoucherWithItems != null && initialVoucherWithItems.items.isNotEmpty()) {
                 addAll(initialVoucherWithItems.items)
-            } else if (items.isNotEmpty()) {
-                val firstItem = items.first()
+            } else if (eligibleItems.isNotEmpty()) {
+                val firstItem = eligibleItems.first()
                 add(
+                    VoucherItem(
+                        voucherId = 0L,
+                        itemId = firstItem.id,
+                        itemName = firstItem.name,
+                        itemUnit = firstItem.unit,
+                        packageUnit = firstItem.packageUnit,
+                        packageQuantity = 0.0,
+                        mediumUnit = if (firstItem.hasMediumUnit) firstItem.mediumUnit else "",
+                        mediumQuantity = 0.0,
+                        singleQuantity = 1.0,
+                        unitsPerPackage = firstItem.totalSmallPerLargeEffective(),
+                        mediumUnitsPerLarge = if (firstItem.hasMediumUnit) firstItem.mediumUnitsPerLarge else 0.0,
+                        smallUnitsPerMedium = if (firstItem.hasMediumUnit) firstItem.smallPerMediumEffective() else 1.0,
+                        quantity = 1.0,
+                        unitPrice = firstItem.purchasePrice
+                    )
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(voucherType, sourceWarehouseId, eligibleItems.map { it.id }.toSet()) {
+        if (voucherType == VoucherType.DISBURSEMENT && sourceWarehouseId != null) {
+            val allowedItemIds = eligibleItems.map { it.id }.toSet()
+            lineItems.removeAll { it.itemId !in allowedItemIds }
+            if (lineItems.isEmpty() && eligibleItems.isNotEmpty()) {
+                val firstItem = eligibleItems.first()
+                lineItems.add(
                     VoucherItem(
                         voucherId = 0L,
                         itemId = firstItem.id,
@@ -424,7 +472,8 @@ fun VoucherFormDialog(
                     )
                     OutlinedButton(
                         onClick = {
-                            val candidate = items.firstOrNull { i -> lineItems.none { it.itemId == i.id } } ?: items.firstOrNull()
+                            val candidate = eligibleItems.firstOrNull { i -> lineItems.none { it.itemId == i.id } }
+                                ?: eligibleItems.firstOrNull()
                             if (candidate != null) {
                                 lineItems.add(
                                     VoucherItem(
@@ -469,7 +518,7 @@ fun VoucherFormDialog(
                     DualUnitLineItemEditor(
                         index = index,
                         item = lineItem,
-                        allItems = items,
+                        allItems = eligibleItems,
                         availableStock = availableStock,
                         totalRequestedForItem = totalRequestedForItem,
                         onUpdate = { updated -> lineItems[index] = updated },

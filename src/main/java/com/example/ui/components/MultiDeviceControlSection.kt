@@ -113,8 +113,14 @@ fun MultiDeviceControlSection(
     var deviceToKick by remember { mutableStateOf<LinkedSubDevice?>(null) }
 
 
-    // Cooldown countdown ticker
+    // Refresh the visible last-seen labels while the device list is open.
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(5_000L)
+        }
+    }
     LaunchedEffect(isMainDevice) {
         if (isMainDevice) viewModel.refreshMainServerInfo()
     }
@@ -390,6 +396,7 @@ fun MultiDeviceControlSection(
                         SubDeviceManagementCard(
                             slot = slot,
                             warehouses = availableWarehouses,
+                            currentTimeMillis = nowMillis,
                             onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
                                 viewModel.updateSubDevicePermissions(slot.id, add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog)
                             },
@@ -544,30 +551,77 @@ fun MultiDeviceControlSection(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "صلاحياتك المفعلة حالياً من مساحة العمل:",
+                                text = "صلاحيات المخازن الممنوحة لهذا الجهاز:",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    PermissionBadge("الاطلاع والتقارير", true)
-                                    PermissionBadge("إضافة أصناف ومخازن", devicePermissions.canAddItems)
+                            val shownGrants = if (devicePermissions.warehousePermissions.isEmpty() && devicePermissions.canViewAllWarehouses) {
+                                availableWarehouses.map { warehouse ->
+                                    WarehousePermission(
+                                        warehouseId = warehouse.id,
+                                        canView = true,
+                                        canInward = devicePermissions.canInward,
+                                        canDisburse = devicePermissions.canDisburse,
+                                        canTransfer = devicePermissions.canDisburse,
+                                        canAdjust = devicePermissions.canEditInventory,
+                                        canReports = true,
+                                        canEdit = devicePermissions.canEditDelete,
+                                        canEditInventory = devicePermissions.canEditInventory,
+                                        canDeleteItem = devicePermissions.canDeleteItem,
+                                        canAddItem = devicePermissions.canAddItems
+                                    )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    PermissionBadge("تسجيل الوارد", devicePermissions.canInward)
-                                    PermissionBadge("صرف وتحويل", devicePermissions.canDisburse)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    PermissionBadge("تعديل الأصناف داخل الدليل", devicePermissions.canEditCatalogItems)
-                                    PermissionBadge("حذف الأصناف", devicePermissions.canDeleteItem)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    PermissionBadge("تعديل أوامر الصرف", devicePermissions.canEditIssueVoucher)
-                                    PermissionBadge("حذف أوامر الصرف", devicePermissions.canDeleteIssueVoucher)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    PermissionBadge("تعديل أوامر التوريد", devicePermissions.canEditSupplyVoucher)
-                                    PermissionBadge("حذف أوامر التوريد", devicePermissions.canDeleteSupplyVoucher)
+                            } else devicePermissions.warehousePermissions.filter { it.canView }
+
+                            if (shownGrants.isEmpty()) {
+                                Text(
+                                    "لم تُمنح لهذا الجهاز صلاحية الاطلاع على أي مخزن.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                shownGrants.forEach { grant ->
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                availableWarehouses.firstOrNull { it.id == grant.warehouseId }?.name
+                                                    ?: "مخزن #${grant.warehouseId}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                PermissionBadge("عرض المخزن", grant.canView)
+                                                PermissionBadge("تقارير", grant.canReports)
+                                                PermissionBadge("توريد", grant.canInward)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                PermissionBadge("صرف", grant.canDisburse)
+                                                PermissionBadge("تحويل", grant.canTransfer)
+                                                PermissionBadge("تعديل الرصيد", grant.canAdjust)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                PermissionBadge("تعديل بيانات المخزون", grant.canEditInventory)
+                                                PermissionBadge("تعديل عام", grant.canEdit)
+                                                PermissionBadge("إضافة صنف للمخزن", grant.canAddItem)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                PermissionBadge("حذف من المخزن", grant.canDeleteItem)
+                                                PermissionBadge("تعديل الصرف/التحويل", devicePermissions.canEditIssueVoucher)
+                                                PermissionBadge("حذف الصرف/التحويل", devicePermissions.canDeleteIssueVoucher)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                PermissionBadge("تعديل التوريد", devicePermissions.canEditSupplyVoucher)
+                                                PermissionBadge("حذف التوريد", devicePermissions.canDeleteSupplyVoucher)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -669,10 +723,23 @@ private fun PermissionBadge(label: String, granted: Boolean) {
     }
 }
 
+private fun formatDeviceLastSeen(lastSeenAt: Long, now: Long): String {
+    if (lastSeenAt <= 0L) return "لم يسجل اتصالاً بعد"
+    val elapsed = (now - lastSeenAt).coerceAtLeast(0L)
+    return when {
+        elapsed < 10_000L -> "الآن"
+        elapsed < 60_000L -> "منذ ${elapsed / 1_000L} ثانية"
+        elapsed < 60 * 60_000L -> "منذ ${elapsed / 60_000L} دقيقة"
+        elapsed < 24 * 60 * 60_000L -> "منذ ${elapsed / 3_600_000L} ساعة"
+        else -> SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(lastSeenAt))
+    }
+}
+
 @Composable
 private fun SubDeviceManagementCard(
     slot: LinkedSubDevice,
     warehouses: List<Warehouse>,
+    currentTimeMillis: Long,
     onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
     onReactivate: () -> Unit
@@ -701,16 +768,13 @@ private fun SubDeviceManagementCard(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(modifier = Modifier.weight(1f).clickable { expanded = !expanded }) {
                     Text(slot.deviceName + if (expanded) "  ▴" else "  ▾", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    // WorkManager's periodic cloud heartbeat runs at a 15-minute cadence
-                    // and Android may defer it. Use a 30-minute freshness window rather
-                    // than incorrectly marking a recently active device as disconnected.
                     val isOnline = slot.isClaimed && !slot.isKicked &&
                         slot.lastSeenAt > 0L &&
-                        System.currentTimeMillis() - slot.lastSeenAt < 30 * 60 * 1000L
+                        currentTimeMillis - slot.lastSeenAt < 40_000L
                     val statusText = when {
                         slot.isKicked -> "🚫 مطرود وموقوف"
-                        isOnline -> "🟢 نشط خلال آخر 30 دقيقة"
-                        slot.isClaimed -> "🟠 لا يوجد اتصال حديث منذ أكثر من 30 دقيقة"
+                        isOnline -> "🟢 متصل الآن"
+                        slot.isClaimed -> "🟠 غير متصل حالياً"
                         slot.wasUnlinked -> "⚪ تم فك الارتباط بواسطة المستخدم الفرعي"
                         else -> "🟡 بانتظار ربط الجهاز الفرعي"
                     }
@@ -719,6 +783,13 @@ private fun SubDeviceManagementCard(
                         isOnline -> SuccessGreen
                         else -> WarningOrange
                     })
+                    if (slot.isClaimed && !slot.isKicked) {
+                        Text(
+                            "آخر ظهور: ${formatDeviceLastSeen(slot.lastSeenAt, currentTimeMillis)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!slot.isKicked) {

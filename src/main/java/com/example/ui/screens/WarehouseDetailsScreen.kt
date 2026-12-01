@@ -124,6 +124,7 @@ fun WarehouseDetailsScreen(
 
     val appUserName by viewModel.userName.collectAsState()
     val orgName by viewModel.orgName.collectAsState()
+    val isMainDevice by viewModel.isMainDevice.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
@@ -134,8 +135,9 @@ fun WarehouseDetailsScreen(
     var showWarehouseReportDialog by remember { mutableStateOf(false) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
-    // Edit item stock inside warehouse
+    // Edit item stock inside the current warehouse; catalogue details are owner-managed.
     var itemToAdjust by remember { mutableStateOf<WarehouseItemStock?>(null) }
+    var itemToEditDetails by remember { mutableStateOf<Item?>(null) }
     var itemToDeleteFromWarehouse by remember { mutableStateOf<WarehouseItemStock?>(null) }
     var showStep2DeleteConfirm by remember { mutableStateOf(false) }
 
@@ -405,6 +407,10 @@ fun WarehouseDetailsScreen(
                                     itemToAdjust = itemStock
                                 }
                             },
+                            canEditItemDetails = isMainDevice,
+                            onEditDetails = {
+                                itemToEditDetails = allCatalogItems.firstOrNull { it.id == itemStock.itemId }
+                            },
                             onDelete = {
                                 viewModel.checkPermission(
                                     action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
@@ -464,6 +470,20 @@ fun WarehouseDetailsScreen(
                     ) {
                         itemToAdjust = null
                     }
+                }
+            }
+        )
+    }
+
+    // Only the workspace owner can edit shared catalogue fields from this warehouse view.
+    itemToEditDetails?.let { targetItem ->
+        EditWarehouseItemDetailsDialog(
+            item = targetItem,
+            warehouseName = warehouse.name,
+            onDismiss = { itemToEditDetails = null },
+            onSave = { updated ->
+                viewModel.saveItem(updated) {
+                    itemToEditDetails = null
                 }
             }
         )
@@ -656,6 +676,8 @@ private fun WarehouseItemCard(
     warehouseId: Long,
     allVouchers: List<VoucherWithItems>,
     onEdit: () -> Unit,
+    canEditItemDetails: Boolean,
+    onEditDetails: () -> Unit,
     onDelete: () -> Unit,
     onSerialTracking: () -> Unit
 ) {
@@ -782,8 +804,13 @@ private fun WarehouseItemCard(
                             )
                         }
                     }
+                    if (canEditItemDetails) {
+                        IconButton(onClick = onEditDetails) {
+                            Icon(Icons.Default.Edit, contentDescription = "تعديل بيانات الصنف", tint = InfoBlue)
+                        }
+                    }
                     IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل الكمية وحد الطلب", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Default.Edit, contentDescription = "تعديل الرصيد وحد الطلب", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, contentDescription = "حذف نهائي من المخزن", tint = DangerRed)
@@ -1019,6 +1046,108 @@ private fun AddItemToWarehouseDialog(
         dismissButton = {
             OutlinedButton(onClick = onDismiss) { Text("إلغاء") }
         }
+    )
+}
+
+@Composable
+private fun EditWarehouseItemDetailsDialog(
+    item: Item,
+    warehouseName: String,
+    onDismiss: () -> Unit,
+    onSave: (Item) -> Unit
+) {
+    var name by remember(item.id) { mutableStateOf(item.name) }
+    var barcode by remember(item.id) { mutableStateOf(item.barcode) }
+    var category by remember(item.id) { mutableStateOf(item.category) }
+    var unit by remember(item.id) { mutableStateOf(item.unit) }
+    var packageUnit by remember(item.id) { mutableStateOf(item.packageUnit) }
+    var purchasePrice by remember(item.id) { mutableStateOf(item.purchasePrice.toString()) }
+    var salePrice by remember(item.id) { mutableStateOf(item.salePrice.toString()) }
+    var notes by remember(item.id) { mutableStateOf(item.notes) }
+    var error by remember(item.id) { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "تعديل بيانات الصنف داخل $warehouseName",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "هذه الحقول تخص دليل الصنف المشترك، وستنعكس على ظهوره في المخازن الأخرى. الرصيد وحد الطلب لكل مخزن يُعدّلان من زر تعديل الرصيد.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(name, { name = it; error = "" }, label = { Text("اسم الصنف *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(barcode, { barcode = it }, label = { Text("الباركود") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(category, { category = it }, label = { Text("التصنيف") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(unit, { unit = it }, label = { Text("الوحدة الصغرى") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(packageUnit, { packageUnit = it }, label = { Text("الوحدة الكبرى") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        purchasePrice,
+                        { purchasePrice = it },
+                        label = { Text("سعر الشراء") },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        salePrice,
+                        { salePrice = it },
+                        label = { Text("سعر البيع") },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                }
+                OutlinedTextField(
+                    notes,
+                    { notes = it },
+                    label = { Text("ملاحظات الصنف") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3
+                )
+                if (error.isNotBlank()) {
+                    Text(error, color = DangerRed, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val cleanName = name.trim()
+                val buy = purchasePrice.toDoubleOrNull()
+                val sell = salePrice.toDoubleOrNull()
+                when {
+                    cleanName.isBlank() -> error = "اسم الصنف مطلوب"
+                    buy == null || buy < 0.0 -> error = "أدخل سعر شراء صحيحاً"
+                    sell == null || sell < 0.0 -> error = "أدخل سعر بيع صحيحاً"
+                    unit.isBlank() || packageUnit.isBlank() -> error = "أدخل الوحدتين الصغرى والكبرى"
+                    else -> onSave(
+                        item.copy(
+                            name = cleanName,
+                            barcode = barcode.trim(),
+                            category = category.trim().ifBlank { "عام" },
+                            unit = unit.trim(),
+                            packageUnit = packageUnit.trim(),
+                            purchasePrice = buy,
+                            salePrice = sell,
+                            notes = notes.trim()
+                        )
+                    )
+                }
+            }) { Text("حفظ بيانات الصنف") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }
 

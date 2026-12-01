@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Assessment
@@ -197,6 +198,8 @@ fun MainApp(viewModel: InventoryViewModel) {
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val isSubConnected by viewModel.isSubConnected.collectAsState()
     val isCloudConnected by viewModel.isCloudConnected.collectAsState()
+    val isOperationInProgress by viewModel.isOperationInProgress.collectAsState()
+    val isSyncingNow by viewModel.isSyncingNow.collectAsState()
     val lastSyncError by viewModel.lastSyncError.collectAsState()
     val kickedAlertMessage by viewModel.kickedAlertMessage.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
@@ -515,6 +518,45 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 )
                                 AppNavDestination.DEVICES -> DeviceManagementScreen(viewModel = viewModel)
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isOperationInProgress || isSyncingNow) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.22f))
+                    .clickable(onClick = { }),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    tonalElevation = 8.dp,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(30.dp),
+                            strokeWidth = 3.dp
+                        )
+                        Column {
+                            Text(
+                                "جارٍ تنفيذ العملية",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "يرجى الانتظار حتى اكتمال الحفظ والمزامنة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
