@@ -121,8 +121,14 @@ fun MultiDeviceControlSection(
             delay(5_000L)
         }
     }
-    LaunchedEffect(isMainDevice) {
-        if (isMainDevice) viewModel.refreshMainServerInfo()
+    LaunchedEffect(isMainDevice, isSubConnected) {
+        if (isMainDevice) {
+            viewModel.refreshMainServerInfo()
+        } else if (isSubConnected) {
+            // When opening this screen, apply pending hard-deletion events before
+            // rendering warehouse permissions cached on the sub-device.
+            viewModel.syncOnNavigation()
+        }
     }
 
     LaunchedEffect(pairingLockedUntil) {
@@ -593,8 +599,13 @@ fun MultiDeviceControlSection(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
+                            // A permission badge is meaningful only while the warehouse
+                            // itself still exists locally. Never render an orphan ID as a warehouse.
+                            val knownWarehouseNames = availableWarehouses
+                                .filter { it.name.isNotBlank() }
+                                .associate { it.id to it.name }
                             val shownGrants = if (devicePermissions.warehousePermissions.isEmpty() && devicePermissions.canViewAllWarehouses) {
-                                availableWarehouses.map { warehouse ->
+                                availableWarehouses.filter { it.name.isNotBlank() }.map { warehouse ->
                                     WarehousePermission(
                                         warehouseId = warehouse.id,
                                         canView = true,
@@ -610,7 +621,7 @@ fun MultiDeviceControlSection(
                                     )
                                 }
                             } else devicePermissions.warehousePermissions.filter { grant ->
-                                grant.canView && availableWarehouses.any { it.id == grant.warehouseId }
+                                grant.canView && knownWarehouseNames.containsKey(grant.warehouseId)
                             }
 
                             if (shownGrants.isEmpty()) {
@@ -631,8 +642,7 @@ fun MultiDeviceControlSection(
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                availableWarehouses.firstOrNull { it.id == grant.warehouseId }?.name
-                                                    ?: "مخزن #${grant.warehouseId}",
+                                                knownWarehouseNames[grant.warehouseId].orEmpty(),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -791,7 +801,7 @@ private fun SubDeviceManagementCard(
     var canViewAll by remember(slot.id) { mutableStateOf(slot.canViewAllWarehouses) }
     var grants by remember(slot.id, slot.warehousePermissions, warehouses) {
         mutableStateOf(slot.warehousePermissions.filter { grant ->
-            warehouses.any { it.id == grant.warehouseId }
+            warehouses.any { it.id == grant.warehouseId && it.name.isNotBlank() }
         })
     }
     var editCatalogItems by remember(slot.id) { mutableStateOf(slot.canEditCatalogItems) }
