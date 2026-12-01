@@ -687,6 +687,11 @@ class SupabaseSyncEngine(
             else -> throw IllegalStateException("نوع عملية Supabase غير مدعوم: $kind")
         }
 
+        // Snapshot receipts are transport acknowledgements only: their row data
+        // was merged from cloud_entity_records above, and the matching AUDIT_LOG
+        // receipt carries the user-facing activity entry separately.
+        if (kind == null) return
+
         fun payloadText(key: String): String? =
             (payload[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         val timestamp = (payload["timestamp"] as? JsonPrimitive)?.longOrNull
