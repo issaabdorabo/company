@@ -676,6 +676,14 @@ class SupabaseSyncEngine(
                 repository.deleteVoucher(voucherId)
             }
             "AUDIT_LOG" -> Unit // The mutation was already applied locally by the sender; deliver its shared activity record.
+            null -> {
+                // push_cloud_entity_snapshot stores only a records hash/count in stock_operations.
+                // Its cloud_entity_records were merged immediately before this receipt batch,
+                // so this receipt is safely acknowledged here instead of blocking later vouchers/audit logs.
+                check(payload.containsKey("records_hash") || payload.containsKey("entity_record_count")) {
+                    "حدث Supabase وارد بلا نوع أو بيانات لقطة صالحة"
+                }
+            }
             else -> throw IllegalStateException("نوع عملية Supabase غير مدعوم: $kind")
         }
 
