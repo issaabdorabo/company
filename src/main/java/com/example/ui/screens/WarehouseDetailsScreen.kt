@@ -804,7 +804,7 @@ private fun WarehouseItemCard(
                         }
                     }
                     IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل الرصيد وحد الطلب", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Default.Edit, contentDescription = "تعديل بيانات الصنف ورصيد المخزن", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, contentDescription = "حذف نهائي من المخزن", tint = DangerRed)
