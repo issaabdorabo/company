@@ -349,7 +349,68 @@ class SupabaseSyncEngine(
         cloud.heartbeatDevice(deviceId, "FOREGROUND")
         if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
-        val queue = readQueue()
+        // Read deletion receipts before mapping or uploading local warehouses. A remote hard
+        // delete may already have removed the cloud mapping while this device still has an old
+        // Room copy; recreating every missing mapping here would resurrect that warehouse.
+        val pendingAtStart = cloud.listPendingOperations(deviceId)
+        val cloudDeletedWarehouseIds = pendingAtStart
+            .filter { (it.payload["kind"] as? JsonPrimitive)?.contentOrNull == "ENTITY_DELETIONS" }
+            .flatMap { event ->
+                (event.payload["deleted_records"] as? JsonArray).orEmpty().mapNotNull { value ->
+                    val record = value as? JsonObject ?: return@mapNotNull null
+                    if ((record["entity_type"] as? JsonPrimitive)?.contentOrNull != "warehouse") {
+                        return@mapNotNull null
+                    }
+                    (record["local_id"] as? JsonPrimitive)?.longOrNull
+                }
+            }.toSet()
+
+        var queue = readQueue()
+        fun eventWarehouseScopes(event: JSONObject): Set<Long> {
+            val ids = linkedSetOf<Long>()
+            val topLevel = event.optJSONArray("warehouseLocalIds")
+            if (topLevel != null) for (i in 0 until topLevel.length()) ids += topLevel.optLong(i)
+            val records = event.optJSONObject("payload")?.optJSONArray("records")
+            if (records != null) for (i in 0 until records.length()) {
+                val recordScopes = records.optJSONObject(i)?.optJSONArray("warehouseLocalIds") ?: continue
+                for (j in 0 until recordScopes.length()) ids += recordScopes.optLong(j)
+            }
+            return ids.filter { it > 0L }.toSet()
+        }
+        fun eventWarehouseTombstones(event: JSONObject): Set<Long> {
+            val records = event.optJSONObject("payload")?.optJSONArray("records") ?: return emptySet()
+            return buildSet {
+                for (i in 0 until records.length()) {
+                    val record = records.optJSONObject(i) ?: continue
+                    if (record.optString("entity_type") == "warehouse" && record.optBoolean("is_deleted", false)) {
+                        val id = record.optLong("local_id", 0L)
+                        if (id > 0L) add(id)
+                    }
+                }
+            }
+        }
+        val queuedWarehouseDeletionIds = buildSet {
+            for (i in 0 until queue.length()) addAll(eventWarehouseTombstones(queue.getJSONObject(i)))
+        }
+
+        // Drop stale outbox operations for a warehouse that already has a cloud deletion
+        // receipt, or older outbox events preceding its local tombstone. Keep the tombstone
+        // itself so that a create/delete sequence performed offline can still be finalized.
+        val retainedQueue = JSONArray()
+        for (i in 0 until queue.length()) {
+            val event = queue.getJSONObject(i)
+            val scopes = eventWarehouseScopes(event)
+            val tombstones = eventWarehouseTombstones(event)
+            val alreadyDeletedRemotely = scopes.any { it in cloudDeletedWarehouseIds }
+            val staleLocalOperation = scopes.any { it in queuedWarehouseDeletionIds } && tombstones.isEmpty()
+            if (!alreadyDeletedRemotely && !staleLocalOperation) retainedQueue.put(event)
+        }
+        if (retainedQueue.length() != queue.length()) {
+            queue = retainedQueue
+            writeQueue(queue)
+        }
+
+        val pendingWarehouseDeletionIds = cloudDeletedWarehouseIds + queuedWarehouseDeletionIds
         var remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
 
         // The owner publishes the initial inventory catalog and warehouse-scoped records.
@@ -358,15 +419,19 @@ class SupabaseSyncEngine(
         if (role == DeviceRole.MAIN) {
             val localWarehouses = repository.allWarehouses.first()
             localWarehouses.forEach { warehouse ->
-                if (remoteWarehouseMap[warehouse.id] == null) {
+                if (remoteWarehouseMap[warehouse.id] == null &&
+                    warehouse.id !in pendingWarehouseDeletionIds
+                ) {
                     cloud.ensureCloudWarehouse(workspaceId, warehouse.id, warehouse.name)
                 }
             }
             remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
             val existingCloudRows = cloud.listCloudEntityRecords(workspaceId)
-            if (existingCloudRows.none { it.entityType == "warehouse" && !it.isDeleted }) {
-                // Bootstrap once only. Later changes are sent as per-mutation deltas,
-                // never by overwriting the whole shared inventory with a stale device copy.
+            if (existingCloudRows.none { it.entityType == "warehouse" && !it.isDeleted } &&
+                pendingWarehouseDeletionIds.isEmpty()
+            ) {
+                // Bootstrap once only. Do not bootstrap from stale local rows while a
+                // hard-delete receipt is waiting to be applied on this device.
                 uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap, force = true)
             }
         } else if (repository.allWarehouses.first().isEmpty()) {
@@ -517,8 +582,7 @@ class SupabaseSyncEngine(
         }
 
         // Apply only operations with a durable receipt addressed to this exact device.
-        val pending = cloud.listPendingOperations(deviceId)
-        for (event in pending) {
+        for (event in pendingAtStart) {
             applyIncomingEvent(event)
             cloud.acknowledgeOperationReceived(event.operationId, deviceId)
             downloaded++
