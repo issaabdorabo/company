@@ -58,6 +58,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_PERM_EDIT_SUPPLY = booleanPreferencesKey("perm_edit_supply_voucher")
         val KEY_PERM_DELETE_SUPPLY = booleanPreferencesKey("perm_delete_supply_voucher")
         val KEY_PERM_EDIT_CATALOG_ITEMS = booleanPreferencesKey("perm_edit_catalog_items")
+        val KEY_PERM_MANAGE_UNITS_AND_CATEGORIES = booleanPreferencesKey("perm_manage_units_and_categories")
         val KEY_PERM_BACKUP = booleanPreferencesKey("perm_backup")
         val KEY_CAN_VIEW_ALL_WAREHOUSES = booleanPreferencesKey("can_view_all_warehouses")
         val KEY_WAREHOUSE_PERMISSIONS_JSON = stringPreferencesKey("warehouse_permissions_json")
@@ -176,6 +177,7 @@ class UserPreferencesManager(private val context: Context) {
                 canInward = true,
                 canDisburse = true,
                 canEditDelete = true,
+                canManageUnitsAndCategories = true,
                 isKicked = false,
                 canBackup = true,
                 canViewAllWarehouses = true
@@ -189,6 +191,7 @@ class UserPreferencesManager(private val context: Context) {
                     canInward = false,
                     canDisburse = false,
                     canEditDelete = false,
+                    canManageUnitsAndCategories = false,
                     isKicked = true,
                     canBackup = false,
                     canViewAllWarehouses = false,
@@ -208,6 +211,7 @@ class UserPreferencesManager(private val context: Context) {
                     canEditSupplyVoucher = prefs[KEY_PERM_EDIT_SUPPLY] ?: (prefs[KEY_PERM_EDIT_DELETE] ?: false),
                     canDeleteSupplyVoucher = prefs[KEY_PERM_DELETE_SUPPLY] ?: (prefs[KEY_PERM_EDIT_DELETE] ?: false),
                     canEditCatalogItems = prefs[KEY_PERM_EDIT_CATALOG_ITEMS] ?: false,
+                    canManageUnitsAndCategories = prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] ?: (prefs[KEY_PERM_EDIT_DELETE] ?: false),
                     isKicked = false,
                     canBackup = prefs[KEY_PERM_BACKUP] ?: false,
                     canViewAllWarehouses = prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] ?: false,
@@ -408,6 +412,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_SUPPLY] = permissions.canEditSupplyVoucher
             prefs[KEY_PERM_DELETE_SUPPLY] = permissions.canDeleteSupplyVoucher
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = permissions.canEditCatalogItems
+            prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = permissions.canManageUnitsAndCategories
             prefs[KEY_PERM_BACKUP] = permissions.canBackup
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = permissions.canViewAllWarehouses
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = encodeWarehousePermissions(permissions.warehousePermissions)
@@ -462,6 +467,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_SUPPLY] = false
             prefs[KEY_PERM_DELETE_SUPPLY] = false
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = false
+            prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = false
             prefs[KEY_PERM_BACKUP] = false
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = false
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = "[]"
@@ -491,6 +497,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_SUPPLY] = false
             prefs[KEY_PERM_DELETE_SUPPLY] = false
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = false
+            prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = false
             prefs[KEY_PERM_BACKUP] = false
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = false
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = "[]"
