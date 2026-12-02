@@ -1023,6 +1023,7 @@ class SupabaseSyncEngine(
                 canEditSupplyVoucher = rows.any { flag(it, "canEditSupplyVoucher") },
                 canDeleteSupplyVoucher = rows.any { flag(it, "canDeleteSupplyVoucher") },
                 canEditCatalogItems = rows.any { flag(it, "canEditCatalogItems") },
+                canManageUnitsAndCategories = rows.any { flag(it, "canManageUnitsAndCategories") },
                 canBackup = rows.any { flag(it, "canBackup") },
                 canViewAllWarehouses = false,
                 warehousePermissions = grants
