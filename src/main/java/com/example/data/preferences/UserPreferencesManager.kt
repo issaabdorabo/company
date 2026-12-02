@@ -32,6 +32,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_SUPABASE_USER_ID = stringPreferencesKey("supabase_user_id")
         val KEY_SUPABASE_WORKSPACE_ID = stringPreferencesKey("supabase_workspace_id")
         val KEY_SUPABASE_DEVICE_ID = stringPreferencesKey("supabase_device_id")
+        val KEY_IMPORTED_HISTORY_DEVICE_ID = stringPreferencesKey("imported_history_device_id")
 
         // Direct Multi-Device Sync & Pairing Keys (No Google Auth / No Fingerprint)
         val KEY_INSTALLATION_ID = stringPreferencesKey("installation_id")
@@ -318,6 +319,20 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun getSupabaseDeviceId(): String =
         context.dataStore.data.first()[KEY_SUPABASE_DEVICE_ID].orEmpty()
 
+    suspend fun hasImportedWorkspaceHistory(deviceId: String): Boolean {
+        if (deviceId.isBlank()) return false
+        return context.dataStore.data.first()[KEY_IMPORTED_HISTORY_DEVICE_ID] == deviceId
+    }
+
+    suspend fun markWorkspaceHistoryImported(deviceId: String) {
+        if (deviceId.isBlank()) return
+        context.dataStore.edit { prefs -> prefs[KEY_IMPORTED_HISTORY_DEVICE_ID] = deviceId }
+    }
+
+    suspend fun clearImportedWorkspaceHistoryMarker() {
+        context.dataStore.edit { prefs -> prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID) }
+    }
+
     suspend fun clearSupabaseIdentity() {
         context.dataStore.edit { prefs ->
             prefs.remove(KEY_SUPABASE_USER_ID)
@@ -433,6 +448,7 @@ class UserPreferencesManager(private val context: Context) {
 
     suspend fun markSubDeviceKicked() {
         context.dataStore.edit { prefs ->
+            prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
             prefs[KEY_IS_KICKED] = true
             prefs[KEY_SUB_SESSION_TOKEN] = ""
             prefs[KEY_PERM_ADD_ITEMS] = false
@@ -455,6 +471,7 @@ class UserPreferencesManager(private val context: Context) {
 
     suspend fun markSubDeviceUnlinked() {
         context.dataStore.edit { prefs ->
+            prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
             // Keep this Firebase account in SUB mode after an unlink. The owner UID
             // is the only account allowed to become MAIN; retain workspace/slot identity
             // so this same account can submit a fresh join request later.
