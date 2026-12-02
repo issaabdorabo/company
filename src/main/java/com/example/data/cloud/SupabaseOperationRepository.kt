@@ -473,6 +473,34 @@ class SupabaseOperationRepository {
         }.decodeList<SupabaseCloudEntityRow>()
     }
 
+    /**
+     * Owner-only server-side revocation. This deactivates the workspace membership
+     * and revokes every device for the account while preserving cloud history/grants
+     * for a later owner-approved re-link.
+     */
+    suspend fun revokeWorkspaceMember(workspaceId: String, memberUserId: String): JsonObject {
+        require(workspaceId.isNotBlank() && memberUserId.isNotBlank()) {
+            "هوية مساحة العمل أو المستخدم الفرعي غير مكتملة"
+        }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_user", JsonPrimitive(memberUserId))
+        }
+        return client.postgrest.rpc("revoke_workspace_member", args).decodeAs<JsonObject>()
+    }
+
+    /** True only while this authenticated account's exact cloud device and membership are active. */
+    suspend fun isMyWorkspaceDeviceActive(workspaceId: String, deviceId: String): Boolean {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "هوية مساحة العمل أو الجهاز غير مكتملة"
+        }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device", JsonPrimitive(deviceId))
+        }
+        return client.postgrest.rpc("is_my_workspace_device_active", args).decodeAs<Boolean>()
+    }
+
     suspend fun heartbeatDevice(deviceId: String, appState: String = "FOREGROUND") {
         require(deviceId.isNotBlank()) { "هوية الجهاز غير موجودة" }
         val args = buildJsonObject {
