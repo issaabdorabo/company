@@ -145,32 +145,41 @@ object ReportGenerator {
         val reportHeader = if (useCustomHeaders) headerSettings.reportTitle.trim().ifBlank { title } else title
         val showReportTitle = !useCustomHeaders || headerSettings.showReportTitle
         val reportAlignment = if (useCustomHeaders) headerSettings.reportTitleAlignment else "RIGHT"
-        if (showReportTitle && reportHeader.isNotBlank()) {
+        // Keep the report title and report date/time together on one shared header line.
+        val reportDateTime = if (useCustomHeaders) {
+            headerSettings.reportDateTime.trim().ifBlank { currentDate }
+        } else currentDate
+        val showReportDateTime = !useCustomHeaders || headerSettings.showReportDateTime
+        val dateHeader = "تاريخ التقرير والوقت: $reportDateTime"
+        if (showReportTitle && reportHeader.isNotBlank() && showReportDateTime) {
+            paint.textSize = 13f
+            paint.color = Color.rgb(37, 99, 235)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(reportHeader, pageWidth - margin, 58f, paint)
+
+            paint.textSize = 9.5f
+            paint.color = Color.rgb(100, 116, 139)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            paint.textAlign = Paint.Align.LEFT
+            canvas.drawText(dateHeader, margin, 58f, paint)
+        } else if (showReportTitle && reportHeader.isNotBlank()) {
             paint.textSize = 13f
             paint.color = Color.rgb(37, 99, 235)
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textAlign = headerAlign(reportAlignment)
             canvas.drawText(reportHeader, headerX(reportAlignment), 58f, paint)
-        }
-
-        // Third header line is the user-entered report date and time, not the warehouse name.
-        val reportDateTime = if (useCustomHeaders) {
-            headerSettings.reportDateTime.trim().ifBlank { currentDate }
-        } else currentDate
-        val showReportDateTime = !useCustomHeaders || headerSettings.showReportDateTime
-        val dateAlignment = if (useCustomHeaders) headerSettings.reportDateTimeAlignment else "RIGHT"
-        if (showReportDateTime) {
-            val dateHeader = "تاريخ التقرير والوقت: $reportDateTime"
+        } else if (showReportDateTime) {
             paint.textSize = 9.5f
             paint.color = Color.rgb(100, 116, 139)
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             paint.textAlign = headerAlign(dateAlignment)
-            canvas.drawText(dateHeader, headerX(dateAlignment), 74f, paint)
+            canvas.drawText(dateHeader, headerX(dateAlignment), 58f, paint)
         }
 
         // Divider below the configurable report header.
         paint.color = Color.rgb(226, 232, 240)
-        canvas.drawLine(margin, 86f, pageWidth - margin, 86f, paint)
+        canvas.drawLine(margin, 70f, pageWidth - margin, 70f, paint)
 
         // 2. Table Setup (RTL ordered columns)
         val orderedBase = columnOrder ?: ReportColumn.values().toList()
