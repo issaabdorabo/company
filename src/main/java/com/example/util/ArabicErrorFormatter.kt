@@ -1,0 +1,53 @@
+package com.example.util
+
+import java.util.Locale
+
+/**
+ * Converts low-level connectivity/backend errors into concise Arabic guidance.
+ * The app does not change Android's DNS configuration; it only identifies the
+ * failure and explains the safe device-side checks to the user.
+ */
+object ArabicErrorFormatter {
+    fun translate(message: String?): String {
+        val raw = message?.trim().orEmpty()
+        if (raw.isBlank()) return "تعذر إكمال العملية. حاول مرة أخرى."
+
+        val lower = raw.lowercase(Locale.ROOT)
+
+        if (listOf(
+                "unable to resolve host",
+                "no address associated with hostname",
+                "unknownhostexception",
+                "unknown host",
+                "dns resolution",
+                "temporary failure in name resolution"
+            ).any(lower::contains)
+        ) {
+            return "تعذر العثور على عنوان خادم Supabase عبر DNS. تأكد من اتصال الإنترنت، ثم افتح إعدادات الشبكة في Android واجعل DNS الخاص (Private DNS) على «تلقائي». أوقف VPN أو مانع الإعلانات مؤقتاً إن وجد، ثم اضغط «فحص الاتصال» أو «مزامنة الآن»."
+        }
+
+        if (listOf("timeout", "timed out", "sockettimeout").any(lower::contains)) {
+            return "انتهت مهلة الاتصال بالخدمة السحابية. تحقق من استقرار الإنترنت ثم أعد المحاولة."
+        }
+        if (listOf("401", "unauthorized", "jwt expired", "invalid jwt").any(lower::contains)) {
+            return "انتهت جلسة تسجيل الدخول أو لم تعد صالحة. سجّل الدخول بحساب Google مرة أخرى."
+        }
+        if (listOf("403", "forbidden", "permission denied", "owner_required").any(lower::contains)) {
+            return "رفض الخادم الطلب بسبب عدم كفاية الصلاحيات. اطلب من المستخدم الرئيسي مراجعة صلاحيات هذا الجهاز والمخزن."
+        }
+        if (listOf("429", "too many requests", "rate limit").any(lower::contains)) {
+            return "الخدمة السحابية تستقبل طلبات كثيرة حالياً. انتظر قليلاً ثم أعد المحاولة."
+        }
+        if (listOf("ssl", "certificate", "certpath", "handshake").any(lower::contains)) {
+            return "تعذر إنشاء اتصال آمن بالخدمة السحابية. تحقق من ضبط التاريخ والوقت تلقائياً في الجهاز ثم أعد المحاولة."
+        }
+        if (listOf("network is unreachable", "connection refused", "failed to connect", "no internet").any(lower::contains)) {
+            return "لا يمكن الوصول إلى الخادم حالياً. تحقق من اتصال Wi-Fi أو بيانات الهاتف ثم أعد المحاولة."
+        }
+
+        // Preserve useful application messages that already contain Arabic.
+        if (raw.any { it in '\u0600'..'\u06FF' }) return raw
+
+        return "تعذر الاتصال بالخدمة السحابية. تحقق من الإنترنت ثم أعد المحاولة."
+    }
+}
