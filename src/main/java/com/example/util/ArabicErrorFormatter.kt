@@ -29,11 +29,20 @@ object ArabicErrorFormatter {
         if (listOf("timeout", "timed out", "sockettimeout").any(lower::contains)) {
             return "انتهت مهلة الاتصال بالخدمة السحابية. تحقق من استقرار الإنترنت ثم أعد المحاولة."
         }
-        if (listOf("401", "unauthorized", "jwt expired", "invalid jwt").any(lower::contains)) {
+        if (listOf("device_revoked", "device_not_authorized").any(lower::contains)) {
+            return "تم إيقاف هذا الجهاز أو إلغاء اعتماده من المستخدم الرئيسي. أرسل طلب ربط جديداً وانتظر الموافقة."
+        }
+        if (listOf("not_workspace_member", "member_not_active", "workspace_member_inactive").any(lower::contains)) {
+            return "هذا الحساب غير مرتبط حالياً بمساحة العمل. أرسل طلب انضمام جديداً إلى المستخدم الرئيسي."
+        }
+        if (listOf("401", "unauthorized", "jwt expired", "invalid jwt", "auth_required").any(lower::contains)) {
             return "انتهت جلسة تسجيل الدخول أو لم تعد صالحة. سجّل الدخول بحساب Google مرة أخرى."
         }
-        if (listOf("403", "forbidden", "permission denied", "owner_required").any(lower::contains)) {
-            return "رفض الخادم الطلب بسبب عدم كفاية الصلاحيات. اطلب من المستخدم الرئيسي مراجعة صلاحيات هذا الجهاز والمخزن."
+        if (listOf("403", "forbidden", "permission denied", "owner_required", "warehouse_access_denied", "global_catalog_write_denied").any(lower::contains)) {
+            return "رفض الخادم الطلب بسبب عدم كفاية الصلاحيات. اطلب من المستخدم الرئيسي مراجعة صلاحية الجهاز والمخزن."
+        }
+        if (listOf("warehouse_required", "warehouse_not_in_workspace").any(lower::contains)) {
+            return "تعذر تحديد المخزن المرتبط بالعملية. راجع اختيار المخزن وصلاحيات الجهاز."
         }
         if (listOf("429", "too many requests", "rate limit").any(lower::contains)) {
             return "الخدمة السحابية تستقبل طلبات كثيرة حالياً. انتظر قليلاً ثم أعد المحاولة."
@@ -48,7 +57,9 @@ object ArabicErrorFormatter {
         // Preserve Arabic application messages, but do not leak embedded HTTP/exception text.
         val containsTechnicalEnglish = listOf(
             "http request", "failed with message", "exception", "unknownhost",
-            "java.net", "io.ktor", "postgrest", "supabase.co"
+            "java.net", "io.ktor", "postgrest", "supabase.co", "device_revoked",
+            "device_not_authorized", "not_workspace_member", "member_not_active",
+            "warehouse_access_denied", "warehouse_required", "global_catalog_write_denied"
         ).any(lower::contains)
         if (raw.any { it in '\u0600'..'\u06FF' } && !containsTechnicalEnglish) return raw
 
