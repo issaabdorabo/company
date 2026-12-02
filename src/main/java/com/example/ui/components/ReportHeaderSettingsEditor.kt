@@ -67,7 +67,7 @@ fun ReportHeaderSettingsEditor(
             HeaderVisibilityRow(
                 label = "اسم المؤسسة / المنشأة",
                 checked = settings.showOrganizationName,
-                onCheckedChange = { update { it.copy(showOrganizationName = it) } }
+                onCheckedChange = { checked -> update { current -> current.copy(showOrganizationName = checked) } }
             )
             OutlinedTextField(
                 value = settings.organizationName,
@@ -77,15 +77,15 @@ fun ReportHeaderSettingsEditor(
                 label = { Text("عنوان المؤسسة") },
                 placeholder = { Text(organizationName.ifBlank { "اسم المؤسسة تلقائياً" }) }
             )
-            HeaderAlignmentPicker(settings.organizationAlignment) {
-                update { it.copy(organizationAlignment = it) }
+            HeaderAlignmentPicker(settings.organizationAlignment) { alignment ->
+                update { current -> current.copy(organizationAlignment = alignment) }
             }
 
             Spacer(Modifier.height(2.dp))
             HeaderVisibilityRow(
                 label = "عنوان التقرير",
                 checked = settings.showReportTitle,
-                onCheckedChange = { update { it.copy(showReportTitle = it) } }
+                onCheckedChange = { checked -> update { current -> current.copy(showReportTitle = checked) } }
             )
             OutlinedTextField(
                 value = settings.reportTitle,
@@ -95,15 +95,15 @@ fun ReportHeaderSettingsEditor(
                 label = { Text("اسم التقرير") },
                 placeholder = { Text(reportTitle.ifBlank { "عنوان التقرير تلقائياً" }) }
             )
-            HeaderAlignmentPicker(settings.reportTitleAlignment) {
-                update { it.copy(reportTitleAlignment = it) }
+            HeaderAlignmentPicker(settings.reportTitleAlignment) { alignment ->
+                update { current -> current.copy(reportTitleAlignment = alignment) }
             }
 
             Spacer(Modifier.height(2.dp))
             HeaderVisibilityRow(
                 label = "سطر المخزن",
                 checked = settings.showWarehouse,
-                onCheckedChange = { update { it.copy(showWarehouse = it) } }
+                onCheckedChange = { checked -> update { current -> current.copy(showWarehouse = checked) } }
             )
             OutlinedTextField(
                 value = settings.warehouseLabel,
@@ -113,8 +113,8 @@ fun ReportHeaderSettingsEditor(
                 label = { Text("تسمية المخزن") },
                 placeholder = { Text("المخزن") }
             )
-            HeaderAlignmentPicker(settings.warehouseAlignment) {
-                update { it.copy(warehouseAlignment = it) }
+            HeaderAlignmentPicker(settings.warehouseAlignment) { alignment ->
+                update { current -> current.copy(warehouseAlignment = alignment) }
             }
 
             Card(
