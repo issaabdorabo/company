@@ -1075,11 +1075,14 @@ private fun AnimatedWarehouseBarChartCard(
         Color(0xFFB45309)
     )
     val plotHeight = 172.dp
+    val xLabelHeight = 42.dp
+    val chartContentHeight = plotHeight + xLabelHeight
     val maxBarHeight = 126.dp
     val barWidth = 28.dp
     val barGap = 5.dp
     val groupWidth = maxOf(94.dp, (warehouses.size * (barWidth.value + barGap.value) + 18f).dp)
-    val contentWidth = groupWidth * categoryItems.size.coerceAtLeast(1)
+    val contentWidth = groupWidth * categoryItems.size.coerceAtLeast(1).toFloat()
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
 
     Card(
         modifier = Modifier
@@ -1188,12 +1191,19 @@ private fun AnimatedWarehouseBarChartCard(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(plotHeight)
+                                    .height(chartContentHeight)
                                     .horizontalScroll(rememberScrollState())
                             ) {
-                                Box(modifier = Modifier.width(contentWidth).height(plotHeight)) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                Box(
+                                    modifier = Modifier
+                                        .width(contentWidth)
+                                        .height(chartContentHeight)
+                                ) {
+                                    Canvas(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(plotHeight)
+                                    ) {
                                         for (tick in 0..4) {
                                             val y = size.height * tick / 4f
                                             drawLine(
@@ -1209,15 +1219,14 @@ private fun AnimatedWarehouseBarChartCard(
                                             .fillMaxSize()
                                             .padding(horizontal = 3.dp),
                                         horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        verticalAlignment = Alignment.Bottom
+                                        verticalAlignment = Alignment.Top
                                     ) {
                                         categoryItems.forEach { item ->
                                             Column(
                                                 modifier = Modifier
                                                     .width(groupWidth)
-                                                    .fillMaxHeight(),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Bottom
+                                                    .height(chartContentHeight),
+                                                horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -1277,6 +1286,7 @@ private fun AnimatedWarehouseBarChartCard(
                                                     text = item.name,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
+                                                        .height(xLabelHeight - 5.dp)
                                                         .padding(horizontal = 3.dp),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
