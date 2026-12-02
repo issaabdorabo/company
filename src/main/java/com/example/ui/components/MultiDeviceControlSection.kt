@@ -586,6 +586,16 @@ fun MultiDeviceControlSection(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = WarningOrange
                                 )
+                                OutlinedButton(
+                                    onClick = { viewModel.syncNow() },
+                                    enabled = !isSyncingNow,
+                                    modifier = Modifier.fillMaxWidth().testTag("retry_supabase_sync_btn"),
+                                    shape = RoundedCornerShape(9.dp)
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isSyncingNow) "جارٍ إعادة المحاولة..." else "إعادة محاولة الاتصال والمزامنة")
+                                }
                             }
                         }
                     }
