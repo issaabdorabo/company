@@ -633,14 +633,6 @@ private fun ExpandableVoucherCard(
                     IconButton(onClick = onExport, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير ومعاينة", tint = MaterialTheme.colorScheme.primary)
                     }
-                    if (canManage) {
-                        IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.Edit, contentDescription = "تعديل العملية", tint = MaterialTheme.colorScheme.primary)
-                        }
-                        IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.Delete, contentDescription = "حذف العملية", tint = DangerRed)
-                        }
-                    }
                     IconButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -715,6 +707,38 @@ private fun ExpandableVoucherCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (canManage && !v.isStockAdjustment) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f).testTag("voucher_edit_button_${v.id}"),
+                        shape = RoundedCornerShape(9.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("تعديل العملية")
+                    }
+                    OutlinedButton(
+                        onClick = onDelete,
+                        modifier = Modifier.weight(1f).testTag("voucher_delete_button_${v.id}"),
+                        shape = RoundedCornerShape(9.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("حذف العملية")
+                    }
+                }
+            }
 
             // Expandable Detailed Section
             AnimatedVisibility(
