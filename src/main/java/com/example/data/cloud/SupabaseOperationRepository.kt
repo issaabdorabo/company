@@ -350,7 +350,7 @@ class SupabaseOperationRepository {
                 range(offset, offset + pageSize - 1L)
             }.decodeList<SupabaseStockOperation>()
             result += page
-            if (page.size < pageSize) break
+            if (page.size.toLong() < pageSize) break
             offset += page.size.toLong()
         }
         return result
@@ -370,7 +370,7 @@ class SupabaseOperationRepository {
                 range(offset, offset + pageSize - 1L)
             }.decodeList<SupabaseOperationAudit>()
             result += page
-            if (page.size < pageSize) break
+            if (page.size.toLong() < pageSize) break
             offset += page.size.toLong()
         }
         return result
