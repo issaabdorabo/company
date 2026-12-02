@@ -100,41 +100,47 @@ fun ReportHeaderSettingsEditor(
 
             if (settings.customizationEnabled) {
                 Text(
-                    "خانات التعديل في سطر واحد. اترك أي خانة فارغة لاستخدام النص التلقائي.",
+                    "اترك أي خانة فارغة لاستخدام النص التلقائي.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = settings.organizationName,
-                        onValueChange = { value -> update { current -> current.copy(organizationName = value) } },
-                        modifier = Modifier.width(210.dp),
-                        singleLine = true,
-                        label = { Text("اسم المؤسسة") },
-                        placeholder = { Text(organizationName.ifBlank { "الاسم التلقائي" }) }
-                    )
-                    OutlinedTextField(
-                        value = settings.reportTitle,
-                        onValueChange = { value -> update { current -> current.copy(reportTitle = value) } },
-                        modifier = Modifier.width(190.dp),
-                        singleLine = true,
-                        label = { Text("عنوان التقرير") },
-                        placeholder = { Text(reportTitle.ifBlank { "العنوان التلقائي" }) }
-                    )
-                    OutlinedTextField(
-                        value = settings.reportDateTime,
-                        onValueChange = { value -> update { current -> current.copy(reportDateTime = value) } },
-                        modifier = Modifier.width(205.dp),
-                        singleLine = true,
-                        label = { Text("تاريخ التقرير ووقته") },
-                        placeholder = { Text(automaticDateTime) }
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        OutlinedTextField(
+                            value = settings.organizationName,
+                            onValueChange = { value -> update { current -> current.copy(organizationName = value) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            placeholder = { Text(organizationName.ifBlank { "الاسم التلقائي" }) }
+                        )
+                        Text("اسم المؤسسة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            OutlinedTextField(
+                                value = settings.reportTitle,
+                                onValueChange = { value -> update { current -> current.copy(reportTitle = value) } },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                placeholder = { Text(reportTitle.ifBlank { "العنوان التلقائي" }) }
+                            )
+                            Text("عنوان التقرير", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            OutlinedTextField(
+                                value = settings.reportDateTime,
+                                onValueChange = { value -> update { current -> current.copy(reportDateTime = value) } },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                placeholder = { Text(automaticDateTime) }
+                            )
+                            Text("تاريخ التقرير والوقت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
 
                 HeaderVisibilityRow(
