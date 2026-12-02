@@ -226,7 +226,7 @@ object ReportGenerator {
 
         fun wrapToColumn(text: String, maxWidth: Float): List<String> {
             val result = mutableListOf<String>()
-            text.split("\\n").forEach { rawPart ->
+            text.split("\n").forEach { rawPart ->
                 var remaining = rawPart.trim()
                 if (remaining.isEmpty()) {
                     result.add("")
@@ -252,6 +252,9 @@ object ReportGenerator {
             wrapToColumn(colDef.title, colWidths[index] - 8f)
         }
         val headerLineCount = (headerLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+        paint.color = Color.rgb(241, 245, 249)
+        canvas.drawRect(margin, currentY - 16f, pageWidth - margin, currentY + headerLineCount * 10f, paint)
+        paint.color = Color.rgb(15, 23, 42)
         pdfCols.forEachIndexed { index, _ ->
             val rightX = cumRightX - 4f
             headerLines[index].forEachIndexed { lineIndex, line ->
