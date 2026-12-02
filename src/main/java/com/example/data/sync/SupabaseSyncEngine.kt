@@ -254,7 +254,7 @@ class SupabaseSyncEngine(
         deletedAdjustmentIds.forEach { id ->
             selected.removeAll { it.entityType == "adjustment" && it.localId == id }
             selected += CloudEntityUpsert(
-                docId = "adjustment_$id",
+                docId = "adj_$id",
                 entityType = "adjustment",
                 localId = id,
                 payload = mapOf("id" to id),
