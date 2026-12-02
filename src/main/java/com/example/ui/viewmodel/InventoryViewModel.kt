@@ -1443,7 +1443,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedWarehouseIds: Set<Long> = emptySet(),
-        deletedWarehouseNames: Map<Long, String> = emptyMap()
+        deletedWarehouseNames: Map<Long, String> = emptyMap(),
+        deletedAdjustmentIds: Set<Long> = emptySet()
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
@@ -1483,6 +1484,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         deletedItemStatusIds = deletedItemStatusIds,
                         deletedWarehouseIds = deletedWarehouseIds,
                         deletedWarehouseNames = deletedWarehouseNames,
+                        deletedAdjustmentIds = deletedAdjustmentIds,
                         title = notificationTitle,
                         details = notificationDetails,
                         actorName = actorName,
@@ -1794,7 +1796,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
-            val adjustmentVoucherId = repository.adjustWarehouseStock(warehouseId, itemId, newQuantity, reasonNote)
+            val adjustmentVoucherId = repository.adjustWarehouseStock(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                newQuantity = newQuantity,
+                reasonNote = reasonNote,
+                actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            )
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = adjustmentVoucherId,
                 operationType = "ADJUST_STOCK",
@@ -2457,125 +2466,224 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.generateNextVoucherNumber(type, warehouseId)
     }
 
-    // 9. Voucher Operations
+    // A voucher can be managed by the workspace owner, or by the exact linked device
+    // that created it. Device identity prevents a different sub-user with the same name
+    // from changing another user's records.
+    fun canManageVoucher(voucher: Voucher): Boolean {
+        if (isMainDevice.value) return true
+        val currentDevice = deviceName.value.trim()
+        val operationDevice = voucher.deviceName.trim()
+        val currentActor = userName.value.trim()
+        return currentDevice.isNotBlank() &&
+            operationDevice.equals(currentDevice, ignoreCase = true) &&
+            (voucher.createdBy.isBlank() || voucher.createdBy.equals(currentActor, ignoreCase = true))
+    }
+
+    suspend fun prepareVoucherForEditing(voucher: VoucherWithItems): VoucherWithItems {
+        return if (voucher.voucher.isStockAdjustment) {
+            repository.prepareStockAdjustmentVoucherForEdit(voucher.voucher.id) ?: voucher
+        } else voucher
+    }
+
+    private fun voucherCreationPermission(voucher: Voucher): DeviceAction = when {
+        voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
+        voucher.voucherType == VoucherType.INWARD -> DeviceAction.INWARD
+        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.TRANSFER
+        else -> DeviceAction.DISBURSEMENT
+    }
+
+    private fun voucherEditEventAction(voucher: Voucher): DeviceAction = when {
+        voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
+        voucher.voucherType == VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
+        else -> DeviceAction.EDIT_ISSUE_VOUCHER
+    }
+
     fun saveVoucher(
         voucher: Voucher,
         items: List<VoucherItem>,
         onDone: () -> Unit = {}
     ) {
-        val warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId)
-        val action = if (voucher.id != 0L) when (voucher.voucherType) {
-            VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.EDIT_ISSUE_VOUCHER
-            VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
-        } else when (voucher.voucherType) {
-            VoucherType.INWARD -> DeviceAction.INWARD
-            VoucherType.TRANSFER -> DeviceAction.TRANSFER
-            VoucherType.DISBURSEMENT -> DeviceAction.DISBURSEMENT
-        }
-        runAuthorizedAction(
-            action = action,
-            warehouseIds = warehouseIds,
-            deniedMessage = "لا تملك صلاحية تنفيذ هذه العملية في المخزن المحدد"
-        ) {
-            val numberingWarehouseId = when (voucher.voucherType) {
-                VoucherType.INWARD -> voucher.destinationWarehouseId
-                VoucherType.TRANSFER, VoucherType.DISBURSEMENT -> voucher.sourceWarehouseId
+        viewModelScope.launch {
+            val existing = if (voucher.id != 0L) repository.getVoucherWithItemsById(voucher.id) else null
+            if (voucher.id != 0L && existing == null) {
+                _userMessage.emit("العملية التي تحاول تعديلها لم تعد موجودة")
+                return@launch
             }
-            val savedVoucher = if (voucher.id == 0L) {
-                voucher.copy(
-                    voucherNumber = repository.generateNextVoucherNumber(voucher.voucherType, numberingWarehouseId),
-                    createdBy = userName.value.ifBlank { "مستخدم التطبيق" },
-                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
-                    numberingWarehouseId = numberingWarehouseId
-                )
-            } else {
-                voucher.copy(
-                    createdBy = voucher.createdBy.ifBlank { userName.value.ifBlank { "مستخدم التطبيق" } },
-                    deviceName = voucher.deviceName.ifBlank { if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" } },
-                    numberingWarehouseId = voucher.numberingWarehouseId ?: numberingWarehouseId
-                )
+            val original = existing?.voucher
+            if (original != null && !canManageVoucher(original)) {
+                _userMessage.emit("لا يمكنك تعديل عملية أنشأها جهاز آخر؛ التعديل متاح للمستخدم الرئيسي ومنشئ العملية فقط")
+                return@launch
             }
-            val savedVoucherId = repository.saveVoucherWithItems(savedVoucher, items)
-            val actionName = when (voucher.voucherType) {
-                VoucherType.INWARD -> "التوريد"
-                VoucherType.TRANSFER -> "التحويل المخزني"
-                VoucherType.DISBURSEMENT -> "أمر الصرف"
-            }
-            val totalQty = items.sumOf { it.quantity }.toInt()
-            val itemSummary = items.take(2).joinToString("، ") { it.itemName }
-            val notifTitle = if (voucher.id == 0L) {
-                "عملية $actionName (${savedVoucher.voucherNumber})"
-            } else {
-                "تعديل سند $actionName (${savedVoucher.voucherNumber})"
-            }
-            val notifDetails = "الأصناف: $itemSummary • إجمالي الكمية: $totalQty"
-            runCatching {
-                app.supabaseSyncEngine.enqueueVoucherUpsert(
-                    voucherId = savedVoucherId,
-                    operationType = action.name,
-                    title = notifTitle,
-                    details = notifDetails,
-                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    deviceName = savedVoucher.deviceName
-                )
-                SupabaseSyncWorker.requestImmediate(getApplication())
-            }.onFailure { syncError ->
-                _lastSyncError.value = "حُفظ السند محلياً، وتعذر إدراجه في طابور Supabase: ${syncError.localizedMessage}"
-            }
-            _userMessage.emit("تم حفظ $actionName بنجاح")
-            notifyAndPropagate(
-                action = action,
-                notificationTitle = notifTitle,
-                notificationDetails = notifDetails,
-                warehouseIds = warehouseIds,
-                targetVoucherIds = setOf(savedVoucherId),
-                supabaseOnly = true
+
+            val isAdjustment = original?.isStockAdjustment == true
+            val sourceVoucher = original ?: voucher
+            // Editing/deleting is authorized by the same warehouse operation grant
+            // that allowed the creator to create this record. Main device is unrestricted.
+            val authorizationAction = voucherCreationPermission(sourceVoucher)
+            val eventAction = if (original != null) voucherEditEventAction(sourceVoucher)
+                else voucherCreationPermission(voucher)
+            val warehouseIds = setOfNotNull(
+                sourceVoucher.sourceWarehouseId,
+                sourceVoucher.destinationWarehouseId,
+                voucher.sourceWarehouseId,
+                voucher.destinationWarehouseId
             )
-            onDone()
+
+            runAuthorizedAction(
+                action = authorizationAction,
+                warehouseIds = warehouseIds,
+                deniedMessage = "لا تملك صلاحية تعديل هذه العملية في المخزن المحدد"
+            ) {
+                val numberingWarehouseId = when (voucher.voucherType) {
+                    VoucherType.INWARD -> voucher.destinationWarehouseId
+                    VoucherType.TRANSFER, VoucherType.DISBURSEMENT -> voucher.sourceWarehouseId
+                }
+                val savedVoucher = if (original == null) {
+                    voucher.copy(
+                        voucherNumber = repository.generateNextVoucherNumber(voucher.voucherType, numberingWarehouseId),
+                        createdBy = userName.value.ifBlank { "مستخدم التطبيق" },
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                        numberingWarehouseId = numberingWarehouseId
+                    )
+                } else {
+                    voucher.copy(
+                        createdBy = original.createdBy,
+                        deviceName = original.deviceName,
+                        numberingWarehouseId = original.numberingWarehouseId ?: numberingWarehouseId
+                    )
+                }
+
+                val savedVoucherId = if (isAdjustment) {
+                    repository.updateStockAdjustmentVoucher(savedVoucher, items)
+                } else {
+                    repository.saveVoucherWithItems(savedVoucher, items)
+                }
+                val actionName = when {
+                    isAdjustment -> "تعديل المخزون"
+                    voucher.voucherType == VoucherType.INWARD -> "التوريد"
+                    voucher.voucherType == VoucherType.TRANSFER -> "التحويل المخزني"
+                    else -> "أمر الصرف"
+                }
+                val totalQty = items.sumOf { it.quantity }.toInt()
+                val itemSummary = items.take(2).joinToString("، ") { it.itemName }
+                val notifTitle = if (original == null) {
+                    "عملية $actionName (\${savedVoucher.voucherNumber})"
+                } else {
+                    "تعديل عملية $actionName (\${savedVoucher.voucherNumber})"
+                }
+                val notifDetails = if (isAdjustment) {
+                    "الصنف: $itemSummary • الرصيد بعد التعديل: $totalQty"
+                } else {
+                    "الأصناف: $itemSummary • إجمالي الكمية: $totalQty"
+                }
+                runCatching {
+                    app.supabaseSyncEngine.enqueueVoucherUpsert(
+                        voucherId = savedVoucherId,
+                        operationType = eventAction.name,
+                        title = notifTitle,
+                        details = notifDetails,
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    )
+                    SupabaseSyncWorker.requestImmediate(getApplication())
+                }.onFailure { syncError ->
+                    _lastSyncError.value = "حُفظت العملية محلياً، وتعذر إدراجها في طابور Supabase: \${syncError.localizedMessage}"
+                }
+                _userMessage.emit("تم حفظ $actionName بنجاح")
+                notifyAndPropagate(
+                    action = eventAction,
+                    notificationTitle = notifTitle,
+                    notificationDetails = notifDetails,
+                    warehouseIds = warehouseIds,
+                    targetItemIds = if (isAdjustment) items.map { it.itemId }.toSet() else emptySet(),
+                    targetVoucherIds = setOf(savedVoucherId),
+                    supabaseOnly = !isAdjustment,
+                    cloudAuditViaVoucherEvent = isAdjustment
+                )
+                onDone()
+            }
         }
     }
 
-    fun deleteVoucher(voucherId: Long, warehouseIds: Set<Long> = emptySet(), voucherType: VoucherType = VoucherType.INWARD) {
-        val deleteAction = when (voucherType) {
-            VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
-            VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.DELETE_ISSUE_VOUCHER
-        }
-        runAuthorizedAction(
-            action = deleteAction,
-            warehouseIds = warehouseIds,
-            deniedMessage = "لا تملك صلاحية حذف السند في هذا المخزن"
-        ) {
-            repository.deleteVoucher(voucherId)
-            val operationName = when (voucherType) {
-                VoucherType.INWARD -> "التوريد"
-                VoucherType.DISBURSEMENT -> "الصرف"
-                VoucherType.TRANSFER -> "التحويل المخزني"
+    fun deleteVoucher(
+        voucherId: Long,
+        warehouseIds: Set<Long> = emptySet(),
+        voucherType: VoucherType = VoucherType.INWARD
+    ) {
+        viewModelScope.launch {
+            val existing = repository.getVoucherWithItemsById(voucherId)
+            if (existing == null) {
+                _userMessage.emit("العملية التي تحاول حذفها لم تعد موجودة")
+                return@launch
             }
-            val notifTitle = "حذف عملية $operationName"
-            val notifDetails = "تم حذف السند رقم $voucherId وعكس أرصدة المخزون المرتبطة به"
-            runCatching {
-                app.supabaseSyncEngine.enqueueVoucherDelete(
-                    voucherId = voucherId,
-                    warehouseIds = warehouseIds,
-                    operationType = deleteAction.name,
-                    title = notifTitle,
-                    details = notifDetails,
-                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            val voucher = existing.voucher
+            if (!canManageVoucher(voucher)) {
+                _userMessage.emit("لا يمكنك حذف عملية أنشأها جهاز آخر؛ الحذف متاح للمستخدم الرئيسي ومنشئ العملية فقط")
+                return@launch
+            }
+
+            val isAdjustment = voucher.isStockAdjustment
+            val authorizationAction = voucherCreationPermission(voucher)
+            val eventAction = if (isAdjustment) DeviceAction.ADJUST_STOCK else when (voucher.voucherType) {
+                VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
+                VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.DELETE_ISSUE_VOUCHER
+            }
+            val scopedWarehouseIds = setOfNotNull(
+                voucher.sourceWarehouseId,
+                voucher.destinationWarehouseId
+            ).ifEmpty { warehouseIds }
+            val itemIds = existing.items.map { it.itemId }.toSet()
+
+            runAuthorizedAction(
+                action = authorizationAction,
+                warehouseIds = scopedWarehouseIds,
+                deniedMessage = "لا تملك صلاحية حذف هذه العملية في المخزن المحدد"
+            ) {
+                val deletedAdjustmentId = if (isAdjustment) {
+                    repository.deleteStockAdjustmentVoucher(voucherId)
+                } else {
+                    repository.deleteVoucher(voucherId)
+                    null
+                }
+                val operationName = when {
+                    isAdjustment -> "تعديل المخزون"
+                    voucher.voucherType == VoucherType.INWARD -> "التوريد"
+                    voucher.voucherType == VoucherType.DISBURSEMENT -> "الصرف"
+                    else -> "التحويل المخزني"
+                }
+                val notifTitle = "حذف عملية $operationName"
+                val notifDetails = if (isAdjustment) {
+                    "تم حذف تسوية المخزون رقم \${voucher.voucherNumber} وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة"
+                } else {
+                    "تم حذف السند رقم \${voucher.voucherNumber} وعكس أرصدة المخزون المرتبطة به"
+                }
+                runCatching {
+                    app.supabaseSyncEngine.enqueueVoucherDelete(
+                        voucherId = voucherId,
+                        warehouseIds = scopedWarehouseIds,
+                        operationType = eventAction.name,
+                        title = notifTitle,
+                        details = notifDetails,
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    )
+                    SupabaseSyncWorker.requestImmediate(getApplication())
+                }.onFailure { syncError ->
+                    _lastSyncError.value = "حُذفت العملية محلياً، وتعذر إدراج حذفها في طابور Supabase: \${syncError.localizedMessage}"
+                }
+                _userMessage.emit("تم حذف عملية $operationName بنجاح")
+                notifyAndPropagate(
+                    action = eventAction,
+                    notificationTitle = notifTitle,
+                    notificationDetails = notifDetails,
+                    warehouseIds = scopedWarehouseIds,
+                    targetItemIds = if (isAdjustment) itemIds else emptySet(),
+                    targetVoucherIds = setOf(voucherId),
+                    supabaseOnly = !isAdjustment,
+                    cloudAuditViaVoucherEvent = isAdjustment,
+                    deletedAdjustmentIds = setOfNotNull(deletedAdjustmentId)
                 )
-                SupabaseSyncWorker.requestImmediate(getApplication())
-            }.onFailure { syncError ->
-                _lastSyncError.value = "حُذف السند محلياً، وتعذر إدراجه في طابور Supabase: ${syncError.localizedMessage}"
             }
-            _userMessage.emit("تم حذف السند بنجاح")
-            notifyAndPropagate(
-                action = deleteAction,
-                notificationTitle = notifTitle,
-                notificationDetails = notifDetails,
-                warehouseIds = warehouseIds,
-                targetVoucherIds = setOf(voucherId),
-                supabaseOnly = true
-            )
         }
     }
 
