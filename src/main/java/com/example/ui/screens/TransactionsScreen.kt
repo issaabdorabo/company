@@ -336,31 +336,44 @@ fun TransactionsScreen(
                             vWithItems = vWithItems,
                             warehouses = warehouses,
                             dateFormat = dateFormat,
+                            canManage = viewModel.canManageVoucher(vWithItems.voucher),
                             onEdit = {
-                                if (isMainDevice) {
-                                    voucherToEdit = vWithItems
+                                val voucher = vWithItems.voucher
+                                if (!viewModel.canManageVoucher(voucher)) {
+                                    restrictedActionName = "تعديل عملية أنشأها جهاز آخر"
                                 } else {
+                                    val requiredAction = when {
+                                        voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
+                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.INWARD
+                                        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.TRANSFER
+                                        else -> DeviceAction.DISBURSEMENT
+                                    }
                                     viewModel.checkPermission(
-                                        action = when (vWithItems.voucher.voucherType) {
-                                            VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
-                                            VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.EDIT_ISSUE_VOUCHER
-                                        },
-                                        warehouseIds = setOfNotNull(vWithItems.voucher.sourceWarehouseId, vWithItems.voucher.destinationWarehouseId),
-                                        onDenied = { restrictedActionName = "تعديل السندات والحركات" }
-                                    ) { voucherToEdit = vWithItems }
+                                        action = requiredAction,
+                                        warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId),
+                                        onDenied = { restrictedActionName = "تعديل العملية: تحقق من صلاحية المخزن" }
+                                    ) {
+                                        coroutineScope.launch {
+                                            voucherToEdit = viewModel.prepareVoucherForEditing(vWithItems)
+                                        }
+                                    }
                                 }
                             },
                             onDelete = {
-                                if (isMainDevice) {
-                                    voucherToDelete = vWithItems
+                                val voucher = vWithItems.voucher
+                                if (!viewModel.canManageVoucher(voucher)) {
+                                    restrictedActionName = "حذف عملية أنشأها جهاز آخر"
                                 } else {
+                                    val requiredAction = when {
+                                        voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
+                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.INWARD
+                                        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.TRANSFER
+                                        else -> DeviceAction.DISBURSEMENT
+                                    }
                                     viewModel.checkPermission(
-                                        action = when (vWithItems.voucher.voucherType) {
-                                            VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
-                                            VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.DELETE_ISSUE_VOUCHER
-                                        },
-                                        warehouseIds = setOfNotNull(vWithItems.voucher.sourceWarehouseId, vWithItems.voucher.destinationWarehouseId),
-                                        onDenied = { restrictedActionName = "حذف السندات والحركات" }
+                                        action = requiredAction,
+                                        warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId),
+                                        onDenied = { restrictedActionName = "حذف العملية: تحقق من صلاحية المخزن" }
                                     ) { voucherToDelete = vWithItems }
                                 }
                             },
@@ -469,12 +482,14 @@ fun TransactionsScreen(
     // Confirm Voucher Deletion / Cancellation Dialog
     if (voucherToDelete != null) {
         val v = voucherToDelete!!.voucher
-        val actionTitle = when (v.voucherType) {
+        val actionTitle = if (v.isStockAdjustment) "حذف تسوية المخزون" else when (v.voucherType) {
             VoucherType.INWARD -> "حذف أمر التوريد"
             VoucherType.TRANSFER -> "إلغاء وحذف أمر التحويل"
             VoucherType.DISBURSEMENT -> "إلغاء وحذف أمر الصرف"
         }
-        val confirmMessage = if (v.voucherType == VoucherType.DISBURSEMENT) {
+        val confirmMessage = if (v.isStockAdjustment) {
+            "هل أنت متأكد من حذف تسوية الرصيد (${v.voucherNumber})؟ سيتم الرجوع إلى آخر رصيد معتمد سابق ثم تطبيق العمليات التي تمت بعده."
+        } else if (v.voucherType == VoucherType.DISBURSEMENT) {
             "هل أنت متأكد من إلغاء وحذف أمر الصرف \"${v.voucherNumber}\"؟ سيتم إعادة الكميات والوحدات المرقمة مع كامل بياناتها (الرقم المميز والحالة والملاحظات) إلى رصيد المخزن فورياً."
         } else {
             "هل أنت متأكد من حذف السند \"${v.voucherNumber}\"؟ سيتم تعديل رصيد المخزون فورياً بناءً على الحذف."
@@ -525,6 +540,7 @@ private fun ExpandableVoucherCard(
     vWithItems: VoucherWithItems,
     warehouses: List<Warehouse>,
     dateFormat: SimpleDateFormat,
+    canManage: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onExport: () -> Unit,
@@ -534,12 +550,12 @@ private fun ExpandableVoucherCard(
     val v = vWithItems.voucher
     var isExpanded by remember { mutableStateOf(false) }
 
-    val badgeColor = when (v.voucherType) {
+    val badgeColor = if (v.isStockAdjustment) InfoBlue else when (v.voucherType) {
         VoucherType.INWARD -> SuccessGreen
         VoucherType.TRANSFER -> InfoBlue
         VoucherType.DISBURSEMENT -> WarningOrange
     }
-    val typeIcon = when (v.voucherType) {
+    val typeIcon = if (v.isStockAdjustment) Icons.Default.Edit else when (v.voucherType) {
         VoucherType.INWARD -> Icons.Default.ArrowDownward
         VoucherType.TRANSFER -> Icons.Default.SwapHoriz
         VoucherType.DISBURSEMENT -> Icons.Default.ArrowUpward
@@ -588,7 +604,7 @@ private fun ExpandableVoucherCard(
                                 color = badgeColor.copy(alpha = 0.15f)
                             ) {
                                 Text(
-                                    text = v.voucherType.titleAr,
+                                    text = if (v.isStockAdjustment) "تعديل رصيد المخزون" else v.voucherType.titleAr,
                                     color = badgeColor,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -608,11 +624,13 @@ private fun ExpandableVoucherCard(
                     IconButton(onClick = onExport, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير ومعاينة", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل العملية", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "حذف العملية", tint = DangerRed)
+                    if (canManage) {
+                        IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "تعديل العملية", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Delete, contentDescription = "حذف العملية", tint = DangerRed)
+                        }
                     }
                     IconButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.size(34.dp)) {
                         Icon(
@@ -627,7 +645,16 @@ private fun ExpandableVoucherCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Parties & Warehouses Overview
-            when (v.voucherType) {
+            if (v.isStockAdjustment) {
+                val line = vWithItems.items.firstOrNull()
+                Text(
+                    text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | الرصيد المعتمد: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    softWrap = true
+                )
+            } else when (v.voucherType) {
                 VoucherType.INWARD -> {
                     Text(
                         text = "المخزن: $destWarehouse | المورد: ${v.supplierName.ifBlank { "غير محدد" }}",
@@ -671,7 +698,11 @@ private fun ExpandableVoucherCard(
 
             // Summary of line items count
             Text(
-                text = "عدد الأصناف: ${vWithItems.items.size} | إجمالي الكمية: ${vWithItems.items.sumOf { it.quantity }.toInt()} حبة",
+                text = if (v.isStockAdjustment) {
+                    "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                } else {
+                    "عدد الأصناف: ${vWithItems.items.size} | إجمالي الكمية: ${vWithItems.items.sumOf { it.quantity }.toInt()} حبة"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
