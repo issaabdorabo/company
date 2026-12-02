@@ -73,6 +73,7 @@ class InventoryRepository(
     val allSerialSubUnits: Flow<List<SerialSubUnit>> = serialSubUnitDao.getAll()
     val allSerialRecords: Flow<List<ItemUnitSerialRecord>> = itemUnitSerialDao.observeAllSerials()
     val allAssociations: Flow<List<WarehouseItemAssociation>> = warehouseItemAssociationDao.getAllAssociations()
+    val allStockAdjustmentLogs: Flow<List<StockAdjustmentLog>> = adjustmentDao.getAllLogsFlow()
 
     private val idCounter = AtomicLong(0L)
 
@@ -117,37 +118,8 @@ class InventoryRepository(
     }
 
     suspend fun warehouseHasStock(warehouseId: Long): Boolean = withContext(Dispatchers.IO) {
-        val vouchers = voucherDao.getAllVouchersWithItemsList()
-        val adjustments = adjustmentDao.getAllLogs().filter { it.warehouseId == warehouseId }
-        var netStock = 0.0
-
-        for (v in vouchers) {
-            val type = v.voucher.voucherType
-            val src = v.voucher.sourceWarehouseId
-            val dest = v.voucher.destinationWarehouseId
-
-            when (type) {
-                VoucherType.INWARD -> {
-                    if (dest == warehouseId) {
-                        netStock += v.items.sumOf { it.quantity }
-                    }
-                }
-                VoucherType.TRANSFER -> {
-                    if (dest == warehouseId) {
-                        netStock += v.items.sumOf { it.quantity }
-                    }
-                    if (src == warehouseId) {
-                        netStock -= v.items.sumOf { it.quantity }
-                    }
-                }
-                VoucherType.DISBURSEMENT -> {
-                    if (src == warehouseId) {
-                        netStock -= v.items.sumOf { it.quantity }
-                    }
-                }
-            }
-        }
-        netStock > 0.0001
+        val items = itemDao.getAllItemsList()
+        items.any { item -> getWarehouseItemStockQty(warehouseId, item.id) > 0.0001 }
     }
 
     // 2. Item Operations
@@ -850,78 +822,175 @@ class InventoryRepository(
         warehouseId: Long,
         itemId: Long,
         newQuantity: Double,
-        reasonNote: String
+        reasonNote: String,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
     ): Long? = withContext(Dispatchers.IO) {
         database.withTransaction {
+            require(newQuantity >= 0.0) { "كمية الرصيد لا يمكن أن تكون سالبة" }
             val currentStock = getWarehouseItemStockQty(warehouseId, itemId)
+            val item = itemDao.getItemById(itemId)
+            val now = System.currentTimeMillis()
+            // Use the same stable ID for the adjustment baseline and its display voucher.
+            // The voucher is excluded from stock arithmetic; the log supplies the absolute balance.
+            val adjustmentId = nextCloudSafeId()
             val log = StockAdjustmentLog(
-                id = nextCloudSafeId(),
+                id = adjustmentId,
                 warehouseId = warehouseId,
                 itemId = itemId,
                 oldQuantity = currentStock,
                 newQuantity = newQuantity,
                 reasonNote = reasonNote,
-                adjustedAt = System.currentTimeMillis()
+                adjustedAt = now
             )
             adjustmentDao.insertLog(log)
 
-            val diff = newQuantity - currentStock
-            var generatedVoucherId: Long? = null
-            if (kotlin.math.abs(diff) > 0.0001) {
-                val item = itemDao.getItemById(itemId)
-                val voucherType = if (diff > 0) VoucherType.INWARD else VoucherType.DISBURSEMENT
-                val voucherNumber = "ADJ-${System.currentTimeMillis() % 100000}"
-                val voucher = Voucher(
-                    id = nextCloudSafeId(),
-                    voucherNumber = voucherNumber,
-                    voucherType = voucherType,
-                    date = System.currentTimeMillis(),
-                    sourceWarehouseId = if (diff < 0) warehouseId else null,
-                    destinationWarehouseId = if (diff > 0) warehouseId else null,
-                    supplierName = "تسوية جردية للمخزون",
-                    receiverName = "أمين المخزن",
-                    disburserName = "أمين المخزن",
-                    beneficiaryName = "تسوية رصيد",
-                    notes = "تعديل رصيد: $reasonNote"
-                )
-                val vId = voucherDao.insertVoucher(voucher)
-                generatedVoucherId = vId
-                voucherDao.insertVoucherItems(
-                    listOf(
-                        VoucherItem(
-                            id = nextCloudSafeId(),
-                            voucherId = vId,
-                            itemId = itemId,
-                            itemName = item?.name ?: "صنف",
-                            itemUnit = item?.unit ?: "حبة",
-                            packageQuantity = 0.0,
-                            singleQuantity = kotlin.math.abs(diff),
-                            quantity = kotlin.math.abs(diff),
-                            unitPrice = item?.purchasePrice ?: 0.0,
-                            notes = reasonNote
-                        )
+            val voucher = Voucher(
+                id = adjustmentId,
+                voucherNumber = "ADJ-$adjustmentId",
+                voucherType = VoucherType.INWARD,
+                date = now,
+                destinationWarehouseId = warehouseId,
+                supplierName = "تسوية جردية للمخزون",
+                receiverName = "أمين المخزن",
+                disburserName = "أمين المخزن",
+                beneficiaryName = "تسوية رصيد",
+                notes = "تعديل رصيد: $reasonNote",
+                createdAt = now,
+                createdBy = actorName,
+                deviceName = actorDeviceName
+            )
+            voucherDao.insertVoucher(voucher)
+            voucherDao.insertVoucherItems(
+                listOf(
+                    VoucherItem(
+                        id = nextCloudSafeId(),
+                        voucherId = adjustmentId,
+                        itemId = itemId,
+                        itemName = item?.name ?: "صنف",
+                        itemUnit = item?.unit ?: "حبة",
+                        packageQuantity = 0.0,
+                        singleQuantity = newQuantity,
+                        quantity = newQuantity,
+                        unitPrice = item?.purchasePrice ?: 0.0,
+                        notes = reasonNote
                     )
                 )
-            }
-            generatedVoucherId
+            )
+            adjustmentId
         }
     }
 
+    private suspend fun findStockAdjustmentLogForVoucher(
+        voucher: Voucher,
+        items: List<VoucherItem>
+    ): StockAdjustmentLog? {
+        adjustmentDao.getLogById(voucher.id)?.let { return it }
+        val warehouseId = voucher.destinationWarehouseId ?: voucher.sourceWarehouseId ?: return null
+        val itemId = items.firstOrNull()?.itemId ?: return null
+        val reason = voucher.notes.removePrefix("تعديل رصيد:").trim()
+        val candidates = adjustmentDao.getAllLogs().filter {
+            it.warehouseId == warehouseId && it.itemId == itemId &&
+                kotlin.math.abs(it.adjustedAt - voucher.createdAt) <= 120_000L
+        }
+        return candidates.firstOrNull { it.reasonNote == reason }
+            ?: candidates.minByOrNull { kotlin.math.abs(it.adjustedAt - voucher.createdAt) }
+    }
+
+    suspend fun prepareStockAdjustmentVoucherForEdit(voucherId: Long): VoucherWithItems? =
+        withContext(Dispatchers.IO) {
+            val snapshot = voucherDao.getVoucherById(voucherId) ?: return@withContext null
+            if (!snapshot.voucher.isStockAdjustment) return@withContext snapshot
+            val log = findStockAdjustmentLogForVoucher(snapshot.voucher, snapshot.items)
+                ?: return@withContext snapshot
+            snapshot.copy(
+                items = snapshot.items.map { line ->
+                    if (line.itemId != log.itemId) line else line.copy(
+                        packageQuantity = 0.0,
+                        mediumQuantity = 0.0,
+                        singleQuantity = log.newQuantity,
+                        quantity = log.newQuantity
+                    )
+                }
+            )
+        }
+
+    suspend fun updateStockAdjustmentVoucher(
+        voucher: Voucher,
+        items: List<VoucherItem>
+    ): Long = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val existing = voucherDao.getVoucherById(voucher.id)
+                ?: throw IllegalStateException("عملية التسوية غير موجودة")
+            val log = findStockAdjustmentLogForVoucher(existing.voucher, existing.items)
+                ?: throw IllegalStateException("تعذر العثور على سجل التسوية المرتبط بهذه العملية")
+            require(items.size == 1) { "يجب أن تحتوي عملية تعديل الرصيد على صنف واحد فقط" }
+            val adjustedItem = items.single()
+            require(adjustedItem.itemId == log.itemId) { "لا يمكن تغيير الصنف داخل عملية التسوية؛ عدّل الكمية فقط" }
+            require(adjustedItem.quantity >= 0.0) { "كمية الرصيد لا يمكن أن تكون سالبة" }
+            val now = System.currentTimeMillis()
+            val reason = voucher.notes.removePrefix("تعديل رصيد:").trim()
+            adjustmentDao.updateLog(
+                log.copy(
+                    newQuantity = adjustedItem.quantity,
+                    reasonNote = reason,
+                    adjustedAt = now
+                )
+            )
+            voucherDao.updateVoucher(voucher.copy(createdAt = now))
+            voucherDao.deleteVoucherItemsByVoucherId(voucher.id)
+            voucherDao.insertVoucherItems(
+                items.map { line ->
+                    line.copy(
+                        id = if (line.id == 0L) nextCloudSafeId() else line.id,
+                        voucherId = voucher.id
+                    )
+                }
+            )
+            voucher.id
+        }
+    }
+
+    suspend fun deleteStockAdjustmentVoucher(voucherId: Long): Long =
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val snapshot = voucherDao.getVoucherById(voucherId)
+                    ?: throw IllegalStateException("عملية التسوية غير موجودة")
+                val log = findStockAdjustmentLogForVoucher(snapshot.voucher, snapshot.items)
+                    ?: throw IllegalStateException("تعذر العثور على سجل التسوية المرتبط بهذه العملية")
+                adjustmentDao.deleteLogById(log.id)
+                voucherDao.deleteVoucherItemsByVoucherId(voucherId)
+                voucherDao.deleteVoucherById(voucherId)
+                log.id
+            }
+        }
+
     suspend fun getWarehouseItemStockQty(warehouseId: Long, itemId: Long): Double = withContext(Dispatchers.IO) {
         val vouchers = voucherDao.getAllVouchersWithItemsList()
-        var net = 0.0
+        val item = itemDao.getItemById(itemId)
+        val firstWarehouseId = warehouseDao.getAllWarehousesList().firstOrNull()?.id
+        val latestAdjustment = adjustmentDao.getAllLogs()
+            .filter { it.warehouseId == warehouseId && it.itemId == itemId }
+            .maxByOrNull { it.adjustedAt }
+        var net = latestAdjustment?.newQuantity
+            ?: if (firstWarehouseId == warehouseId) item?.openingStock ?: 0.0 else 0.0
+
         for (vWithItems in vouchers) {
             val v = vWithItems.voucher
+            // Adjustment vouchers are only the UI/sync representation of the log above.
+            if (v.isStockAdjustment) continue
+            val movementTime = if (v.createdAt > 0L) v.createdAt else v.date
+            if (latestAdjustment != null && movementTime <= latestAdjustment.adjustedAt) continue
+
             for (vi in vWithItems.items) {
-                if (vi.itemId == itemId) {
-                    when (v.voucherType) {
-                        VoucherType.INWARD -> if (v.destinationWarehouseId == warehouseId) net += vi.quantity
-                        VoucherType.TRANSFER -> {
-                            if (v.destinationWarehouseId == warehouseId) net += vi.quantity
-                            if (v.sourceWarehouseId == warehouseId) net -= vi.quantity
-                        }
-                        VoucherType.DISBURSEMENT -> if (v.sourceWarehouseId == warehouseId) net -= vi.quantity
+                if (vi.itemId != itemId) continue
+                when (v.voucherType) {
+                    VoucherType.INWARD -> if (v.destinationWarehouseId == warehouseId) net += vi.quantity
+                    VoucherType.TRANSFER -> {
+                        if (v.destinationWarehouseId == warehouseId) net += vi.quantity
+                        if (v.sourceWarehouseId == warehouseId) net -= vi.quantity
                     }
+                    VoucherType.DISBURSEMENT -> if (v.sourceWarehouseId == warehouseId) net -= vi.quantity
                 }
             }
         }
@@ -1118,9 +1187,10 @@ class InventoryRepository(
             allWarehouses,
             allItems,
             allVouchers,
-            allAssociations
-        ) { warehouses, items, vouchers, associations ->
-            calculateStockSnapshot(warehouses, items, vouchers, associations)
+            allAssociations,
+            allStockAdjustmentLogs
+        ) { warehouses, items, vouchers, associations, adjustments ->
+            calculateStockSnapshot(warehouses, items, vouchers, associations, adjustments)
         }
     }
 
@@ -1128,78 +1198,93 @@ class InventoryRepository(
         warehouses: List<Warehouse>,
         items: List<Item>,
         vouchers: List<VoucherWithItems>,
-        associations: List<WarehouseItemAssociation>
+        associations: List<WarehouseItemAssociation>,
+        adjustments: List<StockAdjustmentLog>
     ): StockSnapshot {
         val warehouseItemStockMap = mutableMapOf<Pair<Long, Long>, Double>()
-        val itemTotalStockMap = mutableMapOf<Long, Double>()
+        val latestAdjustmentByPair = adjustments
+            .groupBy { Pair(it.warehouseId, it.itemId) }
+            .mapValues { (_, rows) -> rows.maxByOrNull { it.adjustedAt }!! }
 
-        val removedPairs = associations.filter { it.isRemoved }.map { Pair(it.warehouseId, it.itemId) }.toSet()
-        val explicitlyAddedPairs = associations.filter { !it.isRemoved }.map { Pair(it.warehouseId, it.itemId) }.toSet()
-        val customMinStockMap = associations.associate { Pair(it.warehouseId, it.itemId) to it.customMinStock }
-
-        // Initialize with item openingStock assigned to primary warehouse or overall stock
+        // Opening quantities are starting balances only until a manual count is recorded.
         val firstWarehouseId = warehouses.firstOrNull()?.id
-        items.forEach { itm ->
-            if (itm.openingStock > 0.0001 && firstWarehouseId != null) {
-                warehouseItemStockMap[Pair(firstWarehouseId, itm.id)] = itm.openingStock
-                itemTotalStockMap[itm.id] = itm.openingStock
+        items.forEach { item ->
+            if (firstWarehouseId != null) {
+                val key = Pair(firstWarehouseId, item.id)
+                warehouseItemStockMap[key] = latestAdjustmentByPair[key]?.newQuantity ?: item.openingStock
             }
         }
+        // A counted warehouse/item pair becomes an absolute new starting balance.
+        latestAdjustmentByPair.forEach { (key, adjustment) ->
+            warehouseItemStockMap[key] = adjustment.newQuantity
+        }
 
-        for (vWithItems in vouchers) {
-            val v = vWithItems.voucher
-            val type = v.voucherType
-            val src = v.sourceWarehouseId
-            val dest = v.destinationWarehouseId
+        for (vWithItems in vouchers.sortedBy { it.voucher.createdAt }) {
+            val voucher = vWithItems.voucher
+            // These records only make the adjustment visible in the Operations screen.
+            // The StockAdjustmentLog is the authoritative absolute balance.
+            if (voucher.isStockAdjustment) continue
+            val movementTime = if (voucher.createdAt > 0L) voucher.createdAt else voucher.date
 
-            for (vi in vWithItems.items) {
-                val qty = vi.quantity
-                val itemId = vi.itemId
-
-                when (type) {
+            for (line in vWithItems.items) {
+                val itemId = line.itemId
+                val quantity = line.quantity
+                when (voucher.voucherType) {
                     VoucherType.INWARD -> {
-                        if (dest != null) {
-                            val key = Pair(dest, itemId)
-                            warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) + qty
-                            itemTotalStockMap[itemId] = (itemTotalStockMap[itemId] ?: 0.0) + qty
+                        val warehouseId = voucher.destinationWarehouseId
+                        if (warehouseId != null) {
+                            val key = Pair(warehouseId, itemId)
+                            val baseline = latestAdjustmentByPair[key]
+                            if (baseline == null || movementTime > baseline.adjustedAt) {
+                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) + quantity
+                            }
                         }
                     }
                     VoucherType.TRANSFER -> {
-                        if (src != null) {
-                            val keySrc = Pair(src, itemId)
-                            warehouseItemStockMap[keySrc] = (warehouseItemStockMap[keySrc] ?: 0.0) - qty
+                        val sourceId = voucher.sourceWarehouseId
+                        if (sourceId != null) {
+                            val key = Pair(sourceId, itemId)
+                            val baseline = latestAdjustmentByPair[key]
+                            if (baseline == null || movementTime > baseline.adjustedAt) {
+                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) - quantity
+                            }
                         }
-                        if (dest != null) {
-                            val keyDest = Pair(dest, itemId)
-                            warehouseItemStockMap[keyDest] = (warehouseItemStockMap[keyDest] ?: 0.0) + qty
+                        val destinationId = voucher.destinationWarehouseId
+                        if (destinationId != null) {
+                            val key = Pair(destinationId, itemId)
+                            val baseline = latestAdjustmentByPair[key]
+                            if (baseline == null || movementTime > baseline.adjustedAt) {
+                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) + quantity
+                            }
                         }
                     }
                     VoucherType.DISBURSEMENT -> {
-                        if (src != null) {
-                            val keySrc = Pair(src, itemId)
-                            warehouseItemStockMap[keySrc] = (warehouseItemStockMap[keySrc] ?: 0.0) - qty
-                            itemTotalStockMap[itemId] = (itemTotalStockMap[itemId] ?: 0.0) - qty
+                        val warehouseId = voucher.sourceWarehouseId
+                        if (warehouseId != null) {
+                            val key = Pair(warehouseId, itemId)
+                            val baseline = latestAdjustmentByPair[key]
+                            if (baseline == null || movementTime > baseline.adjustedAt) {
+                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) - quantity
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Warehouse Item Stocks (include zero-balance rows for every non-removed item/warehouse pair)
+        val removedPairs = associations.filter { it.isRemoved }.map { Pair(it.warehouseId, it.itemId) }.toSet()
+        val customMinStockMap = associations.associate { Pair(it.warehouseId, it.itemId) to it.customMinStock }
         val warehouseItemStocks = mutableListOf<WarehouseItemStock>()
-        warehouses.forEach { w ->
+        warehouses.forEach { warehouse ->
             items.forEach { item ->
-                val pair = Pair(w.id, item.id)
+                val pair = Pair(warehouse.id, item.id)
                 val stock = warehouseItemStockMap[pair] ?: 0.0
-                val isExplicitlyRemoved = pair in removedPairs
-                val isInWarehouse = !isExplicitlyRemoved
-
-                if (isInWarehouse) {
+                if (pair !in removedPairs) {
                     val minLevel = customMinStockMap[pair] ?: item.minStockLevel
                     warehouseItemStocks.add(
                         WarehouseItemStock(
-                            warehouseId = w.id,
-                            warehouseName = w.name,
+                            warehouseId = warehouse.id,
+                            warehouseName = warehouse.name,
                             itemId = item.id,
                             itemName = item.name,
                             itemUnit = item.unit,
@@ -1223,44 +1308,38 @@ class InventoryRepository(
             }
         }
 
-        // Warehouse Summaries based on items actually present
-        val warehouseSummaries = warehouses.map { w ->
-            val itemsForWarehouse = warehouseItemStocks.filter { it.warehouseId == w.id }
-            val activeCount = itemsForWarehouse.count { it.currentStock > 0.0001 }
-            val totalQty = itemsForWarehouse.sumOf { it.currentStock }
-            val totalVal = itemsForWarehouse.sumOf { it.currentStock * it.purchasePrice }
-            val lowCount = itemsForWarehouse.count { it.isLowStock }
-            val outCount = itemsForWarehouse.count { it.isOutOfStock }
-
+        val warehouseSummaries = warehouses.map { warehouse ->
+            val rows = warehouseItemStocks.filter { it.warehouseId == warehouse.id }
             WarehouseStockSummary(
-                warehouseId = w.id,
-                warehouseName = w.name,
-                totalItemsCount = activeCount,
-                totalQuantity = totalQty,
-                totalValue = totalVal,
-                lowStockCount = lowCount,
-                outOfStockCount = outCount
+                warehouseId = warehouse.id,
+                warehouseName = warehouse.name,
+                totalItemsCount = rows.count { it.currentStock > 0.0001 },
+                totalQuantity = rows.sumOf { it.currentStock },
+                totalValue = rows.sumOf { it.currentStock * it.purchasePrice },
+                lowStockCount = rows.count { it.isLowStock },
+                outOfStockCount = rows.count { it.isOutOfStock }
             )
         }
 
-        // Item Stock Info
+        // Totals are reconstructed from each warehouse balance, so each manual count
+        // remains authoritative without replaying the operations before that count.
         val itemStockInfos = items.map { item ->
-            val stock = itemTotalStockMap[item.id] ?: 0.0
-            val isOutOfStock = stock <= 0.0001
-            val combinedMinStock = warehouseItemStocks.filter { it.itemId == item.id }.sumOf { it.minStockLevel }
-                .takeIf { it > 0.0 } ?: item.minStockLevel
-            val isLowStock = !isOutOfStock && stock <= combinedMinStock
+            val stock = warehouseItemStockMap
+                .filterKeys { it.second == item.id }
+                .values.sum()
+            val minimum = warehouseItemStocks.filter { it.itemId == item.id }
+                .sumOf { it.minStockLevel }.takeIf { it > 0.0 } ?: item.minStockLevel
+            val outOfStock = stock <= 0.0001
             ItemStockInfo(
                 item = item,
                 currentStock = stock,
                 totalValue = stock * item.purchasePrice,
-                isLowStock = isLowStock,
-                isOutOfStock = isOutOfStock
+                isLowStock = !outOfStock && stock <= minimum,
+                isOutOfStock = outOfStock
             )
         }.sortedBy { it.item.name }
 
         val lowStockItems = itemStockInfos.filter { it.isLowStock || it.isOutOfStock }
-
         return StockSnapshot(
             warehouses = warehouses,
             items = items,
