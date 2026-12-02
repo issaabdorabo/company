@@ -1407,23 +1407,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun syncNow() {
+        val indicatorToken = beginSyncIndicator(
+            "استغرقت المزامنة أكثر من 10 ثوانٍ؛ أخفينا مؤشر التحميل. تحقق من اتصال الإنترنت وDNS ثم أعد المحاولة عند الحاجة."
+        )
         viewModelScope.launch {
-            _isSyncingNow.value = true
-            runCatching {
-                app.supabaseSyncEngine.syncOnce()
-            }.onSuccess { result ->
-                _lastSyncError.value = null
-                _isCloudConnected.value = true
-                preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
-                _userMessage.emit(
-                    "اكتملت مزامنة العمليات عبر Supabase: رفع ${result.uploaded} واستلام ${result.downloaded} عملية"
-                )
-            }.onFailure { error ->
-                _isCloudConnected.value = false
-                _lastSyncError.value = error.localizedMessage ?: "تعذرت المزامنة عبر Supabase"
-                _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
+            try {
+                runCatching { app.supabaseSyncEngine.syncOnce() }
+                    .onSuccess { result ->
+                        _lastSyncError.value = null
+                        _isCloudConnected.value = true
+                        preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
+                        _userMessage.emit("اكتملت مزامنة العمليات عبر Supabase: رفع ${result.uploaded} واستلام ${result.downloaded} عملية")
+                    }.onFailure { error ->
+                        _isCloudConnected.value = false
+                        _lastSyncError.value = ArabicErrorFormatter.translate(error.localizedMessage)
+                        _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
+                    }
+            } finally {
+                endSyncIndicator(indicatorToken)
             }
-            _isSyncingNow.value = false
         }
     }
 
@@ -1439,7 +1441,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     
 
     private suspend fun pullFromMainOnce(silent: Boolean) = subSyncMutex.withLock {
-        if (!silent) _isSyncingNow.value = true
+        val indicatorToken = if (!silent) beginSyncIndicator(
+            "استغرقت المزامنة أكثر من 10 ثوانٍ؛ أخفينا مؤشر التحميل. تحقق من الإنترنت وDNS ثم أعد المحاولة."
+        ) else null
         try {
             app.supabaseSyncEngine.syncOnce()
             _lastSyncError.value = null
@@ -1452,11 +1456,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (message.contains("DEVICE_REVOKED") || message.contains("إيقاف ارتباط") || message.contains("غير معتمد")) {
                 handleSubDeviceKicked(message)
             } else {
-                _lastSyncError.value = message
-                if (!silent) _userMessage.emit("تعذرت المزامنة السحابية: $message")
+                val arabicMessage = ArabicErrorFormatter.translate(message)
+                _lastSyncError.value = arabicMessage
+                if (!silent) _userMessage.emit("تعذرت المزامنة السحابية: $arabicMessage")
             }
         } finally {
-            if (!silent) _isSyncingNow.value = false
+            indicatorToken?.let(::endSyncIndicator)
         }
     }
 
