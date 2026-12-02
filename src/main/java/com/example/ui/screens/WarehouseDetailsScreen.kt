@@ -106,6 +106,8 @@ import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.DeviceAction
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
+import com.example.util.ReportHeaderSettingsStore
+import com.example.ui.components.ReportHeaderSettingsEditor
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -1189,6 +1191,9 @@ private fun WarehouseReportExportDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    var reportHeaderSettings by remember(context) {
+        mutableStateOf(ReportHeaderSettingsStore.load(context))
+    }
 
     var reportMode by remember { mutableStateOf("SUMMARY") } // "SUMMARY" or "DETAILED"
 
@@ -1358,6 +1363,19 @@ private fun WarehouseReportExportDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val liveReportTitle = if (reportMode == "SUMMARY") {
+                    "تقرير ملخص مخزون: ${warehouse.name}"
+                } else {
+                    "تقرير تفصيلي لوحدات مخزن: ${warehouse.name}"
+                }
+                ReportHeaderSettingsEditor(
+                    settings = reportHeaderSettings,
+                    onSettingsChange = { reportHeaderSettings = it },
+                    organizationName = orgName,
+                    reportTitle = liveReportTitle,
+                    warehouseName = warehouse.name
+                )
+
                 // Report Mode Tabs
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -1598,7 +1616,9 @@ private fun WarehouseReportExportDialog(
                             rows = rowsData,
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
-                            columnOrder = activeOrder
+                            columnOrder = activeOrder,
+                            orgName = orgName,
+                            headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.viewFile(context, pdf, "application/pdf")
                     },
@@ -1616,7 +1636,8 @@ private fun WarehouseReportExportDialog(
                             rows = rowsData,
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
-                            columnOrder = activeOrder
+                            columnOrder = activeOrder,
+                            headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة تقرير المخزن PDF")
                         onDismiss()
@@ -1634,7 +1655,8 @@ private fun WarehouseReportExportDialog(
                             rows = rowsData,
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
-                            columnOrder = activeOrder
+                            columnOrder = activeOrder,
+                            headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة تقرير المخزن Excel")
                         onDismiss()
