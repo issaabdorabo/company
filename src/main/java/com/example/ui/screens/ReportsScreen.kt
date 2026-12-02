@@ -1027,7 +1027,7 @@ fun ReportsScreen(
                                     title = dynamicReportTitle,
                                     warehouseName = selectedWarehouseTitle,
                                     appUserName = appUserName,
-                                    rows = reportData,
+                                    rows = sortedReportData,
                                     selectedColumns = selectedColumns.toSet(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
