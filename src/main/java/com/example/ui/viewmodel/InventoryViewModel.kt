@@ -1630,7 +1630,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
-            val initialStockVoucherId = repository.addItemDirectlyToWarehouse(warehouseId, itemId, quantity, minStockAlert)
+            val initialStockVoucherId = repository.addItemDirectlyToWarehouse(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                quantity = quantity,
+                customMinStock = minStockAlert,
+                actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            )
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = initialStockVoucherId,
                 operationType = "ADD_ITEM_TO_WAREHOUSE",
@@ -1662,7 +1669,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
-            val removalVoucherId = repository.removeItemFromWarehouse(warehouseId, itemId)
+            val removalVoucherId = repository.removeItemFromWarehouse(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            )
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = removalVoucherId,
                 operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
