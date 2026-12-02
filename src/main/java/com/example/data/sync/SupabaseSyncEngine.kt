@@ -433,6 +433,12 @@ class SupabaseSyncEngine(
         var uploaded = 0
         var downloaded = 0
         val role = preferences.deviceRoleFlow.first()
+        // Full history replay is only for a fresh/cleared secondary database (new
+        // installation or approved re-link after revocation). Existing active
+        // devices must not replay old snapshots over newer local/offline work.
+        val shouldRestoreSubHistory = role == DeviceRole.SUB &&
+            repository.allWarehouses.first().isEmpty() &&
+            !preferences.hasImportedWorkspaceHistory(deviceId)
         ensureSubDeviceStillAuthorized(workspaceId, deviceId)
         cloud.heartbeatDevice(deviceId, "FOREGROUND")
         if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
@@ -682,7 +688,7 @@ class SupabaseSyncEngine(
         // RLS on stock_operations and operation_audit_logs constrains both reads to
         // the owner's workspace or this member's warehouse memberships.
         if (role == DeviceRole.SUB) {
-            importAuthorizedWorkspaceHistory(workspaceId, deviceId)
+            importAuthorizedWorkspaceHistory(workspaceId, deviceId, shouldRestoreSubHistory)
         }
 
         // A deleted warehouse has already removed its server memberships. Refresh the
@@ -700,8 +706,18 @@ class SupabaseSyncEngine(
      * a kicked device has had its local database purged. Operation IDs make the replay
      * idempotent; audit RLS limits results to the warehouses granted to this member.
      */
-    private suspend fun importAuthorizedWorkspaceHistory(workspaceId: String, deviceId: String) {
+    private suspend fun importAuthorizedWorkspaceHistory(
+        workspaceId: String,
+        deviceId: String,
+        shouldRestoreHistory: Boolean
+    ) {
         if (preferences.hasImportedWorkspaceHistory(deviceId)) return
+        if (!shouldRestoreHistory) {
+            // Existing, non-empty devices already have a local history baseline.
+            // Mark them complete without replaying old events over recent work.
+            preferences.markWorkspaceHistoryImported(deviceId)
+            return
+        }
 
         val operations = cloud.listOperations(workspaceId)
         for (operation in operations) {
