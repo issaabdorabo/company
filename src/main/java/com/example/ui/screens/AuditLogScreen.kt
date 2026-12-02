@@ -177,6 +177,41 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     if (showToPicker) { val state = rememberDatePickerState(initialSelectedDateMillis = toDate ?: System.currentTimeMillis()); DatePickerDialog(onDismissRequest = { showToPicker = false }, confirmButton = { TextButton(onClick = { toDate = state.selectedDateMillis; showToPicker = false }) { Text("تحديد") } }, dismissButton = { TextButton(onClick = { showToPicker = false }) { Text("إلغاء") } }) { DatePicker(state = state) } }
 }
 
-private fun operationTypeLabel(type: String): String = when (type) {
-    "INWARD" -> "توريد"; "DISBURSEMENT" -> "صرف"; "DISBURSE_OR_TRANSFER" -> "صرف / تحويل"; "TRANSFER" -> "تحويل مخزني"; "ADJUST_STOCK" -> "تعديل المخزون"; "EDIT_OR_DELETE" -> "تعديل / حذف بيانات عامة"; "EDIT_INVENTORY" -> "تعديل المخزون"; "EDIT_SERIALS" -> "تعديل الأرقام التسلسلية"; "DELETE_ITEM" -> "حذف صنف"; "EDIT_ISSUE_VOUCHER" -> "تعديل أمر صرف"; "DELETE_ISSUE_VOUCHER" -> "حذف أمر صرف"; "EDIT_SUPPLY_VOUCHER" -> "تعديل أمر توريد"; "DELETE_SUPPLY_VOUCHER" -> "حذف أمر توريد"; "ADD_OR_MANAGE_CATALOG" -> "إضافة / إدارة الدليل"; "VIEW_REPORTS" -> "تقارير"; "BACKUP_RESTORE" -> "استعادة نسخة احتياطية"; "PAIR" -> "ربط جهاز"; "UNLINK" -> "فك ارتباط جهاز"; "KICK_DEVICE" -> "طرد جهاز"; "GENERAL" -> "عملية عامة"; else -> type.ifBlank { "غير محدد" }
+private fun operationTypeLabel(type: String): String = when (type.trim().uppercase(Locale.ROOT)) {
+    "ALL" -> "الكل"
+    "INWARD", "SUPPLY", "SUPPLY_VOUCHER", "ADD_SUPPLY_VOUCHER" -> "توريد"
+    "DISBURSEMENT", "ISSUE", "ISSUE_VOUCHER", "ADD_ISSUE_VOUCHER" -> "صرف"
+    "DISBURSE_OR_TRANSFER" -> "صرف / تحويل"
+    "TRANSFER", "WAREHOUSE_TRANSFER" -> "تحويل مخزني"
+    "ADJUST_STOCK", "EDIT_INVENTORY" -> "تعديل المخزون"
+    "EDIT_OR_DELETE" -> "تعديل / حذف بيانات عامة"
+    "EDIT_SERIALS" -> "تعديل الأرقام التسلسلية"
+    "DELETE_ITEM" -> "حذف صنف"
+    "ADD_ITEM" -> "إضافة صنف"
+    "EDIT_ITEM" -> "تعديل صنف"
+    "EDIT_ISSUE_VOUCHER" -> "تعديل أمر صرف"
+    "DELETE_ISSUE_VOUCHER" -> "حذف أمر صرف"
+    "EDIT_SUPPLY_VOUCHER" -> "تعديل أمر توريد"
+    "DELETE_SUPPLY_VOUCHER" -> "حذف أمر توريد"
+    "ADD_OR_MANAGE_CATALOG", "MANAGE_CATALOG" -> "إدارة دليل الأصناف"
+    "ADD_CATEGORY" -> "إضافة فئة"
+    "EDIT_CATEGORY" -> "تعديل فئة"
+    "DELETE_CATEGORY" -> "حذف فئة"
+    "ADD_UNIT" -> "إضافة وحدة قياس"
+    "EDIT_UNIT" -> "تعديل وحدة قياس"
+    "DELETE_UNIT" -> "حذف وحدة قياس"
+    "MANAGE_UNITS_AND_CATEGORIES" -> "إدارة الفئات ووحدات القياس"
+    "VIEW_REPORTS" -> "تقارير"
+    "BACKUP_RESTORE" -> "نسخ احتياطي واستعادة"
+    "PAIR", "PAIR_DEVICE" -> "ربط جهاز"
+    "UNLINK" -> "فك ارتباط جهاز"
+    "KICK_DEVICE" -> "طرد جهاز"
+    "GENERAL", "AUDIT_LOG" -> "عملية عامة"
+    else -> when {
+        type.contains("DELETE", true) -> "حذف بيانات"
+        type.contains("EDIT", true) || type.contains("UPDATE", true) -> "تعديل بيانات"
+        type.contains("ADD", true) || type.contains("CREATE", true) -> "إضافة بيانات"
+        type.isBlank() -> "غير محدد"
+        else -> "عملية أخرى"
+    }
 }
