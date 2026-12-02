@@ -885,7 +885,7 @@ private fun SubDeviceManagementCard(
                 }
             }
             if (expanded && !slot.isKicked) {
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems) }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems, manageUnitsAndCategories) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { editCatalogItems = it; publish() }
                 PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories) { manageUnitsAndCategories = it; publish() }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral) { editGeneral = it; publish() }
