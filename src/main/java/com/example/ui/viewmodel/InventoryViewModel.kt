@@ -669,7 +669,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     operation()
                 } catch (error: Exception) {
-                    _userMessage.emit(error.localizedMessage ?: deniedMessage)
+                    _userMessage.emit(ArabicErrorFormatter.translate(error.localizedMessage ?: deniedMessage))
                 } finally {
                     endBusyOperation(busyToken)
                 }
