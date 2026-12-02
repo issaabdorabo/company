@@ -13,9 +13,14 @@ data class ReportHeaderSettings(
     val reportTitle: String = "",
     val showReportTitle: Boolean = true,
     val reportTitleAlignment: String = "RIGHT",
+    val reportDateTime: String = "",
+    val showReportDateTime: Boolean = true,
+    val reportDateTimeAlignment: String = "RIGHT",
+    // Retained for reading older preference values; the third header line is now date/time.
     val warehouseLabel: String = "المخزن",
     val showWarehouse: Boolean = true,
-    val warehouseAlignment: String = "RIGHT"
+    val warehouseAlignment: String = "RIGHT",
+    val customizationEnabled: Boolean = false
 )
 
 object ReportHeaderSettingsStore {
@@ -30,9 +35,13 @@ object ReportHeaderSettingsStore {
             reportTitle = prefs.getString("report_title", "").orEmpty(),
             showReportTitle = prefs.getBoolean("show_report_title", true),
             reportTitleAlignment = prefs.getString("report_title_alignment", "RIGHT") ?: "RIGHT",
+            reportDateTime = prefs.getString("report_date_time", "").orEmpty(),
+            showReportDateTime = prefs.getBoolean("show_report_date_time", true),
+            reportDateTimeAlignment = prefs.getString("report_date_time_alignment", "RIGHT") ?: "RIGHT",
             warehouseLabel = prefs.getString("warehouse_label", "المخزن") ?: "المخزن",
             showWarehouse = prefs.getBoolean("show_warehouse", true),
-            warehouseAlignment = prefs.getString("warehouse_alignment", "RIGHT") ?: "RIGHT"
+            warehouseAlignment = prefs.getString("warehouse_alignment", "RIGHT") ?: "RIGHT",
+            customizationEnabled = prefs.getBoolean("customization_enabled", false)
         )
     }
 
@@ -44,9 +53,13 @@ object ReportHeaderSettingsStore {
             .putString("report_title", settings.reportTitle)
             .putBoolean("show_report_title", settings.showReportTitle)
             .putString("report_title_alignment", settings.reportTitleAlignment)
+            .putString("report_date_time", settings.reportDateTime)
+            .putBoolean("show_report_date_time", settings.showReportDateTime)
+            .putString("report_date_time_alignment", settings.reportDateTimeAlignment)
             .putString("warehouse_label", settings.warehouseLabel)
             .putBoolean("show_warehouse", settings.showWarehouse)
             .putString("warehouse_alignment", settings.warehouseAlignment)
+            .putBoolean("customization_enabled", settings.customizationEnabled)
             .apply()
     }
 }
