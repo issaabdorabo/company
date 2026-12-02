@@ -640,7 +640,7 @@ class SupabaseSyncEngine(
         remoteWarehouseMap: Map<Long, com.example.data.cloud.SupabaseWarehouseMapRow>
     ) {
         val slots = preferences.getLinkedSubDevicesSnapshot()
-            .filter { it.isClaimed && !it.isKicked && !it.wasUnlinked && it.id.matches(Regex("^[0-9a-fA-F-]{36}$")) }
+            .filter { it.isClaimed && !it.isKicked && !it.wasUnlinked && it.sessionToken == "SUPABASE_ACCOUNT" && it.id.matches(Regex("^[0-9a-fA-F-]{36}$")) }
         if (slots.isEmpty()) return
         val warehouses = repository.allWarehouses.first()
         val grantsPayload = JSONArray()
@@ -688,7 +688,14 @@ class SupabaseSyncEngine(
             .joinToString("") { byte -> "%02x".format(byte) }
         val hashFile = File(appContext.noBackupFilesDir, "supabase-warehouse-grants-$workspaceId.sha256")
         if (hashFile.exists() && hashFile.readText().trim() == hash) return
-        perUser.forEach { (userId, grants) -> cloud.saveWarehousePermissions(workspaceId, userId, grants) }
+        var allGrantsSaved = true
+        perUser.forEach { (userId, grants) ->
+            runCatching { cloud.saveWarehousePermissions(workspaceId, userId, grants) }
+                .onFailure { allGrantsSaved = false }
+        }
+        // Do not block stock sync for an unrelated legacy slot or a transient grant error.
+        // Keep the hash stale so this migration is retried on the next owner sync.
+        if (!allGrantsSaved) return
         val temp = File(hashFile.parentFile, hashFile.name + ".tmp")
         temp.writeText(hash)
         if (!temp.renameTo(hashFile)) { hashFile.writeText(hash); temp.delete() }
