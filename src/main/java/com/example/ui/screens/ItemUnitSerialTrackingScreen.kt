@@ -1109,6 +1109,22 @@ private fun ItemSerialsExportDialog(
         if (selectedReportStatuses.isEmpty()) serials
         else serials.filter { (it.status.ifBlank { "موجود" }) in selectedReportStatuses }
     }
+    var reportSortKey by remember { mutableStateOf("serialNumber") }
+    var reportSortAscending by remember { mutableStateOf(true) }
+    val sortedReportSerials = remember(filteredReportSerials, reportSortKey, reportSortAscending, itemName) {
+        filteredReportSerials.sortedWith(Comparator { left, right ->
+            val comparison = when (reportSortKey) {
+                "serialNumber" -> left.serialNumber.compareTo(right.serialNumber, ignoreCase = true)
+                "status" -> left.status.ifBlank { "موجود" }.compareTo(right.status.ifBlank { "موجود" }, ignoreCase = true)
+                else -> itemName.compareTo(itemName, ignoreCase = true)
+            }
+            if (comparison != 0) {
+                if (reportSortAscending) comparison else -comparison
+            } else {
+                left.unitIndex.compareTo(right.unitIndex)
+            }
+        })
+    }
 
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
     val dateStr = dateFormat.format(Date())
@@ -1140,7 +1156,7 @@ private fun ItemSerialsExportDialog(
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Checkbox(checked = showSerial.value, onCheckedChange = { showSerial.value = it })
-                        Text("الرقم المميز", style = MaterialTheme.typography.labelSmall)
+                        Text("رقم الصنف", style = MaterialTheme.typography.labelSmall)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Checkbox(checked = showItemName.value, onCheckedChange = { showItemName.value = it })
@@ -1185,6 +1201,33 @@ private fun ItemSerialsExportDialog(
                     }
                 }
 
+                Text("ترتيب حسب:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = reportSortKey == "itemName",
+                        onClick = { reportSortKey = "itemName" },
+                        label = { Text("اسم الصنف", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = reportSortKey == "serialNumber",
+                        onClick = { reportSortKey = "serialNumber" },
+                        label = { Text("رقم الصنف", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = reportSortKey == "status",
+                        onClick = { reportSortKey = "status" },
+                        label = { Text("الحالة", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = reportSortAscending,
+                        onClick = { reportSortAscending = !reportSortAscending },
+                        label = { Text(if (reportSortAscending) "تصاعدي ↑" else "تنازلي ↓", fontSize = 10.sp) }
+                    )
+                }
+
                 Text(
                     "السجلات المحددة: ${filteredReportSerials.size}",
                     style = MaterialTheme.typography.labelSmall,
@@ -1205,12 +1248,12 @@ private fun ItemSerialsExportDialog(
                         Row(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(6.dp)) {
                             Text("م", modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             if (showItemName.value) Text("الصنف", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showSerial.value) Text("الرقم المميز", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            if (showSerial.value) Text("رقم الصنف", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             if (showStatus.value) Text("الحالة", modifier = Modifier.width(80.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             if (showNotes.value) Text("الملاحظات", modifier = Modifier.width(120.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
 
-                        filteredReportSerials.forEachIndexed { idx, s ->
+                        sortedReportSerials.forEachIndexed { idx, s ->
                             Row(modifier = Modifier.padding(6.dp)) {
                                 Text("${s.unitIndex}", modifier = Modifier.width(36.dp), fontSize = 11.sp)
                                 if (showItemName.value) Text(itemName, modifier = Modifier.width(110.dp), fontSize = 11.sp)
@@ -1224,7 +1267,7 @@ private fun ItemSerialsExportDialog(
             }
         },
         confirmButton = {
-            val reportRows = filteredReportSerials.map { s ->
+            val reportRows = sortedReportSerials.map { s ->
                 ReportGenerator.ReportRowData(
                     voucherNumber = s.serialNumber,
                     warehouseName = warehouseName,
@@ -1260,6 +1303,10 @@ private fun ItemSerialsExportDialog(
                             orgName = orgName,
                             rows = reportRows,
                             selectedColumns = selectedCols,
+                            customColumnTitles = mapOf(
+                                ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
+                                ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
+                            ),
                             headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.viewFile(context, pdf, "application/pdf")
@@ -1277,6 +1324,10 @@ private fun ItemSerialsExportDialog(
                             orgName = orgName,
                             rows = reportRows,
                             selectedCols,
+                            customColumnTitles = mapOf(
+                                ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
+                                ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
+                            ),
                             headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة ترقيم الوحدات PDF")
@@ -1294,6 +1345,10 @@ private fun ItemSerialsExportDialog(
                             appUserName = appUserName,
                             rows = reportRows,
                             selectedColumns = selectedCols,
+                            customColumnTitles = mapOf(
+                                ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
+                                ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
+                            ),
                             orgName = orgName,
                             headerSettings = reportHeaderSettings
                         )
