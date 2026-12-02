@@ -295,7 +295,8 @@ fun ReportsScreen(
                                     minStockLevel = stock.minStockLevel,
                                     unitPrice = stock.purchasePrice,
                                     totalValue = stock.purchasePrice,
-                                    warehouseQuantities = mapOf(stock.warehouseName to 1.0)
+                                    warehouseQuantities = mapOf(stock.warehouseName to 1.0),
+                                    subUnitQuantities = serial.subUnit.takeIf { it.isNotBlank() }?.let { mapOf(it to 1.0) } ?: emptyMap()
                                 )
                             )
                         }
@@ -400,6 +401,7 @@ fun ReportsScreen(
                                     totalValue = itm.quantity * itm.unitPrice,
                                     entityQuantities = if (v.beneficiaryName.isNotBlank()) mapOf(v.beneficiaryName to itm.quantity) else emptyMap(),
                                     warehouseQuantities = warehouseMovement,
+                                    subUnitQuantities = lineSubUnit.takeIf { it.isNotBlank() }?.let { mapOf(it to itm.quantity) } ?: emptyMap(),
                                     receiverQuantities = if (v.receiverName.isNotBlank()) mapOf(v.receiverName to itm.quantity) else emptyMap(),
                                     disburserQuantities = if (v.disburserName.isNotBlank()) mapOf(v.disburserName to itm.quantity) else emptyMap()
                                 )
@@ -464,6 +466,7 @@ fun ReportsScreen(
                                             totalValue = itm.quantity * itm.unitPrice,
                                             entityQuantities = if (v.beneficiaryName.isNotBlank()) mapOf(v.beneficiaryName to itm.quantity) else emptyMap(),
                                             warehouseQuantities = warehouseMovement,
+                                            subUnitQuantities = lineSubUnit.takeIf { it.isNotBlank() }?.let { mapOf(it to itm.quantity) } ?: emptyMap(),
                                             receiverQuantities = if (v.receiverName.isNotBlank()) mapOf(v.receiverName to itm.quantity) else emptyMap(),
                                             disburserQuantities = if (v.disburserName.isNotBlank()) mapOf(v.disburserName to itm.quantity) else emptyMap()
                                         )
@@ -476,13 +479,12 @@ fun ReportsScreen(
             }
         }
 
-        val shouldPivotDimensions = (!serialFiltersActive || (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1)) && (
+        val shouldPivotDimensions =
             (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) ||
             (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) ||
             (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) ||
             (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) ||
             (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1)
-        )
         val finalRows = if (shouldPivotDimensions) {
             rows.groupBy { it.itemName to it.itemUnit }.map { (_, itemRows) ->
                 val first = itemRows.first()
@@ -493,6 +495,7 @@ fun ReportsScreen(
                 val receiverValues = sumDimension { it.receiverQuantities }
                 val disburserValues = sumDimension { it.disburserQuantities }
                 val entityValues = sumDimension { it.entityQuantities }
+                val subUnitValues = sumDimension { it.subUnitQuantities }
                 val uniqueVouchers = itemRows.map { it.voucherNumber }.filter { it.isNotBlank() }.distinct()
                 val uniqueDates = itemRows.map { it.voucherDate }.filter { it.isNotBlank() }.distinct()
                 ReportGenerator.ReportRowData(
@@ -514,7 +517,8 @@ fun ReportsScreen(
                     entityQuantities = entityValues,
                     warehouseQuantities = warehouseValues,
                     receiverQuantities = receiverValues,
-                    disburserQuantities = disburserValues
+                    disburserQuantities = disburserValues,
+                    subUnitQuantities = subUnitValues
                 )
             }
         } else rows
@@ -964,10 +968,12 @@ fun ReportsScreen(
                     val activeWarehouseCols = if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) selectedWarehouseIds.mapNotNull { id -> warehouses.find { it.id == id }?.name } else emptyList()
                     val activeReceiverCols = if (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) selectedReceivers.toList() else emptyList()
                     val activeDisburserCols = if (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) selectedDisbursers.toList() else emptyList()
+                    val activeSubUnitCols = if (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1) selectedSerialSubUnits.toList() else emptyList()
                     val activeDimensionColumns = mapOf(
                         ReportGenerator.ReportColumn.WAREHOUSE to activeWarehouseCols,
                         ReportGenerator.ReportColumn.RECEIVER to activeReceiverCols,
-                        ReportGenerator.ReportColumn.DISBURSER to activeDisburserCols
+                        ReportGenerator.ReportColumn.DISBURSER to activeDisburserCols,
+                        ReportGenerator.ReportColumn.SUB_UNIT to activeSubUnitCols
                     ).filterValues { it.isNotEmpty() }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1191,6 +1197,8 @@ fun ReportsScreen(
                                         activeReceiverCols.forEach { name -> Text(name, modifier = Modifier.width(105.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
                                     } else if (col == ReportGenerator.ReportColumn.DISBURSER && activeDisburserCols.isNotEmpty()) {
                                         activeDisburserCols.forEach { name -> Text(name, modifier = Modifier.width(105.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
+                                    } else if (col == ReportGenerator.ReportColumn.SUB_UNIT && activeSubUnitCols.isNotEmpty()) {
+                                        activeSubUnitCols.forEach { name -> Text(name, modifier = Modifier.width(95.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
                                     } else {
                                         val colWidth = when (col) {
                                             ReportGenerator.ReportColumn.SERIAL -> 48.dp
@@ -1268,6 +1276,12 @@ fun ReportsScreen(
                                             activeReceiverCols.forEach { name -> Text(rowItem.receiverQuantities[name]?.let { "%.0f".format(it) } ?: "-", modifier = Modifier.width(105.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, softWrap = true) }
                                         } else if (col == ReportGenerator.ReportColumn.DISBURSER && activeDisburserCols.isNotEmpty()) {
                                             activeDisburserCols.forEach { name -> Text(rowItem.disburserQuantities[name]?.let { "%.0f".format(it) } ?: "-", modifier = Modifier.width(105.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, softWrap = true) }
+                                        } else if (col == ReportGenerator.ReportColumn.SUB_UNIT && activeSubUnitCols.isNotEmpty()) {
+                                            activeSubUnitCols.forEach { name ->
+                                                val quantity = rowItem.subUnitQuantities[name]
+                                                    ?: if (rowItem.subUnit == name) rowItem.quantity else null
+                                                Text(quantity?.let { "%.0f".format(it) } ?: "-", modifier = Modifier.width(95.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
+                                            }
                                         } else {
                                             val colWidth = when (col) {
                                                 ReportGenerator.ReportColumn.SERIAL -> 48.dp
