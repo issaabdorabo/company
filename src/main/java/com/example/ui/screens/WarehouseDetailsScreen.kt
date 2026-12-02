@@ -1196,6 +1196,8 @@ private fun WarehouseReportExportDialog(
     }
 
     var reportMode by remember { mutableStateOf("SUMMARY") } // "SUMMARY" or "DETAILED"
+    var reportSortKey by remember { mutableStateOf("itemName") }
+    var reportSortAscending by remember { mutableStateOf(true) }
 
     // Multi-selected item IDs and categories
     val selectedItemIds = remember { mutableStateListOf<Long>() }
@@ -1305,6 +1307,17 @@ private fun WarehouseReportExportDialog(
             }
             rows
         }
+    }
+
+    val sortedReportRows = remember(rowsData, reportSortKey, reportSortAscending) {
+        rowsData.sortedWith(Comparator { left, right ->
+            val comparison = when (reportSortKey) {
+                "serialNumber" -> left.voucherNumber.compareTo(right.voucherNumber, ignoreCase = true)
+                "status" -> left.beneficiaryName.compareTo(right.beneficiaryName, ignoreCase = true)
+                else -> left.itemName.compareTo(right.itemName, ignoreCase = true)
+            }
+            if (reportSortAscending) comparison else -comparison
+        })
     }
 
     val summarySelectedColumns = remember(
@@ -1527,6 +1540,33 @@ private fun WarehouseReportExportDialog(
                     }
                 }
 
+                Text("ترتيب التقرير حسب:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = reportSortKey == "itemName",
+                        onClick = { reportSortKey = "itemName" },
+                        label = { Text("اسم الصنف", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = reportSortKey == "serialNumber",
+                        onClick = { reportSortKey = "serialNumber" },
+                        label = { Text("رقم الصنف", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = reportSortKey == "status",
+                        onClick = { reportSortKey = "status" },
+                        label = { Text("الحالة", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = reportSortAscending,
+                        onClick = { reportSortAscending = !reportSortAscending },
+                        label = { Text(if (reportSortAscending) "تصاعدي ↑" else "تنازلي ↓", fontSize = 10.sp) }
+                    )
+                }
+
                 // Live Preview Table inside modal dialog
                 Text(
                     text = "معاينة الجدول (${rowsData.size} سجل):",
@@ -1571,7 +1611,7 @@ private fun WarehouseReportExportDialog(
                         }
 
                         // Data Rows
-                        rowsData.forEachIndexed { idx, r ->
+                        sortedReportRows.forEachIndexed { idx, r ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1612,7 +1652,7 @@ private fun WarehouseReportExportDialog(
                             warehouseName = warehouse.name,
                             appUserName = appUserName,
                             orgName = orgName,
-                            rows = rowsData,
+                            rows = sortedReportRows,
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
                             columnOrder = activeOrder,
@@ -1631,7 +1671,7 @@ private fun WarehouseReportExportDialog(
                             warehouseName = warehouse.name,
                             appUserName = appUserName,
                             orgName = orgName,
-                            rows = rowsData,
+                            rows = sortedReportRows,
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
                             columnOrder = activeOrder,
@@ -1650,7 +1690,7 @@ private fun WarehouseReportExportDialog(
                             title = title,
                             warehouseName = warehouse.name,
                             appUserName = appUserName,
-                            rows = rowsData,
+                            rows = sortedReportRows,
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
                             columnOrder = activeOrder,
