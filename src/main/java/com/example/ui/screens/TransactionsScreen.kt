@@ -353,9 +353,8 @@ fun TransactionsScreen(
                                 } else {
                                     val requiredAction = when {
                                         voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
-                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.INWARD
-                                        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.TRANSFER
-                                        else -> DeviceAction.DISBURSEMENT
+                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
+                                        else -> DeviceAction.EDIT_ISSUE_VOUCHER
                                     }
                                     viewModel.checkPermission(
                                         action = requiredAction,
@@ -375,9 +374,8 @@ fun TransactionsScreen(
                                 } else {
                                     val requiredAction = when {
                                         voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
-                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.INWARD
-                                        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.TRANSFER
-                                        else -> DeviceAction.DISBURSEMENT
+                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
+                                        else -> DeviceAction.DELETE_ISSUE_VOUCHER
                                     }
                                     viewModel.checkPermission(
                                         action = requiredAction,
