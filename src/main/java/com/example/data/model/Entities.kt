@@ -172,7 +172,13 @@ data class Voucher(
     val createdBy: String = "",
     val deviceName: String = "الجهاز الرئيسي",
     val numberingWarehouseId: Long? = null
-)
+) {
+    /** Adjustment vouchers are display/sync records; the StockAdjustmentLog is the stock baseline. */
+    val isStockAdjustment: Boolean
+        get() = voucherNumber.startsWith("ADJ-", ignoreCase = true) ||
+            notes.startsWith("تعديل رصيد:") ||
+            supplierName == "تسوية جردية للمخزون"
+}
 
 @Entity(
     tableName = "voucher_items",
