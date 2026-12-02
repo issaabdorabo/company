@@ -1373,7 +1373,6 @@ private fun WarehouseReportExportDialog(
                     onSettingsChange = { reportHeaderSettings = it },
                     organizationName = orgName,
                     reportTitle = liveReportTitle,
-                    warehouseName = warehouse.name
                 )
 
                 // Report Mode Tabs
