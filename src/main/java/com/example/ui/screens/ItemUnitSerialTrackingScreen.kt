@@ -99,6 +99,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val MAX_SERIAL_ROWS_PER_SCREEN = 2000
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemUnitSerialTrackingScreen(
@@ -118,7 +120,13 @@ fun ItemUnitSerialTrackingScreen(
     val dbSubUnits by viewModel.serialSubUnits.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
 
-    val totalCount = itemStock.currentStock.toInt().coerceAtLeast(0)
+    // Never allocate an unbounded number of serial rows from a corrupt or
+    // unexpectedly large stock quantity; this previously could exhaust memory
+    // while opening the serial-number screen.
+    val requestedSerialCount = itemStock.currentStock
+        .takeIf { it.isFinite() && it > 0.0 }
+        ?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+    val totalCount = requestedSerialCount.coerceAtMost(MAX_SERIAL_ROWS_PER_SCREEN)
 
     // Keep editor state isolated per warehouse/item when moving between serialized items.
     val serialsList = remember(warehouse.id, itemStock.itemId) {
