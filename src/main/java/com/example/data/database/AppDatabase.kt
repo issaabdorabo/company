@@ -79,7 +79,7 @@ class DatabaseConverters {
         SerialSubUnit::class,
         OperationAuditLog::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
