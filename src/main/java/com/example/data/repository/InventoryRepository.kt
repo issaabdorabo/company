@@ -723,7 +723,9 @@ class InventoryRepository(
         warehouseId: Long,
         itemId: Long,
         quantity: Double,
-        customMinStock: Double? = null
+        customMinStock: Double? = null,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
     ) = withContext(Dispatchers.IO) {
         database.withTransaction {
             warehouseItemAssociationDao.insertAssociation(
@@ -739,7 +741,9 @@ class InventoryRepository(
                     warehouseId = warehouseId,
                     itemId = itemId,
                     newQuantity = quantity,
-                    reasonNote = "إضافة صنف أولي للمخزن"
+                    reasonNote = "إضافة صنف أولي للمخزن",
+                    actorName = actorName,
+                    actorDeviceName = actorDeviceName
                 )
             } else null
         }
@@ -747,7 +751,9 @@ class InventoryRepository(
 
     suspend fun removeItemFromWarehouse(
         warehouseId: Long,
-        itemId: Long
+        itemId: Long,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
     ) = withContext(Dispatchers.IO) {
         database.withTransaction {
             // Some items enter a warehouse through opening stock or vouchers without
@@ -770,7 +776,9 @@ class InventoryRepository(
                     warehouseId = warehouseId,
                     itemId = itemId,
                     newQuantity = 0.0,
-                    reasonNote = "حذف الصنف نهائياً من المخزن"
+                    reasonNote = "حذف الصنف نهائياً من المخزن",
+                    actorName = actorName,
+                    actorDeviceName = actorDeviceName
                 )
             } else null
         }
