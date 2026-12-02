@@ -92,6 +92,7 @@ import kotlinx.coroutines.launch
 import com.example.data.model.VoucherType
 import com.example.data.model.OperationAuditLog
 import com.example.util.AppNotificationManager
+import com.example.util.ArabicErrorFormatter
 import com.example.ui.components.DeviceRoleStatusChip
 import com.example.ui.components.KickedDeviceDialog
 import com.example.ui.screens.DashboardScreen
@@ -235,7 +236,7 @@ fun MainApp(viewModel: InventoryViewModel) {
     // Handle ViewModel snackbar messages
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { message ->
-            snackbarHostState.showSnackbar(message)
+            snackbarHostState.showSnackbar(ArabicErrorFormatter.translate(message))
         }
     }
 
