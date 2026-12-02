@@ -1617,7 +1617,6 @@ private fun WarehouseReportExportDialog(
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
                             columnOrder = activeOrder,
-                            orgName = orgName,
                             headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.viewFile(context, pdf, "application/pdf")
@@ -1656,6 +1655,7 @@ private fun WarehouseReportExportDialog(
                             selectedColumns = activeCols,
                             customColumnTitles = customTitles,
                             columnOrder = activeOrder,
+                            orgName = orgName,
                             headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة تقرير المخزن Excel")
