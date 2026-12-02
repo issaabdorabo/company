@@ -73,6 +73,7 @@ import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
+import com.example.ui.components.ReportHeaderLivePreview
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -195,6 +196,7 @@ fun ReportsScreen(
     val reportSortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
     val sortableReportColumns = listOf(
         "itemName" to "اسم الصنف",
+        "serialNumber" to "رقم الصنف",
         "itemStatus" to "حالة الصنف",
         "subUnit" to "الوحدة الفرعية",
         "warehouse" to "المخزن",
@@ -486,7 +488,10 @@ fun ReportsScreen(
             (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) ||
             (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1)
         val finalRows = if (shouldPivotDimensions) {
-            rows.groupBy { it.itemName to it.itemUnit }.map { (_, itemRows) ->
+            rows.groupBy { row ->
+                val statusGroup = if (selectedSerialStatuses.size > 1) row.itemStatus else ""
+                Triple(row.itemName, row.itemUnit, statusGroup)
+            }.map { (_, itemRows) ->
                 val first = itemRows.first()
                 fun sumDimension(selector: (ReportGenerator.ReportRowData) -> Map<String, Double>): Map<String, Double> =
                     itemRows.flatMap { selector(it).entries }.groupBy { it.key }
@@ -503,6 +508,8 @@ fun ReportsScreen(
                     warehouseName = warehouseValues.keys.joinToString("، ").ifBlank { itemRows.map { it.warehouseName }.distinct().joinToString("، ") },
                     itemName = first.itemName,
                     itemUnit = first.itemUnit,
+                    serialNumber = itemRows.map { it.serialNumber }.filter { it.isNotBlank() }.distinct().joinToString("، "),
+                    itemStatus = first.itemStatus,
                     subUnit = itemRows.map { it.subUnit }.filter { it.isNotBlank() }.distinct().joinToString("، "),
                     beneficiaryName = if (entityValues.size == 1) entityValues.keys.first() else "متعدد",
                     supplierName = itemRows.map { it.supplierName }.filter { it.isNotBlank() }.distinct().joinToString("، "),
@@ -534,6 +541,7 @@ fun ReportsScreen(
             for ((key, ascending) in reportSortOrders) {
                 comparison = when (key) {
                     "itemName" -> left.itemName.compareTo(right.itemName, ignoreCase = true)
+                    "serialNumber" -> left.serialNumber.compareTo(right.serialNumber, ignoreCase = true)
                     "itemStatus" -> left.itemStatus.compareTo(right.itemStatus, ignoreCase = true)
                     "subUnit" -> left.subUnit.compareTo(right.subUnit, ignoreCase = true)
                     "warehouse" -> left.warehouseName.compareTo(right.warehouseName, ignoreCase = true)
@@ -1106,6 +1114,13 @@ fun ReportsScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    ReportHeaderLivePreview(
+                        settings = reportHeaderSettings,
+                        organizationName = orgName,
+                        reportTitle = dynamicReportTitle
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text("ترتيب حسب عدة أعمدة (اضغط لإضافة الترتيب أو عكسه أو إزالته):", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
