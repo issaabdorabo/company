@@ -152,7 +152,20 @@ class InventoryRepository(
 
     // 2. Item Operations
     suspend fun insertItem(item: Item): Long = withContext(Dispatchers.IO) {
-        val target = if (item.id == 0L) item.copy(id = nextCloudSafeId()) else item
+        // A deleted catalogue item can still be referenced by historical voucher lines.
+        // Never reuse an ID that exists in historical stock movements, associations or serials:
+        // a re-created item with the same name must start with its own opening quantity only.
+        val target = if (item.id == 0L) {
+            var freshId: Long
+            do {
+                freshId = nextCloudSafeId()
+            } while (
+                voucherDao.getVoucherItemsCountByItemId(freshId) > 0 ||
+                warehouseItemAssociationDao.getAllAssociationsList().any { it.itemId == freshId } ||
+                itemUnitSerialDao.getAllSerialsList().any { it.itemId == freshId }
+            )
+            item.copy(id = freshId)
+        } else item
         itemDao.insertItem(target)
     }
 
