@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import android.content.Context
 import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
 import com.example.data.cloud.SupabaseOperationRepository
@@ -17,6 +18,9 @@ import com.example.data.model.VoucherType
 import com.example.data.preferences.UserPreferencesManager
 import com.example.util.AppNotificationManager
 import com.example.data.repository.InventoryRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
@@ -76,23 +80,31 @@ class SupabaseSyncEngine(
             table = "devices"
         }
         try {
-            client.realtime.connect()
-            channel.subscribe(blockUntilSubscribed = true)
+            coroutineScope {
+                // Start collecting before subscribing so a revocation cannot fall
+                // into the small gap between channel join and flow collection.
+                val revokedEvent = async(start = CoroutineStart.UNDISPATCHED) {
+                    changes.first { change ->
+                        val changedDeviceId = (change.record["id"] as? JsonPrimitive)?.contentOrNull
+                        changedDeviceId == deviceId &&
+                            (change.record["is_revoked"] as? JsonPrimitive)?.booleanOrNull == true
+                    }
+                }
+                client.realtime.connect()
+                channel.subscribe(blockUntilSubscribed = true)
 
-            // Close the small race between the last sync and joining the realtime channel.
-            if (!cloud.isMyWorkspaceDeviceActive(workspaceId, deviceId)) {
+                // Close the small race between the last sync and joining the realtime channel.
+                if (!cloud.isMyWorkspaceDeviceActive(workspaceId, deviceId)) {
+                    revokedEvent.cancel()
+                    clearRevokedSubDeviceLocally()
+                    onRevoked()
+                    return@coroutineScope
+                }
+
+                revokedEvent.await()
                 clearRevokedSubDeviceLocally()
                 onRevoked()
-                return
             }
-
-            changes.first { change ->
-                val changedDeviceId = (change.record["id"] as? JsonPrimitive)?.contentOrNull
-                changedDeviceId == deviceId &&
-                    (change.record["is_revoked"] as? JsonPrimitive)?.booleanOrNull == true
-            }
-            clearRevokedSubDeviceLocally()
-            onRevoked()
         } finally {
             runCatching { client.realtime.removeChannel(channel) }
         }
