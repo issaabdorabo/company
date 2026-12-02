@@ -126,35 +126,45 @@ object ReportGenerator {
             }
         }
 
-        // Organization name: blank custom value falls back to the app organization name.
-        val organizationHeader = headerSettings.organizationName.trim()
-            .ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
-        if (headerSettings.showOrganizationName && organizationHeader.isNotBlank()) {
+        val useCustomHeaders = headerSettings.customizationEnabled
+        // With the editor hidden, always use the application's basic headings.
+        val organizationHeader = if (useCustomHeaders) {
+            headerSettings.organizationName.trim().ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
+        } else orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" }
+        val showOrganization = !useCustomHeaders || headerSettings.showOrganizationName
+        val organizationAlignment = if (useCustomHeaders) headerSettings.organizationAlignment else "RIGHT"
+        if (showOrganization && organizationHeader.isNotBlank()) {
             paint.color = Color.rgb(15, 23, 42)
             paint.textSize = 15f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textAlign = headerAlign(headerSettings.organizationAlignment)
-            canvas.drawText(organizationHeader, headerX(headerSettings.organizationAlignment), 38f, paint)
+            paint.textAlign = headerAlign(organizationAlignment)
+            canvas.drawText(organizationHeader, headerX(organizationAlignment), 38f, paint)
         }
 
-        // Report heading: blank custom value keeps the generated category/item title.
-        val reportHeader = headerSettings.reportTitle.trim().ifBlank { title }
-        if (headerSettings.showReportTitle && reportHeader.isNotBlank()) {
+        val reportHeader = if (useCustomHeaders) headerSettings.reportTitle.trim().ifBlank { title } else title
+        val showReportTitle = !useCustomHeaders || headerSettings.showReportTitle
+        val reportAlignment = if (useCustomHeaders) headerSettings.reportTitleAlignment else "RIGHT"
+        if (showReportTitle && reportHeader.isNotBlank()) {
             paint.textSize = 13f
             paint.color = Color.rgb(37, 99, 235)
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textAlign = headerAlign(headerSettings.reportTitleAlignment)
-            canvas.drawText(reportHeader, headerX(headerSettings.reportTitleAlignment), 58f, paint)
+            paint.textAlign = headerAlign(reportAlignment)
+            canvas.drawText(reportHeader, headerX(reportAlignment), 58f, paint)
         }
 
-        // Warehouse label/value and report date share the third configurable header line.
-        if (headerSettings.showWarehouse) {
-            val warehouseHeader = "${headerSettings.warehouseLabel.ifBlank { "المخزن" }}: $warehouseName  |  تاريخ التقرير: $currentDate"
+        // Third header line is the user-entered report date and time, not the warehouse name.
+        val reportDateTime = if (useCustomHeaders) {
+            headerSettings.reportDateTime.trim().ifBlank { currentDate }
+        } else currentDate
+        val showReportDateTime = !useCustomHeaders || headerSettings.showReportDateTime
+        val dateAlignment = if (useCustomHeaders) headerSettings.reportDateTimeAlignment else "RIGHT"
+        if (showReportDateTime) {
+            val dateHeader = "تاريخ التقرير والوقت: $reportDateTime"
             paint.textSize = 9.5f
             paint.color = Color.rgb(100, 116, 139)
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            paint.textAlign = headerAlign(headerSettings.warehouseAlignment)
-            canvas.drawText(warehouseHeader, headerX(headerSettings.warehouseAlignment), 74f, paint)
+            paint.textAlign = headerAlign(dateAlignment)
+            canvas.drawText(dateHeader, headerX(dateAlignment), 74f, paint)
         }
 
         // Divider below the configurable report header.
@@ -457,19 +467,24 @@ object ReportGenerator {
         // UTF-8 BOM for Microsoft Excel Arabic rendering
         sb.append("\uFEFF")
 
-        // Metadata Header follows the same show/hide and custom naming options as the PDF.
+        // Metadata Header mirrors PDF: hiding the editor restores the basic headings.
         fun csvEscape(value: String) = value.replace("\"", "\"\"")
-        val organizationHeader = headerSettings.organizationName.trim()
-            .ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
-        val reportHeader = headerSettings.reportTitle.trim().ifBlank { title }
-        if (headerSettings.showOrganizationName && organizationHeader.isNotBlank()) {
+        val useCustomHeaders = headerSettings.customizationEnabled
+        val organizationHeader = if (useCustomHeaders) {
+            headerSettings.organizationName.trim().ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
+        } else orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" }
+        val reportHeader = if (useCustomHeaders) headerSettings.reportTitle.trim().ifBlank { title } else title
+        val reportDateTime = if (useCustomHeaders) {
+            headerSettings.reportDateTime.trim().ifBlank { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date()) }
+        } else SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
+        if (!useCustomHeaders || headerSettings.showOrganizationName) {
             sb.append("\"${csvEscape(organizationHeader)}\"\n")
         }
-        if (headerSettings.showReportTitle && reportHeader.isNotBlank()) {
+        if (!useCustomHeaders || headerSettings.showReportTitle) {
             sb.append("\"${csvEscape(reportHeader)}\"\n")
         }
-        if (headerSettings.showWarehouse) {
-            sb.append("\"${csvEscape(headerSettings.warehouseLabel.ifBlank { "المخزن" })}:\",\"${csvEscape(warehouseName)}\"\n")
+        if (!useCustomHeaders || headerSettings.showReportDateTime) {
+            sb.append("\"تاريخ التقرير والوقت:\",\"${csvEscape(reportDateTime)}\"\n")
         }
         sb.append("\"المستخدم:\",\"$appUserName\"\n")
         val dateFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
