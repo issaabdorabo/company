@@ -150,6 +150,7 @@ object ReportGenerator {
             headerSettings.reportDateTime.trim().ifBlank { currentDate }
         } else currentDate
         val showReportDateTime = !useCustomHeaders || headerSettings.showReportDateTime
+        val dateAlignment = if (useCustomHeaders) headerSettings.reportDateTimeAlignment else "RIGHT"
         val dateHeader = "تاريخ التقرير والوقت: $reportDateTime"
         if (showReportTitle && reportHeader.isNotBlank() && showReportDateTime) {
             paint.textSize = 13f
