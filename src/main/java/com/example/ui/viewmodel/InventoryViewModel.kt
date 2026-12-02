@@ -151,7 +151,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val isPairingInProgress: StateFlow<Boolean> = _isPairingInProgress.asStateFlow()
 
     private val _pairingError = MutableStateFlow<String?>(null)
-    val pairingError: StateFlow<String?> = _pairingError.asStateFlow()
+    val pairingError: StateFlow<String?> = _pairingError
+        .map { it?.let(ArabicErrorFormatter::translate) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _pendingAccountJoinRequests = MutableStateFlow<List<CloudJoinRequest>>(emptyList())
     val pendingAccountJoinRequests: StateFlow<List<CloudJoinRequest>> = _pendingAccountJoinRequests.asStateFlow()
@@ -219,7 +221,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private val _lastSyncError = MutableStateFlow<String?>(null)
-    val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
+    val lastSyncError: StateFlow<String?> = _lastSyncError
+        .map { it?.let(ArabicErrorFormatter::translate) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _isCloudConnected = MutableStateFlow(false)
     val isCloudConnected: StateFlow<Boolean> = _isCloudConnected.asStateFlow()
@@ -1603,7 +1607,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val scopedWarehouses = when {
                     isMainDevice.value -> warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
-                    action in setOf(DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.EDIT_CATALOG_ITEMS, DeviceAction.DELETE_ITEM) ->
+                    action in setOf(DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.EDIT_CATALOG_ITEMS, DeviceAction.MANAGE_UNITS_AND_CATEGORIES, DeviceAction.DELETE_ITEM) ->
                         devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
                     warehouseIds.isNotEmpty() -> warehouseIds
                     else -> devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
