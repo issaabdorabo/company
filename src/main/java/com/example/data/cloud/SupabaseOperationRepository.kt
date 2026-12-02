@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import java.security.SecureRandom
+import kotlinx.coroutines.delay
 
 /**
  * Durable, idempotent operation transport for the local-first inventory database.
@@ -530,7 +531,32 @@ class SupabaseOperationRepository {
             put("p_workspace", JsonPrimitive(workspaceId))
             put("p_device", JsonPrimitive(deviceId))
         }
-        return client.postgrest.rpc("is_my_workspace_device_active", args).decodeAs<Boolean>()
+
+        // DNS may briefly fail while Android switches between Wi-Fi and mobile data.
+        // Retry transient network failures without changing the configured project URL.
+        var lastError: Exception? = null
+        repeat(3) { attempt ->
+            try {
+                return client.postgrest.rpc("is_my_workspace_device_active", args).decodeAs<Boolean>()
+            } catch (error: Exception) {
+                lastError = error
+                val message = (error.message ?: error.toString()).lowercase()
+                val transient = listOf(
+                    "unable to resolve host",
+                    "no address associated with hostname",
+                    "unknownhost",
+                    "unknown host",
+                    "network is unreachable",
+                    "connection refused",
+                    "failed to connect",
+                    "timeout",
+                    "timed out"
+                ).any(message::contains)
+                if (!transient || attempt == 2) throw error
+                delay(700L * (attempt + 1))
+            }
+        }
+        throw lastError ?: IllegalStateException("تعذر التحقق من حالة الجهاز")
     }
 
     suspend fun heartbeatDevice(deviceId: String, appState: String = "FOREGROUND") {
