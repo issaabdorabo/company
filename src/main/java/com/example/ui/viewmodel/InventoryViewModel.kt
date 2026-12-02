@@ -2560,11 +2560,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
             val isAdjustment = original?.isStockAdjustment == true
             val sourceVoucher = original ?: voucher
-            // Editing/deleting is authorized by the same warehouse operation grant
-            // that allowed the creator to create this record. Main device is unrestricted.
-            val authorizationAction = voucherCreationPermission(sourceVoucher)
+            // Edits use the dedicated per-warehouse edit grant; creation keeps
+            // the original inward/disbursement/transfer permission.
             val eventAction = if (original != null) voucherEditEventAction(sourceVoucher)
                 else voucherCreationPermission(voucher)
+            val authorizationAction = if (original != null) eventAction else voucherCreationPermission(sourceVoucher)
             val warehouseIds = setOfNotNull(
                 sourceVoucher.sourceWarehouseId,
                 sourceVoucher.destinationWarehouseId,
@@ -2666,11 +2666,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             val isAdjustment = voucher.isStockAdjustment
-            val authorizationAction = voucherCreationPermission(voucher)
             val eventAction = if (isAdjustment) DeviceAction.ADJUST_STOCK else when (voucher.voucherType) {
                 VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
                 VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.DELETE_ISSUE_VOUCHER
             }
+            val authorizationAction = eventAction
             val scopedWarehouseIds = setOfNotNull(
                 voucher.sourceWarehouseId,
                 voucher.destinationWarehouseId
