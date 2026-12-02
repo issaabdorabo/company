@@ -44,6 +44,7 @@ import com.example.data.sync.SupabaseSyncWorker
 import com.example.data.sync.CloudJoinRequest
 import com.example.ui.theme.AppTheme
 import com.example.util.AppNotificationManager
+import com.example.util.ArabicErrorFormatter
 import com.example.util.SecurityUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -167,13 +168,54 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val isOperationInProgress: StateFlow<Boolean> = _activeOperationCount
         .map { it > 0 }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    private val activeBusyOperationTokens = mutableSetOf<String>()
+    private val busyOperationTimeoutJobs = mutableMapOf<String, Job>()
 
-    private fun beginBusyOperation() {
-        _activeOperationCount.value = _activeOperationCount.value + 1
+    private fun beginBusyOperation(timeoutMessage: String): String {
+        val token = UUID.randomUUID().toString()
+        activeBusyOperationTokens.add(token)
+        _activeOperationCount.value = activeBusyOperationTokens.size
+        busyOperationTimeoutJobs[token] = viewModelScope.launch {
+            delay(10_000L)
+            if (activeBusyOperationTokens.remove(token)) {
+                busyOperationTimeoutJobs.remove(token)
+                _activeOperationCount.value = activeBusyOperationTokens.size
+                _userMessage.tryEmit(timeoutMessage)
+            }
+        }
+        return token
     }
 
-    private fun endBusyOperation() {
-        _activeOperationCount.value = (_activeOperationCount.value - 1).coerceAtLeast(0)
+    private fun endBusyOperation(token: String) {
+        busyOperationTimeoutJobs.remove(token)?.cancel()
+        if (activeBusyOperationTokens.remove(token)) {
+            _activeOperationCount.value = activeBusyOperationTokens.size
+        }
+    }
+
+    private val activeSyncIndicatorTokens = mutableSetOf<String>()
+    private val syncIndicatorTimeoutJobs = mutableMapOf<String, Job>()
+
+    private fun beginSyncIndicator(timeoutMessage: String): String {
+        val token = UUID.randomUUID().toString()
+        activeSyncIndicatorTokens.add(token)
+        _isSyncingNow.value = true
+        syncIndicatorTimeoutJobs[token] = viewModelScope.launch {
+            delay(10_000L)
+            if (activeSyncIndicatorTokens.remove(token)) {
+                syncIndicatorTimeoutJobs.remove(token)
+                _isSyncingNow.value = activeSyncIndicatorTokens.isNotEmpty()
+                _userMessage.tryEmit(timeoutMessage)
+            }
+        }
+        return token
+    }
+
+    private fun endSyncIndicator(token: String) {
+        syncIndicatorTimeoutJobs.remove(token)?.cancel()
+        if (activeSyncIndicatorTokens.remove(token)) {
+            _isSyncingNow.value = activeSyncIndicatorTokens.isNotEmpty()
+        }
     }
 
     private val _lastSyncError = MutableStateFlow<String?>(null)
@@ -608,7 +650,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             warehouseIds = warehouseIds,
             onDenied = { viewModelScope.launch { _userMessage.emit(deniedMessage) } }
         ) {
-            beginBusyOperation()
+            val busyToken = beginBusyOperation(
+                "استغرقت العملية أكثر من 10 ثوانٍ؛ أخفينا مؤشر الانتظار حتى لا يبقى عالقاً. تحقق من شاشة العمليات قبل تكرار الطلب لتجنب تنفيذ العملية مرتين."
+            )
             viewModelScope.launch {
                 try {
                     try {
@@ -623,7 +667,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } catch (error: Exception) {
                     _userMessage.emit(error.localizedMessage ?: deniedMessage)
                 } finally {
-                    endBusyOperation()
+                    endBusyOperation(busyToken)
                 }
             }
         }
@@ -1514,7 +1558,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         )
         // Keep the whole local audit + cloud propagation flow busy so a repeated tap
         // cannot submit the same mutation while the durable event is being queued.
-        beginBusyOperation()
+        val busyToken = beginBusyOperation(
+            "استغرقت مزامنة التغيير أكثر من 10 ثوانٍ؛ أخفينا مؤشر الانتظار، وستستمر المزامنة عند توفر الاتصال. لا تكرر العملية قبل التحقق من سجل العمليات."
+        )
         // Persist the local audit record first, then queue a durable cloud event.
         viewModelScope.launch {
             try {
@@ -1579,7 +1625,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
                 }
             } finally {
-                endBusyOperation()
+                endBusyOperation(busyToken)
             }
         }
     }
