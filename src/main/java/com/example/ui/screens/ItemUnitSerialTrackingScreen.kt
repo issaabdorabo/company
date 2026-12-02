@@ -1128,7 +1128,6 @@ private fun ItemSerialsExportDialog(
                     onSettingsChange = { reportHeaderSettings = it },
                     organizationName = orgName,
                     reportTitle = "تقرير ترقيم وحدات: $itemName",
-                    warehouseName = warehouseName
                 )
 
                 Text(
