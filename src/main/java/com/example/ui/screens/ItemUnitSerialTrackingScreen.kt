@@ -1096,6 +1096,14 @@ private fun ItemSerialsExportDialog(
     val showItemName = remember { mutableStateOf(true) }
     val showStatus = remember { mutableStateOf(true) }
     val showNotes = remember { mutableStateOf(true) }
+    val selectedReportStatuses = remember { mutableStateListOf<String>() }
+    val availableReportStatuses = remember(serials) {
+        serials.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
+    }
+    val filteredReportSerials = remember(serials, selectedReportStatuses.toList()) {
+        if (selectedReportStatuses.isEmpty()) serials
+        else serials.filter { (it.status.ifBlank { "موجود" }) in selectedReportStatuses }
+    }
 
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
     val dateStr = dateFormat.format(Date())
@@ -1138,6 +1146,38 @@ private fun ItemSerialsExportDialog(
                     }
                 }
 
+                Text(
+                    "تصفية حسب الحالة (يمكن اختيار حالة أو أكثر):",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedReportStatuses.isEmpty(),
+                        onClick = { selectedReportStatuses.clear() },
+                        label = { Text("جميع الحالات", fontSize = 10.sp) }
+                    )
+                    availableReportStatuses.forEach { status ->
+                        val selected = status in selectedReportStatuses
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                if (selected) selectedReportStatuses.remove(status)
+                                else selectedReportStatuses.add(status)
+                            },
+                            label = { Text(status, fontSize = 10.sp) }
+                        )
+                    }
+                }
+
+                Text(
+                    "السجلات المحددة: ${filteredReportSerials.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // Table preview
@@ -1158,11 +1198,11 @@ private fun ItemSerialsExportDialog(
                             if (showNotes.value) Text("الملاحظات", modifier = Modifier.width(120.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
 
-                        serials.forEachIndexed { idx, s ->
+                        filteredReportSerials.forEachIndexed { idx, s ->
                             Row(modifier = Modifier.padding(6.dp)) {
                                 Text("${s.unitIndex}", modifier = Modifier.width(36.dp), fontSize = 11.sp)
                                 if (showItemName.value) Text(itemName, modifier = Modifier.width(110.dp), fontSize = 11.sp)
-                                if (showSerial.value) Text(s.serialNumber.ifBlank { "-" }, modifier = Modifier.width(110.dp), fontSize = 11.sp)
+                                if (showSerial.value) Text(s.serialNumber, modifier = Modifier.width(110.dp), fontSize = 11.sp)
                                 if (showStatus.value) Text(s.status, modifier = Modifier.width(80.dp), fontSize = 11.sp)
                                 if (showNotes.value) Text(s.notes.ifBlank { "-" }, modifier = Modifier.width(120.dp), fontSize = 11.sp)
                             }
@@ -1172,7 +1212,7 @@ private fun ItemSerialsExportDialog(
             }
         },
         confirmButton = {
-            val reportRows = serials.map { s ->
+            val reportRows = filteredReportSerials.map { s ->
                 ReportGenerator.ReportRowData(
                     voucherNumber = s.serialNumber.ifBlank { "SN-${s.unitIndex}" },
                     warehouseName = warehouseName,
