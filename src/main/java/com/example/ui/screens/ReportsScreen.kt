@@ -114,6 +114,7 @@ fun ReportsScreen(
     val selectedDisbursers = remember { mutableStateListOf<String>() }
     val selectedBeneficiaryEntities = remember { mutableStateListOf<String>() }
     val selectedItemIds = remember { mutableStateListOf<Long>() }
+    val selectedItemCategories = remember { mutableStateListOf<String>() }
     val selectedSerialStatuses = remember { mutableStateListOf<String>() }
     val selectedSerialSubUnits = remember { mutableStateListOf<String>() }
 
@@ -127,6 +128,7 @@ fun ReportsScreen(
     var showDisburserFilterDialog by remember { mutableStateOf(false) }
     var showBeneficiaryFilterDialog by remember { mutableStateOf(false) }
     var showItemFilterDialog by remember { mutableStateOf(false) }
+    var showItemCategoryFilterDialog by remember { mutableStateOf(false) }
     var showSerialStatusFilterDialog by remember { mutableStateOf(false) }
     var showSerialSubUnitFilterDialog by remember { mutableStateOf(false) }
     var reportPageOrientation by remember { mutableStateOf(ReportGenerator.PageOrientation.PORTRAIT) }
@@ -156,6 +158,13 @@ fun ReportsScreen(
     }
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
     val allItems = snapshot?.items ?: emptyList()
+    val itemCategoryById = remember(allItems) {
+        allItems.associate { it.id to it.category.ifBlank { "عام" } }
+    }
+    val allItemCategories = remember(allItems) {
+        (allItems.map { it.category.ifBlank { "عام" } } + "عام")
+            .distinct().sorted()
+    }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
     val serialStatusOptions = remember(itemStatuses, allSerialRecords) {
         (itemStatuses.map { it.name } + allSerialRecords.map { it.status })
@@ -190,6 +199,7 @@ fun ReportsScreen(
         selectedDisbursers.toList(),
         selectedBeneficiaryEntities.toList(),
         selectedItemIds.toList(),
+        selectedItemCategories.toList(),
         selectedSerialStatuses.toList(),
         selectedSerialSubUnits.toList(),
         allSerialRecords,
@@ -200,6 +210,9 @@ fun ReportsScreen(
     ) {
         val rows = mutableListOf<ReportGenerator.ReportRowData>()
         val serialFiltersActive = selectedSerialStatuses.isNotEmpty() || selectedSerialSubUnits.isNotEmpty()
+        val matchesItemCategory: (Long) -> Boolean = { itemId ->
+            selectedItemCategories.isEmpty() || (itemCategoryById[itemId] ?: "عام") in selectedItemCategories
+        }
         val matchesSerialFilter: (Long, String, String, String) -> Boolean = { itemId, serialNumber, itemStatus, unitSub ->
             if (!serialFiltersActive) true
             else {
@@ -223,12 +236,13 @@ fun ReportsScreen(
                 val filteredStocks = rawStocks.filter { itemStock ->
                     val matchesWarehouse = selectedWarehouseIds.isEmpty() || selectedWarehouseIds.contains(itemStock.warehouseId)
                     val matchesItem = selectedItemIds.isEmpty() || selectedItemIds.contains(itemStock.itemId)
+                    val matchesItemCategory = matchesItemCategory(itemStock.itemId)
                     val matchesCategoryState = when (selectedReportCategory) {
                         "OUT_OF_STOCK" -> itemStock.currentStock <= 0.0001
                         "LOW_STOCK" -> itemStock.currentStock > 0 && itemStock.currentStock <= itemStock.minStockLevel
                         else -> true
                     }
-                    matchesWarehouse && matchesItem && matchesCategoryState
+                    matchesWarehouse && matchesItem && matchesItemCategory && matchesCategoryState
                 }
 
                 for (stock in filteredStocks) {
@@ -244,7 +258,7 @@ fun ReportsScreen(
                                     warehouseName = stock.warehouseName,
                                     itemName = stock.itemName,
                                     itemUnit = stock.itemUnit,
-                                    serialNumber = serial.serialNumber.ifBlank { "SN-${serial.unitIndex}" },
+                                    serialNumber = serial.serialNumber,
                                     itemStatus = serial.status,
                                     subUnit = serial.subUnit,
                                     beneficiaryName = "-",
@@ -332,6 +346,7 @@ fun ReportsScreen(
                         val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
                         val lineSubUnit = serialRecord?.subUnit.orEmpty()
                         if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                            matchesItemCategory(itm.itemId) &&
                             matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
                         ) {
                             val warehouseMovement = when (targetType) {
@@ -390,6 +405,7 @@ fun ReportsScreen(
                                 val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
                                 val lineSubUnit = serialRecord?.subUnit.orEmpty()
                                 if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                                    matchesItemCategory(itm.itemId) &&
                                     matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
                                 ) {
                                     val direction = when (v.voucherType) {
@@ -698,6 +714,18 @@ fun ReportsScreen(
                             val count = selectedItemIds.size
                             Text(if (count == 0) "الأصناف" else "الأصناف ($count)", fontSize = 10.sp)
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showItemCategoryFilterDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            if (selectedItemCategories.isEmpty()) "الفئات (الكل)"
+                            else "الفئات المحددة: ${selectedItemCategories.size}",
+                            fontSize = 10.sp
+                        )
                     }
 
                     if (serialEnabledItemIds.isNotEmpty()) {
@@ -1171,7 +1199,7 @@ fun ReportsScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = if (col == ReportGenerator.ReportColumn.ITEM_NAME) FontWeight.Bold else FontWeight.Normal,
                                                 softWrap = true,
-                                                maxLines = 4
+                                                maxLines = Int.MAX_VALUE
                                             )
                                         }
                                     }
@@ -1359,6 +1387,16 @@ fun ReportsScreen(
             allItems = beneficiaries.map { it.name }.sorted(),
             selectedItems = selectedBeneficiaryEntities,
             onDismiss = { showBeneficiaryFilterDialog = false }
+        )
+    }
+
+    // Multi-category report filter.
+    if (showItemCategoryFilterDialog) {
+        MultiSelectDialog(
+            title = "اختيار فئة واحدة أو أكثر للتقرير",
+            allItems = allItemCategories,
+            selectedItems = selectedItemCategories,
+            onDismiss = { showItemCategoryFilterDialog = false }
         )
     }
 
