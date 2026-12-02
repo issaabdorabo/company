@@ -494,10 +494,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.BACKUP_RESTORE -> perms.canBackup
                         DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
                         DeviceAction.EDIT_CATALOG_ITEMS -> false
+                        DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
                     }
                 } else when (action) {
                     DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems && grant.canView
                     DeviceAction.EDIT_CATALOG_ITEMS -> false
+                    DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories && grant.canView
                     DeviceAction.INWARD -> grant.canView && grant.canInward
                     DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> grant.canView && grant.canDisburse
                     DeviceAction.TRANSFER -> grant.canView && grant.canTransfer
@@ -520,6 +522,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         } else when (action) {
             DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
             DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems
+            DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
             DeviceAction.INWARD -> perms.canInward || perms.warehousePermissions.any { it.canView && it.canInward }
             DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canDisburse }
             DeviceAction.TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canTransfer }
@@ -3431,6 +3434,7 @@ enum class DeviceAction {
     TRANSFER,
     EDIT_OR_DELETE,
     EDIT_CATALOG_ITEMS,
+    MANAGE_UNITS_AND_CATEGORIES,
     EDIT_INVENTORY,
     EDIT_SERIALS,
     ADD_ITEM_TO_WAREHOUSE,
