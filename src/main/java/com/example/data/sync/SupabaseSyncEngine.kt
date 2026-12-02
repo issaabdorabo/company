@@ -1,6 +1,7 @@
 package com.example.data.sync
 
 import android.content.Context
+import io.github.jan.supabase.realtime.PostgresAction
 import com.example.data.cloud.SupabaseOperationRepository
 import com.example.data.cloud.CloudEntityRecord
 import com.example.data.cloud.CloudEntityUpsert
@@ -56,6 +57,59 @@ class SupabaseSyncEngine(
     private val mutex = Mutex()
     private val outboxFile = File(appContext.noBackupFilesDir, "supabase-stock-outbox.json")
     private val notificationManager = AppNotificationManager(appContext)
+
+    /**
+     * Watches this exact SUB device row. The table remains readable by its owner
+     * after revocation so the online device receives the is_revoked update immediately.
+     */
+    suspend fun observeDeviceRevocation(onRevoked: suspend () -> Unit) {
+        if (preferences.deviceRoleFlow.first() != DeviceRole.SUB) return
+        val workspaceId = preferences.getSupabaseWorkspaceId()
+        val deviceId = preferences.getSupabaseDeviceId()
+        if (workspaceId.isBlank() || deviceId.isBlank()) return
+
+        val client = com.example.data.cloud.SupabaseAuthClient.client
+        val channel = client.realtime.createChannel("device-revocation-$deviceId")
+        val changes = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "devices"
+            filter = "id=eq.$deviceId"
+        }
+        try {
+            client.realtime.connect()
+            channel.join(blockUntilJoined = true)
+
+            // Close the small race between the last sync and joining the realtime channel.
+            if (!cloud.isMyWorkspaceDeviceActive(workspaceId, deviceId)) {
+                clearRevokedSubDeviceLocally()
+                onRevoked()
+                return
+            }
+
+            changes.first { change ->
+                (change.record["is_revoked"] as? JsonPrimitive)?.booleanOrNull == true
+            }
+            clearRevokedSubDeviceLocally()
+            onRevoked()
+        } finally {
+            runCatching { client.realtime.removeChannel(channel) }
+        }
+    }
+
+    private suspend fun ensureSubDeviceStillAuthorized(workspaceId: String, deviceId: String) {
+        if (preferences.deviceRoleFlow.first() != DeviceRole.SUB) return
+        if (!cloud.isMyWorkspaceDeviceActive(workspaceId, deviceId)) {
+            clearRevokedSubDeviceLocally()
+            throw IllegalStateException("DEVICE_REVOKED: تم طرد هذا الجهاز من مساحة العمل")
+        }
+    }
+
+    private suspend fun clearRevokedSubDeviceLocally() {
+        // Do not delete Supabase identity: the same Google account must be able to
+        // submit a new join request and recover the owner's retained history/grants.
+        repository.clearAllUserData(preserveAuditLogs = false)
+        runCatching { outboxFile.delete() }
+        preferences.markSubDeviceKicked()
+    }
 
     suspend fun enqueueVoucherUpsert(
         voucherId: Long,
@@ -343,7 +397,11 @@ class SupabaseSyncEngine(
         com.example.data.cloud.SupabaseAuthClient.awaitInitialization()
         if (com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return
         val deviceId = preferences.getSupabaseDeviceId()
-        if (deviceId.isNotBlank()) cloud.heartbeatDevice(deviceId, appState)
+        val workspaceId = preferences.getSupabaseWorkspaceId()
+        if (deviceId.isNotBlank() && workspaceId.isNotBlank()) {
+            ensureSubDeviceStillAuthorized(workspaceId, deviceId)
+            cloud.heartbeatDevice(deviceId, appState)
+        }
     }
 
     suspend fun syncOnce(): SupabaseSyncResult = mutex.withLock {
@@ -360,6 +418,7 @@ class SupabaseSyncEngine(
         var uploaded = 0
         var downloaded = 0
         val role = preferences.deviceRoleFlow.first()
+        ensureSubDeviceStillAuthorized(workspaceId, deviceId)
         cloud.heartbeatDevice(deviceId, "FOREGROUND")
         if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
