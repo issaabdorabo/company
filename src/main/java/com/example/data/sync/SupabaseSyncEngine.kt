@@ -2,6 +2,8 @@ package com.example.data.sync
 
 import android.content.Context
 import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
 import com.example.data.cloud.SupabaseOperationRepository
 import com.example.data.cloud.CloudEntityRecord
 import com.example.data.cloud.CloudEntityUpsert
@@ -69,14 +71,13 @@ class SupabaseSyncEngine(
         if (workspaceId.isBlank() || deviceId.isBlank()) return
 
         val client = com.example.data.cloud.SupabaseAuthClient.client
-        val channel = client.realtime.createChannel("device-revocation-$deviceId")
+        val channel = client.realtime.channel("device-revocation-$deviceId")
         val changes = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
             table = "devices"
-            filter = "id=eq.$deviceId"
         }
         try {
             client.realtime.connect()
-            channel.join(blockUntilJoined = true)
+            channel.subscribe(blockUntilSubscribed = true)
 
             // Close the small race between the last sync and joining the realtime channel.
             if (!cloud.isMyWorkspaceDeviceActive(workspaceId, deviceId)) {
@@ -86,7 +87,9 @@ class SupabaseSyncEngine(
             }
 
             changes.first { change ->
-                (change.record["is_revoked"] as? JsonPrimitive)?.booleanOrNull == true
+                val changedDeviceId = (change.record["id"] as? JsonPrimitive)?.contentOrNull
+                changedDeviceId == deviceId &&
+                    (change.record["is_revoked"] as? JsonPrimitive)?.booleanOrNull == true
             }
             clearRevokedSubDeviceLocally()
             onRevoked()
