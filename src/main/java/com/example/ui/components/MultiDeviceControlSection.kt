@@ -77,6 +77,7 @@ import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.InventoryViewModel
+import com.example.util.ArabicErrorFormatter
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -581,7 +582,7 @@ fun MultiDeviceControlSection(
                             )
                             if (!lastSyncError.isNullOrBlank()) {
                                 Text(
-                                    text = lastSyncError!!,
+                                    text = ArabicErrorFormatter.translate(lastSyncError),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = WarningOrange
                                 )
