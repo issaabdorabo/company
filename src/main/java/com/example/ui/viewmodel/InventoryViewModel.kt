@@ -1181,57 +1181,62 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
             val idx = current.indexOfFirst { it.id == slotId }
-            if (idx >= 0) {
-                val targetName = current[idx].deviceName
-                current[idx] = current[idx].copy(
-                    isKicked = true,
-                    sessionToken = UUID.randomUUID().toString(),
-                    updatedAt = System.currentTimeMillis()
-                )
-                // Confirm the remote revocation before reporting success locally.
-                // The sub-device's member listener immediately triggers a server check,
-                // clears its local workspace data, and keeps its identity for restoration.
-                try {
-                    cloudSyncEngine.setDeviceKicked(slotId, true)
-                } catch (error: Exception) {
-                    _lastSyncError.value = error.localizedMessage ?: "تعذر نشر أمر الطرد سحابياً"
-                    _userMessage.emit("لم يتم تأكيد طرد الجهاز ($targetName): ${_lastSyncError.value}")
-                    return@launch
-                }
-                preferences.saveLinkedSubDevices(current)
-                preferences.incrementSyncRevision()
-                repository.recordOperation(OperationAuditLog(
-                    actorName = userName.value.ifBlank { "المسؤول" },
-                    deviceName = "الجهاز الرئيسي",
-                    operationType = "KICK_DEVICE",
-                    title = "طرد جهاز فرعي",
-                    details = "تم إيقاف الجهاز ($targetName) وإلغاء عضويته السحابية"
-                ))
-                notificationManager.notifyOperation("طرد جهاز فرعي", "تم إيقاف الجهاز ($targetName)", false)
-                _userMessage.emit("تم طرد الجهاز ($targetName) من المساحة السحابية. سيُمسح محتوى مساحة العمل من جهازه عند استلام إشارة الطرد، ويمكن استعادة البيانات عند إعادة تفعيله.")
+            if (idx < 0) return@launch
+
+            val target = current[idx]
+            val workspaceId = preferences.getSupabaseWorkspaceId()
+            if (workspaceId.isBlank()) {
+                _lastSyncError.value = "هوية مساحة العمل في Supabase غير موجودة"
+                _userMessage.emit("لم يتم طرد ${target.deviceName}: ${_lastSyncError.value}")
+                return@launch
             }
+
+            // Revoke the member and all installations atomically on Supabase.
+            // Do not mark the local card as kicked until the owner-only RPC succeeds.
+            try {
+                cloudOperationRepository.revokeWorkspaceMember(workspaceId, slotId)
+            } catch (error: Exception) {
+                _lastSyncError.value = error.localizedMessage ?: "تعذر إلغاء عضوية الجهاز في Supabase"
+                _userMessage.emit("لم يتم تأكيد طرد الجهاز (${target.deviceName}): ${_lastSyncError.value}")
+                return@launch
+            }
+
+            current[idx] = target.copy(
+                isKicked = true,
+                sessionToken = UUID.randomUUID().toString(),
+                updatedAt = System.currentTimeMillis()
+            )
+            preferences.saveLinkedSubDevices(current)
+            preferences.incrementSyncRevision()
+            repository.recordOperation(OperationAuditLog(
+                actorName = userName.value.ifBlank { "المسؤول" },
+                deviceName = "الجهاز الرئيسي",
+                operationType = "KICK_DEVICE",
+                title = "طرد جهاز فرعي",
+                details = "تم تعطيل عضوية ${target.deviceName} وإبطال جميع أجهزته في Supabase مع الاحتفاظ بسجلاته لإعادة الربط"
+            ))
+            notificationManager.notifyOperation(
+                "طرد جهاز فرعي",
+                "تم تعطيل عضوية ${target.deviceName} وإبطال أجهزته",
+                false
+            )
+            _lastSyncError.value = null
+            _userMessage.emit(
+                "تم طرد ${target.deviceName} سحابياً. عند اتصاله ستُمسح بيانات مساحة العمل ومرفقاتها وطابور عملياته فور استلام إشارة Supabase. يمكنه إرسال طلب ربط جديد بحسابه، وستبقى سجلاته وصلاحياته السابقة محفوظة لدى الجهاز الرئيسي."
+            )
         }
     }
 
     fun reactivateSubDevice(slotId: String) {
         viewModelScope.launch {
-            val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
-            val idx = current.indexOfFirst { it.id == slotId }
-            if (idx >= 0) {
-                val previous = current[idx]
-                current[idx] = previous.copy(
-                    isKicked = false,
-                    isClaimed = false,
-                    boundInstallationId = "",
-                    sessionToken = UUID.randomUUID().toString(),
-                    updatedAt = System.currentTimeMillis()
-                )
-                preferences.saveLinkedSubDevices(current)
-                runCatching { cloudSyncEngine.setDeviceKicked(slotId, false) }
-                    .onFailure { _lastSyncError.value = it.localizedMessage ?: "تعذر إعادة تفعيل الجهاز سحابياً" }
-                preferences.incrementSyncRevision()
-                _userMessage.emit("تمت إعادة تفعيل عضوية ${previous.deviceName} سحابياً. أعد الربط من الجهاز الفرعي.")
-            }
+            val target = preferences.getLinkedSubDevicesSnapshot().firstOrNull { it.id == slotId }
+                ?: return@launch
+            // Never bypass owner approval by toggling a local/Firebase flag. The
+            // kicked account must submit a new Supabase join request for approval.
+            refreshMainServerInfo()
+            _userMessage.emit(
+                "لإعادة ربط ${target.deviceName}، افتح التطبيق على الجهاز الفرعي وسجّل الدخول بالحساب نفسه ثم أرسل طلب انضمام جديد. سيظهر الطلب هنا للموافقة، وستُستعاد صلاحياته السابقة."
+            )
         }
     }
 
