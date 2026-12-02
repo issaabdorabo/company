@@ -1565,6 +1565,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             details = notificationDetails,
             isRemoteSubDeviceAlert = false
         )
+        // Global catalogue/unit/category changes are stored as shared entities. For a
+        // secondary account, attach one viewable warehouse so the server can enforce
+        // canManageUnitsAndCategories on the matching warehouse membership.
+        val scopedWarehouses = when {
+            isMainDevice.value -> warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
+            action in setOf(DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.EDIT_CATALOG_ITEMS, DeviceAction.MANAGE_UNITS_AND_CATEGORIES, DeviceAction.DELETE_ITEM) ->
+                devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
+            warehouseIds.isNotEmpty() -> warehouseIds
+            else -> devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
+        }
+        val eventWarehouseIds = warehouseIds.ifEmpty { scopedWarehouses }
+
         // Keep the whole local audit + cloud propagation flow busy so a repeated tap
         // cannot submit the same mutation while the durable event is being queued.
         val busyToken = beginBusyOperation(
@@ -1588,7 +1600,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 runCatching {
                     app.supabaseSyncEngine.enqueueEntitySnapshot(
                         operationType = propagationOperationType,
-                        warehouseIds = warehouseIds,
+                        warehouseIds = eventWarehouseIds,
                         targetItemIds = targetItemIds,
                         targetVoucherIds = targetVoucherIds,
                         includeSerialSubUnits = includeSerialSubUnits,
@@ -1604,13 +1616,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }.onFailure { error ->
                     _lastSyncError.value = "تم حفظ التغيير محلياً، وتعذر إدراجه في مزامنة بيانات المخزون: ${error.localizedMessage}"
-                }
-                val scopedWarehouses = when {
-                    isMainDevice.value -> warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
-                    action in setOf(DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.EDIT_CATALOG_ITEMS, DeviceAction.MANAGE_UNITS_AND_CATEGORIES, DeviceAction.DELETE_ITEM) ->
-                        devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
-                    warehouseIds.isNotEmpty() -> warehouseIds
-                    else -> devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
                 }
                 if (scopedWarehouses.isNotEmpty() && deletedWarehouseIds.isEmpty() && !cloudAuditViaVoucherEvent) {
                     runCatching {
@@ -2126,14 +2131,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (category.id == 0L) {
                 repository.insertCategory(category)
                 notifyAndPropagate(
-                    action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "إضافة فئة / تصنيف",
                     notificationDetails = "تمت إضافة الفئة (${category.name})"
                 )
             } else {
                 repository.updateCategory(category)
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "تعديل فئة / تصنيف",
                     notificationDetails = "تم تحديث الفئة (${category.name})"
                 )
@@ -2158,7 +2163,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (ok) {
                 _userMessage.emit("تم تعديل الفئة بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "تعديل فئة / تصنيف",
                     notificationDetails = "تم تعديل الفئة إلى (${newName.trim()})"
                 )
@@ -2179,7 +2184,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (ok) {
                 _userMessage.emit("تم حذف التصنيف بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "حذف فئة / تصنيف",
                     notificationDetails = "تم حذف الفئة (${category.name})"
                 )
@@ -2200,7 +2205,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             _userMessage.emit("تم حفظ وحدة القياس بنجاح")
             notifyAndPropagate(
-                action = if (unit.id == 0L) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
+                action = if (unit.id == 0L) DeviceAction.MANAGE_UNITS_AND_CATEGORIES else DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                 notificationTitle = if (unit.id == 0L) "إضافة وحدة قياس" else "تعديل وحدة قياس",
                 notificationDetails = "الوحدة (${unit.name}) — ${unit.smallerUnitsCount.toInt()} ${unit.smallerUnit}"
             )
@@ -2218,7 +2223,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (ok) {
                 _userMessage.emit("تم تعديل وحدة القياس بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "تعديل وحدة قياس",
                     notificationDetails = "تم تحديث الوحدة (${unit.name})"
                 )
@@ -2234,7 +2239,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             repository.updateUnitName(unitId, newName)
             _userMessage.emit("تم تعديل اسم الوحدة بنجاح")
             notifyAndPropagate(
-                action = DeviceAction.EDIT_OR_DELETE,
+                action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                 notificationTitle = "تعديل اسم وحدة",
                 notificationDetails = "تم تعديل اسم الوحدة إلى (${newName.trim()})"
             )
@@ -2252,7 +2257,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (success) {
                 _userMessage.emit("تم حذف الوحدة بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "حذف وحدة قياس",
                     notificationDetails = "تم حذف الوحدة (${unit.name})"
                 )
@@ -2294,7 +2299,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 _userMessage.emit("تم حفظ نظام وحدات القياس بنجاح")
                 notifyAndPropagate(
-                    action = if (existingUnit == null) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
+                    action = if (existingUnit == null) DeviceAction.MANAGE_UNITS_AND_CATEGORIES else DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = if (existingUnit == null) "إضافة وحدة قياس هرمية" else "تعديل وحدة قياس",
                     notificationDetails = summary
                 )
@@ -2328,7 +2333,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val levelLabel = if (unitLevel == "MEDIUM") "متوسطة" else "صغرى"
             _userMessage.emit("تمت إضافة الوحدة الـ$levelLabel ($name) تحت (${parentUnit.name}) بنجاح")
             notifyAndPropagate(
-                action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                 notificationTitle = "إضافة وحدة $levelLabel تابعة",
                 notificationDetails = "${parentUnit.name} ← ${name.trim()} (${countInParent.toInt()})"
             )
@@ -2353,7 +2358,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val levelLabel = if (existing.unitLevel == "MEDIUM") "المتوسطة" else "الصغرى"
                 _userMessage.emit("تم تعديل الوحدة $levelLabel بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "تعديل وحدة $levelLabel",
                     notificationDetails = "${existing.parentUnitName.ifBlank { "وحدة" }}: (${existing.name}) إلى (${newName.trim()})"
                 )
@@ -2371,7 +2376,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val levelLabel = if (unit.unitLevel == "MEDIUM") "المتوسطة" else "الصغرى"
                 _userMessage.emit("تم حذف الوحدة $levelLabel (${unit.name}) بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "حذف وحدة $levelLabel",
                     notificationDetails = "تم حذف (${unit.name}) التابعة لـ (${unit.parentUnitName})"
                 )
@@ -2388,7 +2393,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val id = repository.insertSmallerUnit(unit)
             _userMessage.emit("تمت إضافة الوحدة الصغرى (${unit.name}) بنجاح")
             notifyAndPropagate(
-                action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                 notificationTitle = "إضافة وحدة صغرى",
                 notificationDetails = "تمت إضافة (${unit.name}) بسعة ${unit.capacity.toInt()}"
             )
@@ -2415,7 +2420,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (ok) {
                 _userMessage.emit("تم تعديل الوحدة الصغرى بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "تعديل وحدة صغرى",
                     notificationDetails = "تم تعديل (${existing.name}) إلى (${newName.trim()})"
                 )
@@ -2440,7 +2445,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { repository.insertSerialSubUnit(name) }
                 .onSuccess { id ->
                     notifyAndPropagate(
-                        action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                        action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                         notificationTitle = "إضافة وحدة فرعية للأرقام التسلسلية",
                         notificationDetails = "تمت إضافة الوحدة الفرعية (${name.trim()})",
                         includeSerialSubUnits = true
