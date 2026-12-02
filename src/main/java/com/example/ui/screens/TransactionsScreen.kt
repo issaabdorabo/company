@@ -716,37 +716,6 @@ private fun ExpandableVoucherCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Main users can manage every voucher; a sub-user only sees these
-            // controls for a voucher attributed to this exact device/account.
-            if (canManage) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.size(36.dp).testTag("edit_voucher_${v.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "تعديل العملية",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.size(36.dp).testTag("delete_voucher_${v.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "حذف العملية وإعادة المخزون",
-                            tint = DangerRed
-                        )
-                    }
-                }
-            }
-
             // Expandable Detailed Section
             AnimatedVisibility(
                 visible = isExpanded,
