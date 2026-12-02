@@ -1188,9 +1188,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     sessionToken = UUID.randomUUID().toString(),
                     updatedAt = System.currentTimeMillis()
                 )
+                // Confirm the remote revocation before reporting success locally.
+                // The sub-device's member listener immediately triggers a server check,
+                // clears its local workspace data, and keeps its identity for restoration.
+                try {
+                    cloudSyncEngine.setDeviceKicked(slotId, true)
+                } catch (error: Exception) {
+                    _lastSyncError.value = error.localizedMessage ?: "تعذر نشر أمر الطرد سحابياً"
+                    _userMessage.emit("لم يتم تأكيد طرد الجهاز ($targetName): ${_lastSyncError.value}")
+                    return@launch
+                }
                 preferences.saveLinkedSubDevices(current)
-                runCatching { cloudSyncEngine.setDeviceKicked(slotId, true) }
-                    .onFailure { _lastSyncError.value = it.localizedMessage ?: "تعذر نشر أمر الطرد سحابياً" }
                 preferences.incrementSyncRevision()
                 repository.recordOperation(OperationAuditLog(
                     actorName = userName.value.ifBlank { "المسؤول" },
@@ -1200,7 +1208,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     details = "تم إيقاف الجهاز ($targetName) وإلغاء عضويته السحابية"
                 ))
                 notificationManager.notifyOperation("طرد جهاز فرعي", "تم إيقاف الجهاز ($targetName)", false)
-                _userMessage.emit("تم إرسال أمر إيقاف ($targetName) إلى Firestore")
+                _userMessage.emit("تم طرد الجهاز ($targetName) من المساحة السحابية. سيُمسح محتوى مساحة العمل من جهازه عند استلام إشارة الطرد، ويمكن استعادة البيانات عند إعادة تفعيله.")
             }
         }
     }
