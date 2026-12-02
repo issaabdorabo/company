@@ -856,7 +856,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canDeleteIssueVoucher: Boolean,
         canEditSupplyVoucher: Boolean,
         canDeleteSupplyVoucher: Boolean,
-        canEditCatalogItems: Boolean
+        canEditCatalogItems: Boolean,
+        canManageUnitsAndCategories: Boolean = false
     ) {
         app.applicationScope.launch(Dispatchers.IO) {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
@@ -876,6 +877,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val restoredCanEditSupply = previousSlot?.canEditSupplyVoucher ?: canEditSupplyVoucher
             val restoredCanDeleteSupply = previousSlot?.canDeleteSupplyVoucher ?: canDeleteSupplyVoucher
             val restoredCanEditCatalog = previousSlot?.canEditCatalogItems ?: canEditCatalogItems
+            val restoredCanManageUnitsAndCategories = previousSlot?.canManageUnitsAndCategories ?: canManageUnitsAndCategories
             val restoredCanBackup = previousSlot?.canBackup ?: canBackup
             val restoredCanViewAll = previousSlot?.canViewAllWarehouses ?: canViewAllWarehouses
             val restoredWarehousePermissions = previousSlot?.warehousePermissions ?: warehousePermissions
@@ -902,6 +904,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 canEditSupplyVoucher = restoredCanEditSupply,
                 canDeleteSupplyVoucher = restoredCanDeleteSupply,
                 canEditCatalogItems = restoredCanEditCatalog,
+                canManageUnitsAndCategories = restoredCanManageUnitsAndCategories,
                 canBackup = restoredCanBackup,
                 canViewAllWarehouses = restoredCanViewAll,
                 warehousePermissions = restoredWarehousePermissions,
@@ -1018,7 +1021,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canDeleteIssueVoucher: Boolean = canEditDelete,
         canEditSupplyVoucher: Boolean = canEditDelete,
         canDeleteSupplyVoucher: Boolean = canEditDelete,
-        canEditCatalogItems: Boolean = false
+        canEditCatalogItems: Boolean = false,
+        canManageUnitsAndCategories: Boolean = false
     ) {
         // Pairing is a user-requested cloud transaction. Run it in the Application scope
         // so a transient screen/ViewModel lifecycle cancellation cannot cancel Firebase Task.await().
@@ -1053,6 +1057,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 canEditSupplyVoucher = canEditSupplyVoucher,
                 canDeleteSupplyVoucher = canDeleteSupplyVoucher,
                 canEditCatalogItems = canEditCatalogItems,
+                canManageUnitsAndCategories = canManageUnitsAndCategories,
                 canBackup = canBackup,
                 canViewAllWarehouses = canViewAllWarehouses,
                 warehousePermissions = warehousePermissions,
@@ -1174,7 +1179,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canDeleteIssueVoucher: Boolean = canEditDelete,
         canEditSupplyVoucher: Boolean = canEditDelete,
         canDeleteSupplyVoucher: Boolean = canEditDelete,
-        canEditCatalogItems: Boolean = false
+        canEditCatalogItems: Boolean = false,
+        canManageUnitsAndCategories: Boolean = false
     ) {
         viewModelScope.launch {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
@@ -1192,6 +1198,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canEditSupplyVoucher = canEditSupplyVoucher,
                     canDeleteSupplyVoucher = canDeleteSupplyVoucher,
                     canEditCatalogItems = canEditCatalogItems,
+                    canManageUnitsAndCategories = canManageUnitsAndCategories,
                     canBackup = canBackup,
                     canViewAllWarehouses = canViewAllWarehouses,
                     warehousePermissions = warehousePermissions,
