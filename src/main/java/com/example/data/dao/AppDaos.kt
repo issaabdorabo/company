@@ -344,10 +344,22 @@ interface StockAdjustmentDao {
     fun getLogsForWarehouse(wId: Long): Flow<List<StockAdjustmentLog>>
 
     @Query("SELECT * FROM stock_adjustments ORDER BY adjustedAt DESC")
+    fun getAllLogsFlow(): Flow<List<StockAdjustmentLog>>
+
+    @Query("SELECT * FROM stock_adjustments ORDER BY adjustedAt DESC")
     suspend fun getAllLogs(): List<StockAdjustmentLog>
+
+    @Query("SELECT * FROM stock_adjustments WHERE id = :id LIMIT 1")
+    suspend fun getLogById(id: Long): StockAdjustmentLog?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: StockAdjustmentLog): Long
+
+    @Update
+    suspend fun updateLog(log: StockAdjustmentLog)
+
+    @Query("DELETE FROM stock_adjustments WHERE id = :id")
+    suspend fun deleteLogById(id: Long)
 
     @Query("DELETE FROM stock_adjustments WHERE warehouseId = :warehouseId")
     suspend fun deleteLogsForWarehouse(warehouseId: Long)
