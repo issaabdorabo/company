@@ -427,6 +427,7 @@ class SupabaseSyncEngine(
                 }
             }
             remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+            syncOwnerWarehouseGrants(workspaceId, remoteWarehouseMap)
             val existingCloudRows = cloud.listCloudEntityRecords(workspaceId)
             if (existingCloudRows.none { it.entityType == "warehouse" && !it.isDeleted } &&
                 pendingWarehouseDeletionIds.isEmpty()
@@ -627,6 +628,70 @@ class SupabaseSyncEngine(
         }
         // Persist heartbeat timestamps and remove cached grants for deleted warehouses.
         if (refreshed != localSlots) preferences.saveLinkedSubDevices(refreshed)
+    }
+
+    /**
+     * Reconcile explicit warehouse grants kept on the main device with Supabase.
+     * Older linked accounts may have valid local grants but no warehouse_memberships
+     * rows, which prevents their devices from receiving scoped inventory events.
+     */
+    private suspend fun syncOwnerWarehouseGrants(
+        workspaceId: String,
+        remoteWarehouseMap: Map<Long, com.example.data.cloud.SupabaseWarehouseMapRow>
+    ) {
+        val slots = preferences.getLinkedSubDevicesSnapshot()
+            .filter { it.isClaimed && !it.isKicked && !it.wasUnlinked && it.id.matches(Regex("^[0-9a-fA-F-]{36}$")) }
+        if (slots.isEmpty()) return
+        val warehouses = repository.allWarehouses.first()
+        val grantsPayload = JSONArray()
+        val perUser = linkedMapOf<String, Map<String, JsonObject>>()
+
+        for (slot in slots) {
+            val selected = if (slot.canViewAllWarehouses && slot.warehousePermissions.isEmpty()) {
+                warehouses.map { warehouse ->
+                    WarehousePermission(
+                        warehouseId = warehouse.id, canView = true,
+                        canInward = slot.canInward, canDisburse = slot.canDisburse,
+                        canTransfer = slot.canDisburse, canAdjust = slot.canEditInventory,
+                        canReports = true, canEdit = slot.canEditDelete,
+                        canEditInventory = slot.canEditInventory, canDeleteItem = slot.canDeleteItem,
+                        canAddItem = slot.canAddItems, canDeleteWarehouse = false
+                    )
+                }
+            } else slot.warehousePermissions.filter { it.canView }
+            if (selected.isEmpty()) continue
+            val cloudGrants = linkedMapOf<String, JsonObject>()
+            selected.forEach { grant ->
+                val cloudId = remoteWarehouseMap[grant.warehouseId]?.warehouseId
+                    ?: throw IllegalStateException("المخزن المحلي ${grant.warehouseId} غير مرتبط بسجل Supabase")
+                val permissionJson = JSONObject()
+                    .put("canView", grant.canView).put("canInward", grant.canInward)
+                    .put("canDisburse", grant.canDisburse).put("canTransfer", grant.canTransfer)
+                    .put("canAdjust", grant.canAdjust).put("canReports", grant.canReports)
+                    .put("canEdit", grant.canEdit).put("canEditInventory", grant.canEditInventory)
+                    .put("canDeleteItem", grant.canDeleteItem).put("canAddItem", grant.canAddItem)
+                    .put("canDeleteWarehouse", grant.canDeleteWarehouse)
+                    .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
+                    .put("canEditIssueVoucher", slot.canEditIssueVoucher)
+                    .put("canDeleteIssueVoucher", slot.canDeleteIssueVoucher)
+                    .put("canEditSupplyVoucher", slot.canEditSupplyVoucher)
+                    .put("canDeleteSupplyVoucher", slot.canDeleteSupplyVoucher)
+                    .put("canEditCatalogItems", slot.canEditCatalogItems).put("canBackup", slot.canBackup)
+                cloudGrants[cloudId] = Json.parseToJsonElement(permissionJson.toString()).jsonObject
+                grantsPayload.put(JSONObject().put("user", slot.id).put("warehouse", cloudId).put("permissions", permissionJson))
+            }
+            perUser[slot.id] = cloudGrants
+        }
+        if (perUser.isEmpty()) return
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(grantsPayload.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte) }
+        val hashFile = File(appContext.noBackupFilesDir, "supabase-warehouse-grants-$workspaceId.sha256")
+        if (hashFile.exists() && hashFile.readText().trim() == hash) return
+        perUser.forEach { (userId, grants) -> cloud.saveWarehousePermissions(workspaceId, userId, grants) }
+        val temp = File(hashFile.parentFile, hashFile.name + ".tmp")
+        temp.writeText(hash)
+        if (!temp.renameTo(hashFile)) { hashFile.writeText(hash); temp.delete() }
     }
 
     private suspend fun uploadMainInventorySnapshot(
