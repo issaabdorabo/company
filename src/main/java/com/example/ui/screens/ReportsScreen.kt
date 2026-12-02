@@ -73,7 +73,6 @@ import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
-import com.example.ui.components.ReportHeaderLivePreview
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -876,7 +875,7 @@ fun ReportsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     val allCols = ReportGenerator.ReportColumn.values()
-                    val chunked = allCols.toList().chunked(2)
+                    val chunked = allCols.toList().chunked(3)
                     chunked.forEach { rowCols ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowCols.forEach { col ->
@@ -906,7 +905,8 @@ fun ReportsScreen(
         val showReceiverLayout = selectedReceivers.size > 1
         val showDisburserLayout = selectedDisbursers.size > 1
         val showEntityLayout = selectedBeneficiaryEntities.size > 1
-        if (showWarehouseLayout || showReceiverLayout || showDisburserLayout || showEntityLayout) {
+        val showSubUnitLayout = selectedSerialSubUnits.size > 1
+        if (showWarehouseLayout || showReceiverLayout || showDisburserLayout || showEntityLayout || showSubUnitLayout) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -926,6 +926,9 @@ fun ReportsScreen(
                         }
                         if (showWarehouseLayout) {
                             ColumnLayoutPicker("المخزن (${selectedWarehouseIds.size})", warehouseDisplayMode, { warehouseDisplayMode = it }, Modifier.fillMaxWidth())
+                        }
+                        if (showSubUnitLayout) {
+                            ColumnLayoutPicker("الوحدات الفرعية (${selectedSerialSubUnits.size})", subUnitDisplayMode, { subUnitDisplayMode = it }, Modifier.fillMaxWidth())
                         }
                         if (showReceiverLayout || showDisburserLayout) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1116,13 +1119,6 @@ fun ReportsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    ReportHeaderLivePreview(
-                        settings = reportHeaderSettings,
-                        organizationName = orgName,
-                        reportTitle = dynamicReportTitle
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
                     Text("ترتيب حسب عدة أعمدة (اضغط لإضافة الترتيب أو عكسه أو إزالته):", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(sortableReportColumns) { (key, label) ->
@@ -1152,26 +1148,6 @@ fun ReportsScreen(
                             }
                         }
                     }
-                    if (selectedSerialSubUnits.size > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("عرض الوحدات الفرعية:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            FilterChip(
-                                selected = subUnitDisplayMode == "HORIZONTAL",
-                                onClick = { subUnitDisplayMode = "HORIZONTAL" },
-                                label = { Text("أفقي") }
-                            )
-                            FilterChip(
-                                selected = subUnitDisplayMode == "VERTICAL",
-                                onClick = { subUnitDisplayMode = "VERTICAL" },
-                                label = { Text("عمودي") }
-                            )
-                        }
-                    }
-
                     val activeCols = ReportGenerator.ReportColumn.values().filter { selectedColumns.contains(it) }
                     val activeEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
                     val activeWarehouseCols = if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) selectedWarehouseIds.mapNotNull { id -> warehouses.find { it.id == id }?.name } else emptyList()
