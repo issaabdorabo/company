@@ -61,7 +61,8 @@ object ReportGenerator {
         val entityQuantities: Map<String, Double> = emptyMap(),
         val warehouseQuantities: Map<String, Double> = emptyMap(),
         val receiverQuantities: Map<String, Double> = emptyMap(),
-        val disburserQuantities: Map<String, Double> = emptyMap()
+        val disburserQuantities: Map<String, Double> = emptyMap(),
+        val subUnitQuantities: Map<String, Double> = emptyMap()
     )
 
     private data class PdfColDef(
@@ -204,6 +205,7 @@ object ReportGenerator {
                                 ReportColumn.WAREHOUSE -> row.warehouseQuantities
                                 ReportColumn.RECEIVER -> row.receiverQuantities
                                 ReportColumn.DISBURSER -> row.disburserQuantities
+                                ReportColumn.SUB_UNIT -> row.subUnitQuantities
                                 else -> row.entityQuantities
                             }
                             val q = values[ent] ?: if (col == ReportColumn.BENEFICIARY && row.beneficiaryName == ent) row.quantity else null
