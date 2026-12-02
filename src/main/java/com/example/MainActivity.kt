@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import com.example.data.model.VoucherType
 import com.example.data.model.OperationAuditLog
 import com.example.util.AppNotificationManager
@@ -210,6 +211,23 @@ fun MainApp(viewModel: InventoryViewModel) {
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
     val currentDeviceName by viewModel.deviceName.collectAsState()
+    var showOperationLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOperationInProgress, isSyncingNow, lastSyncError) {
+        val busy = isOperationInProgress || isSyncingNow
+        if (!busy) {
+            showOperationLoading = false
+        } else {
+            showOperationLoading = true
+            delay(10_000)
+            if (isOperationInProgress || isSyncingNow) {
+                showOperationLoading = false
+                val reason = lastSyncError?.takeIf { it.isNotBlank() }
+                    ?: "لم تكتمل العملية خلال 10 ثوانٍ. تم إخفاء شاشة التحميل؛ تحقق من الاتصال وحاول مرة أخرى."
+                snackbarHostState.showSnackbar(reason)
+            }
+        }
+    }
 
     var hasAskedNotificationPermission by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -543,7 +561,7 @@ fun MainApp(viewModel: InventoryViewModel) {
             }
         }
 
-        if (isOperationInProgress || isSyncingNow) {
+        if (showOperationLoading) {
             Dialog(
                 onDismissRequest = { },
                 properties = DialogProperties(
