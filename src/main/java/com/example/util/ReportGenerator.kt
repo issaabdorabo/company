@@ -22,10 +22,10 @@ object ReportGenerator {
     enum class ReportColumn(val id: String, val titleAr: String) {
         SERIAL("serial", "م"),
         VOUCHER_NUMBER("voucher_num", "رقم الحركة"),
-        SERIAL_NUMBER("serial_number", "الرقم التسلسلي"),
+        ITEM_NAME("name", "اسم الصنف"),
         ITEM_STATUS("item_status", "حالة الصنف"),
         SUB_UNIT("sub_unit", "الوحدة الفرعية"),
-        ITEM_NAME("name", "اسم الصنف"),
+        SERIAL_NUMBER("serial_number", "الرقم التسلسلي"),
         ITEM_UNIT("unit", "الوحدة"),
         WAREHOUSE("warehouse", "المخزن"),
         BENEFICIARY("beneficiary", "الجهة المستفيدة"),
@@ -224,28 +224,52 @@ object ReportGenerator {
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textAlign = Paint.Align.RIGHT
 
-        var cumRightX = pageWidth - margin
-        pdfCols.forEachIndexed { index, colDef ->
-            val w = colWidths[index]
-            val rightX = cumRightX - 4f
-            val maxHeaderChars = (w / 5.0f).toInt().coerceAtLeast(3)
-            val headerText = if (colDef.title.length > maxHeaderChars) colDef.title.take(maxHeaderChars - 1) + "." else colDef.title
-            canvas.drawText(headerText, rightX, currentY, paint)
-            cumRightX -= w
+        fun wrapToColumn(text: String, maxWidth: Float): List<String> {
+            val result = mutableListOf<String>()
+            text.split("\\n").forEach { rawPart ->
+                var remaining = rawPart.trim()
+                if (remaining.isEmpty()) {
+                    result.add("")
+                } else {
+                    while (remaining.isNotEmpty()) {
+                        val measured = paint.breakText(remaining, true, maxWidth.coerceAtLeast(8f), null)
+                            .coerceIn(1, remaining.length)
+                        var takeCount = measured
+                        if (measured < remaining.length) {
+                            val lastSpace = remaining.lastIndexOf(' ', measured)
+                            if (lastSpace > 0) takeCount = lastSpace
+                        }
+                        result.add(remaining.substring(0, takeCount).trim())
+                        remaining = remaining.substring(takeCount).trimStart()
+                    }
+                }
+            }
+            return result.ifEmpty { listOf("") }
         }
 
-        currentY += 22f
+        var cumRightX = pageWidth - margin
+        val headerLines = pdfCols.mapIndexed { index, colDef ->
+            wrapToColumn(colDef.title, colWidths[index] - 8f)
+        }
+        val headerLineCount = (headerLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+        pdfCols.forEachIndexed { index, _ ->
+            val rightX = cumRightX - 4f
+            headerLines[index].forEachIndexed { lineIndex, line ->
+                canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
+            }
+            cumRightX -= colWidths[index]
+        }
 
-        // 3. Table Rows
+        val headerHeight = maxOf(22f, headerLineCount * 10f + 8f)
+        currentY += headerHeight
+
+        // 3. Table Rows. Cell content wraps to the actual measured column width.
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
 
         rows.forEachIndexed { rowIndex, row ->
             val cellLines = pdfCols.mapIndexed { colIndex, col ->
-                val maxChars = ((colWidths[colIndex] - 8f) / 4.8f).toInt().coerceAtLeast(3)
-                col.getValue(row, rowIndex).split("\n").flatMap { part ->
-                    if (part.length <= maxChars) listOf(part) else part.chunked(maxChars)
-                }.ifEmpty { listOf("") }.take(4)
+                wrapToColumn(col.getValue(row, rowIndex), colWidths[colIndex] - 8f)
             }
             val lineCount = (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
             val rowHeight = maxOf(19f, lineCount * 10f + 7f)
