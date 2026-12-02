@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -25,22 +28,35 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.util.ReportHeaderSettings
 import com.example.util.ReportHeaderSettingsStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun ReportHeaderSettingsEditor(
     settings: ReportHeaderSettings,
     onSettingsChange: (ReportHeaderSettings) -> Unit,
     organizationName: String,
-    reportTitle: String,
-    warehouseName: String
+    reportTitle: String
 ) {
     val context = LocalContext.current
+    val automaticDateTime = SimpleDateFormat("yyyy/MM/dd • HH:mm", Locale.getDefault()).format(Date())
 
     fun update(transform: (ReportHeaderSettings) -> ReportHeaderSettings) {
         val changed = transform(settings)
         ReportHeaderSettingsStore.save(context, changed)
         onSettingsChange(changed)
     }
+
+    val organizationPreview = if (settings.customizationEnabled) {
+        settings.organizationName.trim().ifBlank { organizationName.ifBlank { "اسم المؤسسة / المنشأة" } }
+    } else organizationName.ifBlank { "اسم المؤسسة / المنشأة" }
+    val reportPreview = if (settings.customizationEnabled) {
+        settings.reportTitle.trim().ifBlank { reportTitle.ifBlank { "عنوان التقرير" } }
+    } else reportTitle.ifBlank { "عنوان التقرير" }
+    val datePreview = if (settings.customizationEnabled) {
+        settings.reportDateTime.trim().ifBlank { automaticDateTime }
+    } else automaticDateTime
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -53,68 +69,100 @@ fun ReportHeaderSettingsEditor(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "تخصيص ترويسة التقرير",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                "اترك الاسم فارغاً لاستخدام الاسم التلقائي. التغييرات محفوظة وتنعكس على المعاينة وملف PDF.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            HeaderVisibilityRow(
-                label = "اسم المؤسسة / المنشأة",
-                checked = settings.showOrganizationName,
-                onCheckedChange = { checked -> update { current -> current.copy(showOrganizationName = checked) } }
-            )
-            OutlinedTextField(
-                value = settings.organizationName,
-                onValueChange = { value -> update { it.copy(organizationName = value) } },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("عنوان المؤسسة") },
-                placeholder = { Text(organizationName.ifBlank { "اسم المؤسسة تلقائياً" }) }
-            )
-            HeaderAlignmentPicker(settings.organizationAlignment) { alignment ->
-                update { current -> current.copy(organizationAlignment = alignment) }
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "عناوين التقرير العلوية",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (settings.customizationEnabled) "عدّل العناوين الظاهرة أدناه" else "تُعرض العناوين الأساسية تلقائياً",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = {
+                        update { it.copy(customizationEnabled = !it.customizationEnabled) }
+                    },
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    Text(
+                        if (settings.customizationEnabled) "إخفاء الحقول" else "إعادة تسمية العناوين"
+                    )
+                }
             }
 
-            Spacer(Modifier.height(2.dp))
-            HeaderVisibilityRow(
-                label = "عنوان التقرير",
-                checked = settings.showReportTitle,
-                onCheckedChange = { checked -> update { current -> current.copy(showReportTitle = checked) } }
-            )
-            OutlinedTextField(
-                value = settings.reportTitle,
-                onValueChange = { value -> update { it.copy(reportTitle = value) } },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("اسم التقرير") },
-                placeholder = { Text(reportTitle.ifBlank { "عنوان التقرير تلقائياً" }) }
-            )
-            HeaderAlignmentPicker(settings.reportTitleAlignment) { alignment ->
-                update { current -> current.copy(reportTitleAlignment = alignment) }
-            }
+            if (settings.customizationEnabled) {
+                Text(
+                    "خانات التعديل في سطر واحد. اترك أي خانة فارغة لاستخدام النص التلقائي.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-            Spacer(Modifier.height(2.dp))
-            HeaderVisibilityRow(
-                label = "سطر المخزن",
-                checked = settings.showWarehouse,
-                onCheckedChange = { checked -> update { current -> current.copy(showWarehouse = checked) } }
-            )
-            OutlinedTextField(
-                value = settings.warehouseLabel,
-                onValueChange = { value -> update { it.copy(warehouseLabel = value) } },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("تسمية المخزن") },
-                placeholder = { Text("المخزن") }
-            )
-            HeaderAlignmentPicker(settings.warehouseAlignment) { alignment ->
-                update { current -> current.copy(warehouseAlignment = alignment) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = settings.organizationName,
+                        onValueChange = { value -> update { current -> current.copy(organizationName = value) } },
+                        modifier = Modifier.width(210.dp),
+                        singleLine = true,
+                        label = { Text("اسم المؤسسة") },
+                        placeholder = { Text(organizationName.ifBlank { "الاسم التلقائي" }) }
+                    )
+                    OutlinedTextField(
+                        value = settings.reportTitle,
+                        onValueChange = { value -> update { current -> current.copy(reportTitle = value) } },
+                        modifier = Modifier.width(190.dp),
+                        singleLine = true,
+                        label = { Text("عنوان التقرير") },
+                        placeholder = { Text(reportTitle.ifBlank { "العنوان التلقائي" }) }
+                    )
+                    OutlinedTextField(
+                        value = settings.reportDateTime,
+                        onValueChange = { value -> update { current -> current.copy(reportDateTime = value) } },
+                        modifier = Modifier.width(205.dp),
+                        singleLine = true,
+                        label = { Text("تاريخ التقرير ووقته") },
+                        placeholder = { Text(automaticDateTime) }
+                    )
+                }
+
+                HeaderVisibilityRow(
+                    label = "إظهار اسم المؤسسة",
+                    checked = settings.showOrganizationName,
+                    onCheckedChange = { checked -> update { current -> current.copy(showOrganizationName = checked) } }
+                )
+                HeaderAlignmentPicker(settings.organizationAlignment) { alignment ->
+                    update { current -> current.copy(organizationAlignment = alignment) }
+                }
+
+                HeaderVisibilityRow(
+                    label = "إظهار عنوان التقرير",
+                    checked = settings.showReportTitle,
+                    onCheckedChange = { checked -> update { current -> current.copy(showReportTitle = checked) } }
+                )
+                HeaderAlignmentPicker(settings.reportTitleAlignment) { alignment ->
+                    update { current -> current.copy(reportTitleAlignment = alignment) }
+                }
+
+                HeaderVisibilityRow(
+                    label = "إظهار تاريخ التقرير ووقته",
+                    checked = settings.showReportDateTime,
+                    onCheckedChange = { checked -> update { current -> current.copy(showReportDateTime = checked) } }
+                )
+                HeaderAlignmentPicker(settings.reportDateTimeAlignment) { alignment ->
+                    update { current -> current.copy(reportDateTimeAlignment = alignment) }
+                }
             }
 
             Card(
@@ -131,29 +179,24 @@ fun ReportHeaderSettingsEditor(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    if (settings.showOrganizationName) {
+                    if (!settings.customizationEnabled || settings.showOrganizationName) {
                         PreviewHeaderLine(
-                            text = settings.organizationName.ifBlank {
-                                organizationName.ifBlank { "اسم المؤسسة / المنشأة" }
-                            },
-                            alignment = settings.organizationAlignment,
+                            text = organizationPreview,
+                            alignment = if (settings.customizationEnabled) settings.organizationAlignment else "RIGHT",
                             bold = true
                         )
                     }
-                    if (settings.showReportTitle) {
+                    if (!settings.customizationEnabled || settings.showReportTitle) {
                         PreviewHeaderLine(
-                            text = settings.reportTitle.ifBlank {
-                                reportTitle.ifBlank { "عنوان التقرير" }
-                            },
-                            alignment = settings.reportTitleAlignment,
+                            text = reportPreview,
+                            alignment = if (settings.customizationEnabled) settings.reportTitleAlignment else "RIGHT",
                             bold = true
                         )
                     }
-                    if (settings.showWarehouse) {
-                        val label = settings.warehouseLabel.ifBlank { "المخزن" }
+                    if (!settings.customizationEnabled || settings.showReportDateTime) {
                         PreviewHeaderLine(
-                            text = "$label: ${warehouseName.ifBlank { "اسم المخزن" }}",
-                            alignment = settings.warehouseAlignment,
+                            text = "تاريخ التقرير والوقت: $datePreview",
+                            alignment = if (settings.customizationEnabled) settings.reportDateTimeAlignment else "RIGHT",
                             bold = false
                         )
                     }
