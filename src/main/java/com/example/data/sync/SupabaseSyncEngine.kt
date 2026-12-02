@@ -145,6 +145,7 @@ class SupabaseSyncEngine(
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedWarehouseIds: Set<Long> = emptySet(),
         deletedWarehouseNames: Map<Long, String> = emptyMap(),
+        deletedAdjustmentIds: Set<Long> = emptySet(),
         title: String,
         details: String,
         actorName: String,
@@ -245,6 +246,18 @@ class SupabaseSyncEngine(
                     "id" to id,
                     "name" to deletedWarehouseNames[id].orEmpty()
                 ),
+                isDeleted = true
+            )
+        }
+        // Stock-adjustment history is a separate source of truth. Publish a tombstone
+        // when its paired adjustment voucher is deleted so the other device removes the baseline too.
+        deletedAdjustmentIds.forEach { id ->
+            selected.removeAll { it.entityType == "adjustment" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "adjustment_$id",
+                entityType = "adjustment",
+                localId = id,
+                payload = mapOf("id" to id),
                 isDeleted = true
             )
         }
