@@ -337,6 +337,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var subSyncJob: Job? = null
     private var supabaseSyncJob: Job? = null
     private var presenceHeartbeatJob: Job? = null
+    private var deviceRevocationJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
 
@@ -359,6 +360,37 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                 }
                 delay(10_000L)
+            }
+        }
+
+        deviceRevocationJob?.cancel()
+        deviceRevocationJob = viewModelScope.launch {
+            runCatching { SupabaseAuthClient.awaitInitialization() }
+            while (isActive) {
+                if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
+                    preferences.deviceRoleFlow.first() != DeviceRole.SUB
+                ) {
+                    delay(5_000L)
+                    continue
+                }
+
+                try {
+                    app.supabaseSyncEngine.observeDeviceRevocation {
+                        handleSubDeviceKicked("DEVICE_REVOKED: ألغى المستخدم الرئيسي عضوية هذا الجهاز")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val message = error.localizedMessage.orEmpty()
+                    if (message.contains("DEVICE_REVOKED")) {
+                        handleSubDeviceKicked(message)
+                    } else if (message.isNotBlank() && !isTransientCloudFailure(error)) {
+                        _lastSyncError.value = message
+                    }
+                }
+
+                if (preferences.devicePermissionsFlow.first().isKicked) break
+                delay(3_000L)
             }
         }
 
@@ -412,6 +444,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         subSyncJob?.cancel()
         supabaseSyncJob?.cancel()
         presenceHeartbeatJob?.cancel()
+        deviceRevocationJob?.cancel()
         cloudSyncEngine.stopRealtimeListeners()
         runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
     }
@@ -1361,7 +1394,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         } catch (error: Exception) {
             _isCloudConnected.value = false
             val message = error.localizedMessage ?: "تعذر الوصول إلى Supabase"
-            if (message.contains("إيقاف ارتباط") || message.contains("غير معتمد")) {
+            if (message.contains("DEVICE_REVOKED") || message.contains("إيقاف ارتباط") || message.contains("غير معتمد")) {
                 handleSubDeviceKicked(message)
             } else {
                 _lastSyncError.value = message
