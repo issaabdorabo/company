@@ -143,31 +143,41 @@ fun ReportHeaderSettingsEditor(
                     }
                 }
 
-                HeaderVisibilityRow(
-                    label = "إظهار اسم المؤسسة",
-                    checked = settings.showOrganizationName,
-                    onCheckedChange = { checked -> update { current -> current.copy(showOrganizationName = checked) } }
-                )
-                HeaderAlignmentPicker(settings.organizationAlignment) { alignment ->
-                    update { current -> current.copy(organizationAlignment = alignment) }
-                }
-
-                HeaderVisibilityRow(
-                    label = "إظهار عنوان التقرير",
-                    checked = settings.showReportTitle,
-                    onCheckedChange = { checked -> update { current -> current.copy(showReportTitle = checked) } }
-                )
-                HeaderAlignmentPicker(settings.reportTitleAlignment) { alignment ->
-                    update { current -> current.copy(reportTitleAlignment = alignment) }
-                }
-
-                HeaderVisibilityRow(
-                    label = "إظهار تاريخ التقرير ووقته",
-                    checked = settings.showReportDateTime,
-                    onCheckedChange = { checked -> update { current -> current.copy(showReportDateTime = checked) } }
-                )
-                HeaderAlignmentPicker(settings.reportDateTimeAlignment) { alignment ->
-                    update { current -> current.copy(reportDateTimeAlignment = alignment) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HeaderVisibilityRow(
+                            label = "اسم المؤسسة",
+                            checked = settings.showOrganizationName,
+                            onCheckedChange = { checked -> update { current -> current.copy(showOrganizationName = checked) } }
+                        )
+                        HeaderAlignmentPicker(settings.organizationAlignment) { alignment ->
+                            update { current -> current.copy(organizationAlignment = alignment) }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HeaderVisibilityRow(
+                            label = "عنوان التقرير",
+                            checked = settings.showReportTitle,
+                            onCheckedChange = { checked -> update { current -> current.copy(showReportTitle = checked) } }
+                        )
+                        HeaderAlignmentPicker(settings.reportTitleAlignment) { alignment ->
+                            update { current -> current.copy(reportTitleAlignment = alignment) }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HeaderVisibilityRow(
+                            label = "التاريخ والوقت",
+                            checked = settings.showReportDateTime,
+                            onCheckedChange = { checked -> update { current -> current.copy(showReportDateTime = checked) } }
+                        )
+                        HeaderAlignmentPicker(settings.reportDateTimeAlignment) { alignment ->
+                            update { current -> current.copy(reportDateTimeAlignment = alignment) }
+                        }
+                    }
                 }
             }
 
@@ -192,19 +202,28 @@ fun ReportHeaderSettingsEditor(
                             bold = true
                         )
                     }
-                    if (!settings.customizationEnabled || settings.showReportTitle) {
-                        PreviewHeaderLine(
-                            text = reportPreview,
-                            alignment = if (settings.customizationEnabled) settings.reportTitleAlignment else "RIGHT",
-                            bold = true
-                        )
-                    }
-                    if (!settings.customizationEnabled || settings.showReportDateTime) {
-                        PreviewHeaderLine(
-                            text = "تاريخ التقرير والوقت: $datePreview",
-                            alignment = if (settings.customizationEnabled) settings.reportDateTimeAlignment else "RIGHT",
-                            bold = false
-                        )
+                    if (!settings.customizationEnabled || settings.showReportTitle || settings.showReportDateTime) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (!settings.customizationEnabled || settings.showReportTitle) {
+                                Text(
+                                    reportPreview,
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                            if (!settings.customizationEnabled || settings.showReportDateTime) {
+                                Text(
+                                    "تاريخ التقرير والوقت: $datePreview",
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
                     }
                 }
             }
