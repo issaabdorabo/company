@@ -246,7 +246,12 @@ fun ItemsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { showManageUnitsDialog = true },
+                    onClick = {
+                        viewModel.checkPermission(
+                            action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
+                            onDenied = { restrictedActionName = "إدارة وحدات القياس والتصنيفات" }
+                        ) { showManageUnitsDialog = true }
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("manage_units_btn"),
@@ -259,7 +264,12 @@ fun ItemsScreen(
                 }
 
                 OutlinedButton(
-                    onClick = { showManageCategoriesDialog = true },
+                    onClick = {
+                        viewModel.checkPermission(
+                            action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
+                            onDenied = { restrictedActionName = "إدارة وحدات القياس والتصنيفات" }
+                        ) { showManageCategoriesDialog = true }
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("manage_categories_btn"),
@@ -1931,7 +1941,7 @@ private fun ManageCategoriesDialog(
                 IconButton(
                     onClick = {
                         viewModel.checkPermission(
-                            action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                            action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                             onDenied = { errorMessage = "عذراً: هذا الجهاز فرعي ولا يملك صلاحية إضافة تصنيفات جديدة." }
                         ) {
                             showCreateDialog = true
@@ -1987,7 +1997,7 @@ private fun ManageCategoriesDialog(
                                     IconButton(
                                         onClick = {
                                             viewModel.checkPermission(
-                                                action = DeviceAction.EDIT_OR_DELETE,
+                                                action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                 onDenied = { errorMessage = "عذراً: لا تملك صلاحية تعديل الفئة." }
                                             ) {
                                                 coroutineScope.launch {
@@ -2006,7 +2016,7 @@ private fun ManageCategoriesDialog(
                                     IconButton(
                                         onClick = {
                                             viewModel.checkPermission(
-                                                action = DeviceAction.EDIT_OR_DELETE,
+                                                action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                 onDenied = { errorMessage = "عذراً: لا تملك صلاحية حذف الفئة." }
                                             ) {
                                                 coroutineScope.launch {
@@ -2180,7 +2190,7 @@ private fun ManageUnitsDialog(
                 IconButton(
                     onClick = {
                         viewModel.checkPermission(
-                            action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                            action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                             onDenied = { errorMessage = "عذراً: هذا الجهاز فرعي ولا يملك صلاحية إضافة وحدات قياس جديدة." }
                         ) {
                             errorMessage = ""
@@ -2281,7 +2291,7 @@ private fun ManageUnitsDialog(
                                             IconButton(
                                                 onClick = {
                                                     viewModel.checkPermission(
-                                                        action = DeviceAction.EDIT_OR_DELETE,
+                                                        action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية تعديل وحدات القياس." }
                                                     ) {
                                                         coroutineScope.launch {
@@ -2301,7 +2311,7 @@ private fun ManageUnitsDialog(
                                             IconButton(
                                                 onClick = {
                                                     viewModel.checkPermission(
-                                                        action = DeviceAction.EDIT_OR_DELETE,
+                                                        action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية حذف وحدات القياس." }
                                                     ) {
                                                         coroutineScope.launch {
@@ -2377,7 +2387,7 @@ private fun ManageUnitsDialog(
                                                             IconButton(
                                                                 onClick = {
                                                                     viewModel.checkPermission(
-                                                                        action = DeviceAction.EDIT_OR_DELETE,
+                                                                        action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية تعديل هذه الوحدة." }
                                                                     ) {
                                                                         coroutineScope.launch {
@@ -2397,7 +2407,7 @@ private fun ManageUnitsDialog(
                                                             IconButton(
                                                                 onClick = {
                                                                     viewModel.checkPermission(
-                                                                        action = DeviceAction.EDIT_OR_DELETE,
+                                                                        action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية حذف هذه الوحدة." }
                                                                     ) {
                                                                         coroutineScope.launch {
@@ -2429,7 +2439,7 @@ private fun ManageUnitsDialog(
                                         OutlinedButton(
                                             onClick = {
                                                 viewModel.checkPermission(
-                                                    action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                                                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                     onDenied = { errorMessage = "عذراً: لا تملك صلاحية الإضافة." }
                                                 ) {
                                                     errorMessage = ""
@@ -2448,7 +2458,7 @@ private fun ManageUnitsDialog(
                                         OutlinedButton(
                                             onClick = {
                                                 viewModel.checkPermission(
-                                                    action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                                                    action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                     onDenied = { errorMessage = "عذراً: لا تملك صلاحية الإضافة." }
                                                 ) {
                                                     errorMessage = ""
