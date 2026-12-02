@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.example.data.model.WarehouseItemStock
+import com.example.util.ReportHeaderSettings
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -83,7 +84,8 @@ object ReportGenerator {
         columnOrder: List<ReportColumn>? = null,
         columnDisplayModes: Map<ReportColumn, String> = emptyMap(),
         columnEntityValues: Map<ReportColumn, List<String>> = emptyMap(),
-        pageOrientation: PageOrientation = PageOrientation.PORTRAIT
+        pageOrientation: PageOrientation = PageOrientation.PORTRAIT,
+        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         val pdfDocument = PdfDocument()
         val pageWidth = if (pageOrientation == PageOrientation.LANDSCAPE) 842f else 595f
@@ -109,25 +111,53 @@ object ReportGenerator {
         paint.color = Color.rgb(30, 41, 59)
         canvas.drawRect(0f, 0f, pageWidth, 5f, paint)
 
-        // Organization Name on top right
-        paint.color = Color.rgb(15, 23, 42)
-        paint.textSize = 15f
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" }, pageWidth - margin, 38f, paint)
+        fun headerX(alignment: String): Float {
+            return when (alignment) {
+                "LEFT" -> margin
+                "CENTER" -> pageWidth / 2f
+                else -> pageWidth - margin
+            }
+        }
+        fun headerAlign(alignment: String): Paint.Align {
+            return when (alignment) {
+                "LEFT" -> Paint.Align.LEFT
+                "CENTER" -> Paint.Align.CENTER
+                else -> Paint.Align.RIGHT
+            }
+        }
 
-        // Report Title on right
-        paint.textSize = 13f
-        paint.color = Color.rgb(37, 99, 235) // Primary accent
-        canvas.drawText(title, pageWidth - margin, 58f, paint)
+        // Organization name: blank custom value falls back to the app organization name.
+        val organizationHeader = headerSettings.organizationName.trim()
+            .ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
+        if (headerSettings.showOrganizationName && organizationHeader.isNotBlank()) {
+            paint.color = Color.rgb(15, 23, 42)
+            paint.textSize = 15f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textAlign = headerAlign(headerSettings.organizationAlignment)
+            canvas.drawText(organizationHeader, headerX(headerSettings.organizationAlignment), 38f, paint)
+        }
 
-        // Subtitle (Warehouse & Date) on right
-        paint.textSize = 9.5f
-        paint.color = Color.rgb(100, 116, 139)
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        canvas.drawText("المخزن: $warehouseName  |  تاريخ التقرير: $currentDate", pageWidth - margin, 74f, paint)
+        // Report heading: blank custom value keeps the generated category/item title.
+        val reportHeader = headerSettings.reportTitle.trim().ifBlank { title }
+        if (headerSettings.showReportTitle && reportHeader.isNotBlank()) {
+            paint.textSize = 13f
+            paint.color = Color.rgb(37, 99, 235)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textAlign = headerAlign(headerSettings.reportTitleAlignment)
+            canvas.drawText(reportHeader, headerX(headerSettings.reportTitleAlignment), 58f, paint)
+        }
 
-        // Subtle divider line
+        // Warehouse label/value and report date share the third configurable header line.
+        if (headerSettings.showWarehouse) {
+            val warehouseHeader = "${headerSettings.warehouseLabel.ifBlank { "المخزن" }}: $warehouseName  |  تاريخ التقرير: $currentDate"
+            paint.textSize = 9.5f
+            paint.color = Color.rgb(100, 116, 139)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            paint.textAlign = headerAlign(headerSettings.warehouseAlignment)
+            canvas.drawText(warehouseHeader, headerX(headerSettings.warehouseAlignment), 74f, paint)
+        }
+
+        // Divider below the configurable report header.
         paint.color = Color.rgb(226, 232, 240)
         canvas.drawLine(margin, 86f, pageWidth - margin, 86f, paint)
 
@@ -410,7 +440,9 @@ object ReportGenerator {
         customColumnTitles: Map<ReportColumn, String> = emptyMap(),
         columnOrder: List<ReportColumn>? = null,
         columnDisplayModes: Map<ReportColumn, String> = emptyMap(),
-        columnEntityValues: Map<ReportColumn, List<String>> = emptyMap()
+        columnEntityValues: Map<ReportColumn, List<String>> = emptyMap(),
+        orgName: String = "",
+        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         val reportsDir = File(context.cacheDir, "reports")
         if (!reportsDir.exists()) reportsDir.mkdirs()
@@ -425,9 +457,20 @@ object ReportGenerator {
         // UTF-8 BOM for Microsoft Excel Arabic rendering
         sb.append("\uFEFF")
 
-        // Metadata Header
-        sb.append("\"$title\"\n")
-        sb.append("\"المخزن:\",\"$warehouseName\"\n")
+        // Metadata Header follows the same show/hide and custom naming options as the PDF.
+        fun csvEscape(value: String) = value.replace("\"", "\"\"")
+        val organizationHeader = headerSettings.organizationName.trim()
+            .ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
+        val reportHeader = headerSettings.reportTitle.trim().ifBlank { title }
+        if (headerSettings.showOrganizationName && organizationHeader.isNotBlank()) {
+            sb.append("\"${csvEscape(organizationHeader)}\"\n")
+        }
+        if (headerSettings.showReportTitle && reportHeader.isNotBlank()) {
+            sb.append("\"${csvEscape(reportHeader)}\"\n")
+        }
+        if (headerSettings.showWarehouse) {
+            sb.append("\"${csvEscape(headerSettings.warehouseLabel.ifBlank { "المخزن" })}:\",\"${csvEscape(warehouseName)}\"\n")
+        }
         sb.append("\"المستخدم:\",\"$appUserName\"\n")
         val dateFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
         sb.append("\"تاريخ الاستخراج:\",\"${dateFormat.format(Date())}\"\n")
