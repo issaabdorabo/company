@@ -348,7 +348,7 @@ fun TransactionsScreen(
                             canManage = isMainDevice || viewModel.canManageVoucher(vWithItems.voucher),
                             onEdit = {
                                 val voucher = vWithItems.voucher
-                                if (!(isMainDevice || viewModel.canManageVoucher(voucher)))
+                                if (!isMainDevice && !viewModel.canManageVoucher(voucher)) {
                                     restrictedActionName = "تعديل عملية أنشأها جهاز آخر"
                                 } else {
                                     val requiredAction = when {
@@ -369,7 +369,7 @@ fun TransactionsScreen(
                             },
                             onDelete = {
                                 val voucher = vWithItems.voucher
-                                if (!viewModel.canManageVoucher(voucher)) {
+                                if (!isMainDevice && !viewModel.canManageVoucher(voucher)) {
                                     restrictedActionName = "حذف عملية أنشأها جهاز آخر"
                                 } else {
                                     val requiredAction = when {
