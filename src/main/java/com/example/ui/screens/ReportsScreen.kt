@@ -186,6 +186,25 @@ fun ReportsScreen(
     var warehouseDisplayMode by remember { mutableStateOf("HORIZONTAL") }
     var receiverDisplayMode by remember { mutableStateOf("HORIZONTAL") }
     var disburserDisplayMode by remember { mutableStateOf("HORIZONTAL") }
+    var subUnitDisplayMode by remember { mutableStateOf("HORIZONTAL") }
+    val reportSortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
+    val sortableReportColumns = listOf(
+        "itemName" to "اسم الصنف",
+        "itemStatus" to "حالة الصنف",
+        "subUnit" to "الوحدة الفرعية",
+        "warehouse" to "المخزن",
+        "quantity" to "الكمية",
+        "voucherDate" to "تاريخ الحركة",
+        "category" to "الفئة"
+    )
+    fun toggleReportSort(key: String) {
+        val index = reportSortOrders.indexOfFirst { it.first == key }
+        when {
+            index < 0 -> reportSortOrders.add(key to true)
+            reportSortOrders[index].second -> reportSortOrders[index] = key to false
+            else -> reportSortOrders.removeAt(index)
+        }
+    }
 
     val reportData = remember(
         snapshot,
@@ -206,7 +225,8 @@ fun ReportsScreen(
         entitiesDisplayMode,
         warehouseDisplayMode,
         receiverDisplayMode,
-        disburserDisplayMode
+        disburserDisplayMode,
+        subUnitDisplayMode
     ) {
         val rows = mutableListOf<ReportGenerator.ReportRowData>()
         val serialFiltersActive = selectedSerialStatuses.isNotEmpty() || selectedSerialSubUnits.isNotEmpty()
@@ -451,11 +471,12 @@ fun ReportsScreen(
             }
         }
 
-        val shouldPivotDimensions = !serialFiltersActive && (
+        val shouldPivotDimensions = (!serialFiltersActive || (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1)) && (
             (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) ||
             (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) ||
             (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) ||
-            (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1)
+            (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) ||
+            (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1)
         )
         val finalRows = if (shouldPivotDimensions) {
             rows.groupBy { it.itemName to it.itemUnit }.map { (_, itemRows) ->
@@ -474,6 +495,7 @@ fun ReportsScreen(
                     warehouseName = warehouseValues.keys.joinToString("، ").ifBlank { itemRows.map { it.warehouseName }.distinct().joinToString("، ") },
                     itemName = first.itemName,
                     itemUnit = first.itemUnit,
+                    subUnit = itemRows.map { it.subUnit }.filter { it.isNotBlank() }.distinct().joinToString("، "),
                     beneficiaryName = if (entityValues.size == 1) entityValues.keys.first() else "متعدد",
                     supplierName = itemRows.map { it.supplierName }.filter { it.isNotBlank() }.distinct().joinToString("، "),
                     receiverName = receiverValues.keys.joinToString("، ").ifBlank { itemRows.map { it.receiverName }.filter { it.isNotBlank() }.distinct().joinToString("، ") },
@@ -494,6 +516,27 @@ fun ReportsScreen(
 
         // Alphabetical Sorting (أ-ي)
         finalRows.sortedBy { it.itemName.lowercase(Locale.getDefault()) }
+    }
+
+    val sortedReportData = remember(reportData, reportSortOrders.toList(), allItems) {
+        val categoryByName = allItems.associate { it.name to it.category.ifBlank { "عام" } }
+        reportData.sortedWith(Comparator { left, right ->
+            var comparison = 0
+            for ((key, ascending) in reportSortOrders) {
+                comparison = when (key) {
+                    "itemName" -> left.itemName.compareTo(right.itemName, ignoreCase = true)
+                    "itemStatus" -> left.itemStatus.compareTo(right.itemStatus, ignoreCase = true)
+                    "subUnit" -> left.subUnit.compareTo(right.subUnit, ignoreCase = true)
+                    "warehouse" -> left.warehouseName.compareTo(right.warehouseName, ignoreCase = true)
+                    "quantity" -> left.totalQuantity.compareTo(right.totalQuantity)
+                    "voucherDate" -> left.voucherDate.compareTo(right.voucherDate)
+                    "category" -> (categoryByName[left.itemName] ?: "عام").compareTo(categoryByName[right.itemName] ?: "عام", ignoreCase = true)
+                    else -> 0
+                }
+                if (comparison != 0) return@Comparator if (ascending) comparison else -comparison
+            }
+            0
+        })
     }
 
     // Dynamic title based on report category
@@ -921,13 +964,14 @@ fun ReportsScreen(
                                     warehouseName = selectedWarehouseTitle,
                                     appUserName = appUserName,
                                     orgName = orgName,
-                                    rows = reportData,
+                                    rows = sortedReportData,
                                     selectedColumns = selectedColumns.toSet(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
                                         ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
-                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode
+                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
+                                        ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
                                     ),
                                     columnEntityValues = activeDimensionColumns,
                                     pageOrientation = reportPageOrientation
@@ -1037,6 +1081,55 @@ fun ReportsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    Text("ترتيب حسب عدة أعمدة (اضغط لإضافة الترتيب أو عكسه أو إزالته):", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(sortableReportColumns) { (key, label) ->
+                            val activeSort = reportSortOrders.firstOrNull { it.first == key }
+                            FilterChip(
+                                selected = activeSort != null,
+                                onClick = { toggleReportSort(key) },
+                                label = {
+                                    Text(
+                                        label + when (activeSort?.second) {
+                                            true -> " ↑"
+                                            false -> " ↓"
+                                            null -> ""
+                                        },
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            )
+                        }
+                        item {
+                            if (reportSortOrders.isNotEmpty()) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { reportSortOrders.clear() },
+                                    label = { Text("مسح الترتيب", fontSize = 10.sp) }
+                                )
+                            }
+                        }
+                    }
+                    if (selectedSerialSubUnits.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("عرض الوحدات الفرعية:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            FilterChip(
+                                selected = subUnitDisplayMode == "HORIZONTAL",
+                                onClick = { subUnitDisplayMode = "HORIZONTAL" },
+                                label = { Text("أفقي") }
+                            )
+                            FilterChip(
+                                selected = subUnitDisplayMode == "VERTICAL",
+                                onClick = { subUnitDisplayMode = "VERTICAL" },
+                                label = { Text("عمودي") }
+                            )
+                        }
+                    }
+
                     val activeCols = ReportGenerator.ReportColumn.values().filter { selectedColumns.contains(it) }
                     val activeEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
                     val activeWarehouseCols = if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) selectedWarehouseIds.mapNotNull { id -> warehouses.find { it.id == id }?.name } else emptyList()
@@ -1125,7 +1218,7 @@ fun ReportsScreen(
                             }
 
                             // Data Rows with text wrapping enabled
-                            reportData.forEachIndexed { index, rowItem ->
+                            sortedReportData.forEachIndexed { index, rowItem ->
                                 val rowBg = if (index % 2 == 1) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                 else MaterialTheme.colorScheme.surface
 
@@ -1179,7 +1272,7 @@ fun ReportsScreen(
                                                 ReportGenerator.ReportColumn.VOUCHER_NUMBER -> rowItem.voucherNumber
                                                 ReportGenerator.ReportColumn.SERIAL_NUMBER -> rowItem.serialNumber
                                                 ReportGenerator.ReportColumn.ITEM_STATUS -> rowItem.itemStatus
-                                                ReportGenerator.ReportColumn.SUB_UNIT -> rowItem.subUnit
+                                                ReportGenerator.ReportColumn.SUB_UNIT -> if (subUnitDisplayMode == "VERTICAL") rowItem.subUnit.split("،", ",", " | ", "\n").map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n") else rowItem.subUnit
                                                 ReportGenerator.ReportColumn.ITEM_NAME -> rowItem.itemName
                                                 ReportGenerator.ReportColumn.ITEM_UNIT -> rowItem.itemUnit
                                                 ReportGenerator.ReportColumn.WAREHOUSE -> rowItem.warehouseName
