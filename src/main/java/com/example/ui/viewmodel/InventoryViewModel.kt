@@ -2152,6 +2152,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.checkCategoryHasOperations(categoryName)
     }
 
+    suspend fun getItemNamesUsingCategory(categoryName: String): List<String> =
+        repository.getItemNamesUsingCategory(categoryName)
+
+    suspend fun getItemNamesUsingUnit(unitName: String): List<String> =
+        repository.getItemNamesUsingUnit(unitName)
+
+    suspend fun getItemNamesUsingChildUnit(child: SmallerUnit): List<String> =
+        repository.getItemNamesUsingChildUnit(child)
+
     fun updateCategorySafely(
         category: ItemCategory,
         newName: String,
@@ -2168,7 +2177,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationDetails = "تم تعديل الفئة إلى (${newName.trim()})"
                 )
             } else {
-                _userMessage.emit("لا يمكن تعديل الفئة (${category.name}) لوجود أصناف أو عمليات مرتبطة بها!")
+                val names = repository.getItemNamesUsingCategory(category.name)
+                val reason = if (names.isNotEmpty()) "الأصناف المرتبطة: ${names.joinToString("، ")}" else "تعذر حفظ التعديل؛ تحقق من اسم الفئة."
+                _userMessage.emit("لا يمكن تعديل الفئة (${category.name}). $reason")
             }
             onResult(ok)
         }
@@ -2189,7 +2200,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationDetails = "تم حذف الفئة (${category.name})"
                 )
             } else {
-                _userMessage.emit("لا يمكن حذف الفئة (${category.name}) لوجود أصناف أو عمليات مرتبطة بها!")
+                val names = repository.getItemNamesUsingCategory(category.name)
+                val reason = if (names.isNotEmpty()) "الأصناف المرتبطة: ${names.joinToString("، ")}" else "توجد سجلات أخرى مرتبطة بهذه الفئة."
+                _userMessage.emit("لا يمكن حذف الفئة (${category.name}). $reason")
             }
             onResult(ok)
         }
@@ -2228,7 +2241,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationDetails = "تم تحديث الوحدة (${unit.name})"
                 )
             } else {
-                _userMessage.emit("لا يمكن تعديل الوحدة لوجود أصناف أو حركات مرتبطة بها!")
+                val names = repository.getItemNamesUsingUnit(unit.name)
+                val reason = if (names.isNotEmpty()) "الأصناف المرتبطة: ${names.joinToString("، ")}" else "توجد حركات مخزنية سابقة مرتبطة بها."
+                _userMessage.emit("لا يمكن تعديل الوحدة (${unit.name}). $reason")
             }
             onResult(ok)
         }
@@ -2262,7 +2277,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationDetails = "تم حذف الوحدة (${unit.name})"
                 )
             } else {
-                _userMessage.emit("لا يمكن حذف الوحدة لأنها مرتبطة بأصناف أو حركات توريد وصرف سابقة!")
+                val names = repository.getItemNamesUsingUnit(unit.name)
+                val reason = if (names.isNotEmpty()) "الأصناف المرتبطة: ${names.joinToString("، ")}" else "توجد حركات توريد أو صرف سابقة مرتبطة بها."
+                _userMessage.emit("لا يمكن حذف الوحدة (${unit.name}). $reason")
             }
             onResult(success)
         }
