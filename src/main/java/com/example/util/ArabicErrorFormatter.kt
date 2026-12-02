@@ -50,7 +50,7 @@ object ArabicErrorFormatter {
             "http request", "failed with message", "exception", "unknownhost",
             "java.net", "io.ktor", "postgrest", "supabase.co"
         ).any(lower::contains)
-        if (raw.any { it in '\\u0600'..'\\u06FF' } && !containsTechnicalEnglish) return raw
+        if (raw.any { it in '\u0600'..'\u06FF' } && !containsTechnicalEnglish) return raw
 
         return "تعذر الاتصال بالخدمة السحابية. تحقق من الإنترنت ثم أعد المحاولة."
     }
