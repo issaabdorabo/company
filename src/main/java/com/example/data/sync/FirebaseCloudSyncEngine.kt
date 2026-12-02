@@ -1041,7 +1041,21 @@ class FirebaseCloudSyncEngine(
                     val securityState = sha256(status + "|" + canonical(permissions))
                     val previous = lastSecurityState.put("member", securityState)
                     if (previous != null && previous != securityState) {
-                        requestSync("تحديث الصلاحيات أو حالة الجهاز")
+                        if (role.name != "MAIN" && status in setOf("KICKED", "REVOKED", "UNLINKED")) {
+                            // A kick is a security event, not a normal data refresh:
+                            // verify it immediately so the local workspace is erased at once.
+                            realtimeSyncJob?.cancel()
+                            realtimeSyncJob = scope.launch {
+                                runCatching { syncOnce() }
+                                    .onFailure { failure ->
+                                        onError(failure.localizedMessage ?: "تم إيقاف ارتباط هذا الجهاز")
+                                    }
+                            }
+                        } else {
+                            // Reactivation also triggers an immediate reconciliation that
+                            // restores the previously retained workspace records and grants.
+                            requestSync("تحديث الصلاحيات أو حالة الجهاز")
+                        }
                     }
                 }
             }
