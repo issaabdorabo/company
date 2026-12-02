@@ -578,7 +578,6 @@ fun ReportsScreen(
                 onSettingsChange = { reportHeaderSettings = it },
                 organizationName = orgName,
                 reportTitle = dynamicReportTitle,
-                warehouseName = selectedWarehouseTitle
             )
         }
 
