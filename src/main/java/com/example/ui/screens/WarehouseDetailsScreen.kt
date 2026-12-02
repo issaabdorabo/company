@@ -654,6 +654,7 @@ fun WarehouseDetailsScreen(
         WarehouseReportExportDialog(
             warehouse = warehouse,
             itemsInWarehouse = rawItemsInWarehouse,
+            itemCategoryById = categoryByItemId,
             appUserName = appUserName,
             orgName = orgName,
             viewModel = viewModel,
@@ -1181,6 +1182,7 @@ private fun AdjustStockQuantityDialog(
 private fun WarehouseReportExportDialog(
     warehouse: Warehouse,
     itemsInWarehouse: List<WarehouseItemStock>,
+    itemCategoryById: Map<Long, String>,
     appUserName: String,
     orgName: String,
     viewModel: InventoryViewModel,
@@ -1190,8 +1192,12 @@ private fun WarehouseReportExportDialog(
 
     var reportMode by remember { mutableStateOf("SUMMARY") } // "SUMMARY" or "DETAILED"
 
-    // Multi-selected item IDs
+    // Multi-selected item IDs and categories
     val selectedItemIds = remember { mutableStateListOf<Long>() }
+    val selectedCategories = remember { mutableStateListOf<String>() }
+    val availableCategories = remember(itemCategoryById) {
+        itemCategoryById.values.map { it.ifBlank { "عام" } }.distinct().sorted()
+    }
 
     // Multi-selected statuses for detailed mode
     val selectedStatuses = remember { mutableStateListOf<String>() }
@@ -1229,9 +1235,11 @@ private fun WarehouseReportExportDialog(
         itemsInWarehouse.sortedBy { it.itemName.lowercase(Locale.getDefault()) }
     }
 
-    val activeItems = remember(sortedItems, selectedItemIds.toList()) {
-        if (selectedItemIds.isEmpty()) sortedItems
-        else sortedItems.filter { selectedItemIds.contains(it.itemId) }
+    val activeItems = remember(sortedItems, selectedItemIds.toList(), selectedCategories.toList(), itemCategoryById) {
+        sortedItems.filter { item ->
+            (selectedItemIds.isEmpty() || item.itemId in selectedItemIds) &&
+                (selectedCategories.isEmpty() || (itemCategoryById[item.itemId] ?: "عام") in selectedCategories)
+        }
     }
 
     // Prepare table rows based on mode and filters
@@ -1265,7 +1273,7 @@ private fun WarehouseReportExportDialog(
                 for (idx in 0 until count) {
                     val rec = itemSerials.getOrNull(idx)
                     val st = rec?.status ?: "موجود"
-                    val sn = rec?.serialNumber?.ifBlank { "SN-${rec.unitIndex}" } ?: "SN-${idx + 1}"
+                    val sn = rec?.serialNumber.orEmpty()
                     val nt = rec?.notes ?: ""
 
                     if (selectedStatuses.isEmpty() || selectedStatuses.contains(st)) {
@@ -1388,6 +1396,32 @@ private fun WarehouseReportExportDialog(
                                 else selectedItemIds.add(itm.itemId)
                             },
                             label = { Text(itm.itemName, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                // Multi-category filter for the warehouse report.
+                Text("تصفية حسب الفئة (يمكن اختيار أكثر من فئة):", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedCategories.isEmpty(),
+                        onClick = { selectedCategories.clear() },
+                        label = { Text("جميع الفئات", fontSize = 10.sp) }
+                    )
+                    availableCategories.forEach { category ->
+                        val selected = category in selectedCategories
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                if (selected) selectedCategories.remove(category)
+                                else selectedCategories.add(category)
+                            },
+                            label = { Text(category, fontSize = 10.sp) }
                         )
                     }
                 }
