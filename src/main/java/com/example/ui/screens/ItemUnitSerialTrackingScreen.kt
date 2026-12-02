@@ -1214,7 +1214,7 @@ private fun ItemSerialsExportDialog(
         confirmButton = {
             val reportRows = filteredReportSerials.map { s ->
                 ReportGenerator.ReportRowData(
-                    voucherNumber = s.serialNumber.ifBlank { "SN-${s.unitIndex}" },
+                    voucherNumber = s.serialNumber,
                     warehouseName = warehouseName,
                     itemName = itemName,
                     itemUnit = itemUnit,
