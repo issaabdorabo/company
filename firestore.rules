@@ -29,8 +29,11 @@ service cloud.firestore {
     }
 
     function isOwner(workspaceId) {
+      // The workspace document is the authoritative owner record. Do not make
+      // owner writes depend on the auxiliary mainWorkspace registry: a stale or
+      // missing registry entry must not deny the real owner stock adjustments,
+      // voucher edits, or other owner-only actions.
       return signedIn()
-        && isCanonicalWorkspaceOwner(workspaceId)
         && exists(workspacePath(workspaceId))
         && get(workspacePath(workspaceId)).data.ownerUid == request.auth.uid;
     }
