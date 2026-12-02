@@ -1,6 +1,7 @@
 package com.example.data.cloud
 
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
 import com.example.data.preferences.UserPreferencesManager
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -332,17 +333,48 @@ class SupabaseOperationRepository {
      * warehouse in the operation. The caller must still apply the event to Room
      * transactionally and record its local acknowledgement before advancing a cursor.
      */
-    suspend fun listOperations(workspaceId: String): List<SupabaseStockOperation> =
-        client.postgrest["stock_operations"].select {
-            filter { eq("workspace_id", workspaceId) }
-        }.decodeList<SupabaseStockOperation>().sortedWith(
-            compareBy<SupabaseStockOperation> { it.createdAt }.thenBy { it.id }
-        )
+    /**
+     * Read every visible operation in stable chronological pages. PostgREST may cap a
+     * single response at the project's max_rows setting, so history recovery must paginate.
+     */
+    suspend fun listOperations(workspaceId: String): List<SupabaseStockOperation> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val result = mutableListOf<SupabaseStockOperation>()
+        val pageSize = 500L
+        var offset = 0L
+        while (true) {
+            val page = client.postgrest["stock_operations"].select {
+                filter { eq("workspace_id", workspaceId) }
+                order("created_at", Order.ASCENDING)
+                order("id", Order.ASCENDING)
+                range(offset, offset + pageSize - 1L)
+            }.decodeList<SupabaseStockOperation>()
+            result += page
+            if (page.size < pageSize) break
+            offset += page.size.toLong()
+        }
+        return result
+    }
 
-    suspend fun listAudit(workspaceId: String): List<SupabaseOperationAudit> =
-        client.postgrest["operation_audit_logs"].select {
-            filter { eq("workspace_id", workspaceId) }
-        }.decodeList<SupabaseOperationAudit>().sortedBy { it.createdAt }
+    /** Read every RLS-authorized audit entry, in stable timestamp/id order. */
+    suspend fun listAudit(workspaceId: String): List<SupabaseOperationAudit> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val result = mutableListOf<SupabaseOperationAudit>()
+        val pageSize = 500L
+        var offset = 0L
+        while (true) {
+            val page = client.postgrest["operation_audit_logs"].select {
+                filter { eq("workspace_id", workspaceId) }
+                order("created_at", Order.ASCENDING)
+                order("id", Order.ASCENDING)
+                range(offset, offset + pageSize - 1L)
+            }.decodeList<SupabaseOperationAudit>()
+            result += page
+            if (page.size < pageSize) break
+            offset += page.size.toLong()
+        }
+        return result
+    }
 
     /** Map a local Room warehouse ID to its stable Supabase UUID without uploading stock data. */
     suspend fun ensureCloudWarehouse(
