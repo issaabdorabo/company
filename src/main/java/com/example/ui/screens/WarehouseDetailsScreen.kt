@@ -1195,8 +1195,9 @@ private fun WarehouseReportExportDialog(
     // Multi-selected item IDs and categories
     val selectedItemIds = remember { mutableStateListOf<Long>() }
     val selectedCategories = remember { mutableStateListOf<String>() }
-    val availableCategories = remember(itemCategoryById) {
-        itemCategoryById.values.map { it.ifBlank { "عام" } }.distinct().sorted()
+    val availableCategories = remember(itemCategoryById, itemsInWarehouse) {
+        itemsInWarehouse.map { item -> itemCategoryById[item.itemId]?.ifBlank { "عام" } ?: "عام" }
+            .distinct().sorted()
     }
 
     // Multi-selected statuses for detailed mode
