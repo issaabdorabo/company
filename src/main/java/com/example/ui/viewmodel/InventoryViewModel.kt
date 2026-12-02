@@ -424,7 +424,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onAllowed: () -> Unit
     ) {
         val perms = devicePermissions.value
-        if (perms.isMainDevice) {
+        if (isMainDevice.value || perms.isMainDevice) {
             // The main user is the workspace owner and has unrestricted access
             // to every operation and every warehouse. Secondary-device grants
             // limit secondary users only; they never restrict the owner.
@@ -2490,7 +2490,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     // that created it. Device identity prevents a different sub-user with the same name
     // from changing another user's records.
     fun canManageVoucher(voucher: Voucher): Boolean {
-        if (isMainDevice.value) return true
+        if (isMainDevice.value || devicePermissions.value.isMainDevice) return true
         val currentDevice = deviceName.value.trim()
         val operationDevice = voucher.deviceName.trim()
         val currentActor = userName.value.trim()
