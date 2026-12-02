@@ -345,46 +345,40 @@ fun TransactionsScreen(
                             vWithItems = vWithItems,
                             warehouses = warehouses,
                             dateFormat = dateFormat,
-                            canManage = isMainDevice || viewModel.canManageVoucher(vWithItems.voucher),
+                            // Buttons are available to both roles. The dedicated warehouse action
+                            // matrix below decides whether this account may edit/delete this voucher.
+                            canManage = true,
                             onEdit = {
                                 val voucher = vWithItems.voucher
-                                if (!isMainDevice && !viewModel.canManageVoucher(voucher)) {
-                                    restrictedActionName = "تعديل عملية أنشأها جهاز آخر"
-                                } else {
-                                    val requiredAction = when {
-                                        voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
-                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
-                                        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
-                                        else -> DeviceAction.EDIT_ISSUE_VOUCHER
-                                    }
-                                    viewModel.checkPermission(
-                                        action = requiredAction,
-                                        warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId),
-                                        onDenied = { restrictedActionName = "تعديل العملية: تحقق من صلاحية المخزن" }
-                                    ) {
-                                        coroutineScope.launch {
-                                            voucherToEdit = viewModel.prepareVoucherForEditing(vWithItems)
-                                        }
+                                val requiredAction = when {
+                                    voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
+                                    voucher.voucherType == VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
+                                    voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
+                                    else -> DeviceAction.EDIT_ISSUE_VOUCHER
+                                }
+                                viewModel.checkPermission(
+                                    action = requiredAction,
+                                    warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId),
+                                    onDenied = { restrictedActionName = "تعديل العملية: تحقق من صلاحية المخزن" }
+                                ) {
+                                    coroutineScope.launch {
+                                        voucherToEdit = viewModel.prepareVoucherForEditing(vWithItems)
                                     }
                                 }
                             },
                             onDelete = {
                                 val voucher = vWithItems.voucher
-                                if (!isMainDevice && !viewModel.canManageVoucher(voucher)) {
-                                    restrictedActionName = "حذف عملية أنشأها جهاز آخر"
-                                } else {
-                                    val requiredAction = when {
-                                        voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
-                                        voucher.voucherType == VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
-                                        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
-                                        else -> DeviceAction.DELETE_ISSUE_VOUCHER
-                                    }
-                                    viewModel.checkPermission(
-                                        action = requiredAction,
-                                        warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId),
-                                        onDenied = { restrictedActionName = "حذف العملية: تحقق من صلاحية المخزن" }
-                                    ) { voucherToDelete = vWithItems }
+                                val requiredAction = when {
+                                    voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
+                                    voucher.voucherType == VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
+                                    voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
+                                    else -> DeviceAction.DELETE_ISSUE_VOUCHER
                                 }
+                                viewModel.checkPermission(
+                                    action = requiredAction,
+                                    warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId),
+                                    onDenied = { restrictedActionName = "حذف العملية: تحقق من صلاحية المخزن" }
+                                ) { voucherToDelete = vWithItems }
                             },
                             onExport = { voucherToExport = vWithItems },
                             onDeleteAttachment = {
