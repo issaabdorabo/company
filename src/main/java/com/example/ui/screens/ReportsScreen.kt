@@ -71,6 +71,8 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
+import com.example.util.ReportHeaderSettingsStore
+import com.example.ui.components.ReportHeaderSettingsEditor
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -85,6 +87,9 @@ fun ReportsScreen(
     val context = LocalContext.current
     val appUserName by viewModel.userName.collectAsState()
     val orgName by viewModel.orgName.collectAsState()
+    var reportHeaderSettings by remember(context) {
+        mutableStateOf(ReportHeaderSettingsStore.load(context))
+    }
     val suppliers by viewModel.suppliers.collectAsState()
     val parties by viewModel.parties.collectAsState()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
@@ -566,6 +571,17 @@ fun ReportsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Shared configurable header controls; its preview updates as the settings change.
+        item {
+            ReportHeaderSettingsEditor(
+                settings = reportHeaderSettings,
+                onSettingsChange = { reportHeaderSettings = it },
+                organizationName = orgName,
+                reportTitle = dynamicReportTitle,
+                warehouseName = selectedWarehouseTitle
+            )
+        }
+
         // 1. Report Type Tabs
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -974,7 +990,8 @@ fun ReportsScreen(
                                         ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
                                     ),
                                     columnEntityValues = activeDimensionColumns,
-                                    pageOrientation = reportPageOrientation
+                                    pageOrientation = reportPageOrientation,
+                                    headerSettings = reportHeaderSettings
                                 )
                                 lastGeneratedPdfFile = file
                                 ReportGenerator.viewFile(context, file, "application/pdf")
@@ -1006,7 +1023,8 @@ fun ReportsScreen(
                                         ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
                                     ),
                                     columnEntityValues = activeDimensionColumns,
-                                    pageOrientation = reportPageOrientation
+                                    pageOrientation = reportPageOrientation,
+                                    headerSettings = reportHeaderSettings
                                 )
                                 lastGeneratedPdfFile = file
                                 ReportGenerator.shareFile(context, file, "application/pdf", "مشاركة التقرير PDF")
@@ -1036,7 +1054,9 @@ fun ReportsScreen(
                                         ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
                                         ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
                                     ),
-                                    columnEntityValues = activeDimensionColumns
+                                    columnEntityValues = activeDimensionColumns,
+                                    orgName = orgName,
+                                    headerSettings = reportHeaderSettings
                                 )
                                 Toast.makeText(context, "تم تصدير ملف إكسل CSV بنجاح", Toast.LENGTH_SHORT).show()
                                 ReportGenerator.shareFile(context, file, "text/csv", "مشاركة تقرير إكسل")
