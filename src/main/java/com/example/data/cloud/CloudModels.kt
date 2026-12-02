@@ -34,13 +34,14 @@ data class DevicePermissions(
     val canEditSupplyVoucher: Boolean = canEditDelete,
     val canDeleteSupplyVoucher: Boolean = canEditDelete,
     val canEditCatalogItems: Boolean = false,
+    val canManageUnitsAndCategories: Boolean = false,
     val isKicked: Boolean = false,
     val canBackup: Boolean = false,
     val canViewAllWarehouses: Boolean = false,
     val warehousePermissions: List<WarehousePermission> = emptyList()
 ) {
     val isReadOnly: Boolean
-        get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems &&
+        get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
             warehousePermissions.none { it.canInward || it.canDisburse || it.canTransfer || it.canAdjust || it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem || it.canDeleteWarehouse }
 }
 
@@ -65,6 +66,7 @@ data class LinkedSubDevice(
     val canEditSupplyVoucher: Boolean = canEditDelete,
     val canDeleteSupplyVoucher: Boolean = canEditDelete,
     val canEditCatalogItems: Boolean = false,
+    val canManageUnitsAndCategories: Boolean = false,
     val canBackup: Boolean = false,
     val canViewAllWarehouses: Boolean = false,
     val warehousePermissions: List<WarehousePermission> = emptyList(),
@@ -84,6 +86,7 @@ data class LinkedSubDevice(
                 canEditIssueVoucher = false, canDeleteIssueVoucher = false,
                 canEditSupplyVoucher = false, canDeleteSupplyVoucher = false,
                 canEditCatalogItems = false,
+                canManageUnitsAndCategories = false,
                 isKicked = true,
                 canBackup = false,
                 canViewAllWarehouses = false,
@@ -100,6 +103,7 @@ data class LinkedSubDevice(
                 canEditIssueVoucher = canEditIssueVoucher, canDeleteIssueVoucher = canDeleteIssueVoucher,
                 canEditSupplyVoucher = canEditSupplyVoucher, canDeleteSupplyVoucher = canDeleteSupplyVoucher,
                 canEditCatalogItems = canEditCatalogItems,
+                canManageUnitsAndCategories = canManageUnitsAndCategories,
                 isKicked = false,
                 canBackup = canBackup,
                 canViewAllWarehouses = canViewAllWarehouses,
