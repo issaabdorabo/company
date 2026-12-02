@@ -2592,10 +2592,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             val original = existing?.voucher
-            if (original != null && !canManageVoucher(original)) {
-                _userMessage.emit("لا يمكنك تعديل عملية أنشأها جهاز آخر؛ التعديل متاح للمستخدم الرئيسي ومنشئ العملية فقط")
-                return@launch
-            }
+            // A secondary device may edit another device's voucher when the owner
+            // granted the matching edit action for every affected warehouse. The
+            // runAuthorizedAction below is the enforcing gate on both client and server.
 
             val isAdjustment = original?.isStockAdjustment == true
             val sourceVoucher = original ?: voucher
@@ -2699,10 +2698,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             val voucher = existing.voucher
-            if (!canManageVoucher(voucher)) {
-                _userMessage.emit("لا يمكنك حذف عملية أنشأها جهاز آخر؛ الحذف متاح للمستخدم الرئيسي ومنشئ العملية فقط")
-                return@launch
-            }
+            // Deleting another device's voucher is allowed only through the same
+            // warehouse-scoped delete permission enforced immediately below.
 
             val isAdjustment = voucher.isStockAdjustment
             val eventAction = if (isAdjustment) DeviceAction.ADJUST_STOCK else when (voucher.voucherType) {
