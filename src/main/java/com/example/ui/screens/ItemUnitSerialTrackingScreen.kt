@@ -279,6 +279,14 @@ fun ItemUnitSerialTrackingScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (requestedSerialCount > MAX_SERIAL_ROWS_PER_SCREEN) {
+                androidx.compose.material3.Text(
+                    text = "تنبيه: رصيد الصنف كبير جداً لعرض جميع الوحدات دفعة واحدة. يتم عرض أول $MAX_SERIAL_ROWS_PER_SCREEN وحدة لتجنب إغلاق التطبيق.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                )
+            }
             // Action bar: Disburse Selected, Save, Export & Preview
             Row(
                 modifier = Modifier
