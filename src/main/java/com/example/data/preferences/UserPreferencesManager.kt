@@ -439,10 +439,17 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_INWARD] = false
             prefs[KEY_PERM_DISBURSE] = false
             prefs[KEY_PERM_EDIT_DELETE] = false
+            prefs[KEY_PERM_EDIT_INVENTORY] = false
+            prefs[KEY_PERM_DELETE_ITEM] = false
+            prefs[KEY_PERM_EDIT_ISSUE] = false
+            prefs[KEY_PERM_DELETE_ISSUE] = false
+            prefs[KEY_PERM_EDIT_SUPPLY] = false
+            prefs[KEY_PERM_DELETE_SUPPLY] = false
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = false
             prefs[KEY_PERM_BACKUP] = false
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = false
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = "[]"
+            prefs[KEY_LAST_APPLIED_REVISION] = 0L
         }
     }
 
