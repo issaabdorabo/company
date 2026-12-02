@@ -17,7 +17,7 @@ android {
     applicationId = "com.aistudio.inventory.essa"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
+    versionCode = 4
     versionName = "1.0"
     buildConfigField("String", "SUPABASE_URL", "\"https://qwnflmkpmomacznvzodx.supabase.co\"")
     buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_WSBcbDikUzCNnO_nlW3OrA_y8n57mZ5\"")
