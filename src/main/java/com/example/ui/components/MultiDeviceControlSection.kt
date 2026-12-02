@@ -403,7 +403,8 @@ fun MultiDeviceControlSection(
                                                 previousSlot.canDeleteIssueVoucher,
                                                 previousSlot.canEditSupplyVoucher,
                                                 previousSlot.canDeleteSupplyVoucher,
-                                                previousSlot.canEditCatalogItems
+                                                previousSlot.canEditCatalogItems,
+                                                previousSlot.canManageUnitsAndCategories
                                             )
                                         } else {
                                             requestToApprove = request
@@ -441,8 +442,12 @@ fun MultiDeviceControlSection(
                             slot = slot,
                             warehouses = availableWarehouses,
                             currentTimeMillis = nowMillis,
-                            onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
-                                viewModel.updateSubDevicePermissions(slot.id, add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog)
+                            onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
+                                viewModel.updateSubDevicePermissions(
+                                    slot.id, add, inward, disburse, editLegacy, backup, allWarehouses, grants,
+                                    editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
+                                    canManageUnitsAndCategories = manageUnitsAndCategories
+                                )
                             },
                             onKick = { deviceToKick = slot },
                             onReactivate = { viewModel.reactivateSubDevice(slot.id) }
@@ -717,11 +722,12 @@ fun MultiDeviceControlSection(
             initialName = linkedSubDevices.firstOrNull { it.id == request.uid }?.deviceName
                 ?.takeIf { it.isNotBlank() } ?: request.deviceName.ifBlank { request.displayName },
             onDismiss = { requestToApprove = null },
-            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
+            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
                 val approvedRequest = request.copy(deviceName = name)
                 viewModel.approveAccountJoinRequest(
                     approvedRequest, canAdd, canInward, canDisburse, legacyEdit, canBackup,
-                    allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog
+                    allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
+                    canManageUnitsAndCategories = manageUnitsAndCategories
                 )
                 requestToApprove = null
             }
@@ -734,8 +740,12 @@ fun MultiDeviceControlSection(
             warehouses = availableWarehouses,
             existingDeviceNames = linkedSubDevices.map { it.deviceName },
             onDismiss = { showCreateSubDialog = false },
-            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog ->
-                viewModel.createSubDeviceSlot(name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog)
+            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
+                viewModel.createSubDeviceSlot(
+                    name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants,
+                    false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
+                    canManageUnitsAndCategories = manageUnitsAndCategories
+                )
                 showCreateSubDialog = false
             }
         )
@@ -795,7 +805,7 @@ private fun SubDeviceManagementCard(
     slot: LinkedSubDevice,
     warehouses: List<Warehouse>,
     currentTimeMillis: Long,
-    onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
     onReactivate: () -> Unit
 ) {
@@ -813,9 +823,10 @@ private fun SubDeviceManagementCard(
     var editSupply by remember(slot.id) { mutableStateOf(slot.canEditSupplyVoucher) }
     var deleteSupply by remember(slot.id) { mutableStateOf(slot.canDeleteSupplyVoucher) }
     var editGeneral by remember(slot.id) { mutableStateOf(slot.canEditDelete) }
+    var manageUnitsAndCategories by remember(slot.id) { mutableStateOf(slot.canManageUnitsAndCategories) }
     var expanded by remember(slot.id) { mutableStateOf(false) }
     val publish: () -> Unit = {
-        onUpdatePermissions(slot.canAddItems, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems)
+        onUpdatePermissions(slot.canAddItems, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems, manageUnitsAndCategories)
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -865,7 +876,8 @@ private fun SubDeviceManagementCard(
             if (expanded && !slot.isKicked) {
                 PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { editCatalogItems = it; publish() }
-                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات والوحدات)", editGeneral) { editGeneral = it; publish() }
+                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories) { manageUnitsAndCategories = it; publish() }
+                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral) { editGeneral = it; publish() }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem) { deleteItem = it; publish() }
                 Text("صلاحيات أوامر الصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -963,7 +975,7 @@ private fun CreateSubDeviceDialog(
     existingDeviceNames: List<String>,
     initialName: String = "",
     onDismiss: () -> Unit,
-    onCreate: (String, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit
+    onCreate: (String, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var canAdd by remember { mutableStateOf(false) }
@@ -976,6 +988,7 @@ private fun CreateSubDeviceDialog(
     var canEditSupply by remember { mutableStateOf(false) }
     var canDeleteSupply by remember { mutableStateOf(false) }
     var canEditGeneral by remember { mutableStateOf(false) }
+    var canManageUnitsAndCategories by remember { mutableStateOf(false) }
     var canBackup by remember { mutableStateOf(false) }
     var allWarehouses by remember { mutableStateOf(false) }
     var grants by remember { mutableStateOf(emptyList<WarehousePermission>()) }
@@ -990,7 +1003,8 @@ private fun CreateSubDeviceDialog(
                 Text("الصلاحيات العامة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAdd) { canAdd = it }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", canEditCatalogItems) { canEditCatalogItems = it }
-                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات والوحدات)", canEditGeneral) { canEditGeneral = it }
+                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", canManageUnitsAndCategories) { canManageUnitsAndCategories = it }
+                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", canEditGeneral) { canEditGeneral = it }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", canDeleteItem) { canDeleteItem = it }
                 Text("صلاحيات أوامر الصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -1004,7 +1018,7 @@ private fun CreateSubDeviceDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, canEditIssue, canDeleteIssue, canEditSupply, canDeleteSupply, canEditCatalogItems) }, enabled = name.trim().isNotBlank() && !existingDeviceNames.any { it.trim().equals(name.trim(), ignoreCase = true) }, modifier = Modifier.testTag("confirm_create_sub_device_btn")) {
+            Button(onClick = { onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, canEditIssue, canDeleteIssue, canEditSupply, canDeleteSupply, canEditCatalogItems, canManageUnitsAndCategories) }, enabled = name.trim().isNotBlank() && !existingDeviceNames.any { it.trim().equals(name.trim(), ignoreCase = true) }, modifier = Modifier.testTag("confirm_create_sub_device_btn")) {
                 Text("اعتماد الحساب وحفظ الصلاحيات")
             }
         },
