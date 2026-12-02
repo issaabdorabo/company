@@ -45,8 +45,12 @@ object ArabicErrorFormatter {
             return "لا يمكن الوصول إلى الخادم حالياً. تحقق من اتصال Wi-Fi أو بيانات الهاتف ثم أعد المحاولة."
         }
 
-        // Preserve useful application messages that already contain Arabic.
-        if (raw.any { it in '\u0600'..'\u06FF' }) return raw
+        // Preserve Arabic application messages, but do not leak embedded HTTP/exception text.
+        val containsTechnicalEnglish = listOf(
+            "http request", "failed with message", "exception", "unknownhost",
+            "java.net", "io.ktor", "postgrest", "supabase.co"
+        ).any(lower::contains)
+        if (raw.any { it in '\\u0600'..'\\u06FF' } && !containsTechnicalEnglish) return raw
 
         return "تعذر الاتصال بالخدمة السحابية. تحقق من الإنترنت ثم أعد المحاولة."
     }
