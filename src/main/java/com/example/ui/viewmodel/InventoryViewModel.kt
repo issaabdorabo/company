@@ -2576,6 +2576,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private fun voucherEditEventAction(voucher: Voucher): DeviceAction = when {
         voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
         voucher.voucherType == VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
+        voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
         else -> DeviceAction.EDIT_ISSUE_VOUCHER
     }
 
@@ -2706,7 +2707,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val isAdjustment = voucher.isStockAdjustment
             val eventAction = if (isAdjustment) DeviceAction.ADJUST_STOCK else when (voucher.voucherType) {
                 VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
-                VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> DeviceAction.DELETE_ISSUE_VOUCHER
+                VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
+                VoucherType.DISBURSEMENT -> DeviceAction.DELETE_ISSUE_VOUCHER
             }
             val authorizationAction = eventAction
             val scopedWarehouseIds = setOfNotNull(
