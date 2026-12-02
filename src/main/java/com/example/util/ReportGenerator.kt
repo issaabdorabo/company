@@ -24,7 +24,7 @@ object ReportGenerator {
         SERIAL("serial", "م"),
         VOUCHER_NUMBER("voucher_num", "رقم الحركة"),
         ITEM_NAME("name", "اسم الصنف"),
-        SERIAL_NUMBER("serial_number", "الرقم المميز"),
+        SERIAL_NUMBER("serial_number", "رقم الصنف"),
         SUB_UNIT("sub_unit", "الوحدة الفرعية"),
         ITEM_STATUS("item_status", "الحالة"),
         ITEM_UNIT("unit", "الوحدة"),
