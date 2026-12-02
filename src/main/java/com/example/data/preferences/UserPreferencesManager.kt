@@ -437,6 +437,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_SUPPLY] = permissions.canEditSupplyVoucher
             prefs[KEY_PERM_DELETE_SUPPLY] = permissions.canDeleteSupplyVoucher
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = permissions.canEditCatalogItems
+            prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = permissions.canManageUnitsAndCategories
             prefs[KEY_PERM_BACKUP] = permissions.canBackup
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = permissions.canViewAllWarehouses
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = encodeWarehousePermissions(permissions.warehousePermissions)
@@ -585,6 +586,7 @@ class UserPreferencesManager(private val context: Context) {
                     put("canEditSupplyVoucher", d.canEditSupplyVoucher)
                     put("canDeleteSupplyVoucher", d.canDeleteSupplyVoucher)
                     put("canEditCatalogItems", d.canEditCatalogItems)
+                    put("canManageUnitsAndCategories", d.canManageUnitsAndCategories)
                     put("canBackup", d.canBackup)
                     put("canViewAllWarehouses", d.canViewAllWarehouses)
                     put("warehousePermissions", JSONArray().apply {
@@ -649,6 +651,7 @@ class UserPreferencesManager(private val context: Context) {
                             canEditSupplyVoucher = obj.optBoolean("canEditSupplyVoucher", obj.optBoolean("canEditDelete", false)),
                             canDeleteSupplyVoucher = obj.optBoolean("canDeleteSupplyVoucher", obj.optBoolean("canEditDelete", false)),
                             canEditCatalogItems = obj.optBoolean("canEditCatalogItems", false),
+                            canManageUnitsAndCategories = obj.optBoolean("canManageUnitsAndCategories", obj.optBoolean("canEditDelete", false)),
                             canBackup = obj.optBoolean("canBackup", false),
                             canViewAllWarehouses = obj.optBoolean("canViewAllWarehouses", true),
                             warehousePermissions = parseWarehousePermissions(obj.optJSONArray("warehousePermissions")?.toString() ?: "[]"),
