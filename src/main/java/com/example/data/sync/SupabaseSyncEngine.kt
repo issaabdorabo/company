@@ -677,6 +677,14 @@ class SupabaseSyncEngine(
             downloaded++
         }
 
+        // A newly approved/re-linked secondary device must recover the historical
+        // vouchers and shared audit activity for warehouses visible to its account.
+        // RLS on stock_operations and operation_audit_logs constrains both reads to
+        // the owner's workspace or this member's warehouse memberships.
+        if (role == DeviceRole.SUB) {
+            importAuthorizedWorkspaceHistory(workspaceId, deviceId)
+        }
+
         // A deleted warehouse has already removed its server memberships. Refresh the
         // sub-device grants after applying deletion receipts, and reconcile the owner's
         // cached permission cards against the remaining local warehouses.
@@ -684,6 +692,68 @@ class SupabaseSyncEngine(
         if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
 
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
+    }
+
+    /**
+     * Imports the accessible server operation history exactly once per device activation.
+     * Replaying in server timestamp order reconstructs old voucher upserts/deletions after
+     * a kicked device has had its local database purged. Operation IDs make the replay
+     * idempotent; audit RLS limits results to the warehouses granted to this member.
+     */
+    private suspend fun importAuthorizedWorkspaceHistory(workspaceId: String, deviceId: String) {
+        if (preferences.hasImportedWorkspaceHistory(deviceId)) return
+
+        val operations = cloud.listOperations(workspaceId)
+        for (operation in operations) {
+            val kind = (operation.payload["kind"] as? JsonPrimitive)?.contentOrNull
+            if (kind !in setOf("VOUCHER_UPSERT", "VOUCHER_DELETE", "AUDIT_LOG")) continue
+
+            applyIncomingEvent(
+                com.example.data.cloud.SupabasePendingStockOperation(
+                    operationId = operation.id,
+                    workspaceId = operation.workspaceId,
+                    clientOperationId = operation.clientOperationId,
+                    actorUserId = operation.actorUserId,
+                    deviceId = operation.deviceId,
+                    operationType = operation.operationType,
+                    warehouseIds = operation.warehouseIds,
+                    payload = operation.payload,
+                    status = operation.status,
+                    createdAt = operation.createdAt,
+                    receiptId = "historical-import"
+                )
+            )
+        }
+
+        // Audit metadata is a separate server table; import rows even if the matching
+        // stock event was a bootstrap/snapshot envelope without a replayable voucher body.
+        val auditRows = cloud.listAudit(workspaceId)
+        val operationById = operations.associateBy { it.id }
+        val knownLogs = repository.operationAuditLogs.first().toMutableList()
+        for (audit in auditRows) {
+            val marker = audit.operationId?.let { "[cloud-operation:$it]" }
+                ?: "[supabase-audit:${audit.id}]"
+            if (knownLogs.any { marker in it.details }) continue
+
+            val sourceOperation = audit.operationId?.let(operationById::get)
+            val actorName = (sourceOperation?.payload?.get("actorName") as? JsonPrimitive)
+                ?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: audit.actorUserId
+            val timestamp = runCatching { Instant.parse(audit.createdAt).toEpochMilli() }
+                .getOrDefault(System.currentTimeMillis())
+            val imported = OperationAuditLog(
+                timestamp = timestamp,
+                actorName = actorName,
+                deviceName = audit.deviceName.ifBlank { "جهاز مرتبط" },
+                operationType = audit.operationType,
+                title = audit.title,
+                details = listOf(audit.details, marker).filter { it.isNotBlank() }.joinToString(" • ")
+            )
+            repository.recordOperation(imported)
+            knownLogs += imported
+        }
+
+        preferences.markWorkspaceHistoryImported(deviceId)
     }
 
     private suspend fun refreshMainDevicePresence(workspaceId: String) {
