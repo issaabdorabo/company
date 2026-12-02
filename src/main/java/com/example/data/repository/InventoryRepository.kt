@@ -2866,58 +2866,10 @@ class InventoryRepository(
         )
     }
 
-    private suspend fun seedDefaultUnitsHierarchy() {
-        val defaultConfigs = listOf(
-            ItemUnit(name = "صندوق", smallerUnit = "حبة", smallerUnitsCount = 12.0, smallerUnitCapacity = 1.0),
-            ItemUnit(
-                name = "كرتون",
-                smallerUnit = "حبة",
-                smallerUnitsCount = 48.0,
-                smallerUnitCapacity = 1.0,
-                hasMediumUnit = true,
-                mediumUnit = "باكت",
-                mediumUnitsCount = 4.0,
-                smallUnitsPerMedium = 12.0
-            ),
-            ItemUnit(name = "طرد", smallerUnit = "حبة", smallerUnitsCount = 6.0, smallerUnitCapacity = 1.0),
-            ItemUnit(name = "كيلو", smallerUnit = "جرام", smallerUnitsCount = 1000.0, smallerUnitCapacity = 1.0),
-            ItemUnit(name = "لتر", smallerUnit = "لتر", smallerUnitsCount = 1.0, smallerUnitCapacity = 1.0),
-            ItemUnit(name = "متر", smallerUnit = "متر", smallerUnitsCount = 1.0, smallerUnitCapacity = 1.0),
-            ItemUnit(name = "طقم", smallerUnit = "حبة", smallerUnitsCount = 1.0, smallerUnitCapacity = 1.0)
-        )
-        defaultConfigs.forEach { cfg ->
-            val parentId = unitDao.insertUnit(cfg)
-            if (cfg.hasMediumUnit && cfg.mediumUnit.isNotBlank()) {
-                smallerUnitDao.insertSmallerUnit(
-                    SmallerUnit(
-                        name = cfg.mediumUnit,
-                        capacity = 1.0,
-                        parentUnitId = parentId,
-                        parentUnitName = cfg.name,
-                        unitLevel = "MEDIUM",
-                        countInParent = cfg.mediumUnitsCount.coerceAtLeast(1.0)
-                    )
-                )
-            }
-            smallerUnitDao.insertSmallerUnit(
-                SmallerUnit(
-                    name = cfg.smallerUnit,
-                    capacity = cfg.smallerUnitCapacity,
-                    parentUnitId = parentId,
-                    parentUnitName = cfg.name,
-                    unitLevel = "SMALL",
-                    countInParent = if (cfg.hasMediumUnit) cfg.smallUnitsPerMedium else cfg.smallerUnitsCount,
-                    mediumUnitName = cfg.mediumUnit
-                )
-            )
-        }
-    }
-
     suspend fun ensureDefaultLookupRecords() = withContext(Dispatchers.IO) {
-        if (unitDao.getAllUnitsList().isEmpty()) {
-            seedDefaultUnitsHierarchy()
-        } else {
-            // Ensure existing Large units without scoped child rows get linked children automatically
+        // Do not seed any default measurement units. The main user creates their own list.
+        // Preserve child-unit links for units that the user has already created.
+        run {
             val allUnits = unitDao.getAllUnitsList()
             val allChildren = smallerUnitDao.getAllSmallerUnitsList()
             allUnits.forEach { u ->
@@ -2953,41 +2905,14 @@ class InventoryRepository(
             val defaultStatuses = listOf("موجود", "مفقود", "مدمر", "عاطل")
             defaultStatuses.forEach { itemStatusDao.insertStatus(ItemStatus(name = it)) }
         }
-        if (categoryDao.getAllCategoriesList().isEmpty()) {
-            val defaultCategories = listOf(
-                "أجهزة إلكترونية",
-                "قرطاسية ومكتبيات",
-                "أجهزة مكتبية",
-                "شبكات وأسلاك",
-                "قطع غيار ومعدات",
-                "مستلزمات عامة",
-                "عام"
-            )
-            defaultCategories.forEach { categoryDao.insertCategory(ItemCategory(name = it)) }
-        }
     }
 
     suspend fun seedInitialDataIfEmpty() = withContext(Dispatchers.IO) {
         if (warehouseDao.getCount() == 0 && itemDao.getCount() == 0) {
-            // Seed Hierarchical Units (Large -> Medium -> Small & Large -> Small)
-            seedDefaultUnitsHierarchy()
-
             // Seed Item Statuses
             listOf("موجود", "مفقود", "مدمر", "عاطل").forEach {
                 itemStatusDao.insertStatus(ItemStatus(name = it))
             }
-
-            // Seed Categories
-            val defaultCategories = listOf(
-                "أجهزة إلكترونية",
-                "قرطاسية ومكتبيات",
-                "أجهزة مكتبية",
-                "شبكات وأسلاك",
-                "قطع غيار ومعدات",
-                "مستلزمات عامة",
-                "عام"
-            )
-            defaultCategories.forEach { categoryDao.insertCategory(ItemCategory(name = it)) }
 
             // Seed Suppliers
             val defaultSuppliers = listOf(
