@@ -2486,9 +2486,32 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val currentDevice = deviceName.value.trim()
         val operationDevice = voucher.deviceName.trim()
         val currentActor = userName.value.trim()
-        return currentDevice.isNotBlank() &&
+        if (currentDevice.isBlank() || currentActor.isBlank()) return false
+
+        val directlyAttributedToThisDevice =
             operationDevice.equals(currentDevice, ignoreCase = true) &&
-            (voucher.createdBy.isBlank() || voucher.createdBy.equals(currentActor, ignoreCase = true))
+                (voucher.createdBy.isBlank() || voucher.createdBy.equals(currentActor, ignoreCase = true))
+        if (directlyAttributedToThisDevice) return true
+
+        // Older stock-adjustment vouchers were created before actor/device attribution
+        // was added. Recover ownership only when exactly one matching audit event exists
+        // for this actor + device + narrow creation-time window. Ambiguous history stays locked.
+        if (
+            voucher.isStockAdjustment &&
+            voucher.createdBy.isBlank() &&
+            operationDevice.equals("الجهاز الرئيسي", ignoreCase = true) &&
+            voucher.createdAt > 0L
+        ) {
+            val legacyCreatorMatches = operationAuditLogs.value.filter { log ->
+                log.operationType == DeviceAction.ADJUST_STOCK.name &&
+                    log.actorName.equals(currentActor, ignoreCase = true) &&
+                    log.deviceName.equals(currentDevice, ignoreCase = true) &&
+                    log.title.contains("تسوية", ignoreCase = true) &&
+                    kotlin.math.abs(log.timestamp - voucher.createdAt) <= 120_000L
+            }
+            return legacyCreatorMatches.size == 1
+        }
+        return false
     }
 
     suspend fun prepareVoucherForEditing(voucher: VoucherWithItems): VoucherWithItems {
