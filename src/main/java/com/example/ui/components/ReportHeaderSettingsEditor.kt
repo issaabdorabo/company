@@ -207,6 +207,62 @@ fun ReportHeaderSettingsEditor(
 }
 
 @Composable
+fun ReportHeaderLivePreview(
+    settings: ReportHeaderSettings,
+    organizationName: String,
+    reportTitle: String
+) {
+    val automaticDateTime = SimpleDateFormat("yyyy/MM/dd • HH:mm", Locale.getDefault()).format(Date())
+    val organizationPreview = if (settings.customizationEnabled) {
+        settings.organizationName.trim().ifBlank { organizationName.ifBlank { "اسم المؤسسة / المنشأة" } }
+    } else organizationName.ifBlank { "اسم المؤسسة / المنشأة" }
+    val reportPreview = if (settings.customizationEnabled) {
+        settings.reportTitle.trim().ifBlank { reportTitle.ifBlank { "عنوان التقرير" } }
+    } else reportTitle.ifBlank { "عنوان التقرير" }
+    val datePreview = if (settings.customizationEnabled) {
+        settings.reportDateTime.trim().ifBlank { automaticDateTime }
+    } else automaticDateTime
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "معاينة الترويسة المباشرة",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+            )
+            if (!settings.customizationEnabled || settings.showOrganizationName) {
+                PreviewHeaderLine(
+                    text = organizationPreview,
+                    alignment = if (settings.customizationEnabled) settings.organizationAlignment else "RIGHT",
+                    bold = true
+                )
+            }
+            if (!settings.customizationEnabled || settings.showReportTitle) {
+                PreviewHeaderLine(
+                    text = reportPreview,
+                    alignment = if (settings.customizationEnabled) settings.reportTitleAlignment else "RIGHT",
+                    bold = true
+                )
+            }
+            if (!settings.customizationEnabled || settings.showReportDateTime) {
+                PreviewHeaderLine(
+                    text = "تاريخ التقرير والوقت: $datePreview",
+                    alignment = if (settings.customizationEnabled) settings.reportDateTimeAlignment else "RIGHT",
+                    bold = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeaderVisibilityRow(
     label: String,
     checked: Boolean,
