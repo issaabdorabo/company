@@ -575,7 +575,7 @@ private fun ExpandableVoucherCard(
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = v.voucherNumber,
@@ -604,17 +604,17 @@ private fun ExpandableVoucherCard(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onExport) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = onExport, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير ومعاينة", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "تعديل العملية", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "حذف", tint = DangerRed)
+                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Delete, contentDescription = "حذف العملية", tint = DangerRed)
                     }
-                    IconButton(onClick = { isExpanded = !isExpanded }) {
+                    IconButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = "تفاصيل العملية",
