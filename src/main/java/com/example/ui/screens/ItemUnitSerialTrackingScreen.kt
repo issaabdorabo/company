@@ -94,6 +94,8 @@ import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.DeviceAction
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
+import com.example.util.ReportHeaderSettingsStore
+import com.example.ui.components.ReportHeaderSettingsEditor
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1091,6 +1093,9 @@ private fun ItemSerialsExportDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    var reportHeaderSettings by remember(context) {
+        mutableStateOf(ReportHeaderSettingsStore.load(context))
+    }
 
     val showSerial = remember { mutableStateOf(true) }
     val showItemName = remember { mutableStateOf(true) }
@@ -1118,6 +1123,14 @@ private fun ItemSerialsExportDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                ReportHeaderSettingsEditor(
+                    settings = reportHeaderSettings,
+                    onSettingsChange = { reportHeaderSettings = it },
+                    organizationName = orgName,
+                    reportTitle = "تقرير ترقيم وحدات: $itemName",
+                    warehouseName = warehouseName
+                )
+
                 Text(
                     text = "صنف: $itemName | مخزن: $warehouseName",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1247,7 +1260,8 @@ private fun ItemSerialsExportDialog(
                             appUserName = appUserName,
                             orgName = orgName,
                             rows = reportRows,
-                            selectedColumns = selectedCols
+                            selectedColumns = selectedCols,
+                            headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.viewFile(context, pdf, "application/pdf")
                     },
@@ -1263,7 +1277,8 @@ private fun ItemSerialsExportDialog(
                             appUserName = appUserName,
                             orgName = orgName,
                             rows = reportRows,
-                            selectedCols
+                            selectedCols,
+                            headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة ترقيم الوحدات PDF")
                         onDismiss()
@@ -1279,7 +1294,9 @@ private fun ItemSerialsExportDialog(
                             warehouseName = warehouseName,
                             appUserName = appUserName,
                             rows = reportRows,
-                            selectedColumns = selectedCols
+                            selectedColumns = selectedCols,
+                            orgName = orgName,
+                            headerSettings = reportHeaderSettings
                         )
                         ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة ترقيم الوحدات Excel")
                         onDismiss()
