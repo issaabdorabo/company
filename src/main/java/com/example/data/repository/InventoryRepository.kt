@@ -30,6 +30,7 @@ import com.example.data.model.WarehouseStockSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -231,30 +232,64 @@ class InventoryRepository(
         categoryDao.deleteCategory(cat)
     }
 
+    suspend fun getItemNamesUsingCategory(categoryName: String): List<String> = withContext(Dispatchers.IO) {
+        itemDao.getAllItems().first()
+            .filter { it.category.equals(categoryName, ignoreCase = true) }
+            .map { it.name }.distinct().sorted()
+    }
+
     suspend fun checkCategoryHasOperations(categoryName: String): Boolean = withContext(Dispatchers.IO) {
-        val itemsCount = categoryDao.getItemsCountForCategory(categoryName)
-        val voucherItemsCount = categoryDao.getVoucherItemsCountForCategory(categoryName)
-        (itemsCount + voucherItemsCount) > 0
+        getItemNamesUsingCategory(categoryName).isNotEmpty() ||
+            categoryDao.getVoucherItemsCountForCategory(categoryName) > 0
     }
 
     suspend fun updateCategorySafely(cat: ItemCategory, newName: String, newNotes: String = cat.notes): Boolean = withContext(Dispatchers.IO) {
         val trimmed = newName.trim()
         if (trimmed.isBlank()) return@withContext false
-        if (checkCategoryHasOperations(cat.name)) {
+        val currentItems = itemDao.getAllItems().first()
+            .filter { it.category.equals(cat.name, ignoreCase = true) }
+        database.withTransaction {
+            categoryDao.updateCategory(cat.copy(name = trimmed, notes = newNotes.trim()))
+            if (cat.name != trimmed) {
+                currentItems.forEach { itemDao.updateItem(it.copy(category = trimmed)) }
+            }
+        }
+        true
+    }
+
+    suspend fun deleteCategorySafely(cat: ItemCategory): Boolean = withContext(Dispatchers.IO) {
+        val currentItems = itemDao.getAllItems().first()
+            .filter { it.category.equals(cat.name, ignoreCase = true) }
+        if (currentItems.isNotEmpty()) {
             false
         } else {
-            categoryDao.updateCategory(cat.copy(name = trimmed, notes = newNotes.trim()))
+            database.withTransaction { categoryDao.deleteCategory(cat) }
             true
         }
     }
 
-    suspend fun deleteCategorySafely(cat: ItemCategory): Boolean = withContext(Dispatchers.IO) {
-        if (checkCategoryHasOperations(cat.name)) {
-            false
-        } else {
-            categoryDao.deleteCategory(cat)
-            true
-        }
+    suspend fun getItemNamesUsingUnit(unitName: String): List<String> = withContext(Dispatchers.IO) {
+        itemDao.getAllItems().first()
+            .filter {
+                it.packageUnit.equals(unitName, ignoreCase = true) ||
+                    it.mediumUnit.equals(unitName, ignoreCase = true) ||
+                    it.unit.equals(unitName, ignoreCase = true)
+            }
+            .map { it.name }.distinct().sorted()
+    }
+
+    suspend fun getItemNamesUsingChildUnit(child: SmallerUnit): List<String> = withContext(Dispatchers.IO) {
+        itemDao.getAllItems().first()
+            .filter { item ->
+                val parentMatches = child.parentUnitName.isBlank() ||
+                    item.packageUnit.equals(child.parentUnitName, ignoreCase = true)
+                parentMatches && when (child.unitLevel.uppercase()) {
+                    "MEDIUM" -> item.mediumUnit.equals(child.name, ignoreCase = true)
+                    else -> item.unit.equals(child.name, ignoreCase = true) &&
+                        (child.mediumUnitName.isBlank() || item.mediumUnit.equals(child.mediumUnitName, ignoreCase = true))
+                }
+            }
+            .map { it.name }.distinct().sorted()
     }
 
     suspend fun insertUnit(unit: ItemUnit): Long = withContext(Dispatchers.IO) {
