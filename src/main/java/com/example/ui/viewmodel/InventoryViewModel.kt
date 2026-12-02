@@ -2579,9 +2579,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val totalQty = items.sumOf { it.quantity }.toInt()
                 val itemSummary = items.take(2).joinToString("، ") { it.itemName }
                 val notifTitle = if (original == null) {
-                    "عملية $actionName (\${savedVoucher.voucherNumber})"
+                    "عملية $actionName (${savedVoucher.voucherNumber})"
                 } else {
-                    "تعديل عملية $actionName (\${savedVoucher.voucherNumber})"
+                    "تعديل عملية $actionName (${savedVoucher.voucherNumber})"
                 }
                 val notifDetails = if (isAdjustment) {
                     "الصنف: $itemSummary • الرصيد بعد التعديل: $totalQty"
@@ -2599,7 +2599,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                     SupabaseSyncWorker.requestImmediate(getApplication())
                 }.onFailure { syncError ->
-                    _lastSyncError.value = "حُفظت العملية محلياً، وتعذر إدراجها في طابور Supabase: \${syncError.localizedMessage}"
+                    _lastSyncError.value = "حُفظت العملية محلياً، وتعذر إدراجها في طابور Supabase: ${syncError.localizedMessage}"
                 }
                 _userMessage.emit("تم حفظ $actionName بنجاح")
                 notifyAndPropagate(
@@ -2665,9 +2665,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val notifTitle = "حذف عملية $operationName"
                 val notifDetails = if (isAdjustment) {
-                    "تم حذف تسوية المخزون رقم \${voucher.voucherNumber} وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة"
+                    "تم حذف تسوية المخزون رقم ${voucher.voucherNumber} وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة"
                 } else {
-                    "تم حذف السند رقم \${voucher.voucherNumber} وعكس أرصدة المخزون المرتبطة به"
+                    "تم حذف السند رقم ${voucher.voucherNumber} وعكس أرصدة المخزون المرتبطة به"
                 }
                 runCatching {
                     app.supabaseSyncEngine.enqueueVoucherDelete(
@@ -2681,7 +2681,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                     SupabaseSyncWorker.requestImmediate(getApplication())
                 }.onFailure { syncError ->
-                    _lastSyncError.value = "حُذفت العملية محلياً، وتعذر إدراج حذفها في طابور Supabase: \${syncError.localizedMessage}"
+                    _lastSyncError.value = "حُذفت العملية محلياً، وتعذر إدراج حذفها في طابور Supabase: ${syncError.localizedMessage}"
                 }
                 _userMessage.emit("تم حذف عملية $operationName بنجاح")
                 notifyAndPropagate(
