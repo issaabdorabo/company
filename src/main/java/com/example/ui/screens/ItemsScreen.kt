@@ -1124,59 +1124,8 @@ private fun ItemFormDialog(
                                     onDismissRequest = { categoryDropdownExpanded = false }
                                 ) {
                                     allCategories.forEach { catName ->
-                                        val catObj = categoriesList.find { it.name == catName }
                                         DropdownMenuItem(
-                                            text = {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(catName, modifier = Modifier.weight(1f), maxLines = 1)
-                                                    if (catObj != null) {
-                                                        IconButton(
-                                                            onClick = {
-                                                                categoryDropdownExpanded = false
-                                                                coroutineScope.launch {
-                                                                    if (viewModel.checkCategoryHasOperations(catObj.name)) {
-                                                                        categoryBlockedWarning = "لا يمكن تعديل الفئة (${catObj.name}) لوجود أصناف أو عمليات مرتبطة بها!"
-                                                                    } else {
-                                                                        categoryToEdit = catObj
-                                                                    }
-                                                                }
-                                                            },
-                                                            modifier = Modifier.size(30.dp)
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Default.Edit,
-                                                                contentDescription = "تعديل الفئة",
-                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.size(16.dp)
-                                                            )
-                                                        }
-                                                        IconButton(
-                                                            onClick = {
-                                                                categoryDropdownExpanded = false
-                                                                coroutineScope.launch {
-                                                                    if (viewModel.checkCategoryHasOperations(catObj.name)) {
-                                                                        categoryBlockedWarning = "لا يمكن حذف الفئة (${catObj.name}) لوجود أصناف أو عمليات مرتبطة بها!"
-                                                                    } else {
-                                                                        categoryToDelete = catObj
-                                                                    }
-                                                                }
-                                                            },
-                                                            modifier = Modifier.size(30.dp)
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Default.Delete,
-                                                                contentDescription = "حذف الفئة",
-                                                                tint = DangerRed,
-                                                                modifier = Modifier.size(16.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            },
+                                            text = { Text(catName, maxLines = 1) },
                                             onClick = {
                                                 category = catName
                                                 categoryDropdownExpanded = false
@@ -2000,14 +1949,8 @@ private fun ManageCategoriesDialog(
                                                 action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                                                 onDenied = { errorMessage = "عذراً: لا تملك صلاحية تعديل الفئة." }
                                             ) {
-                                                coroutineScope.launch {
-                                                    if (viewModel.checkCategoryHasOperations(cat.name)) {
-                                                        errorMessage = "لا يمكن تعديل الفئة (${cat.name}) لوجود أصناف أو عمليات مرتبطة بها!"
-                                                    } else {
-                                                        errorMessage = ""
-                                                        categoryToEdit = cat
-                                                    }
-                                                }
+                                                errorMessage = ""
+                                                categoryToEdit = cat
                                             }
                                         }
                                     ) {
@@ -2020,8 +1963,9 @@ private fun ManageCategoriesDialog(
                                                 onDenied = { errorMessage = "عذراً: لا تملك صلاحية حذف الفئة." }
                                             ) {
                                                 coroutineScope.launch {
-                                                    if (viewModel.checkCategoryHasOperations(cat.name)) {
-                                                        errorMessage = "لا يمكن حذف الفئة (${cat.name}) لوجود أصناف أو عمليات مرتبطة بها!"
+                                                    val itemNames = viewModel.getItemNamesUsingCategory(cat.name)
+                                                    if (itemNames.isNotEmpty()) {
+                                                        errorMessage = "لا يمكن حذف الفئة (${cat.name}) لأنها مستخدمة في الأصناف التالية: ${itemNames.joinToString("، ")}"
                                                     } else {
                                                         errorMessage = ""
                                                         categoryToDelete = cat
@@ -2124,7 +2068,7 @@ private fun ManageCategoriesDialog(
     categoryToDelete?.let { cat ->
         SimpleConfirmDialog(
             title = "تأكيد حذف الفئة / التصنيف",
-            message = "هل أنت متأكد من حذف الفئة \"${cat.name}\" نهائياً؟ لا توجد عليها أي عمليات أو أصناف.",
+            message = "هل أنت متأكد من حذف الفئة \"${cat.name}\" نهائياً؟",
             confirmButtonText = "نعم، احذف الفئة",
             isDestructive = true,
             onConfirm = {
@@ -2295,8 +2239,11 @@ private fun ManageUnitsDialog(
                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية تعديل وحدات القياس." }
                                                     ) {
                                                         coroutineScope.launch {
-                                                            if (viewModel.checkUnitHasTransactions(u.name)) {
-                                                                errorMessage = "لا يمكن تعديل الوحدة الكبيرة (${u.name}) لأنها مستخدمة في أصناف أو عمليات مخزنية!"
+                                                            val itemNames = viewModel.getItemNamesUsingUnit(u.name)
+                                                            if (itemNames.isNotEmpty()) {
+                                                                errorMessage = "لا يمكن تعديل الوحدة (${u.name}) لأنها مستخدمة في الأصناف: ${itemNames.joinToString("، ")}"
+                                                            } else if (viewModel.checkUnitHasTransactions(u.name)) {
+                                                                errorMessage = "لا يمكن تعديل الوحدة الكبيرة (${u.name}) لأنها مرتبطة بحركات مخزنية سابقة!"
                                                             } else {
                                                                 errorMessage = ""
                                                                 unitToEdit = u
@@ -2315,8 +2262,11 @@ private fun ManageUnitsDialog(
                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية حذف وحدات القياس." }
                                                     ) {
                                                         coroutineScope.launch {
-                                                            if (viewModel.checkUnitHasTransactions(u.name)) {
-                                                                errorMessage = "لا يمكن حذف الوحدة الكبيرة (${u.name}) لأنها مستخدمة في أصناف أو عمليات مخزنية!"
+                                                            val itemNames = viewModel.getItemNamesUsingUnit(u.name)
+                                                            if (itemNames.isNotEmpty()) {
+                                                                errorMessage = "لا يمكن حذف الوحدة (${u.name}) لأنها مستخدمة في الأصناف: ${itemNames.joinToString("، ")}"
+                                                            } else if (viewModel.checkUnitHasTransactions(u.name)) {
+                                                                errorMessage = "لا يمكن حذف الوحدة الكبيرة (${u.name}) لأنها مرتبطة بحركات مخزنية سابقة!"
                                                             } else {
                                                                 errorMessage = ""
                                                                 unitToDelete = u
@@ -2391,8 +2341,11 @@ private fun ManageUnitsDialog(
                                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية تعديل هذه الوحدة." }
                                                                     ) {
                                                                         coroutineScope.launch {
-                                                                            if (viewModel.checkChildUnitHasOperations(child)) {
-                                                                                errorMessage = "لا يمكن تعديل (${child.name}) التابعة لـ (${u.name}) لوجود أصناف أو عمليات عليها!"
+                                                                            val itemNames = viewModel.getItemNamesUsingChildUnit(child)
+                                                                            if (itemNames.isNotEmpty()) {
+                                                                                errorMessage = "لا يمكن تعديل الوحدة (${child.name}) لأنها مستخدمة في الأصناف: ${itemNames.joinToString("، ")}"
+                                                                            } else if (viewModel.checkChildUnitHasOperations(child)) {
+                                                                                errorMessage = "لا يمكن تعديل الوحدة (${child.name}) لوجود حركات مخزنية سابقة عليها!"
                                                                             } else {
                                                                                 errorMessage = ""
                                                                                 childToEdit = child
@@ -2411,8 +2364,11 @@ private fun ManageUnitsDialog(
                                                                         onDenied = { errorMessage = "عذراً: لا تملك صلاحية حذف هذه الوحدة." }
                                                                     ) {
                                                                         coroutineScope.launch {
-                                                                            if (viewModel.checkChildUnitHasOperations(child)) {
-                                                                                errorMessage = "لا يمكن حذف (${child.name}) التابعة لـ (${u.name}) لوجود أصناف أو عمليات عليها!"
+                                                                            val itemNames = viewModel.getItemNamesUsingChildUnit(child)
+                                                                            if (itemNames.isNotEmpty()) {
+                                                                                errorMessage = "لا يمكن حذف الوحدة (${child.name}) لأنها مستخدمة في الأصناف: ${itemNames.joinToString("، ")}"
+                                                                            } else if (viewModel.checkChildUnitHasOperations(child)) {
+                                                                                errorMessage = "لا يمكن حذف الوحدة (${child.name}) لوجود حركات مخزنية سابقة عليها!"
                                                                             } else {
                                                                                 errorMessage = ""
                                                                                 childToDelete = child
