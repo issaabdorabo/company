@@ -2027,6 +2027,7 @@ class InventoryRepository(
         File(context.filesDir, "attachments").deleteRecursively()
         File(context.filesDir, "item_attachments").deleteRecursively()
         File(context.cacheDir, "backups").deleteRecursively()
+        File(context.cacheDir, "reports").deleteRecursively()
     }
 
     suspend fun recordOperation(log: OperationAuditLog) = withContext(Dispatchers.IO) {
