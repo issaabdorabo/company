@@ -22,6 +22,7 @@ object LocalSyncJson {
         put("canEditSupplyVoucher", p.canEditSupplyVoucher)
         put("canDeleteSupplyVoucher", p.canDeleteSupplyVoucher)
         put("canEditCatalogItems", p.canEditCatalogItems)
+        put("canManageUnitsAndCategories", p.canManageUnitsAndCategories)
         put("isKicked", p.isKicked)
         put("canBackup", p.canBackup)
         put("canViewAllWarehouses", p.canViewAllWarehouses)
@@ -58,6 +59,7 @@ object LocalSyncJson {
             canEditSupplyVoucher = obj.optBoolean("canEditSupplyVoucher", obj.optBoolean("canEditDelete", false)),
             canDeleteSupplyVoucher = obj.optBoolean("canDeleteSupplyVoucher", obj.optBoolean("canEditDelete", false)),
             canEditCatalogItems = obj.optBoolean("canEditCatalogItems", false),
+            canManageUnitsAndCategories = obj.optBoolean("canManageUnitsAndCategories", obj.optBoolean("canEditDelete", false)),
             isKicked = obj.optBoolean("isKicked", false),
             canBackup = obj.optBoolean("canBackup", false),
             // Legacy paired slots predate per-warehouse permissions: preserve their existing global access.
