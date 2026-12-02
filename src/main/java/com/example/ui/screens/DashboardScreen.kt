@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -220,8 +222,6 @@ fun DashboardScreen(
             AnimatedWarehouseBarChartCard(
                 snapshot = snapshot,
                 animProgress = animProgress,
-                selectedWarehouseId = selectedWarehouseFilterId,
-                onSelectWarehouse = { selectedWarehouseFilterId = it },
                 onNavigateToWarehouses = onNavigateToWarehouses
             )
         }
@@ -1038,211 +1038,300 @@ private fun HealthStatPill(label: String, color: Color) {
 private fun AnimatedWarehouseBarChartCard(
     snapshot: StockSnapshot,
     animProgress: Float,
-    selectedWarehouseId: Long,
-    onSelectWarehouse: (Long) -> Unit,
     onNavigateToWarehouses: () -> Unit
 ) {
-    val summaries = snapshot.warehouseSummaries
-    val maxQty = summaries.maxOfOrNull { it.totalQuantity }?.coerceAtLeast(1.0) ?: 1.0
+    val categories = remember(snapshot.items) {
+        snapshot.items.map { it.category.ifBlank { "عام" } }.distinct().sorted()
+    }
+    var selectedCategory by remember(snapshot.items) {
+        mutableStateOf(categories.firstOrNull() ?: "عام")
+    }
+    val warehouses = snapshot.warehouses
+    val categoryItems = remember(snapshot.items, selectedCategory) {
+        snapshot.items
+            .filter { it.category.ifBlank { "عام" } == selectedCategory }
+            .sortedBy { it.name.lowercase(Locale.getDefault()) }
+    }
+    val stockByWarehouseAndItem = remember(snapshot.warehouseItemStocks) {
+        snapshot.warehouseItemStocks.associate { (it.warehouseId to it.itemId) to it.currentStock }
+    }
+    val maximumQuantity = remember(categoryItems, warehouses, stockByWarehouseAndItem) {
+        categoryItems.maxOfOrNull { item ->
+            warehouses.maxOfOrNull { warehouse ->
+                stockByWarehouseAndItem[warehouse.id to item.id] ?: 0.0
+            } ?: 0.0
+        }?.coerceAtLeast(1.0) ?: 1.0
+    }
     val barPalette = listOf(
-        MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.secondary,
-        InfoBlue,
-        SuccessGreen,
-        WarningOrange
+        Color(0xFF2563EB),
+        Color(0xFF0F9D78),
+        Color(0xFFF59E0B),
+        Color(0xFF8B5CF6),
+        Color(0xFFEA580C),
+        Color(0xFF0891B2),
+        Color(0xFFDB2777),
+        Color(0xFF65A30D),
+        Color(0xFF4F46E5),
+        Color(0xFFB45309)
     )
+    val plotHeight = 172.dp
+    val maxBarHeight = 126.dp
+    val barWidth = 28.dp
+    val barGap = 5.dp
+    val groupWidth = maxOf(94.dp, (warehouses.size * (barWidth.value + barGap.value) + 18f).dp)
+    val contentWidth = groupWidth * categoryItems.size.coerceAtLeast(1)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dashboard_warehouse_bar_chart"),
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ShowChart,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "مقارنة أرصدة الأصناف بين المخازن",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Text(
-                        text = "مقارنة أرصدة وقيم المخازن رسومياً",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        text = "أعمدة متجاورة لكل صنف • المحور الرأسي يمثل الكمية",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Text(
-                    text = "إدارة المخازن",
+                    text = "المخازن",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { onNavigateToWarehouses() }
                 )
             }
 
-            if (summaries.isEmpty()) {
+            if (warehouses.isEmpty() || snapshot.items.isEmpty()) {
                 Text(
-                    text = "لا توجد مخازن مسجلة لعرض المخطط",
+                    text = "لا توجد مخازن أو أصناف متاحة لعرض المقارنة",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                // Animated Vertical Capsule Columns
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom
+                Text(
+                    text = "اختر فئة الأصناف",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    summaries.take(6).forEachIndexed { idx, summary ->
-                        val ratio = (summary.totalQuantity / maxQty).toFloat().coerceIn(0.06f, 1f)
-                        val isSelected = summary.warehouseId == selectedWarehouseId
-                        val barColor = barPalette[idx % barPalette.size]
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clickable { onSelectWarehouse(summary.warehouseId) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom
-                        ) {
-                            Text(
-                                text = "%.0f".format(summary.totalQuantity * animProgress),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isSelected) barColor else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .width(if (isSelected) 28.dp else 22.dp),
-                                contentAlignment = Alignment.BottomCenter
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fillMaxHeight(ratio * animProgress)
-                                        .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(barColor, barColor.copy(alpha = 0.65f))
-                                            )
-                                        )
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = summary.warehouseName,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    items(categories) { category ->
+                        FilterChip(
+                            selected = selectedCategory == category,
+                            onClick = { selectedCategory = category },
+                            label = { Text(category, maxLines = 1) }
+                        )
                     }
                 }
 
-                // Detailed Animated Horizontal Breakdown
-                summaries.forEachIndexed { idx, summary ->
-                    WarehouseRowSummary(
-                        summary = summary,
-                        totalInventoryQuantity = snapshot.totalInventoryQuantity,
-                        animProgress = animProgress,
-                        barColor = barPalette[idx % barPalette.size],
-                        isSelected = summary.warehouseId == selectedWarehouseId,
-                        onClick = { onSelectWarehouse(summary.warehouseId) }
+                if (categoryItems.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "لا توجد أصناف في هذه الفئة",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(plotHeight),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            for (tick in 4 downTo 0) {
+                                Text(
+                                    text = "%.0f".format(maximumQuantity * tick / 4.0),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(plotHeight)
+                                    .horizontalScroll(rememberScrollState())
+                            ) {
+                                Box(modifier = Modifier.width(contentWidth).height(plotHeight)) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                        for (tick in 0..4) {
+                                            val y = size.height * tick / 4f
+                                            drawLine(
+                                                color = gridColor,
+                                                start = Offset(0f, y),
+                                                end = Offset(size.width, y),
+                                                strokeWidth = 1.dp.toPx()
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        categoryItems.forEach { item ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(groupWidth)
+                                                    .fillMaxHeight(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Bottom
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(plotHeight),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.Bottom
+                                                ) {
+                                                    warehouses.forEachIndexed { warehouseIndex, warehouse ->
+                                                        val quantity = stockByWarehouseAndItem[warehouse.id to item.id] ?: 0.0
+                                                        val ratio = (quantity / maximumQuantity).toFloat().coerceIn(0f, 1f)
+                                                        val animatedRatio by animateFloatAsState(
+                                                            targetValue = ratio * animProgress,
+                                                            animationSpec = tween(
+                                                                durationMillis = 850,
+                                                                delayMillis = (warehouseIndex * 45).coerceAtMost(350),
+                                                                easing = FastOutSlowInEasing
+                                                            ),
+                                                            label = "grouped_stock_bar_${item.id}_${warehouse.id}"
+                                                        )
+                                                        val barColor = barPalette[warehouseIndex % barPalette.size]
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .width(barWidth)
+                                                                .fillMaxHeight(),
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.Bottom
+                                                        ) {
+                                                            Text(
+                                                                text = if (quantity % 1.0 == 0.0) "%.0f".format(quantity) else "%.1f".format(quantity),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = barColor,
+                                                                maxLines = 1
+                                                            )
+                                                            Spacer(modifier = Modifier.height(3.dp))
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(barWidth)
+                                                                    .height((maxBarHeight.value * animatedRatio).coerceAtLeast(2f).dp)
+                                                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                                                    .background(
+                                                                        Brush.verticalGradient(
+                                                                            listOf(barColor, barColor.copy(alpha = 0.68f))
+                                                                        )
+                                                                    )
+                                                            )
+                                                        }
+                                                        if (warehouseIndex < warehouses.lastIndex) {
+                                                            Spacer(modifier = Modifier.width(barGap))
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(5.dp))
+                                                Text(
+                                                    text = item.name,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 3.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    minLines = 2
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "الأصناف على المحور الأفقي",
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.labelSmall,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "مفتاح الرسم — لون كل عمود يمثل المخزن",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(warehouses) { warehouse ->
+                            val warehouseIndex = warehouses.indexOfFirst { it.id == warehouse.id }
+                            val color = barPalette[warehouseIndex.coerceAtLeast(0) % barPalette.size]
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(color)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = warehouse.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun WarehouseRowSummary(
-    summary: WarehouseStockSummary,
-    totalInventoryQuantity: Double,
-    animProgress: Float,
-    barColor: Color,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val ratio = if (totalInventoryQuantity > 0) {
-        (summary.totalQuantity / totalInventoryQuantity).toFloat().coerceIn(0f, 1f)
-    } else 0f
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isSelected) barColor.copy(alpha = 0.08f) else Color.Transparent
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = summary.warehouseName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "%.0f وحدة (%.1f%%)".format(summary.totalQuantity * animProgress, ratio * 100f),
-                style = MaterialTheme.typography.bodySmall,
-                color = barColor,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(ratio * animProgress)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(barColor)
-            )
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "${summary.totalItemsCount} أصناف نشطة",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "القيمة: %.0f $".format(summary.totalValue * animProgress),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
