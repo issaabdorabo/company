@@ -996,13 +996,14 @@ fun ReportsScreen(
                                     warehouseName = selectedWarehouseTitle,
                                     appUserName = appUserName,
                                     orgName = orgName,
-                                    rows = reportData,
+                                    rows = sortedReportData,
                                     selectedColumns = selectedColumns.toSet(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
                                         ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
-                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode
+                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
+                                        ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
                                     ),
                                     columnEntityValues = activeDimensionColumns,
                                     pageOrientation = reportPageOrientation
@@ -1032,7 +1033,8 @@ fun ReportsScreen(
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
                                         ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
-                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode
+                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
+                                        ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
                                     ),
                                     columnEntityValues = activeDimensionColumns
                                 )
