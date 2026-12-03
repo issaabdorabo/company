@@ -291,6 +291,37 @@ class SupabaseSyncEngine(
             }
         }
 
+        deletedCategoryIds.forEach { id ->
+            selected.removeAll { it.entityType == "category" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "category_$id",
+                entityType = "category",
+                localId = id,
+                payload = mapOf("id" to id),
+                isDeleted = true
+            )
+        }
+        deletedUnitIds.forEach { id ->
+            selected.removeAll { it.entityType == "unit" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "unit_$id",
+                entityType = "unit",
+                localId = id,
+                payload = mapOf("id" to id),
+                isDeleted = true
+            )
+        }
+        deletedSmallerUnitIds.forEach { id ->
+            selected.removeAll { it.entityType == "smaller_unit" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "smaller_unit_$id",
+                entityType = "smaller_unit",
+                localId = id,
+                payload = mapOf("id" to id),
+                isDeleted = true
+            )
+        }
+
         if (includeSerialSubUnits) {
             deletedSerialSubUnitIds.forEach { id ->
                 selected.removeAll { it.entityType == "serial_sub_unit" && it.localId == id }
