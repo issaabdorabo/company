@@ -95,6 +95,12 @@ fun DashboardScreen(
     linkedSubDevices: List<LinkedSubDevice> = emptyList(),
     isMainDevice: Boolean = true,
     currentDeviceName: String = "",
+    isCloudConnected: Boolean = false,
+    isSyncing: Boolean = false,
+    isOperationInProgress: Boolean = false,
+    lastSyncError: String? = null,
+    lastSyncAt: Long = 0L,
+    onNavigateToAuditLog: () -> Unit = {},
     onNavigateToTransactions: () -> Unit,
     onNavigateToInward: () -> Unit,
     onNavigateToWarehouses: () -> Unit,
@@ -217,6 +223,21 @@ fun DashboardScreen(
                 isMainDevice = isMainDevice,
                 currentDeviceName = currentDeviceName
             )
+        }
+
+        if (isMainDevice) {
+            item {
+                MainSecurityStabilityCard(
+                    logs = operationAuditLogs,
+                    linkedDevices = linkedSubDevices,
+                    isCloudConnected = isCloudConnected,
+                    isSyncing = isSyncing,
+                    isOperationInProgress = isOperationInProgress,
+                    lastSyncError = lastSyncError,
+                    lastSyncAt = lastSyncAt,
+                    onOpenAuditLog = onNavigateToAuditLog
+                )
+            }
         }
 
         // 5. Animated Warehouse Comparison Capsule Bar Chart (رسم بياني متحرك للمخازن)
@@ -489,7 +510,197 @@ private fun DailyUserActivityCard(
     }
 }
 
-private fun formatDeviceLastSeen(lastSeenAt: Long, now: Long): String {
+@Composable
+private fun MainSecurityStabilityCard(
+    logs: List<OperationAuditLog>,
+    linkedDevices: List<LinkedSubDevice>,
+    isCloudConnected: Boolean,
+    isSyncing: Boolean,
+    isOperationInProgress: Boolean,
+    lastSyncError: String?,
+    lastSyncAt: Long,
+    onOpenAuditLog: () -> Unit
+) {
+    val now = System.currentTimeMillis()
+    val last24Hours = now - 24L * 60L * 60L * 1000L
+    val recentLogs = logs
+        .filter { it.timestamp in last24Hours..now }
+        .sortedByDescending { it.timestamp }
+    val activeDevices = linkedDevices.filter { it.isClaimed && !it.isKicked }
+    val onlineDevices = activeDevices.count {
+        it.lastSeenAt > 0L && now - it.lastSeenAt < 40_000L
+    }
+    val suspendedDevices = linkedDevices.count { it.isKicked }
+    val syncProblem = !isCloudConnected || !lastSyncError.isNullOrBlank()
+    val statusColor = if (syncProblem) DangerRed else SuccessGreen
+    val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dashboard_security_stability_card"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "مراقبة الأمان واستقرار التطبيق",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "لوحة المالك الرئيسي • مؤشرات آخر ٢٤ ساعة",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = statusColor.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        if (syncProblem) "تحتاج مراجعة" else "الاتصال سليم",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        color = statusColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            StabilityMetricRow(
+                label = "الاتصال بالسحابة",
+                value = if (isCloudConnected) "متصل" else "غير متصل",
+                color = if (isCloudConnected) SuccessGreen else DangerRed
+            )
+            StabilityMetricRow(
+                label = "حالة المزامنة",
+                value = when {
+                    isSyncing || isOperationInProgress -> "جارٍ التنفيذ"
+                    !lastSyncError.isNullOrBlank() -> "يوجد خطأ"
+                    else -> "لا توجد مزامنة جارية"
+                },
+                color = when {
+                    isSyncing || isOperationInProgress -> InfoBlue
+                    !lastSyncError.isNullOrBlank() -> DangerRed
+                    else -> SuccessGreen
+                }
+            )
+            StabilityMetricRow(
+                label = "عمليات موثقة خلال ٢٤ ساعة",
+                value = recentLogs.size.toString(),
+                color = MaterialTheme.colorScheme.primary
+            )
+            StabilityMetricRow(
+                label = "الأجهزة الفرعية المتصلة الآن",
+                value = "$onlineDevices / §{activeDevices.size}",
+                color = if (onlineDevices == activeDevices.size) SuccessGreen else WarningOrange
+            )
+            StabilityMetricRow(
+                label = "الأجهزة الموقوفة",
+                value = suspendedDevices.toString(),
+                color = if (suspendedDevices == 0) SuccessGreen else WarningOrange
+            )
+            StabilityMetricRow(
+                label = "آخر مزامنة ناجحة مسجلة",
+                value = if (lastSyncAt > 0L) dateFormat.format(Date(lastSyncAt)) else "غير متوفر",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!lastSyncError.isNullOrBlank()) {
+                Text(
+                    text = "آخر خطأ مزامنة: $lastSyncError",
+                    color = DangerRed,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                Text(
+                    text = "لا يوجد خطأ مزامنة مسجل حالياً.",
+                    color = SuccessGreen,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            if (recentLogs.isNotEmpty()) {
+                Text(
+                    "أحدث الأحداث المسجلة",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                recentLogs.take(3).forEach { event ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            event.title.ifBlank { event.operationType },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "§{event.actorName} • §{event.deviceName} • §{dateFormat.format(Date(event.timestamp))}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "لا توجد عمليات مسجلة خلال آخر ٢٤ ساعة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Button(
+                onClick = onOpenAuditLog,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("فتح سجل العمليات")
+            }
+
+            Text(
+                "مهم: تعرض هذه اللوحة حالة الاتصال والمزامنة والأحداث التي يسجلها التطبيق فقط. لا تستطيع وحدها كشف محاولات تسجيل الدخول أو تنزيل البيانات مباشرة من Supabase؛ يتطلب ذلك سجلات مراقبة خادمية مخصصة.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun StabilityMetricRow(label: String, value: String, color: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            color = color
+        )
+    }
+}
+
+
     if (lastSeenAt <= 0L) return "لم يسجل اتصالاً بعد"
     val elapsed = (now - lastSeenAt).coerceAtLeast(0L)
     val relative = when {
