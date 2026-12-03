@@ -370,10 +370,14 @@ class SupabaseSyncEngine(
             )
         }
         if (selected.isEmpty()) return@withLock
-        val permissionAnchor = if (role == DeviceRole.SUB && (scopedIds.isEmpty() || isCatalogDelete)) {
+        val permissionAnchor = if (
+            role == DeviceRole.SUB &&
+            (scopedIds.isEmpty() || isCatalogDelete || operationType == "MANAGE_UNITS_AND_CATEGORIES")
+        ) {
             val catalogAllowed = when (operationType) {
                 "EDIT_CATALOG_ITEMS" -> devicePermissions.canEditCatalogItems
                 "DELETE_ITEM" -> devicePermissions.canDeleteItem
+                "MANAGE_UNITS_AND_CATEGORIES" -> devicePermissions.canManageUnitsAndCategories
                 else -> devicePermissions.canAddItems
             }
             check(catalogAllowed) { "لا توجد صلاحية لتعديل دليل الأصناف على هذا الجهاز" }
