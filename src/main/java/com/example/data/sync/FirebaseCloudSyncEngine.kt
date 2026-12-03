@@ -1118,7 +1118,7 @@ class FirebaseCloudSyncEngine(
         // prevents legacy "missing locally" records from being recreated as Firestore
         // tombstones, and keeps this transport out of category/unit synchronization.
         baseline.hashes.keys
-            .filter { key -> supabaseManagedCatalogPrefixes.any(key::startsWith) }
+            .filter { key -> supabaseManagedCatalogPrefixes.any { prefix -> key.startsWith(prefix) } }
             .forEach(baseline.hashes::remove)
 
         // Legacy installs without a cursor perform one bootstrap read. Every later
@@ -1133,7 +1133,7 @@ class FirebaseCloudSyncEngine(
         val remoteDocs = recordsQuery.get(com.google.firebase.firestore.Source.SERVER).await().documents
             .filterNot { doc ->
                 doc.getString("entityType").orEmpty() in supabaseManagedCatalogTypes ||
-                    supabaseManagedCatalogPrefixes.any(doc.id::startsWith)
+                    supabaseManagedCatalogPrefixes.any { prefix -> doc.id.startsWith(prefix) }
             }
         val remoteById = remoteDocs.associate { doc ->
             doc.id to recordFromDocument(doc.id, doc.data ?: emptyMap())
