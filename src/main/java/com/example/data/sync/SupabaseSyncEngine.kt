@@ -15,6 +15,7 @@ import com.example.data.model.OperationAuditLog
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
+import com.example.data.model.StockAdjustmentLog
 import com.example.data.preferences.UserPreferencesManager
 import com.example.util.AppNotificationManager
 import com.example.util.AppDiagnostics
@@ -163,7 +164,9 @@ class SupabaseSyncEngine(
         title: String,
         details: String,
         actorName: String,
-        deviceName: String
+        deviceName: String,
+        preserveStock: Boolean = false,
+        stockBaselines: List<StockAdjustmentLog> = emptyList()
     ) {
         enqueue(
             operationType = operationType,
@@ -171,6 +174,21 @@ class SupabaseSyncEngine(
             payload = JSONObject()
                 .put("kind", "VOUCHER_DELETE")
                 .put("voucherId", voucherId)
+                .put("preserveStock", preserveStock)
+                .put("stockBaselines", JSONArray().also { array ->
+                    stockBaselines.forEach { baseline ->
+                        array.put(
+                            JSONObject()
+                                .put("id", baseline.id)
+                                .put("warehouseId", baseline.warehouseId)
+                                .put("itemId", baseline.itemId)
+                                .put("oldQuantity", baseline.oldQuantity)
+                                .put("newQuantity", baseline.newQuantity)
+                                .put("reasonNote", baseline.reasonNote)
+                                .put("adjustedAt", baseline.adjustedAt)
+                        )
+                    }
+                })
                 .put("auditTitle", title)
                 .put("auditDetails", details)
                 .put("actorName", actorName)
@@ -1182,7 +1200,25 @@ class SupabaseSyncEngine(
             "VOUCHER_DELETE" -> {
                 val voucherId = (payload["voucherId"] as? JsonPrimitive)?.longOrNull
                     ?: throw IllegalStateException("حدث حذف سند غير صالح")
-                repository.deleteVoucher(voucherId)
+                val preserveStock = (payload["preserveStock"] as? JsonPrimitive)?.booleanOrNull == true
+                if (preserveStock) {
+                    val baselines = (payload["stockBaselines"] as? JsonArray).orEmpty().mapNotNull { element ->
+                        val row = element as? JsonObject ?: return@mapNotNull null
+                        StockAdjustmentLog(
+                            id = row["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null,
+                            warehouseId = row["warehouseId"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null,
+                            itemId = row["itemId"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null,
+                            oldQuantity = row["oldQuantity"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null,
+                            newQuantity = row["newQuantity"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null,
+                            reasonNote = row["reasonNote"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            adjustedAt = row["adjustedAt"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                        )
+                    }
+                    check(baselines.isNotEmpty()) { "حدث حذف دون عكس المخزون لا يحتوي على أرصدة مرجعية" }
+                    repository.deleteVoucherPreservingStock(voucherId, baselines)
+                } else {
+                    repository.deleteVoucher(voucherId)
+                }
             }
             "ENTITY_DELETIONS" -> {
                 val deletedRows = payload["deleted_records"] as? JsonArray
