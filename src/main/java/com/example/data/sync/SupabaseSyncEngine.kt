@@ -1214,7 +1214,10 @@ class SupabaseSyncEngine(
                             adjustedAt = row["adjustedAt"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
                         )
                     }
-                    check(baselines.isNotEmpty()) { "حدث حذف دون عكس المخزون لا يحتوي على أرصدة مرجعية" }
+                    val currentVoucher = repository.getVoucherWithItemsById(voucherId)
+                    check(baselines.isNotEmpty() || currentVoucher?.voucher?.isStockAdjustment == true) {
+                        "حدث حذف دون عكس المخزون لا يحتوي على أرصدة مرجعية"
+                    }
                     repository.deleteVoucherPreservingStock(voucherId, baselines)
                 } else {
                     repository.deleteVoucher(voucherId)
