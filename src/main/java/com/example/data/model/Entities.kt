@@ -295,6 +295,23 @@ data class ItemUnitSerialRecord(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+data class DuplicateSerialEntry(
+    val recordId: Long,
+    val itemId: Long,
+    val itemName: String,
+    val warehouseId: Long,
+    val warehouseName: String,
+    val unitIndex: Int,
+    val status: String,
+    val notes: String,
+    val isDisbursed: Boolean
+)
+
+data class DuplicateSerialGroup(
+    val serialNumber: String,
+    val entries: List<DuplicateSerialEntry>
+)
+
 @Entity(tableName = "serial_sub_units")
 data class SerialSubUnit(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
