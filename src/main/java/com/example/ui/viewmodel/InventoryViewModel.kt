@@ -29,6 +29,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.ItemStockInfo
@@ -3461,6 +3462,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.getNextStartUnitIndex(warehouseId, itemId)
     }
 
+    suspend fun findDuplicateSerialNumbers(): List<DuplicateSerialGroup> {
+        val accessibleWarehouseIds = warehouses.value.map { it.id }.toSet()
+        val allowed = if (devicePermissions.value.isMainDevice ||
+            (devicePermissions.value.canViewAllWarehouses && devicePermissions.value.warehousePermissions.isEmpty())
+        ) null else accessibleWarehouseIds
+        return repository.findDuplicateSerialNumberGroups(allowed)
+    }
+
     private suspend fun findChangedSerialRecords(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> {
         if (serials.isEmpty()) return emptyList()
         val existingByWarehouseItem = serials.map { it.warehouseId to it.itemId }.distinct().associateWith { key ->
@@ -3477,6 +3486,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     suspend fun saveSerialsAndGet(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> {
         val changed = findChangedSerialRecords(serials)
+        repository.validateUniqueSerialNumbers(changed)
         val saved = repository.saveSerialsAndReturn(serials)
         if (changed.isNotEmpty()) {
             notifyAndPropagate(
@@ -3492,9 +3502,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun saveSerials(serials: List<ItemUnitSerialRecord>, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            val changed = findChangedSerialRecords(serials)
-            val saved = repository.saveSerialsAndReturn(serials)
-            _userMessage.emit(if (changed.isEmpty()) "لا توجد تغييرات جديدة لحفظها" else "تم حفظ الأرقام المميزة والحالات بنجاح")
+            try {
+                val changed = findChangedSerialRecords(serials)
+                repository.validateUniqueSerialNumbers(changed)
+                val saved = repository.saveSerialsAndReturn(serials)
+                _userMessage.emit(if (changed.isEmpty()) "لا توجد تغييرات جديدة لحفظها" else "تم حفظ الأرقام المميزة والحالات بنجاح")
             if (changed.isNotEmpty()) {
                 notifyAndPropagate(
                     action = DeviceAction.EDIT_SERIALS,
@@ -3503,8 +3515,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseIds = changed.map { it.warehouseId }.toSet(),
                     targetItemIds = changed.map { it.itemId }.toSet()
                 )
+                }
+                onDone()
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ قد يكون مكرراً")
             }
-            onDone()
         }
     }
 
