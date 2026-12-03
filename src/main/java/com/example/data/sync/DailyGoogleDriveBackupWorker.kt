@@ -40,14 +40,25 @@ class DailyGoogleDriveBackupWorker(
             val email = preferences.verifiedGoogleEmailFlow.first().trim()
             if (email.isBlank()) return Result.success()
 
-            val lastBackupAt = preferences.lastCloudBackupAtFlow.first()
-            if (lastBackupAt > 0L && System.currentTimeMillis() - lastBackupAt < TimeUnit.HOURS.toMillis(24)) {
-                return Result.success()
-            }
-
             when (val auth = GoogleOAuthHelper.fetchAccessToken(applicationContext, email)) {
                 is OAuthTokenResult.Success -> {
                     try {
+                        // Reconcile retention on every run, including days when a new
+                        // upload is not due. A retry can therefore finish cleanup without
+                        // creating another backup.
+                        app.cloudBackupRepository.retainLatestCloudBackups(
+                            accessToken = auth.accessToken,
+                            accountEmail = email,
+                            keepCount = 5
+                        ).getOrThrow()
+
+                        val lastBackupAt = preferences.lastCloudBackupAtFlow.first()
+                        if (lastBackupAt > 0L &&
+                            System.currentTimeMillis() - lastBackupAt < TimeUnit.HOURS.toMillis(24)
+                        ) {
+                            return Result.success()
+                        }
+
                         val now = System.currentTimeMillis()
                         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date(now))
                         val backupName = "نسخة_تلقائية_" + stamp
@@ -70,12 +81,14 @@ class DailyGoogleDriveBackupWorker(
                             timestampMillis = created.createdAtMillis.takeIf { it > 0L } ?: now
                         )
 
-                        // Retention failure must not erase the successfully uploaded backup.
+                        // Reconcile again after uploading, so the set never intentionally
+                        // remains above five copies. On a failure, retry starts with cleanup
+                        // before the 24-hour guard and will not upload a duplicate.
                         app.cloudBackupRepository.retainLatestCloudBackups(
                             accessToken = auth.accessToken,
                             accountEmail = email,
                             keepCount = 5
-                        )
+                        ).getOrThrow()
                         preferences.setAutoBackupNeedsConsent(false)
                         Result.success()
                     } finally {
