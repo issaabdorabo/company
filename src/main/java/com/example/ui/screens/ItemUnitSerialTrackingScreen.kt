@@ -192,6 +192,22 @@ fun ItemUnitSerialTrackingScreen(
         }
     }
 
+    suspend fun saveCurrentSerials(): List<ItemUnitSerialRecord>? {
+        return try {
+            viewModel.saveSerialsAndGet(serialsList.toList()).also { saved ->
+                serialsList.clear()
+                serialsList.addAll(saved)
+            }
+        } catch (error: Exception) {
+            Toast.makeText(
+                context,
+                error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ تحقق من عدم تكراره",
+                Toast.LENGTH_LONG
+            ).show()
+            null
+        }
+    }
+
     val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter) {
         serialsList.filter { serial ->
             (statusFilter == null || serial.status.ifBlank { "موجود" } == statusFilter) &&
@@ -298,10 +314,10 @@ fun ItemUnitSerialTrackingScreen(
                             onDenied = { restrictedActionName = "حفظ وتعديل الأرقام المميزة" }
                         ) {
                             coroutineScope.launch {
-                                val saved = viewModel.saveSerialsAndGet(serialsList.toList())
-                                serialsList.clear()
-                                serialsList.addAll(saved)
-                                Toast.makeText(context, "تم حفظ بيانات الترقيم بنجاح", Toast.LENGTH_SHORT).show()
+                                val saved = saveCurrentSerials()
+                                if (saved != null) {
+                                    Toast.makeText(context, "تم حفظ بيانات الترقيم بنجاح", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }) {
@@ -353,9 +369,7 @@ fun ItemUnitSerialTrackingScreen(
                             onDenied = { restrictedActionName = "صرف الوحدات المحددة" }
                         ) {
                             coroutineScope.launch {
-                                val persisted = viewModel.saveSerialsAndGet(serialsList.toList())
-                                serialsList.clear()
-                                serialsList.addAll(persisted)
+                                val persisted = saveCurrentSerials() ?: return@launch
                                 val selectedRecords = persisted.filter { selectedUnitIndices.contains(it.unitIndex) }
                                 if (selectedRecords.isNotEmpty()) {
                                     onDisburseSelected(selectedRecords)
@@ -387,10 +401,10 @@ fun ItemUnitSerialTrackingScreen(
                             onDenied = { restrictedActionName = "حفظ وتعديل الأرقام المميزة" }
                         ) {
                             coroutineScope.launch {
-                                val saved = viewModel.saveSerialsAndGet(serialsList.toList())
-                                serialsList.clear()
-                                serialsList.addAll(saved)
-                                Toast.makeText(context, "تم حفظ البيانات بنجاح", Toast.LENGTH_SHORT).show()
+                                val saved = saveCurrentSerials()
+                                if (saved != null) {
+                                    Toast.makeText(context, "تم حفظ البيانات بنجاح", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     },
