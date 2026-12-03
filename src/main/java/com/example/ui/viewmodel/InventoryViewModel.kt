@@ -2275,13 +2275,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteUnit(unit: ItemUnit, onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
+            val childUnitIds = repository.getSmallerUnitIdsForParent(unit)
             val success = repository.deleteUnitSafely(unit)
             if (success) {
                 _userMessage.emit("تم حذف الوحدة بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "حذف وحدة قياس",
-                    notificationDetails = "تم حذف الوحدة (${unit.name})"
+                    notificationDetails = "تم حذف الوحدة (${unit.name})",
+                    deletedUnitIds = setOf(unit.id),
+                    deletedSmallerUnitIds = childUnitIds
                 )
             } else {
                 val names = repository.getItemNamesUsingUnit(unit.name)
