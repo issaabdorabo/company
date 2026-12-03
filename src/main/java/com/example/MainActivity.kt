@@ -207,6 +207,7 @@ fun MainApp(viewModel: InventoryViewModel) {
     val isOperationInProgress by viewModel.isOperationInProgress.collectAsState()
     val isSyncingNow by viewModel.isSyncingNow.collectAsState()
     val lastSyncError by viewModel.lastSyncError.collectAsState()
+    val lastSyncAt by viewModel.lastSyncAt.collectAsState()
     val kickedAlertMessage by viewModel.kickedAlertMessage.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
@@ -517,6 +518,14 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     linkedSubDevices = linkedSubDevices,
                                     isMainDevice = isMainDevice,
                                     currentDeviceName = currentDeviceName,
+                                    isCloudConnected = isCloudConnected,
+                                    isSyncing = isSyncingNow,
+                                    isOperationInProgress = isOperationInProgress,
+                                    lastSyncError = lastSyncError,
+                                    lastSyncAt = lastSyncAt,
+                                    onNavigateToAuditLog = {
+                                        currentDestination = AppNavDestination.AUDIT_LOG
+                                    },
                                     onNavigateToTransactions = {
                                         transactionFilterPreset = null
                                         currentDestination = AppNavDestination.TRANSACTIONS
