@@ -2405,7 +2405,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notifyAndPropagate(
                     action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "حذف وحدة $levelLabel",
-                    notificationDetails = "تم حذف (${unit.name}) التابعة لـ (${unit.parentUnitName})"
+                    notificationDetails = "تم حذف (${unit.name}) التابعة لـ (${unit.parentUnitName})",
+                    deletedSmallerUnitIds = setOf(unit.id)
                 )
             } else {
                 _userMessage.emit("لا يمكن حذف الوحدة (${unit.name}) تحت (${unit.parentUnitName}) لوجود أصناف أو عمليات مرتبطة بها!")
