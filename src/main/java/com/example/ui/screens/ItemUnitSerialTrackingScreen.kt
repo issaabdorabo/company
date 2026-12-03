@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -72,12 +75,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ItemStatus
@@ -795,6 +801,19 @@ fun ItemUnitSerialTrackingScreen(
     }
 }
 
+private fun normalizeSerialDigits(value: String): String = buildString(value.length) {
+    value.forEach { character ->
+        append(
+            when (character) {
+                in '٠'..'٩' -> '0' + (character - '٠')
+                in '۰'..'۹' -> '0' + (character - '۰')
+                in '０'..'９' -> '0' + (character - '０')
+                else -> character
+            }
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UnitSerialCard(
@@ -817,6 +836,8 @@ private fun UnitSerialCard(
 ) {
     var statusDropdownExpanded by remember { mutableStateOf(false) }
     var subUnitDropdownExpanded by remember { mutableStateOf(false) }
+    val serialBringIntoViewRequester = remember { BringIntoViewRequester() }
+    val serialInputScope = rememberCoroutineScope()
 
     val statusColor = when (serialRecord.status) {
         "موجود" -> SuccessGreen
@@ -892,15 +913,27 @@ private fun UnitSerialCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
-                                                    value = serialRecord.serialNumber,
-                                                    onValueChange = {
-                                                        onUpdate(serialRecord.copy(serialNumber = it))
-                                                    },
-                                                    label = { Text("الرقم المميز / السيريال") },
-                                                    placeholder = { Text("SN-000$unitNumber") },
-                                                    modifier = Modifier.width(160.dp),
-                                                    singleLine = true
-                                                )
+                    value = serialRecord.serialNumber,
+                    onValueChange = { entered ->
+                        onUpdate(serialRecord.copy(serialNumber = normalizeSerialDigits(entered)))
+                    },
+                    label = { Text("الرقم المميز / السيريال") },
+                    placeholder = { Text("SN-000$unitNumber") },
+                    modifier = Modifier
+                        .width(160.dp)
+                        .bringIntoViewRequester(serialBringIntoViewRequester)
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                serialInputScope.launch {
+                                    delay(300)
+                                    serialBringIntoViewRequester.bringIntoView()
+                                }
+                            }
+                        }
+                        .testTag("serial_number_input_$unitNumber"),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    singleLine = true
+                )
                 // Main device manages the options; every linked user can select a value.
                                                 Box(modifier = Modifier.width(160.dp)) {
                                                     ExposedDropdownMenuBox(
