@@ -873,11 +873,7 @@ private fun ItemFormDialog(
     }
 
     var mediumUnit by remember {
-        mutableStateOf(
-            selectedLargeUnitObj?.mediumUnit?.takeIf {
-                selectedLargeUnitObj.hasMediumUnit && it in allowedMediumUnits
-            } ?: allowedMediumUnits.firstOrNull().orEmpty()
-        )
+        mutableStateOf(allowedMediumUnits.firstOrNull().orEmpty())
     }
 
     var mediumPerLarge by remember {
