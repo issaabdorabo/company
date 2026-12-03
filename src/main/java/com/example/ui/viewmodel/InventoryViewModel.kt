@@ -3139,9 +3139,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         when (action) {
             is PendingPostConsentAction.CreateBackup -> createCloudBackup(context, action.backupName)
             is PendingPostConsentAction.ListBackups -> {
-                preferences.setAutoBackupNeedsConsent(false)
-                refreshCloudBackupsFromDrive(context, action.silent)
-                DailyGoogleDriveBackupWorker.requestImmediate(context)
+                viewModelScope.launch {
+                    preferences.setAutoBackupNeedsConsent(false)
+                    refreshCloudBackupsFromDrive(context, action.silent)
+                    DailyGoogleDriveBackupWorker.requestImmediate(context)
+                }
             }
             is PendingPostConsentAction.RenameBackup -> renameCloudBackup(context, action.item, action.newName)
             is PendingPostConsentAction.RestoreBackup -> restoreCloudBackup(context, action.item)
