@@ -91,102 +91,45 @@ object ReportGenerator {
         val pdfDocument = PdfDocument()
         val pageWidth = if (pageOrientation == PageOrientation.LANDSCAPE) 842f else 595f
         val pageHeight = if (pageOrientation == PageOrientation.LANDSCAPE) 595f else 842f
-        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth.toInt(), pageHeight.toInt(), 1).create()
-        val page = pdfDocument.startPage(pageInfo)
-        val canvas: Canvas = page.canvas
-
-        val paint = Paint().apply {
-            isAntiAlias = true
-        }
-
-        val dateFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
-        val currentDate = dateFormat.format(Date())
-
         val margin = 24f
-        val contentWidth = pageWidth - (margin * 2)
+        val contentWidth = pageWidth - margin * 2
+        val tableTop = 112f
         val tableBottom = pageHeight - 52f
         val footerLineY = pageHeight - 32f
         val footerTextY = pageHeight - 16f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val currentDate = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
 
-        // 1. Header Area (Clean, Right-Aligned RTL)
-        paint.color = Color.rgb(30, 41, 59)
-        canvas.drawRect(0f, 0f, pageWidth, 5f, paint)
-
-        fun headerX(alignment: String): Float {
-            return when (alignment) {
-                "LEFT" -> margin
-                "CENTER" -> pageWidth / 2f
-                else -> pageWidth - margin
-            }
+        fun headerX(alignment: String): Float = when (alignment) {
+            "LEFT" -> margin
+            "CENTER" -> pageWidth / 2f
+            else -> pageWidth - margin
         }
-        fun headerAlign(alignment: String): Paint.Align {
-            return when (alignment) {
-                "LEFT" -> Paint.Align.LEFT
-                "CENTER" -> Paint.Align.CENTER
-                else -> Paint.Align.RIGHT
-            }
+        fun headerAlign(alignment: String): Paint.Align = when (alignment) {
+            "LEFT" -> Paint.Align.LEFT
+            "CENTER" -> Paint.Align.CENTER
+            else -> Paint.Align.RIGHT
         }
 
         val useCustomHeaders = headerSettings.customizationEnabled
-        // With the editor hidden, always use the application's basic headings.
         val organizationHeader = if (useCustomHeaders) {
             headerSettings.organizationName.trim().ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
         } else orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" }
         val showOrganization = !useCustomHeaders || headerSettings.showOrganizationName
         val organizationAlignment = if (useCustomHeaders) headerSettings.organizationAlignment else "RIGHT"
-        if (showOrganization && organizationHeader.isNotBlank()) {
-            paint.color = Color.rgb(15, 23, 42)
-            paint.textSize = 15f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textAlign = headerAlign(organizationAlignment)
-            canvas.drawText(organizationHeader, headerX(organizationAlignment), 38f, paint)
-        }
-
         val reportHeader = if (useCustomHeaders) headerSettings.reportTitle.trim().ifBlank { title } else title
         val showReportTitle = !useCustomHeaders || headerSettings.showReportTitle
         val reportAlignment = if (useCustomHeaders) headerSettings.reportTitleAlignment else "RIGHT"
-        // Keep the report title and report date/time together on one shared header line.
         val reportDateTime = if (useCustomHeaders) {
             headerSettings.reportDateTime.trim().ifBlank { currentDate }
         } else currentDate
         val showReportDateTime = !useCustomHeaders || headerSettings.showReportDateTime
         val dateAlignment = if (useCustomHeaders) headerSettings.reportDateTimeAlignment else "RIGHT"
         val dateHeader = "تاريخ التقرير والوقت: $reportDateTime"
-        if (showReportTitle && reportHeader.isNotBlank() && showReportDateTime) {
-            paint.textSize = 13f
-            paint.color = Color.rgb(37, 99, 235)
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(reportHeader, pageWidth - margin, 58f, paint)
 
-            paint.textSize = 9.5f
-            paint.color = Color.rgb(100, 116, 139)
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            paint.textAlign = Paint.Align.LEFT
-            canvas.drawText(dateHeader, margin, 58f, paint)
-        } else if (showReportTitle && reportHeader.isNotBlank()) {
-            paint.textSize = 13f
-            paint.color = Color.rgb(37, 99, 235)
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textAlign = headerAlign(reportAlignment)
-            canvas.drawText(reportHeader, headerX(reportAlignment), 58f, paint)
-        } else if (showReportDateTime) {
-            paint.textSize = 9.5f
-            paint.color = Color.rgb(100, 116, 139)
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            paint.textAlign = headerAlign(dateAlignment)
-            canvas.drawText(dateHeader, headerX(dateAlignment), 58f, paint)
-        }
-
-        // Divider below the configurable report header.
-        paint.color = Color.rgb(226, 232, 240)
-        canvas.drawLine(margin, 70f, pageWidth - margin, 70f, paint)
-
-        // 2. Table Setup (RTL ordered columns)
         val orderedBase = columnOrder ?: ReportColumn.values().toList()
         val baseColumns = orderedBase.filter { selectedColumns.contains(it) }
         val pdfCols = mutableListOf<PdfColDef>()
-
         for (col in baseColumns) {
             val colTitle = customColumnTitles[col] ?: col.titleAr
             val weight = when (col) {
@@ -202,184 +145,240 @@ object ReportGenerator {
                 ReportColumn.WAREHOUSE -> 1.3f
                 else -> 1.0f
             }
-
-            val dedicatedValues = when (col) {
-                ReportColumn.BENEFICIARY -> entityColumns
-                else -> columnEntityValues[col].orEmpty()
-            }
-            if (dedicatedValues.isNotEmpty() && (col == ReportColumn.BENEFICIARY || columnEntityValues[col].orEmpty().isNotEmpty())) {
-                for (ent in dedicatedValues) {
-                    pdfCols.add(
-                        PdfColDef(column = col, title = ent, weight = 1.0f) { row, _ ->
-                            val values = when (col) {
-                                ReportColumn.WAREHOUSE -> row.warehouseQuantities
-                                ReportColumn.RECEIVER -> row.receiverQuantities
-                                ReportColumn.DISBURSER -> row.disburserQuantities
-                                ReportColumn.SUB_UNIT -> row.subUnitQuantities
-                                else -> row.entityQuantities
-                            }
-                            val q = values[ent] ?: if (col == ReportColumn.BENEFICIARY && row.beneficiaryName == ent) row.quantity else null
-                            if (q != null && q != 0.0) "%.0f".format(q) else "-"
+            val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
+            if (dedicatedValues.isNotEmpty()) {
+                dedicatedValues.forEach { entityName ->
+                    pdfCols.add(PdfColDef(column = col, title = entityName, weight = 1.0f) { row, _ ->
+                        val values = when (col) {
+                            ReportColumn.WAREHOUSE -> row.warehouseQuantities
+                            ReportColumn.RECEIVER -> row.receiverQuantities
+                            ReportColumn.DISBURSER -> row.disburserQuantities
+                            ReportColumn.SUB_UNIT -> row.subUnitQuantities
+                            else -> row.entityQuantities
                         }
-                    )
+                        val quantity = values[entityName]
+                            ?: if (col == ReportColumn.BENEFICIARY && row.beneficiaryName == entityName) row.quantity else null
+                        if (quantity != null && quantity != 0.0) "%.0f".format(quantity) else "-"
+                    })
                 }
             } else {
-                pdfCols.add(
-                    PdfColDef(column = col, title = colTitle, weight = weight) { row, index ->
-                        when (col) {
-                            ReportColumn.SERIAL -> "${index + 1}"
-                            ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
-                            ReportColumn.SERIAL_NUMBER -> row.serialNumber
-                            ReportColumn.ITEM_STATUS -> row.itemStatus
-                            ReportColumn.SUB_UNIT -> row.subUnit
-                            ReportColumn.ITEM_NAME -> row.itemName
-                            ReportColumn.ITEM_UNIT -> row.itemUnit
-                            ReportColumn.WAREHOUSE -> row.warehouseName
-                            ReportColumn.BENEFICIARY -> row.beneficiaryName
-                            ReportColumn.RECEIVER -> row.receiverName
-                            ReportColumn.DISBURSER -> row.disburserName
-                            ReportColumn.VOUCHER_DATE -> row.voucherDate
-                            ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
-                            ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
-                            ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
-                            ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
-                            ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
-                        }.let { formatColumnValue(col, it, columnDisplayModes) }
-                    }
-                )
+                pdfCols.add(PdfColDef(column = col, title = colTitle, weight = weight) { row, index ->
+                    when (col) {
+                        ReportColumn.SERIAL -> "\${index + 1}"
+                        ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
+                        ReportColumn.SERIAL_NUMBER -> row.serialNumber
+                        ReportColumn.ITEM_STATUS -> row.itemStatus
+                        ReportColumn.SUB_UNIT -> row.subUnit
+                        ReportColumn.ITEM_NAME -> row.itemName
+                        ReportColumn.ITEM_UNIT -> row.itemUnit
+                        ReportColumn.WAREHOUSE -> row.warehouseName
+                        ReportColumn.BENEFICIARY -> row.beneficiaryName
+                        ReportColumn.RECEIVER -> row.receiverName
+                        ReportColumn.DISBURSER -> row.disburserName
+                        ReportColumn.VOUCHER_DATE -> row.voucherDate
+                        ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
+                        ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
+                        ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
+                        ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
+                        ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
+                    }.let { formatColumnValue(col, it, columnDisplayModes) }
+                })
             }
         }
-
         if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
-            for (ent in entityColumns) {
-                pdfCols.add(
-                    PdfColDef(column = null, title = ent, weight = 1.0f) { row, _ ->
-                        val q = row.entityQuantities[ent] ?: if (row.beneficiaryName == ent) row.quantity else null
-                        if (q != null && q > 0) "%.0f".format(q) else "-"
-                    }
-                )
+            entityColumns.forEach { entityName ->
+                pdfCols.add(PdfColDef(column = null, title = entityName, weight = 1.0f) { row, _ ->
+                    val quantity = row.entityQuantities[entityName]
+                        ?: if (row.beneficiaryName == entityName) row.quantity else null
+                    if (quantity != null && quantity > 0) "%.0f".format(quantity) else "-"
+                })
             }
         }
 
         val totalWeight = if (pdfCols.isNotEmpty()) pdfCols.sumOf { it.weight.toDouble() }.toFloat() else 1f
         val colWidths = pdfCols.map { (it.weight / totalWeight) * contentWidth }
 
-        var currentY = 112f
-
-        // Table Header Background
-        paint.color = Color.rgb(241, 245, 249)
-        canvas.drawRect(margin, currentY - 16f, pageWidth - margin, currentY + 8f, paint)
-
-        // Table Header Text
-        paint.color = Color.rgb(15, 23, 42)
-        paint.textSize = 9.5f
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textAlign = Paint.Align.RIGHT
-
         fun wrapToColumn(text: String, maxWidth: Float): List<String> {
             val result = mutableListOf<String>()
             text.split("\n").forEach { rawPart ->
                 var remaining = rawPart.trim()
-                if (remaining.isEmpty()) {
-                    result.add("")
-                } else {
-                    while (remaining.isNotEmpty()) {
-                        val measured = paint.breakText(remaining, true, maxWidth.coerceAtLeast(8f), null)
-                            .coerceIn(1, remaining.length)
-                        var takeCount = measured
-                        if (measured < remaining.length) {
-                            val lastSpace = remaining.lastIndexOf(' ', measured)
-                            if (lastSpace > 0) takeCount = lastSpace
-                        }
-                        result.add(remaining.substring(0, takeCount).trim())
-                        remaining = remaining.substring(takeCount).trimStart()
+                if (remaining.isEmpty()) result.add("")
+                else while (remaining.isNotEmpty()) {
+                    val measured = paint.breakText(remaining, true, maxWidth.coerceAtLeast(8f), null)
+                        .coerceIn(1, remaining.length)
+                    var takeCount = measured
+                    if (measured < remaining.length) {
+                        val lastSpace = remaining.lastIndexOf(' ', measured)
+                        if (lastSpace > 0) takeCount = lastSpace
                     }
+                    result.add(remaining.substring(0, takeCount).trim())
+                    remaining = remaining.substring(takeCount).trimStart()
                 }
             }
             return result.ifEmpty { listOf("") }
         }
 
-        var cumRightX = pageWidth - margin
+        paint.textSize = 9.5f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         val headerLines = pdfCols.mapIndexed { index, colDef ->
             wrapToColumn(colDef.title, colWidths[index] - 8f)
         }
         val headerLineCount = (headerLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
-        paint.color = Color.rgb(241, 245, 249)
-        canvas.drawRect(margin, currentY - 16f, pageWidth - margin, currentY + headerLineCount * 10f, paint)
-        paint.color = Color.rgb(15, 23, 42)
-        pdfCols.forEachIndexed { index, _ ->
-            val rightX = cumRightX - 4f
-            headerLines[index].forEachIndexed { lineIndex, line ->
-                canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
-            }
-            cumRightX -= colWidths[index]
-        }
-
         val headerHeight = maxOf(22f, headerLineCount * 10f + 8f)
-        currentY += headerHeight
+        val bodyStartY = tableTop + headerHeight
+        val bodyHeight = tableBottom - bodyStartY
 
-        // 3. Table Rows. Cell content wraps to the actual measured column width.
+        data class PdfRowLayout(val rowIndex: Int, val cellLines: List<List<String>>, val lineCount: Int)
+        data class PdfRowSlice(val layout: PdfRowLayout, val startLine: Int, val lineCount: Int, val height: Float)
+
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-
-        rows.forEachIndexed { rowIndex, row ->
+        val rowLayouts = rows.mapIndexed { rowIndex, row ->
             val cellLines = pdfCols.mapIndexed { colIndex, col ->
                 wrapToColumn(col.getValue(row, rowIndex), colWidths[colIndex] - 8f)
             }
-            val lineCount = (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
-            val rowHeight = maxOf(19f, lineCount * 10f + 7f)
-            if (currentY + rowHeight > tableBottom) return@forEachIndexed
-
-            if (rowIndex % 2 == 1) {
-                paint.color = Color.rgb(248, 250, 252)
-                canvas.drawRect(margin, currentY - 10f, pageWidth - margin, currentY + rowHeight - 3f, paint)
-            }
-
-            paint.color = Color.rgb(30, 41, 59)
-            paint.textAlign = Paint.Align.RIGHT
-            var cumRightRowX = pageWidth - margin
-            pdfCols.forEachIndexed { index, _ ->
-                val rightX = cumRightRowX - 4f
-                cellLines[index].forEachIndexed { lineIndex, line ->
-                    canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
-                }
-                cumRightRowX -= colWidths[index]
-            }
-            paint.color = Color.rgb(226, 232, 240)
-            canvas.drawLine(margin, currentY + rowHeight - 3f, pageWidth - margin, currentY + rowHeight - 3f, paint)
-            currentY += rowHeight
+            PdfRowLayout(rowIndex, cellLines, (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1))
         }
 
-        // 4. Bottom Margin Footer
-        paint.color = Color.rgb(226, 232, 240)
-        canvas.drawLine(margin, footerLineY, pageWidth - margin, footerLineY, paint)
+        // Split very tall rows too, so their content is never discarded at a page boundary.
+        val maxLinesPerSlice = (((bodyHeight - 7f) / 10f).toInt()).coerceAtLeast(1)
+        val rowSlices = mutableListOf<PdfRowSlice>()
+        rowLayouts.forEach { layout ->
+            var startLine = 0
+            while (startLine < layout.lineCount) {
+                val linesInSlice = minOf(maxLinesPerSlice, layout.lineCount - startLine)
+                rowSlices.add(PdfRowSlice(layout, startLine, linesInSlice, maxOf(19f, linesInSlice * 10f + 7f)))
+                startLine += linesInSlice
+            }
+        }
 
-        paint.color = Color.rgb(100, 116, 139)
-        paint.textSize = 9f
+        val pageSlices = mutableListOf<List<PdfRowSlice>>()
+        var currentPageSlices = mutableListOf<PdfRowSlice>()
+        var occupiedHeight = 0f
+        rowSlices.forEach { slice ->
+            if (currentPageSlices.isNotEmpty() && occupiedHeight + slice.height > bodyHeight) {
+                pageSlices.add(currentPageSlices)
+                currentPageSlices = mutableListOf()
+                occupiedHeight = 0f
+            }
+            currentPageSlices.add(slice)
+            occupiedHeight += slice.height
+        }
+        if (currentPageSlices.isNotEmpty() || pageSlices.isEmpty()) pageSlices.add(currentPageSlices)
 
-        // Right side footer: User Name
-        paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("المستخدم: $appUserName", pageWidth - margin, footerTextY, paint)
+        fun arabicDigits(value: Int): String {
+            val digits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+            return value.toString().map { digit ->
+                if (digit in '0'..'9') digits[digit - '0'] else digit
+            }.joinToString("")
+        }
 
-        // Left side footer: Developer Credit
-        paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("طور بواسطة عيسى عبدربه 771438740", margin, footerTextY, paint)
+        fun drawPageHeader(canvas: Canvas) {
+            paint.color = Color.rgb(30, 41, 59)
+            canvas.drawRect(0f, 0f, pageWidth, 5f, paint)
+            if (showOrganization && organizationHeader.isNotBlank()) {
+                paint.color = Color.rgb(15, 23, 42)
+                paint.textSize = 15f
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                paint.textAlign = headerAlign(organizationAlignment)
+                canvas.drawText(organizationHeader, headerX(organizationAlignment), 38f, paint)
+            }
+            if (showReportTitle && reportHeader.isNotBlank() && showReportDateTime) {
+                paint.textSize = 13f
+                paint.color = Color.rgb(37, 99, 235)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                paint.textAlign = Paint.Align.RIGHT
+                canvas.drawText(reportHeader, pageWidth - margin, 58f, paint)
+                paint.textSize = 9.5f
+                paint.color = Color.rgb(100, 116, 139)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                paint.textAlign = Paint.Align.LEFT
+                canvas.drawText(dateHeader, margin, 58f, paint)
+            } else if (showReportTitle && reportHeader.isNotBlank()) {
+                paint.textSize = 13f
+                paint.color = Color.rgb(37, 99, 235)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                paint.textAlign = headerAlign(reportAlignment)
+                canvas.drawText(reportHeader, headerX(reportAlignment), 58f, paint)
+            } else if (showReportDateTime) {
+                paint.textSize = 9.5f
+                paint.color = Color.rgb(100, 116, 139)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                paint.textAlign = headerAlign(dateAlignment)
+                canvas.drawText(dateHeader, headerX(dateAlignment), 58f, paint)
+            }
+            paint.color = Color.rgb(226, 232, 240)
+            canvas.drawLine(margin, 70f, pageWidth - margin, 70f, paint)
+            paint.color = Color.rgb(241, 245, 249)
+            canvas.drawRect(margin, tableTop - 16f, pageWidth - margin, tableTop + headerLineCount * 10f, paint)
+            paint.color = Color.rgb(15, 23, 42)
+            paint.textSize = 9.5f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textAlign = Paint.Align.RIGHT
+            var cumRightX = pageWidth - margin
+            pdfCols.forEachIndexed { index, _ ->
+                val rightX = cumRightX - 4f
+                headerLines[index].forEachIndexed { lineIndex, line ->
+                    canvas.drawText(line, rightX, tableTop + lineIndex * 10f, paint)
+                }
+                cumRightX -= colWidths[index]
+            }
+        }
 
-        pdfDocument.finishPage(page)
+        pageSlices.forEachIndexed { pageIndex, slices ->
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidth.toInt(), pageHeight.toInt(), pageIndex + 1).create()
+            val page = pdfDocument.startPage(pageInfo)
+            val canvas = page.canvas
+            drawPageHeader(canvas)
+            var currentY = bodyStartY
+            paint.textSize = 9f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+
+            slices.forEach { slice ->
+                if (slice.layout.rowIndex % 2 == 1) {
+                    paint.color = Color.rgb(248, 250, 252)
+                    canvas.drawRect(margin, currentY - 10f, pageWidth - margin, currentY + slice.height - 3f, paint)
+                }
+                paint.color = Color.rgb(30, 41, 59)
+                paint.textAlign = Paint.Align.RIGHT
+                var cumRightRowX = pageWidth - margin
+                pdfCols.forEachIndexed { index, _ ->
+                    val rightX = cumRightRowX - 4f
+                    slice.layout.cellLines.getOrNull(index).orEmpty()
+                        .drop(slice.startLine)
+                        .take(slice.lineCount)
+                        .forEachIndexed { lineIndex, line ->
+                            canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
+                        }
+                    cumRightRowX -= colWidths[index]
+                }
+                paint.color = Color.rgb(226, 232, 240)
+                canvas.drawLine(margin, currentY + slice.height - 3f, pageWidth - margin, currentY + slice.height - 3f, paint)
+                currentY += slice.height
+            }
+
+            paint.color = Color.rgb(226, 232, 240)
+            canvas.drawLine(margin, footerLineY, pageWidth - margin, footerLineY, paint)
+            paint.color = Color.rgb(100, 116, 139)
+            paint.textSize = 9f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            paint.textAlign = Paint.Align.RIGHT
+            canvas.drawText("المستخدم: $appUserName", pageWidth - margin, footerTextY, paint)
+            paint.textAlign = Paint.Align.LEFT
+            canvas.drawText("طور بواسطة عيسى عبدربه 771438740", margin, footerTextY, paint)
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText("ورقة \${arabicDigits(pageIndex + 1)} من \${arabicDigits(pageSlices.size)}", pageWidth / 2f, footerTextY, paint)
+            pdfDocument.finishPage(page)
+        }
 
         val reportsDir = File(context.cacheDir, "reports")
         if (!reportsDir.exists()) reportsDir.mkdirs()
-
-        val fileName = "report_${System.currentTimeMillis()}.pdf"
-        val file = File(reportsDir, fileName)
-        val fos = FileOutputStream(file)
-        pdfDocument.writeTo(fos)
-        fos.flush()
-        fos.close()
+        val file = File(reportsDir, "report_\${System.currentTimeMillis()}.pdf")
+        FileOutputStream(file).use { pdfDocument.writeTo(it) }
         pdfDocument.close()
-
         return file
     }
+
 
 
     data class ChartEntry(val label: String, val value: Double)
