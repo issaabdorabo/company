@@ -309,8 +309,26 @@ abstract class AppDatabase : RoomDatabase() {
 
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Start with empty user-managed category and measurement-unit lists.
-                // Item, warehouse, stock, voucher and audit data remain untouched.
+                // Preserve IDs so the owner can publish permanent cloud tombstones.
+                // This prevents old shared catalog rows from being downloaded again.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pending_lookup_deletions` " +
+                        "(`entityType` TEXT NOT NULL, `localId` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`entityType`, `localId`))"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `pending_lookup_deletions` (`entityType`, `localId`) " +
+                        "SELECT 'category', `id` FROM `item_categories`"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `pending_lookup_deletions` (`entityType`, `localId`) " +
+                        "SELECT 'unit', `id` FROM `item_units`"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `pending_lookup_deletions` (`entityType`, `localId`) " +
+                        "SELECT 'smaller_unit', `id` FROM `smaller_units`"
+                )
+                // Keep all stock, item, warehouse, voucher, and audit tables unchanged.
                 db.execSQL("DELETE FROM `item_categories`")
                 db.execSQL("DELETE FROM `item_units`")
                 db.execSQL("DELETE FROM `smaller_units`")
