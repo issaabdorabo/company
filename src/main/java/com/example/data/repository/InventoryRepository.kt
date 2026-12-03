@@ -266,7 +266,7 @@ class InventoryRepository(
             tombstones.distinct().forEach { (type, id) ->
                 db.execSQL(
                     "DELETE FROM pending_lookup_deletions WHERE entityType = ? AND localId = ?",
-                    arrayOf(type, id)
+                    arrayOf<Any?>(type, id)
                 )
             }
         }
