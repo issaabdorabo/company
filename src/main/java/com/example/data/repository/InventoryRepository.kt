@@ -1143,8 +1143,10 @@ class InventoryRepository(
     suspend fun findDuplicateSerialNumberGroups(
         allowedWarehouseIds: Set<Long>? = null
     ): List<DuplicateSerialGroup> = withContext(Dispatchers.IO) {
+        // Historical rows for already-disbursed units remain in Room for audit/transfer
+        // history, but they are no longer in stock and must not count as live duplicates.
         val serials = itemUnitSerialDao.getAllSerialsList()
-            .filter { it.serialNumber.isNotBlank() }
+            .filter { it.serialNumber.isNotBlank() && it.disbursedVoucherId == null }
             .filter { allowedWarehouseIds == null || it.warehouseId in allowedWarehouseIds }
         if (serials.isEmpty()) return@withContext emptyList()
         val itemNames = itemDao.getAllItemsList().associateBy { it.id }
@@ -1175,7 +1177,9 @@ class InventoryRepository(
 
     suspend fun validateUniqueSerialNumbers(changedSerials: List<ItemUnitSerialRecord>) =
         withContext(Dispatchers.IO) {
-            val candidates = changedSerials.filter { it.serialNumber.isNotBlank() }
+            val candidates = changedSerials.filter {
+                it.serialNumber.isNotBlank() && it.disbursedVoucherId == null
+            }
             if (candidates.isEmpty()) return@withContext
             val localDuplicates = candidates.groupBy { it.serialNumber.trim().uppercase(Locale.ROOT) }
                 .entries.firstOrNull { (_, rows) -> rows.size > 1 }
@@ -1185,6 +1189,7 @@ class InventoryRepository(
                 )
             }
             val stored = itemUnitSerialDao.getAllSerialsList()
+                .filter { it.disbursedVoucherId == null }
             for (candidate in candidates) {
                 val normalized = candidate.serialNumber.trim().uppercase(Locale.ROOT)
                 val duplicate = stored.firstOrNull { row ->
