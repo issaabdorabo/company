@@ -59,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -348,6 +349,7 @@ fun TransactionsScreen(
                             // Buttons are available to both roles. The dedicated warehouse action
                             // matrix below decides whether this account may edit/delete this voucher.
                             canManage = true,
+                            isMainDevice = isMainDevice,
                             onEdit = {
                                 val voucher = vWithItems.voucher
                                 val requiredAction = when {
@@ -482,35 +484,64 @@ fun TransactionsScreen(
         )
     }
 
-    // Confirm Voucher Deletion / Cancellation Dialog
+    // Main user may choose whether a voucher deletion should preserve stock.
+    // A sub-user only receives the normal reversal action.
     if (voucherToDelete != null) {
         val v = voucherToDelete!!.voucher
-        val actionTitle = if (v.isStockAdjustment) "حذف تسوية المخزون" else when (v.voucherType) {
+        val actionTitle = if (v.isStockAdjustment) "حذف بطاقة تعديل الرصيد" else when (v.voucherType) {
             VoucherType.INWARD -> "حذف أمر التوريد"
-            VoucherType.TRANSFER -> "إلغاء وحذف أمر التحويل"
-            VoucherType.DISBURSEMENT -> "إلغاء وحذف أمر الصرف"
+            VoucherType.TRANSFER -> "حذف التحويل المخزني"
+            VoucherType.DISBURSEMENT -> "حذف أمر الصرف"
         }
-        val confirmMessage = if (v.isStockAdjustment) {
-            "هل أنت متأكد من حذف تسوية الرصيد (${v.voucherNumber})؟ سيتم الرجوع إلى آخر رصيد معتمد سابق ثم تطبيق العمليات التي تمت بعده."
-        } else if (v.voucherType == VoucherType.DISBURSEMENT) {
-            "هل أنت متأكد من إلغاء وحذف أمر الصرف \"${v.voucherNumber}\"؟ سيتم إعادة الكميات والوحدات المرقمة مع كامل بياناتها (الرقم المميز والحالة والملاحظات) إلى رصيد المخزن فورياً."
-        } else {
-            "هل أنت متأكد من حذف السند \"${v.voucherNumber}\"؟ سيتم تعديل رصيد المخزون فورياً بناءً على الحذف."
+        val message = when {
+            v.isStockAdjustment -> "سيتم حذف بطاقة عرض تسوية الرصيد فقط. سيبقى الرصيد المرجعي المعتمد كما هو، ولن تتغير الكمية الحالية."
+            v.voucherType == VoucherType.DISBURSEMENT -> "اختر طريقة الحذف. إعادة المخزون تعيد الكميات والوحدات المصروفة إلى الرصيد. إبقاء المخزون يحذف البطاقة مع الإبقاء على الكمية الحالية."
+            else -> "اختر طريقة الحذف. إعادة المخزون تعكس حركة السند. إبقاء المخزون يحذف البطاقة مع تثبيت الكميات الحالية دون تغيير."
         }
-        SimpleConfirmDialog(
-            title = "تأكيد $actionTitle",
-            message = confirmMessage,
-            confirmButtonText = "نعم، احذف وأعد المخزون",
-            isDestructive = true,
-            onConfirm = {
-                viewModel.deleteVoucher(
-                    v.id,
-                    setOfNotNull(voucherToDelete!!.voucher.sourceWarehouseId, voucherToDelete!!.voucher.destinationWarehouseId),
-                    v.voucherType
-                )
-                voucherToDelete = null
+        AlertDialog(
+            onDismissRequest = { voucherToDelete = null },
+            title = { Text(actionTitle, fontWeight = FontWeight.Bold) },
+            text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            val target = voucherToDelete!!.voucher
+                            viewModel.deleteVoucher(
+                                target.id,
+                                setOfNotNull(target.sourceWarehouseId, target.destinationWarehouseId),
+                                target.voucherType,
+                                preserveStock = false
+                            )
+                            voucherToDelete = null
+                        }
+                    ) {
+                        Text(if (isMainDevice) "حذف مع إعادة المخزون" else "حذف وإعادة المخزون")
+                    }
+                    if (isMainDevice) {
+                        TextButton(
+                            onClick = {
+                                val target = voucherToDelete!!.voucher
+                                viewModel.deleteVoucher(
+                                    target.id,
+                                    setOfNotNull(target.sourceWarehouseId, target.destinationWarehouseId),
+                                    target.voucherType,
+                                    preserveStock = true
+                                )
+                                voucherToDelete = null
+                            }
+                        ) {
+                            Text(
+                                if (v.isStockAdjustment) "حذف البطاقة والإبقاء على الرصيد" else "حذف دون إعادة المخزون",
+                                color = DangerRed
+                            )
+                        }
+                    }
+                }
             },
-            onDismiss = { voucherToDelete = null }
+            dismissButton = {
+                TextButton(onClick = { voucherToDelete = null }) { Text("إلغاء") }
+            }
         )
     }
 
@@ -544,6 +575,7 @@ private fun ExpandableVoucherCard(
     warehouses: List<Warehouse>,
     dateFormat: SimpleDateFormat,
     canManage: Boolean,
+    isMainDevice: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onExport: () -> Unit,
@@ -702,12 +734,12 @@ private fun ExpandableVoucherCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (canManage && !v.isStockAdjustment) {
+            if (canManage && (!v.isStockAdjustment || isMainDevice)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    if (!v.isStockAdjustment) OutlinedButton(
                         onClick = onEdit,
                         modifier = Modifier.weight(1f).testTag("voucher_edit_button_${v.id}"),
                         shape = RoundedCornerShape(9.dp),
