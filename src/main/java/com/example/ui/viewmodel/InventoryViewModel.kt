@@ -240,7 +240,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 runCatching {
                     AppDiagnostics.flushPending(
-                        context = getApplication(),
+                        context = app,
                         cloud = cloudOperationRepository,
                         preferences = preferences
                     )
