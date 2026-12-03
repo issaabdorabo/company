@@ -255,8 +255,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
     }
-        .map { it?.let(ArabicErrorFormatter::translate) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _isCloudConnected = MutableStateFlow(false)
     val isCloudConnected: StateFlow<Boolean> = _isCloudConnected.asStateFlow()
