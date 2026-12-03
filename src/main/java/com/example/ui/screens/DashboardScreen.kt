@@ -611,7 +611,7 @@ private fun MainSecurityStabilityCard(
                 color = if (suspendedDevices == 0) SuccessGreen else WarningOrange
             )
             StabilityMetricRow(
-                label = "آخر مزامنة ناجحة مسجلة",
+                label = "آخر مزامنة مسجلة",
                 value = if (lastSyncAt > 0L) dateFormat.format(Date(lastSyncAt)) else "غير متوفر",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
