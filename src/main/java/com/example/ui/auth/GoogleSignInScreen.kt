@@ -39,6 +39,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseUser
 import com.example.data.cloud.SupabaseAuthClient
+import com.example.util.AppDiagnostics
 import com.example.data.cloud.SupabaseOperationRepository
 import com.example.data.cloud.DeviceRole
 import com.example.data.preferences.UserPreferencesManager
@@ -46,6 +47,8 @@ import kotlinx.coroutines.flow.first
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -156,11 +159,26 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                                     val firebaseCredential = GoogleAuthProvider.getCredential(googleIdCredential.idToken, null)
                                     val authResult = FirebaseAuth.getInstance().signInWithCredential(firebaseCredential).await()
                                     val user = authResult.user ?: throw IllegalStateException("أعاد Firebase نتيجة تسجيل دخول دون مستخدم.")
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            AppDiagnostics.flushPending(
+                                                context = context,
+                                                cloud = SupabaseOperationRepository(),
+                                                preferences = UserPreferencesManager(context)
+                                            )
+                                        }
+                                    }
                                     failedStage = "تهيئة التطبيق بعد تسجيل الدخول"
                                     onSignedIn(user)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
+                                    AppDiagnostics.queueEvent(
+                                        context = context,
+                                        eventType = "AUTH_SESSION_FAILURE",
+                                        severity = "WARNING",
+                                        summary = "$failedStage: ${e.javaClass.simpleName}"
+                                    )
                                     errorMessage = buildDetailedSignInError(failedStage, e)
                                 } finally {
                                     loading = false
