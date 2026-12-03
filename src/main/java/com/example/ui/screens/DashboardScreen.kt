@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1076,9 +1077,10 @@ private fun AnimatedWarehouseBarChartCard(
         Color(0xFFB45309)
     )
     val plotHeight = 172.dp
+    val valueLabelHeight = 20.dp
+    val chartRegionHeight = valueLabelHeight + plotHeight
     val xLabelHeight = 42.dp
-    val chartContentHeight = plotHeight + xLabelHeight
-    val maxBarHeight = 126.dp
+    val chartContentHeight = chartRegionHeight + xLabelHeight
     val barWidth = 28.dp
     val barGap = 5.dp
     val groupWidth = maxOf(94.dp, (warehouses.size * (barWidth.value + barGap.value) + 18f).dp)
@@ -1174,13 +1176,16 @@ private fun AnimatedWarehouseBarChartCard(
                         Column(
                             modifier = Modifier
                                 .width(38.dp)
+                                .padding(top = valueLabelHeight)
                                 .height(plotHeight),
                             verticalArrangement = Arrangement.SpaceBetween,
                             horizontalAlignment = Alignment.End
                         ) {
                             for (tick in 4 downTo 0) {
+                                val tickValue = maximumQuantity * tick / 4.0
+                                val tickLabel = if (tickValue % 1.0 == 0.0) "%.0f".format(tickValue) else "%.1f".format(tickValue)
                                 Text(
-                                    text = "%.0f".format(maximumQuantity * tick / 4.0),
+                                    text = tickLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
@@ -1203,6 +1208,7 @@ private fun AnimatedWarehouseBarChartCard(
                                     Canvas(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .padding(top = valueLabelHeight)
                                             .height(plotHeight)
                                     ) {
                                         for (tick in 0..4) {
@@ -1232,7 +1238,7 @@ private fun AnimatedWarehouseBarChartCard(
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(plotHeight),
+                                                        .height(chartRegionHeight),
                                                     horizontalArrangement = Arrangement.Center,
                                                     verticalAlignment = Alignment.Bottom
                                                 ) {
@@ -1249,32 +1255,34 @@ private fun AnimatedWarehouseBarChartCard(
                                                             label = "grouped_stock_bar_${item.id}_${warehouse.id}"
                                                         )
                                                         val barColor = barPalette[warehouseIndex % barPalette.size]
-                                                        Column(
+                                                        val quantityLabel = if (quantity % 1.0 == 0.0) "%.0f".format(quantity) else "%.1f".format(quantity)
+                                                        Box(
                                                             modifier = Modifier
                                                                 .width(barWidth)
-                                                                .fillMaxHeight(),
-                                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                                            verticalArrangement = Arrangement.Bottom
+                                                                .height(chartRegionHeight)
                                                         ) {
-                                                            Text(
-                                                                text = if (quantity % 1.0 == 0.0) "%.0f".format(quantity) else "%.1f".format(quantity),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontSize = 9.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = barColor,
-                                                                maxLines = 1
-                                                            )
-                                                            Spacer(modifier = Modifier.height(3.dp))
                                                             Box(
                                                                 modifier = Modifier
+                                                                    .align(Alignment.BottomCenter)
                                                                     .width(barWidth)
-                                                                    .height((maxBarHeight.value * animatedRatio).coerceAtLeast(2f).dp)
+                                                                    .height((plotHeight * animatedRatio).coerceAtLeast(2.dp))
                                                                     .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
                                                                     .background(
                                                                         Brush.verticalGradient(
                                                                             listOf(barColor, barColor.copy(alpha = 0.68f))
                                                                         )
                                                                     )
+                                                            )
+                                                            Text(
+                                                                text = quantityLabel,
+                                                                modifier = Modifier
+                                                                    .align(Alignment.TopCenter)
+                                                                    .offset(y = plotHeight * (1f - animatedRatio)),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = barColor,
+                                                                maxLines = 1
                                                             )
                                                         }
                                                         if (warehouseIndex < warehouses.lastIndex) {
