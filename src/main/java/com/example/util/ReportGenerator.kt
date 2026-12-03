@@ -164,7 +164,7 @@ object ReportGenerator {
             } else {
                 pdfCols.add(PdfColDef(column = col, title = colTitle, weight = weight) { row, index ->
                     when (col) {
-                        ReportColumn.SERIAL -> "\${index + 1}"
+                        ReportColumn.SERIAL -> "${index + 1}"
                         ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
                         ReportColumn.SERIAL_NUMBER -> row.serialNumber
                         ReportColumn.ITEM_STATUS -> row.itemStatus
@@ -367,13 +367,13 @@ object ReportGenerator {
             paint.textAlign = Paint.Align.LEFT
             canvas.drawText("طور بواسطة عيسى عبدربه 771438740", margin, footerTextY, paint)
             paint.textAlign = Paint.Align.CENTER
-            canvas.drawText("ورقة \${arabicDigits(pageIndex + 1)} من \${arabicDigits(pageSlices.size)}", pageWidth / 2f, footerTextY, paint)
+            canvas.drawText("ورقة ${arabicDigits(pageIndex + 1)} من ${arabicDigits(pageSlices.size)}", pageWidth / 2f, footerTextY, paint)
             pdfDocument.finishPage(page)
         }
 
         val reportsDir = File(context.cacheDir, "reports")
         if (!reportsDir.exists()) reportsDir.mkdirs()
-        val file = File(reportsDir, "report_\${System.currentTimeMillis()}.pdf")
+        val file = File(reportsDir, "report_${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { pdfDocument.writeTo(it) }
         pdfDocument.close()
         return file
