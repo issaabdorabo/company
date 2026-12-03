@@ -659,6 +659,10 @@ class SupabaseSyncEngine(
             }
         }
 
+        // Remove migration tombstones from the local pending table only after
+        // their cloud snapshot has been accepted successfully.
+        val acknowledgedLookupTombstones = linkedSetOf<Pair<String, Long>>()
+
         // Upload first. If any step fails, retain the stable idempotency key in the outbox.
         val remaining = JSONArray()
         for (index in 0 until queue.length()) {
