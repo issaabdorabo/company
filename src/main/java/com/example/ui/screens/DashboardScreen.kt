@@ -770,6 +770,11 @@ private fun MainSecurityStabilityCard(
                 },
                 color = if (lastCloudBackupAt > 0L) SuccessGreen else WarningOrange
             )
+            StabilityMetricRow(
+                label = "جدولة Google Drive",
+                value = "تلقائي كل ٢٤ ساعة • الاحتفاظ بآخر ٥ نسخ",
+                color = MaterialTheme.colorScheme.primary
+            )
 
             if (securityDashboardLoading) {
                 androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
