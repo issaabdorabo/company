@@ -818,15 +818,12 @@ private fun ItemFormDialog(
     var barcode by remember { mutableStateOf(initialItem?.barcode ?: "") }
 
     val packageUnitOptions = remember(unitsList) {
-        unitsList.map { it.name }.distinct().ifEmpty { listOf("صندوق") }
+        unitsList.map { it.name }.filter { it.isNotBlank() }.distinct()
     }
 
-    val defaultPackageName = remember(initialItem, unitsList) {
-        initialItem?.packageUnit
-            ?: unitsList.firstOrNull { it.name == "كرتون" }?.name
-            ?: unitsList.firstOrNull { it.name == "صندوق" }?.name
-            ?: unitsList.firstOrNull()?.name
-            ?: "صندوق"
+    val defaultPackageName = remember(initialItem, packageUnitOptions) {
+        initialItem?.packageUnit?.takeIf { it in packageUnitOptions }
+            ?: packageUnitOptions.firstOrNull().orEmpty()
     }
 
     var packageUnit by remember { mutableStateOf(defaultPackageName) }
@@ -899,18 +896,14 @@ private fun ItemFormDialog(
         val list = mutableListOf<String>()
         selectedLargeUnitObj?.smallerUnit?.takeIf { it.isNotBlank() }?.let { list.add(it) }
         scopedSmallChildren.forEach { if (it.name.isNotBlank()) list.add(it.name) }
-        if (list.isEmpty() && initialItem != null && initialItem.unit.isNotBlank()) {
-            list.add(initialItem.unit)
-        }
-        list.distinct().ifEmpty { listOf("حبة") }
+        list.distinct()
     }
 
     var unit by remember {
         mutableStateOf(
-            initialItem?.unit
-                ?: selectedLargeUnitObj?.smallerUnit
-                ?: allowedSmallerUnits.firstOrNull()
-                ?: "حبة"
+            initialItem?.unit?.takeIf { it in allowedSmallerUnits }
+                ?: selectedLargeUnitObj?.smallerUnit?.takeIf { it in allowedSmallerUnits }
+                ?: allowedSmallerUnits.firstOrNull().orEmpty()
         )
     }
 
@@ -984,7 +977,12 @@ private fun ItemFormDialog(
 
     var hasSerialNumbers by remember { mutableStateOf(initialItem?.hasSerialNumbers ?: false) }
 
-    var category by remember { mutableStateOf(initialItem?.category ?: categoriesList.firstOrNull()?.name ?: "عام") }
+    var category by remember {
+        mutableStateOf(
+            initialItem?.category?.takeIf { current -> categoriesList.any { it.name == current } }
+                ?: categoriesList.firstOrNull()?.name.orEmpty()
+        )
+    }
     var minStock by remember { mutableStateOf(initialItem?.minStockLevel?.toInt()?.toString() ?: "5") }
     var purchasePrice by remember { mutableStateOf(initialItem?.purchasePrice?.toString() ?: "0.0") }
     var notes by remember { mutableStateOf(initialItem?.notes ?: "") }
@@ -1009,7 +1007,7 @@ private fun ItemFormDialog(
     var categoryBlockedWarning by remember { mutableStateOf<String?>(null) }
 
     val allCategories = remember(categoriesList) {
-        categoriesList.map { it.name }.distinct().ifEmpty { listOf("عام") }
+        categoriesList.map { it.name }.filter { it.isNotBlank() }.distinct()
     }
 
     // Media pickers
@@ -1104,16 +1102,27 @@ private fun ItemFormDialog(
                     Box(modifier = Modifier.weight(1f)) {
                         ExposedDropdownMenuBox(
                             expanded = if (hasTransactions) false else categoryDropdownExpanded,
-                            onExpandedChange = { if (!hasTransactions) categoryDropdownExpanded = !categoryDropdownExpanded },
+                            onExpandedChange = {
+                                if (!hasTransactions && allCategories.isNotEmpty()) {
+                                    categoryDropdownExpanded = !categoryDropdownExpanded
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedTextField(
                                 value = category,
                                 onValueChange = {},
                                 readOnly = true,
-                                enabled = !hasTransactions,
+                                enabled = !hasTransactions && allCategories.isNotEmpty(),
                                 label = { Text("الفئة / التصنيف *") },
-                                trailingIcon = { if (!hasTransactions) ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded) },
+                                placeholder = {
+                                    if (allCategories.isEmpty()) Text("أضف فئة من إدارة التصنيفات أولاً")
+                                },
+                                trailingIcon = {
+                                    if (!hasTransactions && allCategories.isNotEmpty()) {
+                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded)
+                                    }
+                                },
                                 modifier = Modifier
                                     .menuAnchor()
                                     .fillMaxWidth()
@@ -1157,16 +1166,27 @@ private fun ItemFormDialog(
                     Box(modifier = Modifier.weight(1f)) {
                         ExposedDropdownMenuBox(
                             expanded = if (hasTransactions) false else packageUnitDropdownExpanded,
-                            onExpandedChange = { if (!hasTransactions) packageUnitDropdownExpanded = !packageUnitDropdownExpanded },
+                            onExpandedChange = {
+                                if (!hasTransactions && packageUnitOptions.isNotEmpty()) {
+                                    packageUnitDropdownExpanded = !packageUnitDropdownExpanded
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedTextField(
                                 value = packageUnit,
                                 onValueChange = {},
                                 readOnly = true,
-                                enabled = !hasTransactions,
+                                enabled = !hasTransactions && packageUnitOptions.isNotEmpty(),
                                 label = { Text("الوحدة الكبيرة *") },
-                                trailingIcon = { if (!hasTransactions) ExposedDropdownMenuDefaults.TrailingIcon(expanded = packageUnitDropdownExpanded) },
+                                placeholder = {
+                                    if (packageUnitOptions.isEmpty()) Text("أضف وحدة قياس كبيرة أولاً")
+                                },
+                                trailingIcon = {
+                                    if (!hasTransactions && packageUnitOptions.isNotEmpty()) {
+                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = packageUnitDropdownExpanded)
+                                    }
+                                },
                                 modifier = Modifier
                                     .menuAnchor()
                                     .fillMaxWidth()
@@ -1197,7 +1217,7 @@ private fun ItemFormDialog(
                                                         mediumUnit = primary.mediumUnit.ifBlank { firstMed?.name.orEmpty() }
                                                         mediumPerLarge = if (primary.mediumUnitsCount > 0.0) primary.mediumUnitsCount else (firstMed?.countInParent ?: 1.0)
                                                         val firstSmall = smallKids.firstOrNull()
-                                                        unit = primary.smallerUnit.ifBlank { firstSmall?.name ?: "حبة" }
+                                                        unit = primary.smallerUnit.ifBlank { firstSmall?.name.orEmpty() }
                                                         smallPerMedium = if (primary.smallUnitsPerMedium > 0.0) primary.smallUnitsPerMedium else (firstSmall?.countInParent ?: 1.0)
                                                         unitsPerPackageText = formatCapacity(mediumPerLarge * smallPerMedium)
                                                         smallerUnitCapacityText = formatCapacity(firstSmall?.capacity ?: primary.smallerUnitCapacity)
@@ -1206,7 +1226,7 @@ private fun ItemFormDialog(
                                                         mediumPerLarge = 0.0
                                                         smallPerMedium = 1.0
                                                         val firstSmall = smallKids.firstOrNull()
-                                                        unit = primary.smallerUnit.ifBlank { firstSmall?.name ?: "حبة" }
+                                                        unit = primary.smallerUnit.ifBlank { firstSmall?.name.orEmpty() }
                                                         unitsPerPackageText = formatCapacity(firstSmall?.countInParent ?: primary.smallerUnitsCount)
                                                         smallerUnitCapacityText = formatCapacity(firstSmall?.capacity ?: primary.smallerUnitCapacity)
                                                     }
@@ -1224,16 +1244,27 @@ private fun ItemFormDialog(
                     Box(modifier = Modifier.weight(1f)) {
                         ExposedDropdownMenuBox(
                             expanded = if (hasTransactions) false else unitDropdownExpanded,
-                            onExpandedChange = { if (!hasTransactions) unitDropdownExpanded = !unitDropdownExpanded },
+                            onExpandedChange = {
+                                if (!hasTransactions && allowedSmallerUnits.isNotEmpty()) {
+                                    unitDropdownExpanded = !unitDropdownExpanded
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedTextField(
                                 value = unit,
                                 onValueChange = {},
                                 readOnly = true,
-                                enabled = !hasTransactions,
+                                enabled = !hasTransactions && allowedSmallerUnits.isNotEmpty(),
                                 label = { Text("الوحدة الصغرى التابعة *") },
-                                trailingIcon = { if (!hasTransactions) ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitDropdownExpanded) },
+                                placeholder = {
+                                    if (allowedSmallerUnits.isEmpty()) Text("أضف وحدة صغرى تابعة أولاً")
+                                },
+                                trailingIcon = {
+                                    if (!hasTransactions && allowedSmallerUnits.isNotEmpty()) {
+                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitDropdownExpanded)
+                                    }
+                                },
                                 modifier = Modifier
                                     .menuAnchor()
                                     .fillMaxWidth()
@@ -1682,6 +1713,30 @@ private fun ItemFormDialog(
                         errorMessage = "يرجى إدخال اسم الصنف"
                         return@Button
                     }
+                    if (allCategories.isEmpty()) {
+                        errorMessage = "لا توجد فئات محفوظة. أضف فئة أولاً من إدارة التصنيفات."
+                        return@Button
+                    }
+                    if (category.isBlank() || category !in allCategories) {
+                        errorMessage = "اختر فئة محفوظة للصنف."
+                        return@Button
+                    }
+                    if (packageUnitOptions.isEmpty()) {
+                        errorMessage = "لا توجد وحدات قياس. أضف وحدة كبيرة أولاً من إدارة وحدات القياس."
+                        return@Button
+                    }
+                    if (packageUnit.isBlank() || packageUnit !in packageUnitOptions) {
+                        errorMessage = "اختر وحدة قياس كبيرة محفوظة."
+                        return@Button
+                    }
+                    if (allowedSmallerUnits.isEmpty()) {
+                        errorMessage = "أضف وحدة صغرى تابعة للوحدة الكبيرة أولاً."
+                        return@Button
+                    }
+                    if (unit.isBlank() || unit !in allowedSmallerUnits) {
+                        errorMessage = "اختر وحدة صغرى محفوظة."
+                        return@Button
+                    }
                     val totalCapacity = if (packageUnit != unit) {
                         totalSmallPerLargeVal.coerceAtLeast(1.0)
                     } else 1.0
@@ -1704,7 +1759,7 @@ private fun ItemFormDialog(
                         smallerUnitCapacity = smallerCap,
                         openingStock = opening,
                         hasSerialNumbers = hasSerialNumbers,
-                        category = category.trim().ifBlank { "عام" },
+                        category = category.trim(),
                         minStockLevel = minStockVal,
                         purchasePrice = priceVal,
                         notes = notes.trim(),
@@ -1834,7 +1889,7 @@ private fun ItemFormDialog(
             onConfirm = {
                 viewModel.deleteCategorySafely(cat) { ok ->
                     if (ok && category == cat.name) {
-                        category = categoriesList.firstOrNull { it.id != cat.id }?.name ?: "عام"
+                        category = categoriesList.firstOrNull { it.id != cat.id }?.name.orEmpty()
                     }
                     categoryToDelete = null
                 }
@@ -2636,7 +2691,7 @@ private fun HierarchicalUnitFormDialog(
             else "4"
         )
     }
-    var smallName by remember { mutableStateOf(initialUnit?.smallerUnit ?: "حبة") }
+    var smallName by remember { mutableStateOf(initialUnit?.smallerUnit.orEmpty()) }
     var smallCountText by remember {
         mutableStateOf(
             when {
@@ -2749,7 +2804,7 @@ private fun HierarchicalUnitFormDialog(
                         capacityText = it.filter { ch -> ch.isDigit() || ch == '.' }
                         error = ""
                     },
-                    label = { Text("سعة الوحدة الصغرى (${smallName.ifBlank { "حبة" }}) *") },
+                    label = { Text("سعة الوحدة الصغرى *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("unit_small_capacity_input"),
                     singleLine = true
