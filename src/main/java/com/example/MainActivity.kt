@@ -211,6 +211,9 @@ fun MainApp(viewModel: InventoryViewModel) {
     val securityDashboard by viewModel.securityDashboard.collectAsState()
     val securityDashboardLoading by viewModel.securityDashboardLoading.collectAsState()
     val securityDashboardError by viewModel.securityDashboardError.collectAsState()
+    val lastCloudBackupAt by viewModel.lastCloudBackupAt.collectAsState()
+    val lastCloudBackupName by viewModel.lastCloudBackupName.collectAsState()
+    val autoBackupNeedsConsent by viewModel.autoBackupNeedsConsent.collectAsState()
     val kickedAlertMessage by viewModel.kickedAlertMessage.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
@@ -535,6 +538,9 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     securityDashboard = securityDashboard,
                                     securityDashboardLoading = securityDashboardLoading,
                                     securityDashboardError = securityDashboardError,
+                                    lastCloudBackupAt = lastCloudBackupAt,
+                                    lastCloudBackupName = lastCloudBackupName,
+                                    autoBackupNeedsConsent = autoBackupNeedsConsent,
                                     onRefreshSecurityDashboard = { viewModel.refreshSecurityDashboard() },
                                     onNavigateToAuditLog = {
                                         currentDestination = AppNavDestination.AUDIT_LOG
