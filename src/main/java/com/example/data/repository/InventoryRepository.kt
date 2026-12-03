@@ -308,6 +308,13 @@ class InventoryRepository(
         }
     }
 
+    suspend fun getSmallerUnitIdsForParent(unit: ItemUnit): Set<Long> = withContext(Dispatchers.IO) {
+        smallerUnitDao.getAllSmallerUnitsList()
+            .filter { it.parentUnitId == unit.id || it.parentUnitName.equals(unit.name, ignoreCase = true) }
+            .map { it.id }
+            .toSet()
+    }
+
     suspend fun getItemNamesUsingUnit(unitName: String): List<String> = withContext(Dispatchers.IO) {
         itemDao.getAllItems().first()
             .filter {
