@@ -7,6 +7,7 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+  alias(libs.plugins.google.firebase.crashlytics)
 }
 
 android {
@@ -101,6 +102,7 @@ dependencies {
   implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
   implementation("com.google.firebase:firebase-auth")
   implementation("com.google.firebase:firebase-firestore")
+  implementation("com.google.firebase:firebase-crashlytics")
   implementation("androidx.work:work-runtime-ktx:2.10.1")
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
