@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseItemStock
@@ -168,7 +169,28 @@ fun ItemUnitSerialTrackingScreen(
     var statusToDelete by remember { mutableStateOf<ItemStatus?>(null) }
     var statusBlockedMessage by remember { mutableStateOf<String?>(null) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showDuplicateSerialDialog by remember { mutableStateOf(false) }
+    var duplicateSerialGroups by remember { mutableStateOf<List<DuplicateSerialGroup>>(emptyList()) }
+    var isCheckingDuplicateSerials by remember { mutableStateOf(false) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
+
+    fun loadDuplicateSerialNumbers() {
+        coroutineScope.launch {
+            isCheckingDuplicateSerials = true
+            try {
+                duplicateSerialGroups = viewModel.findDuplicateSerialNumbers()
+                showDuplicateSerialDialog = true
+            } catch (error: Exception) {
+                Toast.makeText(
+                    context,
+                    error.localizedMessage ?: "تعذر فحص الأرقام المميزة المكررة",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                isCheckingDuplicateSerials = false
+            }
+        }
+    }
 
     val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter) {
         serialsList.filter { serial ->
@@ -259,6 +281,13 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = ::loadDuplicateSerialNumbers, enabled = !isCheckingDuplicateSerials) {
+                        if (isCheckingDuplicateSerials) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Warning, contentDescription = "فحص الأرقام المميزة المكررة", tint = WarningOrange)
+                        }
+                    }
                     IconButton(onClick = { showExportDialog = true }) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = "معاينة وتصدير", tint = MaterialTheme.colorScheme.primary)
                     }
@@ -287,7 +316,19 @@ fun ItemUnitSerialTrackingScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp)
+                .imePadding()
         ) {
+            OutlinedButton(
+                onClick = ::loadDuplicateSerialNumbers,
+                enabled = !isCheckingDuplicateSerials,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = WarningOrange)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isCheckingDuplicateSerials) "جارٍ فحص الأرقام..." else "فحص الأرقام المميزة المكررة")
+            }
+
             if (requestedSerialCount > MAX_SERIAL_ROWS_PER_SCREEN) {
                 androidx.compose.material3.Text(
                     text = "تنبيه: رصيد الصنف كبير جداً لعرض جميع الوحدات دفعة واحدة. يتم عرض أول $MAX_SERIAL_ROWS_PER_SCREEN وحدة لتجنب إغلاق التطبيق.",
@@ -577,6 +618,81 @@ fun ItemUnitSerialTrackingScreen(
                 }
             }
         }
+    }
+
+    if (showDuplicateSerialDialog) {
+        AlertDialog(
+            onDismissRequest = { showDuplicateSerialDialog = false },
+            title = {
+                Text(
+                    if (duplicateSerialGroups.isEmpty()) "فحص الأرقام المميزة"
+                    else "أرقام مميزة مكررة (" + duplicateSerialGroups.size + ")",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                if (duplicateSerialGroups.isEmpty()) {
+                    Text("لم يتم العثور على أرقام مميزة مكررة في المخازن المصرح لك بعرضها.")
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "كل رقم أدناه مستخدم في أكثر من وحدة. راجع تفاصيل الصنف والمخزن قبل تعديل الرقم.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        duplicateSerialGroups.forEach { group ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Text(
+                                        "الرقم المميز: " + group.serialNumber,
+                                        color = DangerRed,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text("عدد مرات الاستخدام: " + group.entries.size)
+                                    group.entries.forEachIndexed { index, entry ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                (index + 1).toString() + ". " + entry.itemName,
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                            Text(
+                                                "المخزن: " + entry.warehouseName + " • الوحدة: " + entry.unitIndex,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Text(
+                                                "الحالة: " + entry.status,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            if (entry.notes.isNotBlank()) {
+                                                Text("الملاحظة: " + entry.notes, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDuplicateSerialDialog = false }) { Text("إغلاق") }
+            },
+            dismissButton = {
+                TextButton(onClick = ::loadDuplicateSerialNumbers, enabled = !isCheckingDuplicateSerials) {
+                    Text("إعادة الفحص")
+                }
+            }
+        )
     }
 
     if (restrictedActionName != null) {
