@@ -503,6 +503,71 @@ class SupabaseSyncEngine(
             }.toSet()
 
         var queue = readQueue()
+
+        // The 11->12 database migration stores the IDs it removed locally.
+        // The owner must publish those tombstones once so older Supabase catalog
+        // rows cannot be merged back into Room on the next sync.
+        if (role == DeviceRole.MAIN) {
+            val pendingLookupTombstones = repository.getPendingLookupDeletionTombstones()
+            val alreadyQueued = linkedSetOf<Pair<String, Long>>()
+            for (queueIndex in 0 until queue.length()) {
+                val payload = queue.optJSONObject(queueIndex)?.optJSONObject("payload") ?: continue
+                if (payload.optString("kind") != "ENTITY_SNAPSHOT") continue
+                val records = payload.optJSONArray("records") ?: continue
+                for (recordIndex in 0 until records.length()) {
+                    val record = records.optJSONObject(recordIndex) ?: continue
+                    val type = record.optString("entity_type")
+                    val id = record.optLong("local_id", 0L)
+                    if (record.optBoolean("is_deleted", false) &&
+                        type in setOf("category", "unit", "smaller_unit") && id > 0L
+                    ) {
+                        alreadyQueued += type to id
+                    }
+                }
+            }
+            val missingTombstones = pendingLookupTombstones.filterNot { it in alreadyQueued }
+            if (missingTombstones.isNotEmpty()) {
+                val tombstoneRecords = JSONArray()
+                missingTombstones.forEach { (type, id) ->
+                    val prefix = when (type) {
+                        "category" -> "category"
+                        "unit" -> "unit"
+                        else -> "smaller_unit"
+                    }
+                    tombstoneRecords.put(
+                        JSONObject()
+                            .put("document_id", "${prefix}_${id}")
+                            .put("entity_type", type)
+                            .put("local_id", id)
+                            .put("payload", JSONObject().put("id", id))
+                            .put("is_deleted", true)
+                            .put("warehouseLocalIds", JSONArray())
+                    )
+                }
+                val localWarehouseIds = repository.allWarehouses.first().map { it.id }
+                queue.put(
+                    JSONObject()
+                        .put("clientOperationId", UUID.randomUUID().toString())
+                        .put("operationType", "MANAGE_UNITS_AND_CATEGORIES")
+                        .put("warehouseLocalIds", JSONArray().also { ids ->
+                            localWarehouseIds.forEach { ids.put(it) }
+                        })
+                        .put(
+                            "payload",
+                            JSONObject()
+                                .put("kind", "ENTITY_SNAPSHOT")
+                                .put("records", tombstoneRecords)
+                                .put("actorName", "الجهاز الرئيسي")
+                                .put("deviceName", "الجهاز الرئيسي")
+                        )
+                        .put("title", "حذف القوائم الافتراضية")
+                        .put("details", "تم حذف التصنيفات ووحدات القياس الافتراضية نهائياً من مساحة العمل")
+                        .put("createdAt", System.currentTimeMillis())
+                )
+                writeQueue(queue)
+            }
+        }
+
         fun eventWarehouseScopes(event: JSONObject): Set<Long> {
             val ids = linkedSetOf<Long>()
             val topLevel = event.optJSONArray("warehouseLocalIds")
