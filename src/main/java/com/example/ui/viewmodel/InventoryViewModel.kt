@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -86,6 +87,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            // Connectivity is not equivalent to Supabase reachability. Wait until Android
+            // validates internet and then let an authenticated sync prove the cloud path.
+            _isCloudConnected.value = false
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (!validated) {
+                _isCloudConnected.value = false
+                return
+            }
             viewModelScope.launch {
                 runCatching { SupabaseAuthClient.awaitInitialization() }
                 if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
@@ -93,6 +106,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     pullFromMainOnce(silent = true)
                 }
             }
+        }
+
+        override fun onLost(network: Network) {
+            val active = connectivityManager?.activeNetwork
+            if (active == null || active == network) _isCloudConnected.value = false
+        }
+
+        override fun onUnavailable() {
+            _isCloudConnected.value = false
         }
     }
 
@@ -298,6 +320,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
     val lastCloudBackupName: StateFlow<String> = preferences.lastCloudBackupNameFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+    val autoBackupNeedsConsent: StateFlow<Boolean> = preferences.autoBackupNeedsConsentFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val savedCloudEmails: StateFlow<List<String>> = preferences.savedCloudEmailsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
