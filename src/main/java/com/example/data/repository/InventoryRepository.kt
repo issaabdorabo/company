@@ -14,6 +14,8 @@ import com.example.data.model.ItemStatus
 import com.example.data.model.ItemStockInfo
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.DuplicateSerialEntry
+import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.SmallerUnit
@@ -36,6 +38,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import java.util.Locale
 import kotlin.random.Random
 
 class InventoryRepository(
@@ -1055,7 +1058,156 @@ class InventoryRepository(
             }
         }
 
-    suspend fun getWarehouseItemStockQty(warehouseId: Long, itemId: Long): Double = withContext(Dispatchers.IO) {
+    /**
+     * Delete the visible voucher card while keeping the currently calculated stock unchanged.
+     * Absolute baselines are replicated to the linked device with their original IDs.
+     */
+    suspend fun deleteVoucherPreservingStock(
+        voucherId: Long,
+        replicatedBaselines: List<StockAdjustmentLog> = emptyList()
+    ): List<StockAdjustmentLog> = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val snapshot = voucherDao.getVoucherById(voucherId)
+                ?: throw IllegalStateException("العملية التي تريد حذفها غير موجودة")
+            val voucher = snapshot.voucher
+            val lines = snapshot.items
+
+            if (voucher.isStockAdjustment) {
+                val existingLog = findStockAdjustmentLogForVoucher(voucher, lines)
+                val fallbackLog = if (existingLog == null) {
+                    val warehouseId = voucher.destinationWarehouseId ?: voucher.sourceWarehouseId
+                        ?: throw IllegalStateException("لا يمكن تحديد مخزن تسوية الرصيد")
+                    val itemId = lines.firstOrNull()?.itemId
+                        ?: throw IllegalStateException("لا يمكن تحديد صنف تسوية الرصيد")
+                    val current = calculateWarehouseItemStock(warehouseId, itemId)
+                    StockAdjustmentLog(
+                        id = nextCloudSafeId(),
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        oldQuantity = current,
+                        newQuantity = current,
+                        reasonNote = "إبقاء الرصيد عند حذف بطاقة التسوية " + voucher.voucherNumber,
+                        adjustedAt = maxOf(System.currentTimeMillis(), voucher.createdAt + 1L)
+                    )
+                } else null
+                if (fallbackLog != null) adjustmentDao.insertLog(fallbackLog)
+                // Keep the existing authoritative log; remove only its display voucher.
+                voucherDao.deleteVoucherItemsByVoucherId(voucherId)
+                voucherDao.deleteVoucherById(voucherId)
+                return@withTransaction listOfNotNull(fallbackLog)
+            }
+
+            val affectedWarehouseIds = setOfNotNull(
+                voucher.sourceWarehouseId,
+                voucher.destinationWarehouseId
+            )
+            val expectedPairs = lines.flatMap { line ->
+                affectedWarehouseIds.map { warehouseId -> warehouseId to line.itemId }
+            }.toSet()
+            val baselines = if (replicatedBaselines.isNotEmpty()) {
+                val suppliedPairs = replicatedBaselines.map { it.warehouseId to it.itemId }.toSet()
+                require(expectedPairs.all { it in suppliedPairs }) {
+                    "بيانات الحفاظ على رصيد المخزون الواردة من الجهاز المرتبط غير مكتملة"
+                }
+                require(replicatedBaselines.all { row ->
+                    row.oldQuantity.isFinite() && row.newQuantity.isFinite() && row.newQuantity >= 0.0 &&
+                        row.warehouseId in affectedWarehouseIds && lines.any { it.itemId == row.itemId }
+                }) { "بيانات الرصيد المرجعي غير صالحة" }
+                replicatedBaselines
+            } else {
+                val timestamp = maxOf(System.currentTimeMillis(), voucher.createdAt + 1L)
+                expectedPairs.map { (warehouseId, itemId) ->
+                    val current = calculateWarehouseItemStock(warehouseId, itemId)
+                    StockAdjustmentLog(
+                        id = nextCloudSafeId(),
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        oldQuantity = current,
+                        newQuantity = current,
+                        reasonNote = "إبقاء الرصيد دون تغيير عند حذف السند " + voucher.voucherNumber,
+                        adjustedAt = timestamp
+                    )
+                }
+            }
+
+            // The movement remains in history only as an audit record elsewhere; these
+            // snapshots become the exact stock starting point after the card is removed.
+            baselines.forEach { adjustmentDao.insertLog(it) }
+            // Do not restore serials for a preserve-stock deletion.
+            voucherDao.deleteVoucherItemsByVoucherId(voucherId)
+            voucherDao.deleteVoucherById(voucherId)
+            baselines
+        }
+    }
+
+    suspend fun findDuplicateSerialNumberGroups(
+        allowedWarehouseIds: Set<Long>? = null
+    ): List<DuplicateSerialGroup> = withContext(Dispatchers.IO) {
+        val serials = itemUnitSerialDao.getAllSerialsList()
+            .filter { it.serialNumber.isNotBlank() }
+            .filter { allowedWarehouseIds == null || it.warehouseId in allowedWarehouseIds }
+        if (serials.isEmpty()) return@withContext emptyList()
+        val itemNames = itemDao.getAllItemsList().associateBy { it.id }
+        val warehouseNames = warehouseDao.getAllWarehousesList().associateBy { it.id }
+        serials.groupBy { it.serialNumber.trim().uppercase(Locale.ROOT) }
+            .filterValues { it.size > 1 }
+            .map { (_, rows) ->
+                DuplicateSerialGroup(
+                    serialNumber = rows.first().serialNumber.trim(),
+                    entries = rows.sortedWith(compareBy({ it.itemId }, { it.warehouseId }, { it.unitIndex }))
+                        .map { row ->
+                            DuplicateSerialEntry(
+                                recordId = row.id,
+                                itemId = row.itemId,
+                                itemName = itemNames[row.itemId]?.name ?: "صنف محذوف (" + row.itemId + ")",
+                                warehouseId = row.warehouseId,
+                                warehouseName = warehouseNames[row.warehouseId]?.name ?: "مخزن محذوف (" + row.warehouseId + ")",
+                                unitIndex = row.unitIndex,
+                                status = if (row.disbursedVoucherId != null) "مصروف" else row.status.ifBlank { "موجود" },
+                                notes = row.notes,
+                                isDisbursed = row.disbursedVoucherId != null
+                            )
+                        }
+                )
+            }
+            .sortedBy { it.serialNumber.lowercase(Locale.ROOT) }
+    }
+
+    suspend fun validateUniqueSerialNumbers(changedSerials: List<ItemUnitSerialRecord>) =
+        withContext(Dispatchers.IO) {
+            val candidates = changedSerials.filter { it.serialNumber.isNotBlank() }
+            if (candidates.isEmpty()) return@withContext
+            val localDuplicates = candidates.groupBy { it.serialNumber.trim().uppercase(Locale.ROOT) }
+                .entries.firstOrNull { (_, rows) -> rows.size > 1 }
+            if (localDuplicates != null) {
+                throw IllegalArgumentException(
+                    "الرقم المميز (" + localDuplicates.value.first().serialNumber + ") مكرر في أكثر من وحدة ضمن البيانات الجاري حفظها."
+                )
+            }
+            val stored = itemUnitSerialDao.getAllSerialsList()
+            for (candidate in candidates) {
+                val normalized = candidate.serialNumber.trim().uppercase(Locale.ROOT)
+                val duplicate = stored.firstOrNull { row ->
+                    row.serialNumber.trim().uppercase(Locale.ROOT) == normalized &&
+                        !(candidate.id > 0L && row.id == candidate.id) &&
+                        !(candidate.id == 0L && row.warehouseId == candidate.warehouseId &&
+                            row.itemId == candidate.itemId && row.unitIndex == candidate.unitIndex)
+                }
+                if (duplicate != null) {
+                    val itemName = itemDao.getItemById(duplicate.itemId)?.name ?: "صنف آخر"
+                    val warehouseName = warehouseDao.getWarehouseById(duplicate.warehouseId)?.name ?: "مخزن آخر"
+                    throw IllegalArgumentException(
+                        "الرقم المميز (" + candidate.serialNumber.trim() + ") مستخدم بالفعل للصنف (" +
+                            itemName + ") في مخزن (" + warehouseName + ") — الوحدة رقم " + duplicate.unitIndex + "."
+                    )
+                }
+            }
+        }
+
+    suspend fun getWarehouseItemStockQty(warehouseId: Long, itemId: Long): Double =
+        withContext(Dispatchers.IO) { calculateWarehouseItemStock(warehouseId, itemId) }
+
+    private suspend fun calculateWarehouseItemStock(warehouseId: Long, itemId: Long): Double {
         val vouchers = voucherDao.getAllVouchersWithItemsList()
         val item = itemDao.getItemById(itemId)
         val firstWarehouseId = warehouseDao.getAllWarehousesList().firstOrNull()?.id
@@ -1066,25 +1218,23 @@ class InventoryRepository(
             ?: if (firstWarehouseId == warehouseId) item?.openingStock ?: 0.0 else 0.0
 
         for (vWithItems in vouchers) {
-            val v = vWithItems.voucher
-            // Adjustment vouchers are only the UI/sync representation of the log above.
-            if (v.isStockAdjustment) continue
-            val movementTime = if (v.createdAt > 0L) v.createdAt else v.date
+            val voucher = vWithItems.voucher
+            if (voucher.isStockAdjustment) continue
+            val movementTime = if (voucher.createdAt > 0L) voucher.createdAt else voucher.date
             if (latestAdjustment != null && movementTime <= latestAdjustment.adjustedAt) continue
-
-            for (vi in vWithItems.items) {
-                if (vi.itemId != itemId) continue
-                when (v.voucherType) {
-                    VoucherType.INWARD -> if (v.destinationWarehouseId == warehouseId) net += vi.quantity
+            for (line in vWithItems.items) {
+                if (line.itemId != itemId) continue
+                when (voucher.voucherType) {
+                    VoucherType.INWARD -> if (voucher.destinationWarehouseId == warehouseId) net += line.quantity
                     VoucherType.TRANSFER -> {
-                        if (v.destinationWarehouseId == warehouseId) net += vi.quantity
-                        if (v.sourceWarehouseId == warehouseId) net -= vi.quantity
+                        if (voucher.destinationWarehouseId == warehouseId) net += line.quantity
+                        if (voucher.sourceWarehouseId == warehouseId) net -= line.quantity
                     }
-                    VoucherType.DISBURSEMENT -> if (v.sourceWarehouseId == warehouseId) net -= vi.quantity
+                    VoucherType.DISBURSEMENT -> if (voucher.sourceWarehouseId == warehouseId) net -= line.quantity
                 }
             }
         }
-        net
+        return net
     }
 
     // Item Unit Serial Tracking (الرقم المميز والحالة والملاحظات)
