@@ -1071,6 +1071,15 @@ class InventoryRepository(
                 ?: throw IllegalStateException("العملية التي تريد حذفها غير موجودة")
             val voucher = snapshot.voucher
             val lines = snapshot.items
+            val latestMovementAt = voucherDao.getAllVouchersWithItemsList()
+                .maxOfOrNull { row ->
+                    if (row.voucher.createdAt > 0L) row.voucher.createdAt else row.voucher.date
+                } ?: 0L
+            val preserveBaselineAt = maxOf(
+                System.currentTimeMillis(),
+                latestMovementAt,
+                voucher.createdAt
+            ) + 1L
 
             if (voucher.isStockAdjustment) {
                 val existingLog = findStockAdjustmentLogForVoucher(voucher, lines)
@@ -1087,7 +1096,7 @@ class InventoryRepository(
                         oldQuantity = current,
                         newQuantity = current,
                         reasonNote = "إبقاء الرصيد عند حذف بطاقة التسوية " + voucher.voucherNumber,
-                        adjustedAt = maxOf(System.currentTimeMillis(), voucher.createdAt + 1L)
+                        adjustedAt = preserveBaselineAt
                     )
                 } else null
                 if (fallbackLog != null) adjustmentDao.insertLog(fallbackLog)
@@ -1115,7 +1124,7 @@ class InventoryRepository(
                 }) { "بيانات الرصيد المرجعي غير صالحة" }
                 replicatedBaselines
             } else {
-                val timestamp = maxOf(System.currentTimeMillis(), voucher.createdAt + 1L)
+                val timestamp = preserveBaselineAt
                 expectedPairs.map { (warehouseId, itemId) ->
                     val current = calculateWarehouseItemStock(warehouseId, itemId)
                     StockAdjustmentLog(
