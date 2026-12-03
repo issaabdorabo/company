@@ -2863,6 +2863,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             // warehouse-scoped delete permission enforced immediately below.
 
             val isAdjustment = voucher.isStockAdjustment
+            if (isAdjustment && !isMainDevice.value) {
+                _userMessage.emit("حذف بطاقة تعديل رصيد المخزون متاح للمستخدم الرئيسي فقط")
+                return@launch
+            }
             val eventAction = if (isAdjustment) DeviceAction.ADJUST_STOCK else when (voucher.voucherType) {
                 VoucherType.INWARD -> DeviceAction.DELETE_SUPPLY_VOUCHER
                 VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
