@@ -73,6 +73,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_LAST_CLOUD_BACKUP_AT = longPreferencesKey("last_cloud_backup_at")
         val KEY_LAST_CLOUD_BACKUP_EMAIL = stringPreferencesKey("last_cloud_backup_email")
         val KEY_LAST_CLOUD_BACKUP_NAME = stringPreferencesKey("last_cloud_backup_name")
+        val KEY_AUTO_BACKUP_NEEDS_CONSENT = booleanPreferencesKey("auto_backup_needs_consent")
         val KEY_SAVED_CLOUD_EMAILS_JSON = stringPreferencesKey("saved_cloud_emails_json")
     }
 
@@ -158,6 +159,10 @@ class UserPreferencesManager(private val context: Context) {
 
     val lastCloudBackupNameFlow: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_LAST_CLOUD_BACKUP_NAME] ?: ""
+    }
+
+    val autoBackupNeedsConsentFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AUTO_BACKUP_NEEDS_CONSENT] ?: false
     }
 
     val savedCloudEmailsFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
@@ -272,6 +277,12 @@ class UserPreferencesManager(private val context: Context) {
         }
     }
 
+    suspend fun setAutoBackupNeedsConsent(required: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_BACKUP_NEEDS_CONSENT] = required
+        }
+    }
+
     suspend fun recordCloudBackupSuccess(
         email: String,
         backupName: String,
@@ -291,6 +302,7 @@ class UserPreferencesManager(private val context: Context) {
             if (timestampMillis > 0L) {
                 prefs[KEY_LAST_CLOUD_BACKUP_AT] = timestampMillis
             }
+            prefs[KEY_AUTO_BACKUP_NEEDS_CONSENT] = false
         }
     }
 
