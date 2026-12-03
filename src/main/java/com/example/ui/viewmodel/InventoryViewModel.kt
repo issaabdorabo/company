@@ -20,6 +20,7 @@ import com.example.data.cloud.LinkedSubDevice
 import com.example.data.cloud.WarehousePermission
 import com.example.data.cloud.OAuthTokenResult
 import com.example.data.cloud.SupabaseAuthClient
+import com.example.data.cloud.SecurityDashboardSnapshot
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.BackupRecord
 import com.example.data.model.Beneficiary
@@ -44,6 +45,7 @@ import com.example.data.sync.SupabaseSyncWorker
 import com.example.data.sync.CloudJoinRequest
 import com.example.ui.theme.AppTheme
 import com.example.util.AppNotificationManager
+import com.example.util.AppDiagnostics
 import com.example.util.ArabicErrorFormatter
 import com.example.util.SecurityUtils
 import kotlinx.coroutines.CancellationException
@@ -222,6 +224,37 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _lastSyncError = MutableStateFlow<String?>(null)
     val lastSyncError: StateFlow<String?> = _lastSyncError
+
+    private val _securityDashboard = MutableStateFlow<SecurityDashboardSnapshot?>(null)
+    val securityDashboard: StateFlow<SecurityDashboardSnapshot?> = _securityDashboard.asStateFlow()
+    private val _securityDashboardLoading = MutableStateFlow(false)
+    val securityDashboardLoading: StateFlow<Boolean> = _securityDashboardLoading.asStateFlow()
+    private val _securityDashboardError = MutableStateFlow<String?>(null)
+    val securityDashboardError: StateFlow<String?> = _securityDashboardError.asStateFlow()
+
+    fun refreshSecurityDashboard() {
+        if (!isMainDevice.value || _securityDashboardLoading.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _securityDashboardLoading.value = true
+            _securityDashboardError.value = null
+            try {
+                runCatching {
+                    AppDiagnostics.flushPending(
+                        context = getApplication(),
+                        cloud = cloudOperationRepository,
+                        preferences = preferences
+                    )
+                }
+                _securityDashboard.value =
+                    cloudOperationRepository.getOwnerSecurityDashboard(preferences, windowHours = 24)
+            } catch (error: Exception) {
+                _securityDashboardError.value =
+                    error.localizedMessage?.take(180) ?: "تعذر تحميل مؤشرات الأمان"
+            } finally {
+                _securityDashboardLoading.value = false
+            }
+        }
+    }
         .map { it?.let(ArabicErrorFormatter::translate) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
