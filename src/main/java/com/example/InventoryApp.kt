@@ -15,6 +15,7 @@ import com.example.data.sync.FirebaseCloudSyncEngine
 import com.example.data.sync.CloudSyncWorker
 import com.example.data.sync.SupabaseSyncEngine
 import com.example.data.sync.SupabaseSyncWorker
+import com.example.data.sync.DailyGoogleDriveBackupWorker
 import com.example.util.AppDiagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +78,7 @@ class InventoryApp : Application() {
 
             CloudSyncWorker.cancelScheduled(this@InventoryApp)
             SupabaseSyncWorker.schedule(this@InventoryApp)
+            DailyGoogleDriveBackupWorker.schedule(this@InventoryApp)
         }
     }
 }
