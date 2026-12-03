@@ -86,6 +86,7 @@ import com.example.data.cloud.SecurityDashboardSnapshot
 import com.example.data.model.VoucherType
 import com.example.data.model.WarehouseStockSummary
 import com.example.data.repository.StockSnapshot
+import com.example.util.ArabicErrorFormatter
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.SuccessGreen
@@ -109,6 +110,9 @@ fun DashboardScreen(
     securityDashboard: SecurityDashboardSnapshot? = null,
     securityDashboardLoading: Boolean = false,
     securityDashboardError: String? = null,
+    lastCloudBackupAt: Long = 0L,
+    lastCloudBackupName: String = "",
+    autoBackupNeedsConsent: Boolean = false,
     onRefreshSecurityDashboard: () -> Unit = {},
     onNavigateToAuditLog: () -> Unit = {},
     onNavigateToTransactions: () -> Unit,
@@ -235,6 +239,16 @@ fun DashboardScreen(
             )
         }
 
+        // 5. Animated Warehouse Comparison Capsule Bar Chart (رسم بياني متحرك للمخازن)
+        item {
+            AnimatedWarehouseBarChartCard(
+                snapshot = snapshot,
+                animProgress = animProgress,
+                onNavigateToWarehouses = onNavigateToWarehouses
+            )
+        }
+
+
         if (isMainDevice) {
             item {
                 MainSecurityStabilityCard(
@@ -248,19 +262,13 @@ fun DashboardScreen(
                     securityDashboard = securityDashboard,
                     securityDashboardLoading = securityDashboardLoading,
                     securityDashboardError = securityDashboardError,
+                    lastCloudBackupAt = lastCloudBackupAt,
+                    lastCloudBackupName = lastCloudBackupName,
+                    autoBackupNeedsConsent = autoBackupNeedsConsent,
                     onRefreshSecurityDashboard = onRefreshSecurityDashboard,
                     onOpenAuditLog = onNavigateToAuditLog
                 )
             }
-        }
-
-        // 5. Animated Warehouse Comparison Capsule Bar Chart (رسم بياني متحرك للمخازن)
-        item {
-            AnimatedWarehouseBarChartCard(
-                snapshot = snapshot,
-                animProgress = animProgress,
-                onNavigateToWarehouses = onNavigateToWarehouses
-            )
         }
 
         // 6. Inventory Distribution Inside Selected Warehouse by Items (animated bars)
@@ -536,6 +544,9 @@ private fun MainSecurityStabilityCard(
     securityDashboard: SecurityDashboardSnapshot?,
     securityDashboardLoading: Boolean,
     securityDashboardError: String?,
+    lastCloudBackupAt: Long,
+    lastCloudBackupName: String,
+    autoBackupNeedsConsent: Boolean,
     onRefreshSecurityDashboard: () -> Unit,
     onOpenAuditLog: () -> Unit
 ) {
@@ -749,20 +760,30 @@ private fun MainSecurityStabilityCard(
                 value = if (lastSyncAt > 0L) dateFormat.format(Date(lastSyncAt)) else "غير متوفر",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            StabilityMetricRow(
+                label = "آخر نسخة احتياطية على Google Drive",
+                value = if (lastCloudBackupAt > 0L) {
+                    dateFormat.format(Date(lastCloudBackupAt)) +
+                        if (lastCloudBackupName.isNotBlank()) " • " + lastCloudBackupName else ""
+                } else {
+                    "لم يتم إنشاء نسخة بعد"
+                },
+                color = if (lastCloudBackupAt > 0L) SuccessGreen else WarningOrange
+            )
 
             if (securityDashboardLoading) {
                 androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             if (!securityDashboardError.isNullOrBlank()) {
                 Text(
-                    securityDashboardError,
+                    ArabicErrorFormatter.translate(securityDashboardError),
                     color = DangerRed,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
             if (!lastSyncError.isNullOrBlank()) {
                 Text(
-                    "خطأ مزامنة: $lastSyncError",
+                    "خطأ مزامنة: " + ArabicErrorFormatter.translate(lastSyncError),
                     color = DangerRed,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -838,6 +859,33 @@ private fun MainSecurityStabilityCard(
                 )
             }
 
+            if (autoBackupNeedsConsent) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = WarningOrange.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        "يلزم فتح إعدادات النسخ السحابي ومنح Google إذن مساحة التطبيق الخاصة ليعمل النسخ التلقائي.",
+                        modifier = Modifier.padding(10.dp),
+                        color = WarningOrange,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            } else if (lastCloudBackupAt <= 0L) {
+                Text(
+                    "لم تُرفع نسخة إلى Google Drive بعد. اربط حساب Google وامنح إذن Drive مرة واحدة لبدء النسخ اليومي.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WarningOrange
+                )
+            }
+
+            SecurityRecommendations(
+                dashboard = securityDashboard,
+                isCloudConnected = isCloudConnected,
+                autoBackupNeedsConsent = autoBackupNeedsConsent
+            )
+
             if (securityDashboard?.hasAuthAuditRows != true) {
                 Text(
                     "لتسجيل أحداث الدخول داخل هذه اللوحة، فعّل خيار حفظ Auth Audit Logs في قاعدة البيانات من إعدادات Authentication في Supabase. سجلات Auth موجودة في مستكشف السجلات، لكنها غير محفوظة حالياً في جدول auth.audit_log_entries.",
@@ -845,12 +893,6 @@ private fun MainSecurityStabilityCard(
                     color = WarningOrange
                 )
             }
-
-            Text(
-                "مراقبة طلبات HTTP المباشرة المرفوضة من بوابة Supabase تحتاج تصدير سجلات الخادم. الخطة المجانية لا توفر Log Drains؛ لذلك لا تُعرض هذه الطلبات هنا ولا تُصنّف تلقائياً على أنها اختراق.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -870,11 +912,79 @@ private fun MainSecurityStabilityCard(
                     Text("سجل العمليات")
                 }
             }
-            Text(
-                "المؤشرات لا تقرر وحدها وقوع احتيال؛ يجب مراجعة الحدث وسياقه قبل اتخاذ إجراء على أي مستخدم.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        }
+    }
+}
+
+@Composable
+private fun SecurityRecommendations(
+    dashboard: SecurityDashboardSnapshot?,
+    isCloudConnected: Boolean,
+    autoBackupNeedsConsent: Boolean
+) {
+    val suggestions = buildList {
+        if (!isCloudConnected) {
+            add("الاتصال غير متاح: تأكد من اتصال الإنترنت، ثم افتح التطبيق واضغط تحديث المؤشرات. لا تعتمد على حالة الاتصال السابقة.")
+        }
+        if ((dashboard?.criticalEvents ?: 0) > 0) {
+            add("أحداث حرجة: افتح أحدث الأحداث، تحقق من الجهاز والوقت، وأوقف الجهاز المشبوه من شاشة الأجهزة بعد التأكد من هويته.")
+        }
+        if ((dashboard?.highEvents ?: 0) > 0) {
+            add("أحداث مرتفعة الخطورة: راجع تغييرات العضوية والصلاحيات، وأعد تعيين أذونات المخزن عند وجود تغيير غير معروف.")
+        }
+        if ((dashboard?.warningEvents ?: 0) > 0 || (dashboard?.permissionDenials ?: 0) > 0) {
+            add("تحذيرات أو رفض صلاحية: قارن العملية بالصلاحيات الممنوحة. قد يكون الرفض مشروعاً، لذلك افحص اسم الجهاز وسجل العملية قبل اتخاذ إجراء.")
+        }
+        if ((dashboard?.authSessionFailures ?: 0) > 0) {
+            add("فشل تسجيل الدخول: تحقق من حساب Google والاتصال والوقت والتاريخ، ثم أعد المحاولة. لا تشارك رموز التحقق أو كلمات المرور.")
+        }
+        if ((dashboard?.appCrashes ?: 0) > 0 || (dashboard?.appAnrs ?: 0) > 0) {
+            add("انهيارات أو توقف مفاجئ: حدّث التطبيق إلى آخر نسخة، أعد تشغيل الجهاز، وافحص تقرير الأعطال في Firebase Crashlytics. لا تمسح بيانات التطبيق قبل التأكد من وجود نسخة احتياطية.")
+        }
+        if ((dashboard?.syncFailures ?: 0) > 0) {
+            add("فشل المزامنة: تأكد من الإنترنت ثم نفّذ مزامنة يدوية. لا تحذف سجلات العمليات المحلية قبل ظهور تأكيد وصولها للطرف الآخر.")
+        }
+        if (autoBackupNeedsConsent) {
+            add("النسخ التلقائي متوقف بانتظار الإذن: افتح إعدادات النسخ السحابي ووافق على الوصول إلى مساحة التطبيق الخاصة في Google Drive.")
+        } else if (dashboard != null && suggestions.isEmpty()) {
+            add("لا توجد مؤشرات مشكلة حالياً. استمر في متابعة آخر نسخة احتياطية وحالة الأجهزة.")
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("اقتراحات وإجراءات مقترحة", fontWeight = FontWeight.Bold)
+            if (suggestions.isEmpty()) {
+                Text(
+                    "حدّث المؤشرات لمعرفة التوصيات حسب حالة النظام.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                suggestions.forEachIndexed { index, suggestion ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            (index + 1).toString() + ".",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(suggestion, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
     }
 }
