@@ -43,6 +43,7 @@ import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.repository.StockSnapshot
 import com.example.data.sync.SupabaseSyncWorker
+import com.example.data.sync.DailyGoogleDriveBackupWorker
 import com.example.data.sync.CloudJoinRequest
 import com.example.ui.theme.AppTheme
 import com.example.util.AppNotificationManager
@@ -3230,7 +3231,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     email = email,
                     postConsentAction = PendingPostConsentAction.CreateBackup(email, cleanName)
                 ) { token ->
-                    cloudBackupRepo.createCloudBackup(
+                    val uploaded = cloudBackupRepo.createCloudBackup(
                         accessToken = token,
                         userEmail = email,
                         name = cleanName,
@@ -3240,6 +3241,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         voucherCount = snapshot.voucherCount,
                         backupJson = snapshot.backupJson
                     )
+                    if (uploaded.isSuccess) {
+                        cloudBackupRepo.retainLatestCloudBackups(
+                            accessToken = token,
+                            accountEmail = email,
+                            keepCount = 5
+                        )
+                        DailyGoogleDriveBackupWorker.requestImmediate(context)
+                    }
+                    uploaded
                 } ?: return@launch
 
                 res.onSuccess { created ->
