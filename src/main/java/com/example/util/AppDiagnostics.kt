@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Process
 import com.example.BuildConfig
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import com.example.data.cloud.SupabaseOperationRepository
+import com.example.data.preferences.UserPreferencesManager
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -128,6 +130,30 @@ object AppDiagnostics {
             }
             prefs.edit().putString(QUEUE_KEY, remaining.toString()).apply()
         }
+    }
+
+    suspend fun flushPending(
+        context: Context,
+        cloud: SupabaseOperationRepository,
+        preferences: UserPreferencesManager
+    ) {
+        val queued = pendingEvents(context)
+        if (queued.isEmpty()) return
+        var uploaded = 0
+        for (event in queued) {
+            val sent = runCatching {
+                cloud.reportAppSecurityEvent(
+                    preferences = preferences,
+                    eventType = event.eventType,
+                    severity = event.severity,
+                    summary = event.summary,
+                    occurredAtMillis = event.occurredAt
+                )
+            }.getOrDefault(false)
+            if (!sent) break
+            uploaded++
+        }
+        if (uploaded > 0) removePendingEvents(context, uploaded)
     }
 
     private fun collectPreviousAnr(context: Context) {
