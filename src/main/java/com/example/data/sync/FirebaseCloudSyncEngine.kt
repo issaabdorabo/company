@@ -82,6 +82,11 @@ class FirebaseCloudSyncEngine(
     private val listenerRegistrations = mutableListOf<ListenerRegistration>()
     private var realtimeSyncJob: Job? = null
 
+    // Categories and measurement units are now owned by the Supabase workspace.
+    // The legacy Firestore transport must never re-import its stale copies.
+    private val supabaseManagedCatalogTypes = setOf("category", "unit", "smaller_unit")
+    private val supabaseManagedCatalogPrefixes = listOf("category_", "unit_", "smaller_unit_")
+
     private fun workspaceRef(workspaceId: String) =
         firestore.collection("workspaces").document(workspaceId)
 
@@ -707,7 +712,9 @@ class FirebaseCloudSyncEngine(
         }
         val remote = workspaceRef(workspaceId).collection("records").get().await()
             .documents.map { recordFromDocument(it.id, it.data ?: emptyMap()) }
+            .filterNot { it.entityType in supabaseManagedCatalogTypes }
         val localBeforePairing = repository.exportAllEntitiesForCloud()
+            .filterNot { it.entityType in supabaseManagedCatalogTypes }
         val tombstonedIds = remote.filter { it.isDeleted }.map { it.id }.toSet()
         val localRecords = localBeforePairing
             .filterNot { it.docId in tombstonedIds }
@@ -1107,6 +1114,13 @@ class FirebaseCloudSyncEngine(
         val recordsRef = workspace.collection("records")
         val file = stateFile(workspaceId, installationId)
         val baseline = readState(file)
+        // Discard old Firestore cursors for the catalog now owned by Supabase. This
+        // prevents legacy "missing locally" records from being recreated as Firestore
+        // tombstones, and keeps this transport out of category/unit synchronization.
+        baseline.hashes.keys
+            .filter { key -> supabaseManagedCatalogPrefixes.any(key::startsWith) }
+            .forEach(baseline.hashes::remove)
+
         // Legacy installs without a cursor perform one bootstrap read. Every later
         // reconciliation fetches only records whose server timestamp changed.
         val recordsQuery = if (baseline.lastRecordsUpdatedAt > 0L) {
@@ -1117,12 +1131,18 @@ class FirebaseCloudSyncEngine(
             recordsRef
         }
         val remoteDocs = recordsQuery.get(com.google.firebase.firestore.Source.SERVER).await().documents
+            .filterNot { doc ->
+                doc.getString("entityType").orEmpty() in supabaseManagedCatalogTypes ||
+                    supabaseManagedCatalogPrefixes.any(doc.id::startsWith)
+            }
         val remoteById = remoteDocs.associate { doc ->
             doc.id to recordFromDocument(doc.id, doc.data ?: emptyMap())
         }.toMutableMap()
         val newestRecordTimestamp = remoteDocs.mapNotNull { it.getTimestamp("updatedAt")?.toDate()?.time }
             .maxOrNull()
-        val localById = repository.exportAllEntitiesForCloud().associateBy { it.docId }
+        val localById = repository.exportAllEntitiesForCloud()
+            .filterNot { it.entityType in supabaseManagedCatalogTypes }
+            .associateBy { it.docId }
         // Fetch exact cloud documents only for locally removed entities so tombstones
         // retain their original entity type and local ID without a collection scan.
         val locallyRemovedIds = baseline.hashes.keys - localById.keys - remoteById.keys
