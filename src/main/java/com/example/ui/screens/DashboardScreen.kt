@@ -4,6 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -77,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.OperationAuditLog
 import com.example.data.cloud.LinkedSubDevice
+import com.example.data.cloud.SecurityDashboardSnapshot
 import com.example.data.model.VoucherType
 import com.example.data.model.WarehouseStockSummary
 import com.example.data.repository.StockSnapshot
@@ -100,6 +106,10 @@ fun DashboardScreen(
     isOperationInProgress: Boolean = false,
     lastSyncError: String? = null,
     lastSyncAt: Long = 0L,
+    securityDashboard: SecurityDashboardSnapshot? = null,
+    securityDashboardLoading: Boolean = false,
+    securityDashboardError: String? = null,
+    onRefreshSecurityDashboard: () -> Unit = {},
     onNavigateToAuditLog: () -> Unit = {},
     onNavigateToTransactions: () -> Unit,
     onNavigateToInward: () -> Unit,
@@ -235,6 +245,10 @@ fun DashboardScreen(
                     isOperationInProgress = isOperationInProgress,
                     lastSyncError = lastSyncError,
                     lastSyncAt = lastSyncAt,
+                    securityDashboard = securityDashboard,
+                    securityDashboardLoading = securityDashboardLoading,
+                    securityDashboardError = securityDashboardError,
+                    onRefreshSecurityDashboard = onRefreshSecurityDashboard,
                     onOpenAuditLog = onNavigateToAuditLog
                 )
             }
@@ -519,6 +533,10 @@ private fun MainSecurityStabilityCard(
     isOperationInProgress: Boolean,
     lastSyncError: String?,
     lastSyncAt: Long,
+    securityDashboard: SecurityDashboardSnapshot?,
+    securityDashboardLoading: Boolean,
+    securityDashboardError: String?,
+    onRefreshSecurityDashboard: () -> Unit,
     onOpenAuditLog: () -> Unit
 ) {
     val now = System.currentTimeMillis()
@@ -531,45 +549,86 @@ private fun MainSecurityStabilityCard(
         it.lastSeenAt > 0L && now - it.lastSeenAt < 40_000L
     }
     val suspendedDevices = linkedDevices.count { it.isKicked }
+    val securityIssues = (securityDashboard?.criticalEvents ?: 0) + (securityDashboard?.highEvents ?: 0)
     val syncProblem = !isCloudConnected || !lastSyncError.isNullOrBlank()
-    val statusColor = if (syncProblem) DangerRed else SuccessGreen
+    val statusColor = when {
+        syncProblem || (securityDashboard?.criticalEvents ?: 0) > 0 -> DangerRed
+        securityIssues > 0 || (securityDashboard?.warningEvents ?: 0) > 0 -> WarningOrange
+        securityDashboard?.hasAuthAuditRows == true -> SuccessGreen
+        else -> InfoBlue
+    }
+    val statusLabel = when {
+        syncProblem -> "تحتاج مراجعة"
+        (securityDashboard?.criticalEvents ?: 0) > 0 -> "تنبيه أمني مهم"
+        securityIssues > 0 -> "أحداث تتطلب فحصاً"
+        securityDashboard?.hasAuthAuditRows == true -> "المراقبة تعمل"
+        securityDashboard != null -> "المراقبة جزئية"
+        else -> "بانتظار البيانات"
+    }
+    val pulse = rememberInfiniteTransition(label = "security_status_pulse")
+    val pulseScale by pulse.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "security_status_pulse_scale"
+    )
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
+    val latestEvents = securityDashboard?.recentEvents.orEmpty()
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dashboard_security_stability_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(modifier = Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .scale(pulseScale)
+                            .clip(CircleShape)
+                            .background(statusColor.copy(alpha = 0.16f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "مراقبة الأمان واستقرار التطبيق",
+                        "مركز الأمان واستقرار التطبيق",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        "لوحة المالك الرئيسي • مؤشرات آخر ٢٤ ساعة",
+                        "مراقبة خاصة بالجهاز الرئيسي • آخر ٢٤ ساعة",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = statusColor.copy(alpha = 0.14f)
+                    color = statusColor.copy(alpha = 0.13f)
                 ) {
                     Text(
-                        if (syncProblem) "تحتاج مراجعة" else "الاتصال سليم",
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        statusLabel,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                         color = statusColor,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold
@@ -577,11 +636,77 @@ private fun MainSecurityStabilityCard(
                 }
             }
 
-            StabilityMetricRow(
-                label = "الاتصال بالسحابة",
-                value = if (isCloudConnected) "متصل" else "غير متصل",
-                color = if (isCloudConnected) SuccessGreen else DangerRed
-            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecurityMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "أحداث مرصودة",
+                    value = securityDashboard?.totalEvents?.toString() ?: "—",
+                    color = InfoBlue
+                )
+                SecurityMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "حرجة",
+                    value = securityDashboard?.criticalEvents?.toString() ?: "—",
+                    color = DangerRed
+                )
+                SecurityMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "تحذيرات",
+                    value = securityDashboard?.warningEvents?.toString() ?: "—",
+                    color = WarningOrange
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecurityMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "انهيارات",
+                    value = securityDashboard?.appCrashes?.toString() ?: "—",
+                    color = DangerRed
+                )
+                SecurityMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "توقف مفاجئ",
+                    value = securityDashboard?.appAnrs?.toString() ?: "—",
+                    color = WarningOrange
+                )
+                SecurityMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "فشل المزامنة",
+                    value = securityDashboard?.syncFailures?.toString() ?: "—",
+                    color = InfoBlue
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        "استقرار الاتصال والأجهزة",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (isCloudConnected) "Supabase متصل" else "Supabase غير متصل",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isCloudConnected) SuccessGreen else DangerRed
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "$onlineDevices / ${activeDevices.size} أجهزة متصلة",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "$suspendedDevices جهاز موقوف",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (suspendedDevices == 0) MaterialTheme.colorScheme.onSurfaceVariant else WarningOrange
+                    )
+                }
+            }
             StabilityMetricRow(
                 label = "حالة المزامنة",
                 value = when {
@@ -596,19 +721,18 @@ private fun MainSecurityStabilityCard(
                 }
             )
             StabilityMetricRow(
-                label = "عمليات موثقة خلال ٢٤ ساعة",
-                value = recentLogs.size.toString(),
+                label = "محاولات الدخول المسجلة في Auth",
+                value = securityDashboard?.authLoginEvents?.toString() ?: "—",
                 color = MaterialTheme.colorScheme.primary
             )
             StabilityMetricRow(
-                label = "الأجهزة الفرعية المتصلة الآن",
-                value = "$onlineDevices / ${activeDevices.size}",
-                color = if (onlineDevices == activeDevices.size) SuccessGreen else WarningOrange
-            )
-            StabilityMetricRow(
-                label = "الأجهزة الموقوفة",
-                value = suspendedDevices.toString(),
-                color = if (suspendedDevices == 0) SuccessGreen else WarningOrange
+                label = "سجلات المصادقة المحفوظة في قاعدة البيانات",
+                value = when {
+                    securityDashboard == null -> "غير محمّلة"
+                    securityDashboard.hasAuthAuditRows -> "${securityDashboard.authAuditEvents} حدث"
+                    else -> "لم يتم العثور على سجلات"
+                },
+                color = if (securityDashboard?.hasAuthAuditRows == true) SuccessGreen else WarningOrange
             )
             StabilityMetricRow(
                 label = "آخر مزامنة مسجلة",
@@ -616,64 +740,232 @@ private fun MainSecurityStabilityCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (!lastSyncError.isNullOrBlank()) {
+            if (securityDashboardLoading) {
+                androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            if (!securityDashboardError.isNullOrBlank()) {
                 Text(
-                    text = "آخر خطأ مزامنة: $lastSyncError",
+                    securityDashboardError,
                     color = DangerRed,
                     style = MaterialTheme.typography.bodySmall
                 )
-            } else {
+            }
+            if (!lastSyncError.isNullOrBlank()) {
                 Text(
-                    text = "لا يوجد خطأ مزامنة مسجل حالياً.",
-                    color = SuccessGreen,
+                    "خطأ مزامنة: $lastSyncError",
+                    color = DangerRed,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
 
-            if (recentLogs.isNotEmpty()) {
+            Text(
+                "حركة الأحداث خلال آخر ٢٤ ساعة",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            AnimatedSecurityHourlyChart(values = securityDashboard?.hourlyCounts.orEmpty())
+
+            if (latestEvents.isNotEmpty()) {
                 Text(
-                    "أحدث الأحداث المسجلة",
+                    "آخر أحداث الأمان والصحة",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
-                recentLogs.take(3).forEach { event ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            event.title.ifBlank { event.operationType },
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                latestEvents.take(5).forEach { event ->
+                    val eventColor = when (event.severity.uppercase()) {
+                        "CRITICAL", "HIGH" -> DangerRed
+                        "WARNING", "ERROR" -> WarningOrange
+                        else -> InfoBlue
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(eventColor)
                         )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                event.summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${event.eventType} • ${event.occurredAt.replace("T", " ").take(16)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
-                            "${event.actorName} • ${event.deviceName} • ${dateFormat.format(Date(event.timestamp))}",
+                            event.severity,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            color = eventColor,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
+            } else if (securityDashboard != null) {
+                Text(
+                    "لا توجد أحداث تطبيق أو تغييرات صلاحيات مسجلة في هذه الفترة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else {
                 Text(
-                    "لا توجد عمليات مسجلة خلال آخر ٢٤ ساعة.",
+                    "لم تصل بيانات المراقبة بعد. تحقق من الاتصال ثم حدّث اللوحة.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Button(
-                onClick = onOpenAuditLog,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("فتح سجل العمليات")
+            if (securityDashboard?.hasAuthAuditRows != true) {
+                Text(
+                    "لتسجيل أحداث الدخول داخل هذه اللوحة، فعّل خيار حفظ Auth Audit Logs في قاعدة البيانات من إعدادات Authentication في Supabase. سجلات Auth موجودة في مستكشف السجلات، لكنها غير محفوظة حالياً في جدول auth.audit_log_entries.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WarningOrange
+                )
             }
 
             Text(
-                "مهم: تعرض هذه اللوحة حالة الاتصال والمزامنة والأحداث التي يسجلها التطبيق فقط. لا تستطيع وحدها كشف محاولات تسجيل الدخول أو تنزيل البيانات مباشرة من Supabase؛ يتطلب ذلك سجلات مراقبة خادمية مخصصة.",
+                "مراقبة طلبات HTTP المباشرة المرفوضة من بوابة Supabase تحتاج تصدير سجلات الخادم. الخطة المجانية لا توفر Log Drains؛ لذلك لا تُعرض هذه الطلبات هنا ولا تُصنّف تلقائياً على أنها اختراق.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onRefreshSecurityDashboard,
+                    enabled = !securityDashboardLoading,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (securityDashboardLoading) "جارٍ التحديث" else "تحديث المؤشرات")
+                }
+                Button(
+                    onClick = onOpenAuditLog,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("سجل العمليات")
+                }
+            }
+            Text(
+                "المؤشرات لا تقرر وحدها وقوع احتيال؛ يجب مراجعة الحدث وسياقه قبل اتخاذ إجراء على أي مستخدم.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecurityMetricTile(
+    modifier: Modifier = Modifier,
+    title: String,
+    value: String,
+    color: Color
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = color
+            )
+            Text(
+                title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnimatedSecurityHourlyChart(values: List<Int>) {
+    val chartValues = values.takeLast(24).ifEmpty { List(24) { 0 } }
+    val maxValue = (chartValues.maxOrNull() ?: 0).coerceAtLeast(1)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(106.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        chartValues.forEachIndexed { index, value ->
+            val animatedHeight by animateFloatAsState(
+                targetValue = (value.toFloat() / maxValue).coerceIn(0f, 1f),
+                animationSpec = tween(
+                    durationMillis = 650,
+                    delayMillis = (index * 18).coerceAtMost(320),
+                    easing = FastOutSlowInEasing
+                ),
+                label = "security_hour_bar_$index"
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                if (value > 0) {
+                    Text(
+                        value.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .height((68.dp * animatedHeight).coerceAtLeast(if (value > 0) 4.dp else 2.dp))
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.tertiary,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                                )
+                            )
+                        )
+                )
+                if (index % 6 == 0) {
+                    Text(
+                        index.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
         }
     }
 }
