@@ -248,7 +248,12 @@ class SupabaseSyncEngine(
             }
             else -> emptySet()
         }
-        val catalogAction = operationType in setOf("ADD_OR_MANAGE_CATALOG", "EDIT_CATALOG_ITEMS", "DELETE_ITEM")
+        val catalogAction = operationType in setOf(
+            "ADD_OR_MANAGE_CATALOG",
+            "EDIT_CATALOG_ITEMS",
+            "DELETE_ITEM",
+            "MANAGE_UNITS_AND_CATEGORIES"
+        )
         val role = preferences.deviceRoleFlow.first()
         val devicePermissions = preferences.devicePermissionsFlow.first()
         val isCatalogDelete = operationType == "DELETE_ITEM"
