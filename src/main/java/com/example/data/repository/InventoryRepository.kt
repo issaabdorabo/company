@@ -232,6 +232,46 @@ class InventoryRepository(
         categoryDao.deleteCategory(cat)
     }
 
+    /**
+     * IDs captured by the 11->12 database migration remain here until Supabase
+     * confirms that their deletion tombstones have been uploaded.
+     */
+    suspend fun getPendingLookupDeletionTombstones(): List<Pair<String, Long>> = withContext(Dispatchers.IO) {
+        val db = database.openHelper.writableDatabase
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `pending_lookup_deletions` " +
+                "(`entityType` TEXT NOT NULL, `localId` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`entityType`, `localId`))"
+        )
+        val result = mutableListOf<Pair<String, Long>>()
+        db.query("SELECT entityType, localId FROM pending_lookup_deletions ORDER BY entityType, localId").use { cursor ->
+            val typeIndex = cursor.getColumnIndexOrThrow("entityType")
+            val idIndex = cursor.getColumnIndexOrThrow("localId")
+            while (cursor.moveToNext()) {
+                result += cursor.getString(typeIndex) to cursor.getLong(idIndex)
+            }
+        }
+        result
+    }
+
+    suspend fun acknowledgePendingLookupDeletionTombstones(tombstones: List<Pair<String, Long>>) = withContext(Dispatchers.IO) {
+        if (tombstones.isEmpty()) return@withContext
+        val db = database.openHelper.writableDatabase
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `pending_lookup_deletions` " +
+                "(`entityType` TEXT NOT NULL, `localId` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`entityType`, `localId`))"
+        )
+        database.withTransaction {
+            tombstones.distinct().forEach { (type, id) ->
+                db.execSQL(
+                    "DELETE FROM pending_lookup_deletions WHERE entityType = ? AND localId = ?",
+                    arrayOf(type, id)
+                )
+            }
+        }
+    }
+
     suspend fun getItemNamesUsingCategory(categoryName: String): List<String> = withContext(Dispatchers.IO) {
         itemDao.getAllItems().first()
             .filter { it.category.equals(categoryName, ignoreCase = true) }
