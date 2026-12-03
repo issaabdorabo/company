@@ -602,7 +602,7 @@ private fun MainSecurityStabilityCard(
             )
             StabilityMetricRow(
                 label = "الأجهزة الفرعية المتصلة الآن",
-                value = "$onlineDevices / §{activeDevices.size}",
+                value = "$onlineDevices / ${activeDevices.size}",
                 color = if (onlineDevices == activeDevices.size) SuccessGreen else WarningOrange
             )
             StabilityMetricRow(
@@ -646,7 +646,7 @@ private fun MainSecurityStabilityCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "§{event.actorName} • §{event.deviceName} • §{dateFormat.format(Date(event.timestamp))}",
+                            "${event.actorName} • ${event.deviceName} • ${dateFormat.format(Date(event.timestamp))}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
