@@ -99,7 +99,7 @@ fun ReportsScreen(
     val allSerialRecords by viewModel.serialRecords.collectAsState()
 
     // 1. Report Category
-    // Options: "ALL_STOCK", "OUT_OF_STOCK", "LOW_STOCK", "INWARD", "DISBURSEMENT", "TRANSFER", "ITEM_FLOW"
+    // Options: "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK", "INWARD", "DISBURSEMENT", "TRANSFER", "ITEM_FLOW"
     var selectedReportCategory by remember { mutableStateOf("ALL_STOCK") }
 
     // 2. Filters State
@@ -264,6 +264,7 @@ fun ReportsScreen(
                     val matchesItem = selectedItemIds.isEmpty() || selectedItemIds.contains(itemStock.itemId)
                     val matchesItemCategory = matchesItemCategory(itemStock.itemId)
                     val matchesCategoryState = when (selectedReportCategory) {
+                        "IN_STOCK" -> itemStock.currentStock > 0.0001
                         "OUT_OF_STOCK" -> itemStock.currentStock <= 0.0001
                         "LOW_STOCK" -> itemStock.currentStock > 0 && itemStock.currentStock <= itemStock.minStockLevel
                         else -> true
@@ -559,6 +560,7 @@ fun ReportsScreen(
     val dynamicReportTitle = remember(selectedReportCategory) {
         when (selectedReportCategory) {
             "ALL_STOCK" -> "تقرير جرد المخزون العام"
+            "IN_STOCK" -> "تقرير الأصناف التي تحتوي على كميات"
             "OUT_OF_STOCK" -> "تقرير المخزون المنتهي والنافد"
             "LOW_STOCK" -> "تقرير الأصناف التي بحاجة إلى إعادة طلب"
             "INWARD" -> "تقرير حركة التوريد والمشتريات"
@@ -605,6 +607,13 @@ fun ReportsScreen(
                                 selected = selectedReportCategory == "ALL_STOCK",
                                 onClick = { selectedReportCategory = "ALL_STOCK" },
                                 label = { Text("المخزون العام") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedReportCategory == "IN_STOCK",
+                                onClick = { selectedReportCategory = "IN_STOCK" },
+                                label = { Text("المخزون الموجود") }
                             )
                         }
                         item {
