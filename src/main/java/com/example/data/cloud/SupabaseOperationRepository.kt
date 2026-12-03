@@ -6,6 +6,11 @@ import com.example.data.preferences.UserPreferencesManager
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -51,6 +56,31 @@ data class SupabaseDeviceIdentity(
     val userId: String,
     val workspaceId: String,
     val deviceId: String
+)
+
+data class SecurityEventSummary(
+    val eventType: String,
+    val severity: String,
+    val summary: String,
+    val occurredAt: String,
+    val source: String
+)
+
+data class SecurityDashboardSnapshot(
+    val windowHours: Int = 24,
+    val totalEvents: Int = 0,
+    val criticalEvents: Int = 0,
+    val highEvents: Int = 0,
+    val warningEvents: Int = 0,
+    val appCrashes: Int = 0,
+    val appAnrs: Int = 0,
+    val syncFailures: Int = 0,
+    val permissionDenials: Int = 0,
+    val authAuditEvents: Int = 0,
+    val authLoginEvents: Int = 0,
+    val hasAuthAuditRows: Boolean = false,
+    val hourlyCounts: List<Int> = emptyList(),
+    val recentEvents: List<SecurityEventSummary> = emptyList()
 )
 
 data class SupabasePairingInvite(
@@ -593,6 +623,85 @@ class SupabaseOperationRepository {
             }
         }
         return client.postgrest.rpc("check_cloud_warehouse_access", args).decodeAs<Boolean>()
+    }
+
+    suspend fun reportAppSecurityEvent(
+        preferences: UserPreferencesManager,
+        eventType: String,
+        severity: String,
+        summary: String,
+        occurredAtMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        SupabaseAuthClient.awaitInitialization()
+        if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return false
+        val workspaceId = preferences.getSupabaseWorkspaceId()
+        val deviceId = preferences.getSupabaseDeviceId()
+        if (workspaceId.isBlank() || deviceId.isBlank()) return false
+
+        val safeType = eventType.uppercase().take(40)
+        val safeSeverity = severity.uppercase().take(16)
+        val safeSummary = summary.trim().take(160).ifBlank { safeType }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device", JsonPrimitive(deviceId))
+            put("p_event_type", JsonPrimitive(safeType))
+            put("p_severity", JsonPrimitive(safeSeverity))
+            put("p_summary", JsonPrimitive(safeSummary))
+            put("p_occurred_at", JsonPrimitive(java.time.Instant.ofEpochMilli(occurredAtMillis).toString()))
+            put("p_metadata", buildJsonObject { })
+        }
+        client.postgrest.rpc("report_app_security_event", args)
+        return true
+    }
+
+    suspend fun getOwnerSecurityDashboard(
+        preferences: UserPreferencesManager,
+        windowHours: Int = 24
+    ): SecurityDashboardSnapshot {
+        SupabaseAuthClient.awaitInitialization()
+        check(!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+            "يجب تسجيل الدخول لعرض لوحة الأمان"
+        }
+        val workspaceId = preferences.getSupabaseWorkspaceId()
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_hours", JsonPrimitive(windowHours.coerceIn(1, 168)))
+        }
+        val json = client.postgrest.rpc("get_owner_security_dashboard", args).decodeAs<JsonObject>()
+        fun int(name: String): Int = json[name]?.jsonPrimitive?.intOrNull ?: 0
+        fun bool(name: String): Boolean = json[name]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+        fun string(element: kotlinx.serialization.json.JsonElement?, fallback: String = ""): String =
+            element?.jsonPrimitive?.contentOrNull ?: fallback
+
+        val hours = json["hourly_counts"]?.jsonArray?.map { it.jsonPrimitive.intOrNull ?: 0 }.orEmpty()
+        val events = json["recent_events"]?.jsonArray?.mapNotNull { element ->
+            val item = element.jsonObject
+            SecurityEventSummary(
+                eventType = string(item["event_type"], "UNKNOWN"),
+                severity = string(item["severity"], "INFO"),
+                summary = string(item["summary"], "Security event").take(160),
+                occurredAt = string(item["occurred_at"]),
+                source = string(item["source"], "SERVER")
+            )
+        }.orEmpty()
+
+        return SecurityDashboardSnapshot(
+            windowHours = int("window_hours").takeIf { it > 0 } ?: windowHours,
+            totalEvents = int("total_events"),
+            criticalEvents = int("critical_events"),
+            highEvents = int("high_events"),
+            warningEvents = int("warning_events"),
+            appCrashes = int("app_crashes"),
+            appAnrs = int("app_anrs"),
+            syncFailures = int("sync_failures"),
+            permissionDenials = int("permission_denials"),
+            authAuditEvents = int("auth_audit_events"),
+            authLoginEvents = int("auth_login_events"),
+            hasAuthAuditRows = bool("has_auth_audit_rows"),
+            hourlyCounts = hours,
+            recentEvents = events
+        )
     }
 
 
