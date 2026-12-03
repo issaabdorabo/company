@@ -44,49 +44,57 @@ class CloudBackupRepository(
             val q = "'appDataFolder' in parents and trashed = false and appProperties has { key='$PROP_TYPE' and value='$PROP_TYPE_VALUE' }"
             val encodedQ = URLEncoder.encode(q, "UTF-8")
             val encodedFields = URLEncoder.encode(
-                "files(id,name,description,size,createdTime,modifiedTime,appProperties)",
+                "nextPageToken,files(id,name,description,size,createdTime,modifiedTime,appProperties)",
                 "UTF-8"
             )
-            val url = "$DRIVE_API_BASE/files?q=$encodedQ&spaces=appDataFolder&fields=$encodedFields&orderBy=modifiedTime%20desc&pageSize=100"
+            val items = mutableListOf<CloudBackupItem>()
+            var pageToken: String? = null
 
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("Authorization", "Bearer $accessToken")
-                .get()
-                .build()
+            do {
+                val pageTokenQuery = pageToken?.let {
+                    "&pageToken=" + URLEncoder.encode(it, "UTF-8")
+                }.orEmpty()
+                val url = "$DRIVE_API_BASE/files?q=$encodedQ&spaces=appDataFolder&fields=$encodedFields&orderBy=modifiedTime%20desc&pageSize=100$pageTokenQuery"
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
 
-            httpClient.newCall(request).execute().use { response ->
-                val respBody = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    val errorMessage = parseGoogleApiError(
-                        statusCode = response.code,
-                        body = respBody,
-                        fallback = "تعذر جلب النسخ الاحتياطية من Google Drive"
-                    )
-                    // Keep the original Google API detail available in Logcat for diagnosis.
-                    android.util.Log.e(
-                        "CloudBackupRepository",
-                        "Drive files.list failed: $errorMessage"
-                    )
-                    return@withContext Result.failure(
-                        GoogleApiHttpException(
+                httpClient.newCall(request).execute().use { response ->
+                    val respBody = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val errorMessage = parseGoogleApiError(
                             statusCode = response.code,
-                            message = errorMessage
+                            body = respBody,
+                            fallback = "تعذر جلب النسخ الاحتياطية من Google Drive"
                         )
-                    )
-                }
-                val root = JSONObject(respBody)
-                val filesArray = root.optJSONArray("files") ?: JSONArray()
-                val items = buildList {
-                    for (i in 0 until filesArray.length()) {
-                        val fileJson = filesArray.optJSONObject(i) ?: continue
-                        add(parseDriveFileToBackupItem(fileJson, accountEmail))
+                        android.util.Log.e(
+                            "CloudBackupRepository",
+                            "Drive files.list failed: $errorMessage"
+                        )
+                        return@withContext Result.failure(
+                            GoogleApiHttpException(
+                                statusCode = response.code,
+                                message = errorMessage
+                            )
+                        )
                     }
-                }.sortedByDescending { maxOf(it.updatedAtMillis, it.createdAtMillis) }
-                Result.success(items)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+
+                    val root = JSONObject(respBody)
+                    val filesArray = root.optJSONArray("files") ?: JSONArray()
+                    for (index in 0 until filesArray.length()) {
+                        val fileJson = filesArray.optJSONObject(index) ?: continue
+                        items += parseDriveFileToBackupItem(fileJson, accountEmail)
+                    }
+                    pageToken = root.optString("nextPageToken")
+                        .takeIf { it.isNotBlank() && it != "null" }
+                }
+            } while (pageToken != null)
+
+            Result.success(items.sortedByDescending { maxOf(it.updatedAtMillis, it.createdAtMillis) })
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
