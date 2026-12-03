@@ -3134,7 +3134,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
         when (action) {
             is PendingPostConsentAction.CreateBackup -> createCloudBackup(context, action.backupName)
-            is PendingPostConsentAction.ListBackups -> refreshCloudBackupsFromDrive(context, action.silent)
+            is PendingPostConsentAction.ListBackups -> {
+                preferences.setAutoBackupNeedsConsent(false)
+                refreshCloudBackupsFromDrive(context, action.silent)
+                DailyGoogleDriveBackupWorker.requestImmediate(context)
+            }
             is PendingPostConsentAction.RenameBackup -> renameCloudBackup(context, action.item, action.newName)
             is PendingPostConsentAction.RestoreBackup -> restoreCloudBackup(context, action.item)
             is PendingPostConsentAction.DeleteBackup -> deleteCloudBackup(context, action.item)
@@ -3271,7 +3275,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             accountEmail = email,
                             keepCount = 5
                         )
-                        DailyGoogleDriveBackupWorker.requestImmediate(context)
                     }
                     uploaded
                 } ?: return@launch
@@ -3282,6 +3285,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         backupName = cleanName,
                         timestampMillis = System.currentTimeMillis()
                     )
+                    DailyGoogleDriveBackupWorker.requestImmediate(context)
                     val currentList = (_cloudBackupsState.value as? CloudBackupUiState.Ready)?.backups.orEmpty()
                     _cloudBackupsState.value = CloudBackupUiState.Ready(listOf(created) + currentList.filterNot { it.id == created.id })
                     notificationManager.notifyOperation(
