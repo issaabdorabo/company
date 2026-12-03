@@ -3167,6 +3167,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _cloudAuthError.value = null
             _userMessage.emit("تم اختيار حساب Google. وافق على صلاحية مساحة النسخ الاحتياطي عند ظهور نافذة Google.")
             refreshCloudBackupsFromDrive(context, silent = false)
+            DailyGoogleDriveBackupWorker.requestImmediate(context)
         }
     }
 
