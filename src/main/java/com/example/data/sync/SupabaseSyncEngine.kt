@@ -17,6 +17,7 @@ import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
 import com.example.data.preferences.UserPreferencesManager
 import com.example.util.AppNotificationManager
+import com.example.util.AppDiagnostics
 import com.example.data.repository.InventoryRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -760,6 +761,12 @@ class SupabaseSyncEngine(
                 }
                 uploaded++
             } catch (error: Exception) {
+                AppDiagnostics.recordNonFatal(
+                    context = appContext,
+                    eventType = "SYNC_FAILURE",
+                    throwable = error,
+                    severity = "ERROR"
+                )
                 remaining.put(event)
                 // Preserve ordering: do not skip a blocked earlier operation and upload later ones.
                 for (rest in index + 1 until queue.length()) remaining.put(queue.getJSONObject(rest))
