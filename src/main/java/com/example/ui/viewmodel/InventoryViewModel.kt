@@ -2820,9 +2820,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteVoucher(
         voucherId: Long,
         warehouseIds: Set<Long> = emptySet(),
-        voucherType: VoucherType = VoucherType.INWARD
+        voucherType: VoucherType = VoucherType.INWARD,
+        preserveStock: Boolean = false
     ) {
         viewModelScope.launch {
+            if (preserveStock && !isMainDevice.value) {
+                _userMessage.emit("خيار حذف العملية دون إعادة المخزون متاح للمستخدم الرئيسي فقط")
+                return@launch
+            }
             val existing = repository.getVoucherWithItemsById(voucherId)
             if (existing == null) {
                 _userMessage.emit("العملية التي تحاول حذفها لم تعد موجودة")
@@ -2850,10 +2855,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 warehouseIds = scopedWarehouseIds,
                 deniedMessage = "لا تملك صلاحية حذف هذه العملية في المخزن المحدد"
             ) {
-                val deletedAdjustmentId = if (isAdjustment) {
+
+                val preservedBaselines = if (preserveStock) {
+                    repository.deleteVoucherPreservingStock(voucherId)
+                } else {
+                    emptyList()
+                }
+                val deletedAdjustmentId = if (isAdjustment && !preserveStock) {
                     repository.deleteStockAdjustmentVoucher(voucherId)
                 } else {
-                    repository.deleteVoucher(voucherId)
+                    if (!isAdjustment && !preserveStock) repository.deleteVoucher(voucherId)
                     null
                 }
                 val operationName = when {
@@ -2862,11 +2873,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     voucher.voucherType == VoucherType.DISBURSEMENT -> "الصرف"
                     else -> "التحويل المخزني"
                 }
-                val notifTitle = "حذف عملية $operationName"
-                val notifDetails = if (isAdjustment) {
-                    "تم حذف تسوية المخزون رقم ${voucher.voucherNumber} وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة"
-                } else {
-                    "تم حذف السند رقم ${voucher.voucherNumber} وعكس أرصدة المخزون المرتبطة به"
+                val notifTitle = "حذف عملية " + operationName
+                val notifDetails = when {
+                    preserveStock -> "تم حذف بطاقة " + voucher.voucherNumber + " مع الإبقاء على أرصدة المخزون دون تغيير"
+                    isAdjustment -> "تم حذف تسوية المخزون رقم " + voucher.voucherNumber + " وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة"
+                    else -> "تم حذف السند رقم " + voucher.voucherNumber + " وعكس أرصدة المخزون المرتبطة به"
                 }
                 runCatching {
                     app.supabaseSyncEngine.enqueueVoucherDelete(
@@ -2876,23 +2887,30 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         title = notifTitle,
                         details = notifDetails,
                         actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                        preserveStock = preserveStock,
+                        stockBaselines = preservedBaselines
                     )
                     SupabaseSyncWorker.requestImmediate(getApplication())
                 }.onFailure { syncError ->
-                    _lastSyncError.value = "حُذفت العملية محلياً، وتعذر إدراج حذفها في طابور Supabase: ${syncError.localizedMessage}"
+                    _lastSyncError.value =
+                        "حُذفت العملية محلياً، وتعذر إدراج حذفها في طابور Supabase: " +
+                            (syncError.localizedMessage ?: "خطأ غير معروف")
                 }
-                _userMessage.emit("تم حذف عملية $operationName بنجاح")
+                _userMessage.emit(
+                    "تم حذف عملية " + operationName +
+                        if (preserveStock) " مع الإبقاء على الرصيد" else " مع تحديث أرصدة المخزون"
+                )
                 notifyAndPropagate(
                     action = eventAction,
                     notificationTitle = notifTitle,
                     notificationDetails = notifDetails,
                     warehouseIds = scopedWarehouseIds,
-                    targetItemIds = if (isAdjustment) itemIds else emptySet(),
+                    targetItemIds = if (isAdjustment || preserveStock) itemIds else emptySet(),
                     targetVoucherIds = setOf(voucherId),
                     supabaseOnly = !isAdjustment,
                     cloudAuditViaVoucherEvent = isAdjustment,
-                    deletedAdjustmentIds = setOfNotNull(deletedAdjustmentId)
+                    deletedAdjustmentIds = if (preserveStock) emptySet() else setOfNotNull(deletedAdjustmentId)
                 )
             }
         }
