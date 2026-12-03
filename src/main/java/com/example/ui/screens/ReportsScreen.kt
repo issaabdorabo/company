@@ -257,7 +257,7 @@ fun ReportsScreen(
         }
 
         when (selectedReportCategory) {
-            "ALL_STOCK", "OUT_OF_STOCK", "LOW_STOCK" -> {
+            "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK" -> {
                 val rawStocks = (snapshot?.warehouseItemStocks ?: emptyList()).filter { it.warehouseId in reportWarehouseIds }
                 val filteredStocks = rawStocks.filter { itemStock ->
                     val matchesWarehouse = selectedWarehouseIds.isEmpty() || selectedWarehouseIds.contains(itemStock.warehouseId)
