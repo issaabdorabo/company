@@ -180,42 +180,7 @@ fun ReportHeaderSettingsEditor(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        HeaderVisibilityRow(
-                            label = "اسم المؤسسة",
-                            checked = settings.showOrganizationName,
-                            onCheckedChange = { checked -> update { current -> current.copy(showOrganizationName = checked) } }
-                        )
-                        HeaderAlignmentPicker(settings.organizationAlignment) { alignment ->
-                            update { current -> current.copy(organizationAlignment = alignment) }
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        HeaderVisibilityRow(
-                            label = "عنوان التقرير",
-                            checked = settings.showReportTitle,
-                            onCheckedChange = { checked -> update { current -> current.copy(showReportTitle = checked) } }
-                        )
-                        HeaderAlignmentPicker(settings.reportTitleAlignment) { alignment ->
-                            update { current -> current.copy(reportTitleAlignment = alignment) }
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        HeaderVisibilityRow(
-                            label = "التاريخ والوقت",
-                            checked = settings.showReportDateTime,
-                            onCheckedChange = { checked -> update { current -> current.copy(showReportDateTime = checked) } }
-                        )
-                        HeaderAlignmentPicker(settings.reportDateTimeAlignment) { alignment ->
-                            update { current -> current.copy(reportDateTimeAlignment = alignment) }
-                        }
-                    }
-                }
+
             }
 
             Card(
