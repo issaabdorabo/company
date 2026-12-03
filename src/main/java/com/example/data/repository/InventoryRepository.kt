@@ -2872,6 +2872,16 @@ class InventoryRepository(
                             itemDao.deleteItemById(deleted.localId)
                             warehouseItemAssociationDao.markItemRemovedFromAllWarehouses(deleted.localId)
                         }
+                        "category" -> categoryDao.deleteCategory(
+                            ItemCategory(id = deleted.localId, name = "")
+                        )
+                        "unit" -> {
+                            smallerUnitDao.deleteChildrenForParent(deleted.localId)
+                            unitDao.deleteUnit(ItemUnit(id = deleted.localId, name = ""))
+                        }
+                        "smaller_unit" -> smallerUnitDao.deleteSmallerUnit(
+                            SmallerUnit(id = deleted.localId, name = "")
+                        )
                         "serial" -> itemUnitSerialDao.deleteSerialById(deleted.localId)
                         "serial_sub_unit" -> serialSubUnitDao.deleteById(deleted.localId)
                         "item_status" -> itemStatusDao.deleteStatus(ItemStatus(id = deleted.localId, name = ""))
