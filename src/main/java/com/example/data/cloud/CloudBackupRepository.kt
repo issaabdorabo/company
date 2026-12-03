@@ -90,6 +90,30 @@ class CloudBackupRepository(
         }
     }
 
+    /**
+     * Keep only the newest backups in this app's private Google Drive appDataFolder.
+     * A failed delete is reported to the caller; it is never silently ignored.
+     */
+    suspend fun retainLatestCloudBackups(
+        accessToken: String,
+        accountEmail: String,
+        keepCount: Int = 5
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        require(keepCount >= 1) { "يجب الاحتفاظ بنسخة واحدة على الأقل" }
+        val listed = fetchCloudBackupsFromDrive(accessToken, accountEmail)
+        if (listed.isFailure) return@withContext Result.failure(listed.exceptionOrNull()!!)
+        val overflow = listed.getOrThrow()
+            .sortedByDescending { maxOf(it.createdAtMillis, it.updatedAtMillis) }
+            .drop(keepCount)
+        var deleted = 0
+        for (backup in overflow) {
+            val result = deleteCloudBackup(accessToken, backup.id)
+            if (result.isFailure) return@withContext Result.failure(result.exceptionOrNull()!!)
+            deleted++
+        }
+        Result.success(deleted)
+    }
+
     suspend fun createCloudBackup(
         accessToken: String,
         userEmail: String,
