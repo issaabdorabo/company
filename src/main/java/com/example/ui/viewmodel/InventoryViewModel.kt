@@ -1552,6 +1552,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
+        deletedCategoryIds: Set<Long> = emptySet(),
+        deletedUnitIds: Set<Long> = emptySet(),
+        deletedSmallerUnitIds: Set<Long> = emptySet(),
         deletedWarehouseIds: Set<Long> = emptySet(),
         deletedWarehouseNames: Map<Long, String> = emptyMap(),
         deletedAdjustmentIds: Set<Long> = emptySet()
