@@ -15,6 +15,7 @@ import com.example.data.sync.FirebaseCloudSyncEngine
 import com.example.data.sync.CloudSyncWorker
 import com.example.data.sync.SupabaseSyncEngine
 import com.example.data.sync.SupabaseSyncWorker
+import com.example.util.AppDiagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,7 @@ class InventoryApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppDiagnostics.initialize(this)
         // Remove only the known test stock data once on each installation. Master
         // records and Google Drive backups are deliberately preserved. Run cleanup
         // before scheduling cloud sync so deleted demo vouchers cannot be re-uploaded.
@@ -61,6 +63,16 @@ class InventoryApp : Application() {
                 }
             }.onFailure { error ->
                 Log.w("InventoryApp", "Supabase identity initialization deferred", error)
+            }
+
+            runCatching {
+                AppDiagnostics.flushPending(
+                    context = this@InventoryApp,
+                    cloud = cloudOperationRepository,
+                    preferences = preferencesManager
+                )
+            }.onFailure { error ->
+                Log.w("InventoryApp", "Deferred diagnostics upload failed", error)
             }
 
             CloudSyncWorker.cancelScheduled(this@InventoryApp)
