@@ -79,7 +79,7 @@ class DatabaseConverters {
         SerialSubUnit::class,
         OperationAuditLog::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -335,6 +335,33 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Also clean installs that already reached database v12 before the
+                // permanent catalog-deletion fix was installed.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pending_lookup_deletions` " +
+                        "(`entityType` TEXT NOT NULL, `localId` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`entityType`, `localId`))"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `pending_lookup_deletions` (`entityType`, `localId`) " +
+                        "SELECT 'category', `id` FROM `item_categories`"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `pending_lookup_deletions` (`entityType`, `localId`) " +
+                        "SELECT 'unit', `id` FROM `item_units`"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `pending_lookup_deletions` (`entityType`, `localId`) " +
+                        "SELECT 'smaller_unit', `id` FROM `smaller_units`"
+                )
+                db.execSQL("DELETE FROM `item_categories`")
+                db.execSQL("DELETE FROM `item_units`")
+                db.execSQL("DELETE FROM `smaller_units`")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -353,7 +380,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
