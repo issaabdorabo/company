@@ -721,9 +721,14 @@ private fun MainSecurityStabilityCard(
                 }
             )
             StabilityMetricRow(
-                label = "محاولات الدخول المسجلة في Auth",
+                label = "أحداث الدخول المسجلة في Auth",
                 value = securityDashboard?.authLoginEvents?.toString() ?: "—",
                 color = MaterialTheme.colorScheme.primary
+            )
+            StabilityMetricRow(
+                label = "رفض الوصول أو الصلاحية من التطبيق",
+                value = securityDashboard?.permissionDenials?.toString() ?: "—",
+                color = if ((securityDashboard?.permissionDenials ?: 0) > 0) WarningOrange else SuccessGreen
             )
             StabilityMetricRow(
                 label = "سجلات المصادقة المحفوظة في قاعدة البيانات",
