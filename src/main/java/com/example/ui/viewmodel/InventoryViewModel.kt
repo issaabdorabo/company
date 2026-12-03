@@ -2203,7 +2203,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notifyAndPropagate(
                     action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
                     notificationTitle = "حذف فئة / تصنيف",
-                    notificationDetails = "تم حذف الفئة (${category.name})"
+                    notificationDetails = "تم حذف الفئة (${category.name})",
+                    deletedCategoryIds = setOf(category.id)
                 )
             } else {
                 val names = repository.getItemNamesUsingCategory(category.name)
