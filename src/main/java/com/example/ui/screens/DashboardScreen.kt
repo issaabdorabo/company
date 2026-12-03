@@ -701,6 +701,7 @@ private fun StabilityMetricRow(label: String, value: String, color: Color) {
 }
 
 
+private fun formatDeviceLastSeen(lastSeenAt: Long, now: Long): String {
     if (lastSeenAt <= 0L) return "لم يسجل اتصالاً بعد"
     val elapsed = (now - lastSeenAt).coerceAtLeast(0L)
     val relative = when {
