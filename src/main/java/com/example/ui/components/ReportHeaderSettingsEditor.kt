@@ -105,44 +105,81 @@ fun ReportHeaderSettingsEditor(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("المؤسسة", style = MaterialTheme.typography.labelSmall)
                         OutlinedTextField(
                             value = settings.organizationName,
                             onValueChange = { value -> update { current -> current.copy(organizationName = value) } },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            placeholder = { Text(organizationName.ifBlank { "الاسم التلقائي" }) }
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            placeholder = { Text("الاسم التلقائي", fontSize = 9.sp, maxLines = 1) }
                         )
-                        Text("اسم المؤسسة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            OutlinedTextField(
-                                value = settings.reportTitle,
-                                onValueChange = { value -> update { current -> current.copy(reportTitle = value) } },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                placeholder = { Text(reportTitle.ifBlank { "العنوان التلقائي" }) }
-                            )
-                            Text("عنوان التقرير", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            OutlinedTextField(
-                                value = settings.reportDateTime,
-                                onValueChange = { value -> update { current -> current.copy(reportDateTime = value) } },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                placeholder = { Text(automaticDateTime) }
-                            )
-                            Text("تاريخ التقرير والوقت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("عنوان التقرير", style = MaterialTheme.typography.labelSmall)
+                        OutlinedTextField(
+                            value = settings.reportTitle,
+                            onValueChange = { value -> update { current -> current.copy(reportTitle = value) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            placeholder = { Text("العنوان التلقائي", fontSize = 9.sp, maxLines = 1) }
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("التاريخ والوقت", style = MaterialTheme.typography.labelSmall)
+                        OutlinedTextField(
+                            value = settings.reportDateTime,
+                            onValueChange = { value -> update { current -> current.copy(reportDateTime = value) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            placeholder = { Text("التاريخ التلقائي", fontSize = 9.sp, maxLines = 1) }
+                        )
                     }
                 }
 
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HeaderVisibilityRow(
+                            label = "اسم المؤسسة",
+                            checked = settings.showOrganizationName,
+                            onCheckedChange = { checked -> update { current -> current.copy(showOrganizationName = checked) } }
+                        )
+                        HeaderAlignmentPicker(settings.organizationAlignment) { alignment ->
+                            update { current -> current.copy(organizationAlignment = alignment) }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HeaderVisibilityRow(
+                            label = "عنوان التقرير",
+                            checked = settings.showReportTitle,
+                            onCheckedChange = { checked -> update { current -> current.copy(showReportTitle = checked) } }
+                        )
+                        HeaderAlignmentPicker(settings.reportTitleAlignment) { alignment ->
+                            update { current -> current.copy(reportTitleAlignment = alignment) }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HeaderVisibilityRow(
+                            label = "التاريخ والوقت",
+                            checked = settings.showReportDateTime,
+                            onCheckedChange = { checked -> update { current -> current.copy(showReportDateTime = checked) } }
+                        )
+                        HeaderAlignmentPicker(settings.reportDateTimeAlignment) { alignment ->
+                            update { current -> current.copy(reportDateTimeAlignment = alignment) }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -202,28 +239,19 @@ fun ReportHeaderSettingsEditor(
                             bold = true
                         )
                     }
-                    if (!settings.customizationEnabled || settings.showReportTitle || settings.showReportDateTime) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            if (!settings.customizationEnabled || settings.showReportTitle) {
-                                Text(
-                                    reportPreview,
-                                    modifier = Modifier.weight(1f),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                            if (!settings.customizationEnabled || settings.showReportDateTime) {
-                                Text(
-                                    "تاريخ التقرير والوقت: $datePreview",
-                                    modifier = Modifier.weight(1f),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
+                    if (!settings.customizationEnabled || settings.showReportTitle) {
+                        PreviewHeaderLine(
+                            text = reportPreview,
+                            alignment = if (settings.customizationEnabled) settings.reportTitleAlignment else "RIGHT",
+                            bold = true
+                        )
+                    }
+                    if (!settings.customizationEnabled || settings.showReportDateTime) {
+                        PreviewHeaderLine(
+                            text = "تاريخ التقرير والوقت: " + datePreview,
+                            alignment = if (settings.customizationEnabled) settings.reportDateTimeAlignment else "RIGHT",
+                            bold = false
+                        )
                     }
                 }
             }
@@ -315,22 +343,25 @@ private fun HeaderAlignmentPicker(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         FilterChip(
+            modifier = Modifier.weight(1f),
             selected = current == "RIGHT",
             onClick = { onSelect("RIGHT") },
-            label = { Text("يمين", fontSize = 11.sp) }
+            label = { Text("يمين", fontSize = 12.sp) }
         )
         FilterChip(
+            modifier = Modifier.weight(1f),
             selected = current == "CENTER",
             onClick = { onSelect("CENTER") },
-            label = { Text("وسط", fontSize = 11.sp) }
+            label = { Text("وسط", fontSize = 12.sp) }
         )
         FilterChip(
+            modifier = Modifier.weight(1f),
             selected = current == "LEFT",
             onClick = { onSelect("LEFT") },
-            label = { Text("يسار", fontSize = 11.sp) }
+            label = { Text("يسار", fontSize = 12.sp) }
         )
     }
 }
