@@ -176,9 +176,8 @@ fun ItemsScreen(
         return
     }
 
-    val categories = remember(itemsList, categoriesFromDb) {
-        val names = (categoriesFromDb.map { it.name } + itemsList.map { it.item.category.ifBlank { "عام" } }).distinct()
-        listOf("الكل") + names
+    val categories = remember(categoriesFromDb) {
+        listOf("الكل") + categoriesFromDb.map { it.name }.filter { it.isNotBlank() }.distinct()
     }
 
     val filteredItems = remember(itemsList, searchQuery, selectedCategory) {
@@ -570,7 +569,7 @@ private fun ItemCard(
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Text(
-                                    text = item.category.ifBlank { "عام" },
+                                    text = item.category.ifBlank { "بدون تصنيف" },
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -869,17 +868,15 @@ private fun ItemFormDialog(
             val list = mutableListOf<String>()
             selectedLargeUnitObj?.mediumUnit?.takeIf { it.isNotBlank() }?.let { list.add(it) }
             scopedMediumChildren.forEach { if (it.name.isNotBlank()) list.add(it.name) }
-            initialItem?.mediumUnit?.takeIf { it.isNotBlank() }?.let { list.add(it) }
             list.distinct()
         }
     }
 
     var mediumUnit by remember {
         mutableStateOf(
-            initialItem?.mediumUnit?.takeIf { initialItem.hasMediumUnit }
-                ?: selectedLargeUnitObj?.mediumUnit?.takeIf { selectedLargeUnitObj.hasMediumUnit }
-                ?: scopedMediumChildren.firstOrNull()?.name
-                ?: ""
+            selectedLargeUnitObj?.mediumUnit?.takeIf {
+                selectedLargeUnitObj.hasMediumUnit && it in allowedMediumUnits
+            } ?: allowedMediumUnits.firstOrNull().orEmpty()
         )
     }
 
