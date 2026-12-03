@@ -21,7 +21,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Uploads one encrypted/private app-data backup every 24 hours on the owner's device.
+ * Uploads one backup to the owner's private Google Drive app-data folder every 24 hours.
  * Drive authorization is requested in the foreground only; a background worker never
  * attempts to launch a consent screen.
  */
