@@ -735,6 +735,16 @@ class SupabaseSyncEngine(
                         title = event.optString("title"),
                         details = event.optString("details")
                     )
+                    for (recordIndex in 0 until inputRecords.length()) {
+                        val record = inputRecords.optJSONObject(recordIndex) ?: continue
+                        val type = record.optString("entity_type")
+                        val id = record.optLong("local_id", 0L)
+                        if (record.optBoolean("is_deleted", false) &&
+                            type in setOf("category", "unit", "smaller_unit") && id > 0L
+                        ) {
+                            acknowledgedLookupTombstones += type to id
+                        }
+                    }
                 } else {
                     val operation = cloud.submitOperation(
                         workspaceId = workspaceId,
