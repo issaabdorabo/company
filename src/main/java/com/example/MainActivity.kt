@@ -208,6 +208,9 @@ fun MainApp(viewModel: InventoryViewModel) {
     val isSyncingNow by viewModel.isSyncingNow.collectAsState()
     val lastSyncError by viewModel.lastSyncError.collectAsState()
     val lastSyncAt by viewModel.lastSyncAt.collectAsState()
+    val securityDashboard by viewModel.securityDashboard.collectAsState()
+    val securityDashboardLoading by viewModel.securityDashboardLoading.collectAsState()
+    val securityDashboardError by viewModel.securityDashboardError.collectAsState()
     val kickedAlertMessage by viewModel.kickedAlertMessage.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
@@ -241,6 +244,12 @@ fun MainApp(viewModel: InventoryViewModel) {
             if (!AppNotificationManager.hasNotificationPermission(context)) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+    }
+
+    LaunchedEffect(currentDestination, isMainDevice, showSplash) {
+        if (!showSplash && currentDestination == AppNavDestination.DASHBOARD && isMainDevice) {
+            viewModel.refreshSecurityDashboard()
         }
     }
 
@@ -523,6 +532,10 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     isOperationInProgress = isOperationInProgress,
                                     lastSyncError = lastSyncError,
                                     lastSyncAt = lastSyncAt,
+                                    securityDashboard = securityDashboard,
+                                    securityDashboardLoading = securityDashboardLoading,
+                                    securityDashboardError = securityDashboardError,
+                                    onRefreshSecurityDashboard = { viewModel.refreshSecurityDashboard() },
                                     onNavigateToAuditLog = {
                                         currentDestination = AppNavDestination.AUDIT_LOG
                                     },
