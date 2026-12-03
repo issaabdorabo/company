@@ -2490,7 +2490,17 @@ class InventoryRepository(
         records: List<CloudEntityRecord>,
         replaceAll: Boolean
     ): CloudRecoverySummary = withContext(Dispatchers.IO) {
-        val active = records.filter { !it.isDeleted }
+        // A shared entity can exist in more than one warehouse scope in older cloud
+        // snapshots. If any copy carries a deletion tombstone, that tombstone must win
+        // over every stale live copy of the same entity ID, otherwise it is reinserted
+        // immediately after the delete loop below.
+        val tombstonedEntityKeys = records.asSequence()
+            .filter { it.isDeleted }
+            .map { it.entityType to it.localId }
+            .toSet()
+        val active = records.filter { record ->
+            !record.isDeleted && (record.entityType to record.localId) !in tombstonedEntityKeys
+        }
 
         fun asLong(m: Map<String, Any?>, key: String, fallback: Long = 0L): Long =
             when (val v = m[key]) {
