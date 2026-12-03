@@ -946,7 +946,17 @@ private fun SecurityRecommendations(
         }
         if (autoBackupNeedsConsent) {
             add("النسخ التلقائي متوقف بانتظار الإذن: افتح إعدادات النسخ السحابي ووافق على الوصول إلى مساحة التطبيق الخاصة في Google Drive.")
-        } else if (dashboard != null && suggestions.isEmpty()) {
+        } else if (
+            dashboard != null &&
+            dashboard.criticalEvents == 0 &&
+            dashboard.highEvents == 0 &&
+            dashboard.warningEvents == 0 &&
+            dashboard.appCrashes == 0 &&
+            dashboard.appAnrs == 0 &&
+            dashboard.syncFailures == 0 &&
+            dashboard.permissionDenials == 0 &&
+            dashboard.authSessionFailures == 0
+        ) {
             add("لا توجد مؤشرات مشكلة حالياً. استمر في متابعة آخر نسخة احتياطية وحالة الأجهزة.")
         }
     }
