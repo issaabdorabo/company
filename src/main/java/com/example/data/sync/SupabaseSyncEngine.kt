@@ -767,6 +767,11 @@ class SupabaseSyncEngine(
             }
         }
         writeQueue(remaining)
+        if (acknowledgedLookupTombstones.isNotEmpty()) {
+            repository.acknowledgePendingLookupDeletionTombstones(
+                acknowledgedLookupTombstones.toList()
+            )
+        }
 
         // Merge the latest authorized cloud inventory rows on every device and every sync.
         // Voucher headers/lines remain receipt-driven events; merging their older bootstrap
