@@ -77,7 +77,10 @@ object AppDiagnostics {
         val safeClass = throwable.javaClass.simpleName.take(100).ifBlank { "Exception" }
         runCatching {
             FirebaseCrashlytics.getInstance().log("Non-fatal app event: $safeType")
-            FirebaseCrashlytics.getInstance().recordException(throwable)
+            val safeReport = RuntimeException("$safeType: $safeClass").apply {
+                stackTrace = throwable.stackTrace.take(32).toTypedArray()
+            }
+            FirebaseCrashlytics.getInstance().recordException(safeReport)
         }
         queueEvent(context, safeType, severity, safeClass)
     }
