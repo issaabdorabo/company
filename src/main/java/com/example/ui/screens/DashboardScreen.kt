@@ -726,6 +726,11 @@ private fun MainSecurityStabilityCard(
                 color = MaterialTheme.colorScheme.primary
             )
             StabilityMetricRow(
+                label = "فشل تسجيل الدخول الملتقط من التطبيق",
+                value = securityDashboard?.authSessionFailures?.toString() ?: "—",
+                color = if ((securityDashboard?.authSessionFailures ?: 0) > 0) WarningOrange else SuccessGreen
+            )
+            StabilityMetricRow(
                 label = "رفض الوصول أو الصلاحية من التطبيق",
                 value = securityDashboard?.permissionDenials?.toString() ?: "—",
                 color = if ((securityDashboard?.permissionDenials ?: 0) > 0) WarningOrange else SuccessGreen
