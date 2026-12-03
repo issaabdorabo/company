@@ -761,11 +761,14 @@ class SupabaseSyncEngine(
                 }
                 uploaded++
             } catch (error: Exception) {
+                val failureText = (error.message ?: error.javaClass.simpleName).lowercase()
+                val accessRejected = listOf("401", "403", "permission denied", "not authorized", "row-level security")
+                    .any(failureText::contains)
                 AppDiagnostics.recordNonFatal(
                     context = appContext,
-                    eventType = "SYNC_FAILURE",
+                    eventType = if (accessRejected) "PERMISSION_DENIED" else "SYNC_FAILURE",
                     throwable = error,
-                    severity = "ERROR"
+                    severity = if (accessRejected) "WARNING" else "ERROR"
                 )
                 remaining.put(event)
                 // Preserve ordering: do not skip a blocked earlier operation and upload later ones.
