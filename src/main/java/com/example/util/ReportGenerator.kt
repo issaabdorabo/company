@@ -62,8 +62,103 @@ object ReportGenerator {
         val warehouseQuantities: Map<String, Double> = emptyMap(),
         val receiverQuantities: Map<String, Double> = emptyMap(),
         val disburserQuantities: Map<String, Double> = emptyMap(),
-        val subUnitQuantities: Map<String, Double> = emptyMap()
+        val subUnitQuantities: Map<String, Double> = emptyMap(),
+        val isTotalRow: Boolean = false,
+        val totalLabelColumnId: String? = null,
+        val totalLabelEntityName: String? = null
     )
+
+    fun appendTotalsRow(
+        rows: List<ReportRowData>,
+        labelColumn: ReportColumn?,
+        labelEntityName: String? = null
+    ): List<ReportRowData> {
+        val sourceRows = rows.filterNot { it.isTotalRow }
+        if (sourceRows.isEmpty()) return sourceRows
+
+        fun sumDimension(selector: (ReportRowData) -> Map<String, Double>): Map<String, Double> =
+            sourceRows.flatMap { selector(it).entries }
+                .groupBy { it.key }
+                .mapValues { (_, values) -> values.sumOf { it.value } }
+
+        val totalQuantity = sourceRows.sumOf { it.quantity }
+        val totalValue = sourceRows.sumOf { it.totalValue }
+        val label = labelColumn ?: ReportColumn.SERIAL
+        val totalRow = ReportRowData(
+            quantity = totalQuantity,
+            totalQuantity = sourceRows.sumOf { it.totalQuantity },
+            minStockLevel = sourceRows.sumOf { it.minStockLevel },
+            unitPrice = if (totalQuantity != 0.0) totalValue / totalQuantity else 0.0,
+            totalValue = totalValue,
+            entityQuantities = sumDimension { it.entityQuantities },
+            warehouseQuantities = sumDimension { it.warehouseQuantities },
+            receiverQuantities = sumDimension { it.receiverQuantities },
+            disburserQuantities = sumDimension { it.disburserQuantities },
+            subUnitQuantities = sumDimension { it.subUnitQuantities },
+            isTotalRow = true,
+            totalLabelColumnId = label.id,
+            totalLabelEntityName = labelEntityName
+        )
+        return sourceRows + totalRow
+    }
+
+    fun reportCellText(row: ReportRowData, column: ReportColumn, rowIndex: Int): String {
+        if (row.isTotalRow) {
+            if (row.totalLabelColumnId == column.id && row.totalLabelEntityName == null) {
+                return "الإجمالي"
+            }
+            return when (column) {
+                ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
+                ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
+                ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
+                ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
+                ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
+                else -> ""
+            }
+        }
+        return when (column) {
+            ReportColumn.SERIAL -> "${rowIndex + 1}"
+            ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
+            ReportColumn.SERIAL_NUMBER -> row.serialNumber
+            ReportColumn.ITEM_STATUS -> row.itemStatus
+            ReportColumn.SUB_UNIT -> row.subUnit
+            ReportColumn.ITEM_NAME -> row.itemName
+            ReportColumn.ITEM_UNIT -> row.itemUnit
+            ReportColumn.WAREHOUSE -> row.warehouseName
+            ReportColumn.BENEFICIARY -> row.beneficiaryName
+            ReportColumn.RECEIVER -> row.receiverName
+            ReportColumn.DISBURSER -> row.disburserName
+            ReportColumn.VOUCHER_DATE -> row.voucherDate
+            ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
+            ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
+            ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
+            ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
+            ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
+        }
+    }
+
+    fun reportDimensionCellText(
+        row: ReportRowData,
+        column: ReportColumn,
+        entityName: String
+    ): String {
+        if (row.isTotalRow &&
+            row.totalLabelColumnId == column.id &&
+            row.totalLabelEntityName == entityName
+        ) {
+            return "الإجمالي"
+        }
+        val values = when (column) {
+            ReportColumn.WAREHOUSE -> row.warehouseQuantities
+            ReportColumn.RECEIVER -> row.receiverQuantities
+            ReportColumn.DISBURSER -> row.disburserQuantities
+            ReportColumn.SUB_UNIT -> row.subUnitQuantities
+            else -> row.entityQuantities
+        }
+        val quantity = values[entityName]
+            ?: if (column == ReportColumn.BENEFICIARY && row.beneficiaryName == entityName) row.quantity else null
+        return if (quantity != null && quantity != 0.0) "%.0f".format(quantity) else "-"
+    }
 
     private data class PdfColDef(
         val column: ReportColumn?,
@@ -149,48 +244,20 @@ object ReportGenerator {
             if (dedicatedValues.isNotEmpty()) {
                 dedicatedValues.forEach { entityName ->
                     pdfCols.add(PdfColDef(column = col, title = entityName, weight = 1.0f) { row, _ ->
-                        val values = when (col) {
-                            ReportColumn.WAREHOUSE -> row.warehouseQuantities
-                            ReportColumn.RECEIVER -> row.receiverQuantities
-                            ReportColumn.DISBURSER -> row.disburserQuantities
-                            ReportColumn.SUB_UNIT -> row.subUnitQuantities
-                            else -> row.entityQuantities
-                        }
-                        val quantity = values[entityName]
-                            ?: if (col == ReportColumn.BENEFICIARY && row.beneficiaryName == entityName) row.quantity else null
-                        if (quantity != null && quantity != 0.0) "%.0f".format(quantity) else "-"
+                        reportDimensionCellText(row, col, entityName)
                     })
                 }
             } else {
                 pdfCols.add(PdfColDef(column = col, title = colTitle, weight = weight) { row, index ->
-                    when (col) {
-                        ReportColumn.SERIAL -> "${index + 1}"
-                        ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
-                        ReportColumn.SERIAL_NUMBER -> row.serialNumber
-                        ReportColumn.ITEM_STATUS -> row.itemStatus
-                        ReportColumn.SUB_UNIT -> row.subUnit
-                        ReportColumn.ITEM_NAME -> row.itemName
-                        ReportColumn.ITEM_UNIT -> row.itemUnit
-                        ReportColumn.WAREHOUSE -> row.warehouseName
-                        ReportColumn.BENEFICIARY -> row.beneficiaryName
-                        ReportColumn.RECEIVER -> row.receiverName
-                        ReportColumn.DISBURSER -> row.disburserName
-                        ReportColumn.VOUCHER_DATE -> row.voucherDate
-                        ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
-                        ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
-                        ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
-                        ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
-                        ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
-                    }.let { formatColumnValue(col, it, columnDisplayModes) }
+                    reportCellText(row, col, index)
+                        .let { formatColumnValue(col, it, columnDisplayModes) }
                 })
             }
         }
         if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
             entityColumns.forEach { entityName ->
                 pdfCols.add(PdfColDef(column = null, title = entityName, weight = 1.0f) { row, _ ->
-                    val quantity = row.entityQuantities[entityName]
-                        ?: if (row.beneficiaryName == entityName) row.quantity else null
-                    if (quantity != null && quantity > 0) "%.0f".format(quantity) else "-"
+                    reportDimensionCellText(row, ReportColumn.BENEFICIARY, entityName)
                 })
             }
         }
@@ -528,45 +595,19 @@ object ReportGenerator {
                 val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
                 if (dedicatedValues.isNotEmpty()) {
                     for (ent in dedicatedValues) {
-                        val values = when (col) {
-                            ReportColumn.WAREHOUSE -> row.warehouseQuantities
-                            ReportColumn.RECEIVER -> row.receiverQuantities
-                            ReportColumn.DISBURSER -> row.disburserQuantities
-                            ReportColumn.SUB_UNIT -> row.subUnitQuantities
-                            else -> row.entityQuantities
-                        }
-                        val q = values[ent] ?: if (col == ReportColumn.BENEFICIARY && row.beneficiaryName == ent) row.quantity else null
-                        val valStr = if (q != null && q != 0.0) "%.0f".format(q) else "-"
-                        rowValues.add("\"$valStr\"")
+                        val valStr = reportDimensionCellText(row, col, ent)
+                        rowValues.add("\"${valStr.replace("\"", "\"\"")}\"")
                     }
                 } else {
-                    val raw = when (col) {
-                        ReportColumn.SERIAL -> "${index + 1}"
-                        ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
-                        ReportColumn.SERIAL_NUMBER -> row.serialNumber
-                        ReportColumn.ITEM_STATUS -> row.itemStatus
-                        ReportColumn.SUB_UNIT -> row.subUnit
-                        ReportColumn.ITEM_NAME -> row.itemName
-                        ReportColumn.ITEM_UNIT -> row.itemUnit
-                        ReportColumn.WAREHOUSE -> row.warehouseName
-                        ReportColumn.BENEFICIARY -> row.beneficiaryName
-                        ReportColumn.RECEIVER -> row.receiverName
-                        ReportColumn.DISBURSER -> row.disburserName
-                        ReportColumn.VOUCHER_DATE -> row.voucherDate
-                        ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
-                        ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
-                        ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
-                        ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
-                        ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
-                    }.let { formatColumnValue(col, it, columnDisplayModes) }
+                    val raw = reportCellText(row, col, index)
+                        .let { formatColumnValue(col, it, columnDisplayModes) }
                     rowValues.add("\"${raw.replace("\"", "\"\"")}\"")
                 }
             }
             if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
                 for (ent in entityColumns) {
-                    val q = row.entityQuantities[ent] ?: if (row.beneficiaryName == ent) row.quantity else null
-                    val valStr = if (q != null && q > 0) "%.0f".format(q) else "-"
-                    rowValues.add("\"$valStr\"")
+                    val valStr = reportDimensionCellText(row, ReportColumn.BENEFICIARY, ent)
+                    rowValues.add("\"${valStr.replace("\"", "\"\"")}\"")
                 }
             }
             sb.append(rowValues.joinToString(","))

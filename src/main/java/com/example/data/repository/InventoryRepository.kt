@@ -1953,10 +1953,31 @@ class InventoryRepository(
         )
     }
 
-    suspend fun restoreBackup(backupJson: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun restoreBackup(backupJson: String, replaceExisting: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         try {
             val json = JSONObject(backupJson)
             database.withTransaction {
+                // Clear and replace inside the same transaction as every restore insert.
+                // If parsing or inserting any row fails, Room rolls the complete operation back.
+                if (replaceExisting) {
+                    itemUnitSerialDao.clearAll()
+                    voucherDao.clearAllVoucherItems()
+                    voucherDao.clearAllVouchers()
+                    adjustmentDao.clearAll()
+                    warehouseItemAssociationDao.clearAll()
+                    beneficiaryDao.clearAll()
+                    supplierDao.clearAll()
+                    warehousePartyDao.clearAll()
+                    categoryDao.clearAll()
+                    unitDao.clearAll()
+                    smallerUnitDao.clearAll()
+                    itemStatusDao.clearAll()
+                    itemDao.clearAll()
+                    warehouseDao.clearAll()
+                    auditLogDao.clearAll()
+                    serialSubUnitDao.clearAll()
+                }
+
                 // Parse Warehouses
                 val wArr = json.optJSONArray("warehouses")
                 if (wArr != null) {
@@ -2306,17 +2327,12 @@ class InventoryRepository(
         backupDao.deleteBackup(backup)
     }
 
-    suspend fun restoreBackupReplacingExisting(backupJson: String): Boolean = withContext(Dispatchers.IO) {
-        try {
+    suspend fun restoreBackupReplacingExisting(backupJson: String): Boolean {
+        return try {
             val json = JSONObject(backupJson)
             val hasInventoryStructure = json.has("warehouses") || json.has("items") || json.has("vouchers")
-            if (!hasInventoryStructure) return@withContext false
-            clearAllSyncedData()
-            database.withTransaction {
-                auditLogDao.clearAll()
-                serialSubUnitDao.clearAll()
-            }
-            restoreBackup(backupJson)
+            if (!hasInventoryStructure) false
+            else restoreBackup(backupJson, replaceExisting = true)
         } catch (_: Exception) {
             false
         }

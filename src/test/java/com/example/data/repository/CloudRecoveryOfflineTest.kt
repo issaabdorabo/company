@@ -6,6 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.cloud.CloudEntityRecord
 import com.example.data.database.AppDatabase
 import com.example.data.model.VoucherType
+import com.example.data.model.Warehouse
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -210,6 +213,23 @@ class CloudRecoveryOfflineTest {
         assertTrue(ok)
         val restoredWarehouses = repository.allWarehouses.first()
         assertTrue(restoredWarehouses.any { it.name == "مخزن الاختبار" })
+    }
+
+    @Test
+    fun failedReplacingRestore_rollsBackClearingAndKeepsExistingWorkspace() = runBlocking {
+        repository.insertWarehouse(Warehouse(name = "مخزن النسخة"))
+        val sourceBackup = repository.createBackup(name = "نسخة اختبار")
+        repository.insertWarehouse(Warehouse(name = "المخزن الحالي"))
+
+        val invalidPayload = JSONObject(sourceBackup.backupJson).apply {
+            put("items", JSONArray().put(JSONObject().put("id", 987L)))
+        }.toString()
+
+        assertTrue(!repository.restoreBackupReplacingExisting(invalidPayload))
+
+        val namesAfterFailure = repository.allWarehouses.first().map { it.name }.toSet()
+        assertTrue(namesAfterFailure.contains("مخزن النسخة"))
+        assertTrue(namesAfterFailure.contains("المخزن الحالي"))
     }
 
     @Test
