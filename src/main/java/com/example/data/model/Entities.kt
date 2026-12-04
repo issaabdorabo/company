@@ -38,7 +38,9 @@ data class Item(
     val attachmentType: String? = null, // "IMAGE" or "PDF"
     val createdAt: Long = System.currentTimeMillis(),
     val smallerUnitCapacity: Double = 1.0, // سعة الوحدة الصغرى
-    val hasSerialNumbers: Boolean = false // هل يحتوي الصنف على أرقام تسلسلية
+    val hasSerialNumbers: Boolean = false, // هل يحتوي الصنف على أرقام تسلسلية
+    val fuelType: String = "", // بترول أو ديزل للآليات
+    val fuelTankCapacity: Double = 0.0 // سعة خزان الوقود لكل آلية باللتر
 ) {
     fun smallPerMediumEffective(): Double =
         if (hasMediumUnit && mediumUnit.isNotBlank() && smallUnitsPerMedium > 0.0) smallUnitsPerMedium
