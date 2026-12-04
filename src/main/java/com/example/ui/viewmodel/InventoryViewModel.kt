@@ -1369,7 +1369,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 current[idx] = updated
                 preferences.saveLinkedSubDevices(current)
-                runCatching {
+                runCatchingCancellable {
                     if (slotId.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
                         persistSubDeviceWarehousePermissions(slotId, updated.toPermissions())
                     } else {
@@ -2587,7 +2587,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         viewModelScope.launch {
-            runCatching { repository.insertSerialSubUnit(name) }
+            runCatchingCancellable { repository.insertSerialSubUnit(name) }
                 .onSuccess { id ->
                     notifyAndPropagate(
                         action = DeviceAction.MANAGE_UNITS_AND_CATEGORIES,
@@ -2607,7 +2607,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         viewModelScope.launch {
-            runCatching { repository.updateSerialSubUnit(unit, newName) }
+            runCatchingCancellable { repository.updateSerialSubUnit(unit, newName) }
                 .onSuccess {
                     notifyAndPropagate(
                         action = DeviceAction.EDIT_CATALOG_ITEMS,
@@ -2627,7 +2627,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         viewModelScope.launch {
-            runCatching { repository.deleteSerialSubUnit(unit) }
+            runCatchingCancellable { repository.deleteSerialSubUnit(unit) }
                 .onSuccess {
                     notifyAndPropagate(
                         action = DeviceAction.EDIT_CATALOG_ITEMS,
@@ -2873,7 +2873,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     "الأصناف: $itemSummary • إجمالي الكمية: $totalQty"
                 }
-                runCatching {
+                runCatchingCancellable {
                     app.supabaseSyncEngine.enqueueVoucherUpsert(
                         voucherId = savedVoucherId,
                         operationType = eventAction.name,
@@ -2968,7 +2968,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     isAdjustment -> "تم حذف تسوية المخزون رقم " + voucher.voucherNumber + " وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة"
                     else -> "تم حذف السند رقم " + voucher.voucherNumber + " وعكس أرصدة المخزون المرتبطة به"
                 }
-                runCatching {
+                runCatchingCancellable {
                     app.supabaseSyncEngine.enqueueVoucherDelete(
                         voucherId = voucherId,
                         warehouseIds = scopedWarehouseIds,
