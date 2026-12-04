@@ -1819,8 +1819,8 @@ class InventoryRepository(
 
         val json = JSONObject()
         json.put("appName", "مخزني الذكي")
-        json.put("version", 8)
-        json.put("warehouseInventorySnapshotVersion", 1)
+        json.put("version", 9)
+        json.put("warehouseInventorySnapshotVersion", 2)
         json.put("warehouseInventorySnapshots", warehouseInventorySnapshots)
         json.put("timestamp", System.currentTimeMillis())
         json.put("warehouseStockBaselineAt", baselineAt)
@@ -2525,22 +2525,86 @@ class InventoryRepository(
                     }
                 }
 
-                // Rebuild exact per-warehouse balances from the backup baseline.
-                // Version 8 serializes every warehouse/item pair, including zero balances.
-                val balanceArr = json.optJSONArray("warehouseStockBalances")
-                val balanceBaselineAt = json.optLong("warehouseStockBaselineAt", 0L)
-                if (balanceArr != null && balanceBaselineAt > 0L) {
-                    for (i in 0 until balanceArr.length()) {
-                        val obj = balanceArr.getJSONObject(i)
-                        val warehouseId = obj.optLong("warehouseId", 0L)
-                        val itemId = obj.optLong("itemId", 0L)
-                        if (warehouseId <= 0L || itemId <= 0L) continue
-                        val quantity = obj.optDouble("quantity", 0.0)
+                // Version 9 restores stock directly from each warehouse's own snapshot.
+                // The flattened array remains as a compatibility fallback for older backups.
+                val warehouseSnapshotsForBalances = json.optJSONArray("warehouseInventorySnapshots")
+                val legacyBalanceArr = json.optJSONArray("warehouseStockBalances")
+                val hasWarehouseSnapshots = warehouseSnapshotsForBalances != null &&
+                    warehouseSnapshotsForBalances.length() > 0
+                if (hasWarehouseSnapshots || legacyBalanceArr != null) {
+                    val validWarehouseIds = warehouseDao.getAllWarehousesList().mapTo(mutableSetOf()) { it.id }
+                    val validItemIds = itemDao.getAllItemsList().mapTo(mutableSetOf()) { it.id }
+                    val exactBalances = linkedMapOf<Pair<Long, Long>, Double>()
+
+                    if (hasWarehouseSnapshots) {
+                        for (warehouseIndex in 0 until warehouseSnapshotsForBalances!!.length()) {
+                            val warehouseRow = warehouseSnapshotsForBalances.optJSONObject(warehouseIndex) ?: continue
+                            val warehouseId = warehouseRow.optLong("warehouseId", 0L)
+                            if (warehouseId <= 0L || warehouseId !in validWarehouseIds) continue
+                            val itemRows = warehouseRow.optJSONArray("items") ?: continue
+                            for (itemIndex in 0 until itemRows.length()) {
+                                val itemRow = itemRows.optJSONObject(itemIndex) ?: continue
+                                val itemId = itemRow.optLong("itemId", 0L)
+                                if (itemId <= 0L || itemId !in validItemIds) continue
+                                exactBalances[warehouseId to itemId] = itemRow.optDouble("quantity", 0.0)
+                            }
+                        }
+                    }
+
+                    // Fill any missing pairs from the old flat array, without overriding
+                    // the more complete per-warehouse snapshot.
+                    if (legacyBalanceArr != null) {
+                        for (index in 0 until legacyBalanceArr.length()) {
+                            val row = legacyBalanceArr.optJSONObject(index) ?: continue
+                            val warehouseId = row.optLong("warehouseId", 0L)
+                            val itemId = row.optLong("itemId", 0L)
+                            if (warehouseId <= 0L || warehouseId !in validWarehouseIds ||
+                                itemId <= 0L || itemId !in validItemIds
+                            ) continue
+                            val key = warehouseId to itemId
+                            if (key !in exactBalances) {
+                                exactBalances[key] = row.optDouble("quantity", 0.0)
+                            }
+                        }
+                    }
+
+                    val serializedAdjustments = json.optJSONArray("adjustments")
+                    var latestAdjustmentAt = 0L
+                    if (serializedAdjustments != null) {
+                        for (index in 0 until serializedAdjustments.length()) {
+                            latestAdjustmentAt = maxOf(
+                                latestAdjustmentAt,
+                                serializedAdjustments.optJSONObject(index)?.optLong("adjustedAt", 0L) ?: 0L
+                            )
+                        }
+                    }
+                    val serializedVouchers = json.optJSONArray("vouchers")
+                    var latestVoucherAt = 0L
+                    if (serializedVouchers != null) {
+                        for (index in 0 until serializedVouchers.length()) {
+                            val row = serializedVouchers.optJSONObject(index) ?: continue
+                            latestVoucherAt = maxOf(
+                                latestVoucherAt,
+                                row.optLong("createdAt", 0L),
+                                row.optLong("date", 0L)
+                            )
+                        }
+                    }
+                    val balanceBaselineAt = json.optLong("warehouseStockBaselineAt", 0L)
+                        .takeIf { it > 0L }
+                        ?: (maxOf(
+                            System.currentTimeMillis(),
+                            json.optLong("timestamp", 0L),
+                            latestAdjustmentAt,
+                            latestVoucherAt
+                        ) + 1L)
+
+                    exactBalances.forEach { (pair, quantity) ->
                         adjustmentDao.insertLog(
                             StockAdjustmentLog(
                                 id = 0L,
-                                warehouseId = warehouseId,
-                                itemId = itemId,
+                                warehouseId = pair.first,
+                                itemId = pair.second,
                                 oldQuantity = quantity,
                                 newQuantity = quantity,
                                 reasonNote = "$BACKUP_STOCK_BASELINE_PREFIX:$balanceBaselineAt",

@@ -1022,19 +1022,19 @@ private fun UnitSerialCard(
                     FilterChip(
                         selected = effectiveFuelType == "بترول",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "بترول")) },
-                        modifier = Modifier.height(30.dp),
+                        modifier = Modifier.height(28.dp),
                         label = { Text("بترول", fontSize = 10.sp) }
                     )
                     FilterChip(
                         selected = effectiveFuelType == "ديزل",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل")) },
-                        modifier = Modifier.height(30.dp),
+                        modifier = Modifier.height(28.dp),
                         label = { Text("ديزل", fontSize = 10.sp) }
                     )
                     FilterChip(
                         selected = serialRecord.fuelTypeOverride.isBlank(),
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "")) },
-                        modifier = Modifier.height(30.dp),
+                        modifier = Modifier.height(28.dp),
                         label = { Text("حسب الصنف", fontSize = 9.sp) }
                     )
                     OutlinedTextField(
@@ -1046,7 +1046,7 @@ private fun UnitSerialCard(
                         },
                         label = { Text("سعة الخزان") },
                         placeholder = { Text("لتر") },
-                        modifier = Modifier.width(98.dp).height(48.dp).testTag("serial_fuel_capacity_$unitNumber"),
+                        modifier = Modifier.width(98.dp).height(44.dp).testTag("serial_fuel_capacity_$unitNumber"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall
@@ -1070,7 +1070,7 @@ private fun UnitSerialCard(
                     placeholder = { Text("SN-000$unitNumber") },
                     modifier = Modifier
                         .width(160.dp)
-                        .height(48.dp)
+                        .height(44.dp)
                         .bringIntoViewRequester(serialBringIntoViewRequester)
                         .onFocusChanged { state ->
                             if (state.isFocused) {
@@ -1082,10 +1082,11 @@ private fun UnitSerialCard(
                         }
                         .testTag("serial_number_input_$unitNumber"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    singleLine = true
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall
                 )
                 // Main device manages the options; every linked user can select a value.
-                                                Box(modifier = Modifier.width(160.dp)) {
+                                                Box(modifier = Modifier.width(126.dp)) {
                                                     ExposedDropdownMenuBox(
                                                         expanded = subUnitDropdownExpanded,
                                                         onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
@@ -1097,7 +1098,8 @@ private fun UnitSerialCard(
                                                             readOnly = true,
                                                             label = { Text("الوحدة الفرعية") },
                                                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subUnitDropdownExpanded) },
-                                                            modifier = Modifier.menuAnchor().fillMaxWidth().height(48.dp).testTag("serial_subunit_dropdown_$unitNumber")
+                                                            modifier = Modifier.menuAnchor().fillMaxWidth().height(44.dp).testTag("serial_subunit_dropdown_$unitNumber"),
+                                                            textStyle = MaterialTheme.typography.bodySmall
                                                         )
                                                         ExposedDropdownMenu(
                                                             expanded = subUnitDropdownExpanded,
@@ -1179,8 +1181,9 @@ private fun UnitSerialCard(
                                                                 modifier = Modifier
                                                                     .menuAnchor()
                                                                     .fillMaxWidth()
-                                                                    .height(48.dp)
-                                                                    .testTag("serial_status_dropdown_$unitNumber")
+                                                                    .height(44.dp)
+                                                                    .testTag("serial_status_dropdown_$unitNumber"),
+                                                                textStyle = MaterialTheme.typography.bodySmall
                                                             )
                                                             ExposedDropdownMenu(
                                                                 expanded = statusDropdownExpanded,
@@ -1278,7 +1281,7 @@ private fun UnitSerialCard(
                     value = serialRecord.notes,
                     onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
                     label = { Text("ملاحظة") },
-                    modifier = Modifier.width(142.dp).height(48.dp),
+                    modifier = Modifier.width(142.dp).height(44.dp),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall
                 )

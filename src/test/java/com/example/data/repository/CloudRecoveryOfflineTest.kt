@@ -437,12 +437,17 @@ class CloudRecoveryOfflineTest {
         assertTrue(isVisible(secondWarehouseId, tireId))
         assertTrue(!isVisible(secondWarehouseId, filterId))
 
+        val snapshotOnlyLocalBackup = JSONObject(localBackup.backupJson).apply {
+            remove("warehouseStockBalances")
+            remove("adjustments")
+        }.toString()
+
         repository.removeItemFromWarehouse(firstWarehouseId, engineId)
         repository.removeItemFromWarehouse(firstWarehouseId, filterId)
         repository.removeItemFromWarehouse(secondWarehouseId, engineId)
         repository.removeItemFromWarehouse(secondWarehouseId, tireId)
 
-        assertTrue(repository.restoreBackupReplacingExisting(localBackup.backupJson))
+        assertTrue(repository.restoreBackupReplacingExisting(snapshotOnlyLocalBackup))
         var snapshot = repository.getCombinedStockStream().first()
         val firstVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == firstWarehouseId }.map { it.itemId }.toSet()
         val secondVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == secondWarehouseId }.map { it.itemId }.toSet()
@@ -454,12 +459,16 @@ class CloudRecoveryOfflineTest {
         assertEquals(4.0, repository.getWarehouseItemStockQty(secondWarehouseId, tireId), 0.001)
 
         val cloudBackup = repository.buildCloudBackupSnapshot("نسخة سحابية مستقلة لكل مخزن", "owner@example.com")
+        val snapshotOnlyCloudBackup = JSONObject(cloudBackup.backupJson).apply {
+            remove("warehouseStockBalances")
+            remove("adjustments")
+        }.toString()
         repository.removeItemFromWarehouse(firstWarehouseId, engineId)
         repository.removeItemFromWarehouse(firstWarehouseId, filterId)
         repository.removeItemFromWarehouse(secondWarehouseId, engineId)
         repository.removeItemFromWarehouse(secondWarehouseId, tireId)
 
-        assertTrue(repository.restoreBackupReplacingExisting(cloudBackup.backupJson))
+        assertTrue(repository.restoreBackupReplacingExisting(snapshotOnlyCloudBackup))
         snapshot = repository.getCombinedStockStream().first()
         val cloudFirstVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == firstWarehouseId }.map { it.itemId }.toSet()
         val cloudSecondVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == secondWarehouseId }.map { it.itemId }.toSet()
