@@ -147,8 +147,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val subSessionToken: StateFlow<String> = preferences.subSessionTokenFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
+    // Keep the approved linked-device label current even when a screen is not
+    // actively collecting it, so every new voucher/audit event gets the same name.
     val deviceName: StateFlow<String> = preferences.deviceNameFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val linkedSubDevices: StateFlow<List<LinkedSubDevice>> = preferences.linkedSubDevicesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
