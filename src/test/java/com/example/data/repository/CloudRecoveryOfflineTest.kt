@@ -393,4 +393,82 @@ class CloudRecoveryOfflineTest {
         assertEquals(4.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
     }
 
+
+    @Test
+    fun perWarehouseBackupSnapshot_restoresIndependentItemMembershipsAndExactBalances() = runBlocking {
+        val firstWarehouseId = repository.insertWarehouse(Warehouse(name = "مخزن المحركات"))
+        val secondWarehouseId = repository.insertWarehouse(Warehouse(name = "مخزن القطع"))
+        val engineId = repository.insertItem(Item(name = "محرك ديزل"))
+        val filterId = repository.insertItem(Item(name = "فلتر زيت"))
+        val tireId = repository.insertItem(Item(name = "إطار"))
+
+        repository.addItemDirectlyToWarehouse(firstWarehouseId, engineId, 11.0)
+        repository.addItemDirectlyToWarehouse(firstWarehouseId, filterId, 5.0)
+        repository.addItemDirectlyToWarehouse(secondWarehouseId, engineId, 7.0)
+        repository.addItemDirectlyToWarehouse(secondWarehouseId, tireId, 4.0)
+
+        val localBackup = repository.createBackup("نسخة مستقلة لكل مخزن")
+        val localJson = JSONObject(localBackup.backupJson)
+        val snapshots = localJson.getJSONArray("warehouseInventorySnapshots")
+        assertEquals(2, snapshots.length())
+        assertEquals(6, localJson.getJSONArray("warehouseStockBalances").length())
+
+        fun rowForWarehouse(warehouseId: Long): JSONObject {
+            for (i in 0 until snapshots.length()) {
+                val row = snapshots.getJSONObject(i)
+                if (row.optLong("warehouseId") == warehouseId) return row
+            }
+            throw AssertionError("لم يتم حفظ مخزن رقم $warehouseId في النسخة")
+        }
+
+        fun isVisible(warehouseId: Long, itemId: Long): Boolean {
+            val rows = rowForWarehouse(warehouseId).getJSONArray("items")
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                if (row.optLong("itemId") == itemId) return row.optBoolean("isVisible")
+            }
+            throw AssertionError("لم يتم حفظ الصنف رقم $itemId في المخزن رقم $warehouseId")
+        }
+
+        assertTrue(isVisible(firstWarehouseId, engineId))
+        assertTrue(isVisible(firstWarehouseId, filterId))
+        assertTrue(!isVisible(firstWarehouseId, tireId))
+        assertTrue(isVisible(secondWarehouseId, engineId))
+        assertTrue(isVisible(secondWarehouseId, tireId))
+        assertTrue(!isVisible(secondWarehouseId, filterId))
+
+        repository.removeItemFromWarehouse(firstWarehouseId, engineId)
+        repository.removeItemFromWarehouse(firstWarehouseId, filterId)
+        repository.removeItemFromWarehouse(secondWarehouseId, engineId)
+        repository.removeItemFromWarehouse(secondWarehouseId, tireId)
+
+        assertTrue(repository.restoreBackupReplacingExisting(localBackup.backupJson))
+        var snapshot = repository.getCombinedStockStream().first()
+        val firstVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == firstWarehouseId }.map { it.itemId }.toSet()
+        val secondVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == secondWarehouseId }.map { it.itemId }.toSet()
+        assertTrue(engineId in firstVisible && filterId in firstVisible)
+        assertTrue(engineId in secondVisible && tireId in secondVisible)
+        assertEquals(11.0, repository.getWarehouseItemStockQty(firstWarehouseId, engineId), 0.001)
+        assertEquals(5.0, repository.getWarehouseItemStockQty(firstWarehouseId, filterId), 0.001)
+        assertEquals(7.0, repository.getWarehouseItemStockQty(secondWarehouseId, engineId), 0.001)
+        assertEquals(4.0, repository.getWarehouseItemStockQty(secondWarehouseId, tireId), 0.001)
+
+        val cloudBackup = repository.buildCloudBackupSnapshot("نسخة سحابية مستقلة لكل مخزن", "owner@example.com")
+        repository.removeItemFromWarehouse(firstWarehouseId, engineId)
+        repository.removeItemFromWarehouse(firstWarehouseId, filterId)
+        repository.removeItemFromWarehouse(secondWarehouseId, engineId)
+        repository.removeItemFromWarehouse(secondWarehouseId, tireId)
+
+        assertTrue(repository.restoreBackupReplacingExisting(cloudBackup.backupJson))
+        snapshot = repository.getCombinedStockStream().first()
+        val cloudFirstVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == firstWarehouseId }.map { it.itemId }.toSet()
+        val cloudSecondVisible = snapshot.warehouseItemStocks.filter { it.warehouseId == secondWarehouseId }.map { it.itemId }.toSet()
+        assertTrue(engineId in cloudFirstVisible && filterId in cloudFirstVisible)
+        assertTrue(engineId in cloudSecondVisible && tireId in cloudSecondVisible)
+        assertEquals(11.0, repository.getWarehouseItemStockQty(firstWarehouseId, engineId), 0.001)
+        assertEquals(5.0, repository.getWarehouseItemStockQty(firstWarehouseId, filterId), 0.001)
+        assertEquals(7.0, repository.getWarehouseItemStockQty(secondWarehouseId, engineId), 0.001)
+        assertEquals(4.0, repository.getWarehouseItemStockQty(secondWarehouseId, tireId), 0.001)
+    }
+
 }

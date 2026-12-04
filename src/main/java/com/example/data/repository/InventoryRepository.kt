@@ -1763,15 +1763,65 @@ class InventoryRepository(
             vouchers.maxOfOrNull { if (it.createdAt > 0L) it.createdAt else it.date } ?: 0L,
             adjustments.maxOfOrNull { it.adjustedAt } ?: 0L
         ) + 1L
+        // Capture each warehouse as an independent inventory snapshot. Every
+        // master item receives an explicit row so a restore can set both its exact
+        // quantity and whether it belonged to that warehouse at backup time.
+        val associationByPair = associations.associateBy { it.warehouseId to it.itemId }
+        val activeSerialPairs = serials
+            .filter { it.disbursedVoucherId == null }
+            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
+        val firstWarehouseId = warehouses.firstOrNull()?.id
+        val warehouseInventorySnapshots = JSONArray()
         val stockBalances = linkedMapOf<Pair<Long, Long>, Double>()
-        stockSnapshot.stockMap.forEach { (key, quantity) -> stockBalances[key] = quantity }
-        stockSnapshot.warehouseItemStocks.forEach { row ->
-            stockBalances[Pair(row.warehouseId, row.itemId)] = row.currentStock
+
+        warehouses.forEach { warehouse ->
+            val warehouseItems = JSONArray()
+            var visibleCount = 0
+            var visibleQuantityTotal = 0.0
+            items.forEach { item ->
+                val key = warehouse.id to item.id
+                val association = associationByPair[key]
+                val quantity = stockSnapshot.stockMap[key] ?: 0.0
+                val hasActiveSerials = key in activeSerialPairs
+                val isVisible = association?.isRemoved != true && (
+                    association != null ||
+                        quantity > 0.0001 || quantity < -0.0001 ||
+                        hasActiveSerials ||
+                        (warehouse.id == firstWarehouseId && item.openingStock > 0.0001)
+                    )
+                val savedQuantity = if (isVisible) quantity else 0.0
+                stockBalances[key] = savedQuantity
+                warehouseItems.put(JSONObject().apply {
+                    put("itemId", item.id)
+                    put("itemName", item.name)
+                    put("unit", item.unit)
+                    put("quantity", savedQuantity)
+                    put("isVisible", isVisible)
+                    put("customMinStock", association?.customMinStock ?: JSONObject.NULL)
+                    put("minStockLevel", association?.customMinStock ?: item.minStockLevel)
+                    put("serialCount", if (hasActiveSerials) {
+                        serials.count { it.warehouseId == warehouse.id && it.itemId == item.id && it.disbursedVoucherId == null }
+                    } else 0)
+                })
+                if (isVisible) {
+                    visibleCount++
+                    visibleQuantityTotal += savedQuantity
+                }
+            }
+            warehouseInventorySnapshots.put(JSONObject().apply {
+                put("warehouseId", warehouse.id)
+                put("warehouseName", warehouse.name)
+                put("itemCount", visibleCount)
+                put("totalQuantity", visibleQuantityTotal)
+                put("items", warehouseItems)
+            })
         }
 
         val json = JSONObject()
         json.put("appName", "مخزني الذكي")
-        json.put("version", 7)
+        json.put("version", 8)
+        json.put("warehouseInventorySnapshotVersion", 1)
+        json.put("warehouseInventorySnapshots", warehouseInventorySnapshots)
         json.put("timestamp", System.currentTimeMillis())
         json.put("warehouseStockBaselineAt", baselineAt)
         val stockBalancesArray = JSONArray()
@@ -1940,19 +1990,20 @@ class InventoryRepository(
         }
         json.put("associations", assocArr)
 
-        // Persist the active warehouse/item visibility set at backup time.
-        // The list is restored after old removal tombstones so previously-deleted
-        // warehouse membership can be reactivated by the restore.
+        // Backward-compatible flat membership list derived from the per-warehouse snapshot.
         val membershipArr = JSONArray()
-        stockSnapshot.warehouseItemStocks.forEach { row ->
-            val association = associations.firstOrNull {
-                it.warehouseId == row.warehouseId && it.itemId == row.itemId
+        for (warehouseIndex in 0 until warehouseInventorySnapshots.length()) {
+            val warehouseRow = warehouseInventorySnapshots.getJSONObject(warehouseIndex)
+            val itemRows = warehouseRow.optJSONArray("items") ?: continue
+            for (itemIndex in 0 until itemRows.length()) {
+                val itemRow = itemRows.getJSONObject(itemIndex)
+                if (!itemRow.optBoolean("isVisible", false)) continue
+                membershipArr.put(JSONObject().apply {
+                    put("warehouseId", warehouseRow.optLong("warehouseId"))
+                    put("itemId", itemRow.optLong("itemId"))
+                    put("customMinStock", if (itemRow.isNull("customMinStock")) JSONObject.NULL else itemRow.optDouble("customMinStock"))
+                })
             }
-            membershipArr.put(JSONObject().apply {
-                put("warehouseId", row.warehouseId)
-                put("itemId", row.itemId)
-                put("customMinStock", association?.customMinStock ?: JSONObject.NULL)
-            })
         }
         json.put("warehouseItemMemberships", membershipArr)
 
@@ -2338,8 +2389,7 @@ class InventoryRepository(
                     }
                 }
 
-                // Restore the saved active membership set after reading associations:
-                // an old backup must override newer isRemoved tombstones.
+                // Backward-compatible restore for earlier backup versions.
                 val membershipArr = json.optJSONArray("warehouseItemMemberships")
                 if (membershipArr != null) {
                     for (i in 0 until membershipArr.length()) {
@@ -2355,6 +2405,36 @@ class InventoryRepository(
                                 isRemoved = false
                             )
                         )
+                    }
+                }
+
+                // Version 8 is the source of truth: rebuild the complete membership
+                // matrix for every warehouse and every catalogue item. Explicit
+                // removal tombstones for non-members prevent ghost rows, while active
+                // rows restore zero-stock items that were intentionally assigned.
+                val warehouseSnapshots = json.optJSONArray("warehouseInventorySnapshots")
+                if (warehouseSnapshots != null) {
+                    warehouseItemAssociationDao.clearAll()
+                    val validWarehouseIds = warehouseDao.getAllWarehousesList().mapTo(mutableSetOf()) { it.id }
+                    val validItemIds = itemDao.getAllItemsList().mapTo(mutableSetOf()) { it.id }
+                    for (warehouseIndex in 0 until warehouseSnapshots.length()) {
+                        val warehouseRow = warehouseSnapshots.optJSONObject(warehouseIndex) ?: continue
+                        val warehouseId = warehouseRow.optLong("warehouseId", 0L)
+                        if (warehouseId <= 0L || warehouseId !in validWarehouseIds) continue
+                        val rows = warehouseRow.optJSONArray("items") ?: continue
+                        for (itemIndex in 0 until rows.length()) {
+                            val itemRow = rows.optJSONObject(itemIndex) ?: continue
+                            val itemId = itemRow.optLong("itemId", 0L)
+                            if (itemId <= 0L || itemId !in validItemIds) continue
+                            warehouseItemAssociationDao.insertAssociation(
+                                WarehouseItemAssociation(
+                                    warehouseId = warehouseId,
+                                    itemId = itemId,
+                                    customMinStock = if (itemRow.isNull("customMinStock")) null else itemRow.optDouble("customMinStock"),
+                                    isRemoved = !itemRow.optBoolean("isVisible", false)
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -2445,8 +2525,8 @@ class InventoryRepository(
                     }
                 }
 
-                // Rebuild each saved warehouse balance from an absolute hidden baseline.
-                // Older backups without this array retain their original voucher replay behavior.
+                // Rebuild exact per-warehouse balances from the backup baseline.
+                // Version 8 serializes every warehouse/item pair, including zero balances.
                 val balanceArr = json.optJSONArray("warehouseStockBalances")
                 val balanceBaselineAt = json.optLong("warehouseStockBaselineAt", 0L)
                 if (balanceArr != null && balanceBaselineAt > 0L) {

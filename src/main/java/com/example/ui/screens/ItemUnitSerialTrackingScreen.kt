@@ -952,7 +952,6 @@ private fun UnitSerialCard(
 ) {
     var statusDropdownExpanded by remember { mutableStateOf(false) }
     var subUnitDropdownExpanded by remember { mutableStateOf(false) }
-    var fuelTypeDropdownExpanded by remember { mutableStateOf(false) }
     var showStatusDatePicker by remember { mutableStateOf(false) }
     var fuelCapacityText by remember(serialRecord.id, serialRecord.unitIndex, defaultFuelTankCapacity) {
         mutableStateOf(
@@ -1020,48 +1019,24 @@ private fun UnitSerialCard(
                 )
 
                 if (showFuelFields) {
-                    ExposedDropdownMenuBox(
-                        expanded = fuelTypeDropdownExpanded,
-                        onExpandedChange = { fuelTypeDropdownExpanded = !fuelTypeDropdownExpanded },
-                        modifier = Modifier.width(102.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = effectiveFuelType.ifBlank { "حسب الصنف" },
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("نوع الوقود", maxLines = 1) },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fuelTypeDropdownExpanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth(),
-                            textStyle = MaterialTheme.typography.bodySmall,
-                            singleLine = true
-                        )
-                        ExposedDropdownMenu(
-                            expanded = fuelTypeDropdownExpanded,
-                            onDismissRequest = { fuelTypeDropdownExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("بترول") },
-                                onClick = {
-                                    onUpdate(serialRecord.copy(fuelTypeOverride = "بترول"))
-                                    fuelTypeDropdownExpanded = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("ديزل") },
-                                onClick = {
-                                    onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل"))
-                                    fuelTypeDropdownExpanded = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("حسب الصنف") },
-                                onClick = {
-                                    onUpdate(serialRecord.copy(fuelTypeOverride = ""))
-                                    fuelTypeDropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
+                    FilterChip(
+                        selected = effectiveFuelType == "بترول",
+                        onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "بترول")) },
+                        modifier = Modifier.height(30.dp),
+                        label = { Text("بترول", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = effectiveFuelType == "ديزل",
+                        onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل")) },
+                        modifier = Modifier.height(30.dp),
+                        label = { Text("ديزل", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        selected = serialRecord.fuelTypeOverride.isBlank(),
+                        onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "")) },
+                        modifier = Modifier.height(30.dp),
+                        label = { Text("حسب الصنف", fontSize = 9.sp) }
+                    )
                     OutlinedTextField(
                         value = fuelCapacityText,
                         onValueChange = { entered ->
@@ -1071,7 +1046,7 @@ private fun UnitSerialCard(
                         },
                         label = { Text("سعة الخزان") },
                         placeholder = { Text("لتر") },
-                        modifier = Modifier.width(98.dp).testTag("serial_fuel_capacity_$unitNumber"),
+                        modifier = Modifier.width(98.dp).height(48.dp).testTag("serial_fuel_capacity_$unitNumber"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall
@@ -1095,6 +1070,7 @@ private fun UnitSerialCard(
                     placeholder = { Text("SN-000$unitNumber") },
                     modifier = Modifier
                         .width(160.dp)
+                        .height(48.dp)
                         .bringIntoViewRequester(serialBringIntoViewRequester)
                         .onFocusChanged { state ->
                             if (state.isFocused) {
@@ -1109,7 +1085,7 @@ private fun UnitSerialCard(
                     singleLine = true
                 )
                 // Main device manages the options; every linked user can select a value.
-                                                Box(modifier = Modifier.width(126.dp)) {
+                                                Box(modifier = Modifier.width(160.dp)) {
                                                     ExposedDropdownMenuBox(
                                                         expanded = subUnitDropdownExpanded,
                                                         onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
@@ -1121,7 +1097,7 @@ private fun UnitSerialCard(
                                                             readOnly = true,
                                                             label = { Text("الوحدة الفرعية") },
                                                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subUnitDropdownExpanded) },
-                                                            modifier = Modifier.menuAnchor().fillMaxWidth().testTag("serial_subunit_dropdown_$unitNumber")
+                                                            modifier = Modifier.menuAnchor().fillMaxWidth().height(48.dp).testTag("serial_subunit_dropdown_$unitNumber")
                                                         )
                                                         ExposedDropdownMenu(
                                                             expanded = subUnitDropdownExpanded,
@@ -1203,6 +1179,7 @@ private fun UnitSerialCard(
                                                                 modifier = Modifier
                                                                     .menuAnchor()
                                                                     .fillMaxWidth()
+                                                                    .height(48.dp)
                                                                     .testTag("serial_status_dropdown_$unitNumber")
                                                             )
                                                             ExposedDropdownMenu(
@@ -1287,7 +1264,7 @@ private fun UnitSerialCard(
                         onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
                         label = { Text("تاريخ الحالة") },
                         placeholder = { Text("yyyy/MM/dd") },
-                        modifier = Modifier.width(142.dp).testTag("serial_status_date_$unitNumber"),
+                        modifier = Modifier.width(142.dp).height(48.dp).testTag("serial_status_date_$unitNumber"),
                         trailingIcon = {
                             IconButton(onClick = { showStatusDatePicker = true }) {
                                 Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
@@ -1301,7 +1278,7 @@ private fun UnitSerialCard(
                     value = serialRecord.notes,
                     onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
                     label = { Text("ملاحظة") },
-                    modifier = Modifier.width(142.dp),
+                    modifier = Modifier.width(142.dp).height(48.dp),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall
                 )
