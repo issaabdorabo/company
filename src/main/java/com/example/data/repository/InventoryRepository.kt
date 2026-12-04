@@ -1149,23 +1149,46 @@ class InventoryRepository(
         }
     }
 
+    /**
+     * Returns only live, in-stock serial rows. Old Room rows may remain after a
+     * catalogue item or warehouse association is removed, so they must never be
+     * treated as current duplicates or block a replacement item.
+     */
+    private suspend fun getLiveUndisbursedSerials(): List<ItemUnitSerialRecord> {
+        val liveItemIds = itemDao.getAllItemsList().map { it.id }.toSet()
+        val liveWarehouseIds = warehouseDao.getAllWarehousesList().map { it.id }.toSet()
+        val removedWarehouseItems = warehouseItemAssociationDao.getAllAssociationsList()
+            .filter { it.isRemoved }
+            .map { it.warehouseId to it.itemId }
+            .toSet()
+
+        return itemUnitSerialDao.getAllSerialsList().filter { row ->
+            row.serialNumber.isNotBlank() &&
+                row.disbursedVoucherId == null &&
+                row.itemId in liveItemIds &&
+                row.warehouseId in liveWarehouseIds &&
+                (row.warehouseId to row.itemId) !in removedWarehouseItems
+        }
+    }
+
     suspend fun findDuplicateSerialNumberGroups(
         allowedWarehouseIds: Set<Long>? = null
     ): List<DuplicateSerialGroup> = withContext(Dispatchers.IO) {
-        // Historical rows for already-disbursed units remain in Room for audit/transfer
-        // history, but they are no longer in stock and must not count as live duplicates.
-        val serials = itemUnitSerialDao.getAllSerialsList()
-            .filter { it.serialNumber.isNotBlank() && it.disbursedVoucherId == null }
-            .filter { allowedWarehouseIds == null || it.warehouseId in allowedWarehouseIds }
-        if (serials.isEmpty()) return@withContext emptyList()
         val itemNames = itemDao.getAllItemsList().associateBy { it.id }
         val warehouseNames = warehouseDao.getAllWarehousesList().associateBy { it.id }
-        serials.groupBy { it.serialNumber.trim().uppercase(Locale.ROOT) }
+        val serials = getLiveUndisbursedSerials()
+            .filter { allowedWarehouseIds == null || it.warehouseId in allowedWarehouseIds }
+        if (serials.isEmpty()) return@withContext emptyList()
+
+        // A serial is a duplicate only within the same catalogue item. The same
+        // printed number on two different products is valid and must not be reported.
+        serials.groupBy { it.itemId to it.serialNumber.trim().uppercase(Locale.ROOT) }
+            .mapValues { (_, rows) -> rows.distinctBy { it.warehouseId to it.unitIndex } }
             .filterValues { it.size > 1 }
             .map { (_, rows) ->
                 DuplicateSerialGroup(
                     serialNumber = rows.first().serialNumber.trim(),
-                    entries = rows.sortedWith(compareBy({ it.itemId }, { it.warehouseId }, { it.unitIndex }))
+                    entries = rows.sortedWith(compareBy({ it.warehouseId }, { it.unitIndex }))
                         .map { row ->
                             DuplicateSerialEntry(
                                 recordId = row.id,
@@ -1174,14 +1197,14 @@ class InventoryRepository(
                                 warehouseId = row.warehouseId,
                                 warehouseName = warehouseNames[row.warehouseId]?.name ?: "مخزن محذوف (" + row.warehouseId + ")",
                                 unitIndex = row.unitIndex,
-                                status = if (row.disbursedVoucherId != null) "مصروف" else row.status.ifBlank { "موجود" },
+                                status = row.status.ifBlank { "موجود" },
                                 notes = row.notes,
-                                isDisbursed = row.disbursedVoucherId != null
+                                isDisbursed = false
                             )
                         }
                 )
             }
-            .sortedBy { it.serialNumber.lowercase(Locale.ROOT) }
+            .sortedWith(compareBy({ it.entries.firstOrNull()?.itemName.orEmpty() }, { it.serialNumber.lowercase(Locale.ROOT) }))
     }
 
     suspend fun validateUniqueSerialNumbers(changedSerials: List<ItemUnitSerialRecord>) =
@@ -1190,28 +1213,34 @@ class InventoryRepository(
                 it.serialNumber.isNotBlank() && it.disbursedVoucherId == null
             }
             if (candidates.isEmpty()) return@withContext
-            val localDuplicates = candidates.groupBy { it.serialNumber.trim().uppercase(Locale.ROOT) }
-                .entries.firstOrNull { (_, rows) -> rows.size > 1 }
+
+            val localDuplicates = candidates
+                .groupBy { it.itemId to it.serialNumber.trim().uppercase(Locale.ROOT) }
+                .entries.firstOrNull { (_, rows) ->
+                    rows.distinctBy { it.warehouseId to it.unitIndex }.size > 1
+                }
             if (localDuplicates != null) {
                 throw IllegalArgumentException(
-                    "الرقم المميز (" + localDuplicates.value.first().serialNumber + ") مكرر في أكثر من وحدة ضمن البيانات الجاري حفظها."
+                    "الرقم المميز (" + localDuplicates.value.first().serialNumber +
+                        ") مكرر في أكثر من وحدة للصنف نفسه ضمن البيانات الجاري حفظها."
                 )
             }
-            val stored = itemUnitSerialDao.getAllSerialsList()
-                .filter { it.disbursedVoucherId == null }
+
+            val stored = getLiveUndisbursedSerials()
             for (candidate in candidates) {
                 val normalized = candidate.serialNumber.trim().uppercase(Locale.ROOT)
                 val duplicate = stored.firstOrNull { row ->
-                    row.serialNumber.trim().uppercase(Locale.ROOT) == normalized &&
+                    row.itemId == candidate.itemId &&
+                        row.serialNumber.trim().uppercase(Locale.ROOT) == normalized &&
                         !(candidate.id > 0L && row.id == candidate.id) &&
                         !(candidate.id == 0L && row.warehouseId == candidate.warehouseId &&
                             row.itemId == candidate.itemId && row.unitIndex == candidate.unitIndex)
                 }
                 if (duplicate != null) {
-                    val itemName = itemDao.getItemById(duplicate.itemId)?.name ?: "صنف آخر"
+                    val itemName = itemDao.getItemById(duplicate.itemId)?.name ?: "هذا الصنف"
                     val warehouseName = warehouseDao.getWarehouseById(duplicate.warehouseId)?.name ?: "مخزن آخر"
                     throw IllegalArgumentException(
-                        "الرقم المميز (" + candidate.serialNumber.trim() + ") مستخدم بالفعل للصنف (" +
+                        "الرقم المميز (" + candidate.serialNumber.trim() + ") مستخدم مسبقاً لصنف (" +
                             itemName + ") في مخزن (" + warehouseName + ") — الوحدة رقم " + duplicate.unitIndex + "."
                     )
                 }
