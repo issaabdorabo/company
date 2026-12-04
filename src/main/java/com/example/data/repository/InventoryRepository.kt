@@ -1672,10 +1672,11 @@ class InventoryRepository(
         val associations = warehouseItemAssociationDao.getAllAssociationsList()
         val adjustments = adjustmentDao.getAllLogs()
         val serials = itemUnitSerialDao.getAllSerialsList()
+        val serialSubUnits = serialSubUnitDao.getAllList()
 
         val json = JSONObject()
         json.put("appName", "مخزني الذكي")
-        json.put("version", 4)
+        json.put("version", 5)
         json.put("timestamp", System.currentTimeMillis())
         json.put("backupName", name)
         json.put("isCloud", isCloud)
@@ -1813,6 +1814,15 @@ class InventoryRepository(
             })
         }
         json.put("itemStatuses", stArr)
+
+        val serialSubUnitArr = JSONArray()
+        serialSubUnits.forEach { unit ->
+            serialSubUnitArr.put(JSONObject().apply {
+                put("id", unit.id)
+                put("name", unit.name)
+            })
+        }
+        json.put("serialSubUnits", serialSubUnitArr)
 
         val assocArr = JSONArray()
         associations.forEach { a ->
@@ -2151,6 +2161,20 @@ class InventoryRepository(
                     }
                 }
 
+                // Parse serial sub-unit lookup options. Older backups may not have this array.
+                val serialSubUnitArr = json.optJSONArray("serialSubUnits")
+                if (serialSubUnitArr != null) {
+                    for (i in 0 until serialSubUnitArr.length()) {
+                        val obj = serialSubUnitArr.getJSONObject(i)
+                        serialSubUnitDao.insert(
+                            SerialSubUnit(
+                                id = obj.optLong("id", 0L),
+                                name = obj.optString("name", "")
+                            )
+                        )
+                    }
+                }
+
                 // Parse Associations
                 val assocArr = json.optJSONArray("associations")
                 if (assocArr != null) {
@@ -2288,7 +2312,10 @@ class InventoryRepository(
             val hasInventoryStructure = json.has("warehouses") || json.has("items") || json.has("vouchers")
             if (!hasInventoryStructure) return@withContext false
             clearAllSyncedData()
-            database.withTransaction { auditLogDao.clearAll() }
+            database.withTransaction {
+                auditLogDao.clearAll()
+                serialSubUnitDao.clearAll()
+            }
             restoreBackup(backupJson)
         } catch (_: Exception) {
             false
