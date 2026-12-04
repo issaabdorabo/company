@@ -15,6 +15,17 @@ object ArabicErrorFormatter {
         val lower = raw.lowercase(Locale.ROOT)
 
         if (listOf(
+                "cancellationexception",
+                "cancellation exception",
+                "job was cancelled",
+                "job cancelled",
+                "coroutine was cancelled"
+            ).any(lower::contains)
+        ) {
+            return "تم إلغاء العملية قبل اكتمالها، وغالباً يحدث ذلك عند مغادرة الشاشة أو بدء طلب أحدث. هذا الإلغاء الطبيعي لا يعني انهيار التطبيق. أعد المحاولة فقط إذا لم تظهر نتيجة العملية."
+        }
+
+        if (listOf(
                 "unable to resolve host",
                 "no address associated with hostname",
                 "unknownhostexception",
