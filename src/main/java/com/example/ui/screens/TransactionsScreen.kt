@@ -138,8 +138,26 @@ fun TransactionsScreen(
     val linkedDevices by viewModel.linkedSubDevices.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val currentDeviceName by viewModel.deviceName.collectAsState()
-    val transactionDeviceNames = remember(vouchers, linkedDevices) {
-        (listOf("الجهاز الرئيسي") + linkedDevices.map { it.deviceName } + vouchers.map { it.voucher.deviceName.ifBlank { "الجهاز الرئيسي" } })
+    val activeTransactionDeviceNames = linkedDevices
+        .filter { it.isClaimed && !it.isKicked }
+        .map { it.deviceName.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+    fun resolveTransactionDeviceName(rawName: String): String {
+        val clean = rawName.trim()
+        return when {
+            clean.isBlank() -> "الجهاز الرئيسي"
+            clean.equals("جهاز فرعي", true) ||
+                clean.equals("جهاز فرعي مجهول", true) ||
+                clean.equals("جهاز Android فرعي", true) ||
+                clean.equals("جهاز Android", true) ->
+                activeTransactionDeviceNames.singleOrNull() ?: "جهاز قديم غير منسوب"
+            else -> clean
+        }
+    }
+    val transactionDeviceNames = remember(vouchers, activeTransactionDeviceNames) {
+        (listOf("الجهاز الرئيسي") + activeTransactionDeviceNames +
+            vouchers.map { resolveTransactionDeviceName(it.voucher.deviceName) })
             .filter { it.isNotBlank() }.distinct().sorted()
     }
 
@@ -162,7 +180,7 @@ fun TransactionsScreen(
                 v.sourceWarehouseId == selectedWarehouseFilterId ||
                 v.destinationWarehouseId == selectedWarehouseFilterId
             val matchesDevice = selectedDeviceFilter == null ||
-                v.deviceName.ifBlank { "الجهاز الرئيسي" } == selectedDeviceFilter
+                resolveTransactionDeviceName(v.deviceName) == selectedDeviceFilter
 
             val matchesSearch = searchQuery.isBlank() ||
                 v.voucherNumber.contains(searchQuery, ignoreCase = true) ||
@@ -714,7 +732,7 @@ private fun ExpandableVoucherCard(
                     Text("المستخدم: ${v.createdBy.ifBlank { "غير محدد" }}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text("الجهاز: ${v.deviceName.ifBlank { "الجهاز الرئيسي" }}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("الجهاز: ${resolveTransactionDeviceName(v.deviceName)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text(
