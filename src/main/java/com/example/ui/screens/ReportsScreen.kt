@@ -603,7 +603,9 @@ fun ReportsScreen(
                 if (serialRows.isNotEmpty()) {
                     serialRows.groupBy { it.subUnit.ifBlank { "بدون وحدة فرعية" } }
                         .forEach { (subUnit, unitRows) ->
-                            val count = minOf(unitRows.size.toDouble(), stock.currentStock)
+                            // A serial record is one physical machine; count each matching
+                            // active record once, even when legacy stock summaries disagree.
+                            val count = unitRows.size.toDouble()
                             if (count > 0.0) {
                                 rows.add(
                                     FuelReportLine(
