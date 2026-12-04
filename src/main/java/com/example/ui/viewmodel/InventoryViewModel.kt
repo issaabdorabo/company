@@ -264,12 +264,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _securityDashboardLoading.value = true
             _securityDashboardError.value = null
             try {
-                runCatching {
+                try {
                     AppDiagnostics.flushPending(
                         context = app,
                         cloud = cloudOperationRepository,
                         preferences = preferences
                     )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A queued telemetry upload must not prevent the dashboard
+                    // from loading; the local queue remains available for retry.
                 }
                 _securityDashboard.value =
                     cloudOperationRepository.getOwnerSecurityDashboard(preferences, windowHours = 24)
