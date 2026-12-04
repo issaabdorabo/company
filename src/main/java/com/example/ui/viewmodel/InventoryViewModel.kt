@@ -3671,6 +3671,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val subToken: String,
         val permissions: DevicePermissions
     )
+
+    /**
+     * runCatching variant for suspend work: coroutine cancellation is control flow,
+     * not an application failure, and must never be shown as "CancellationException".
+     */
+    private suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> {
+        return try {
+            Result.success(block())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
 }
 
 enum class DiagnosticStatus {
@@ -3735,20 +3749,6 @@ class InventoryViewModelFactory(private val application: Application) : ViewMode
             return InventoryViewModel(application) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
-    }
-
-    /**
-     * runCatching variant for suspend work: coroutine cancellation is control flow,
-     * not an application failure, and must never be shown as "CancellationException".
-     */
-    private suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> {
-        return try {
-            Result.success(block())
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Result.failure(error)
-        }
     }
 
 }
