@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Process
 import com.example.BuildConfig
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import kotlinx.coroutines.CancellationException
 import com.example.data.cloud.SupabaseOperationRepository
 import com.example.data.preferences.UserPreferencesManager
 import org.json.JSONArray
@@ -73,6 +74,8 @@ object AppDiagnostics {
         throwable: Throwable,
         severity: String = "WARNING"
     ) {
+        // Coroutine cancellation is expected lifecycle/control flow, not a crash.
+        if (throwable is CancellationException) return
         val safeType = eventType.uppercase().take(40).ifBlank { "CLIENT_EXCEPTION" }
         val safeClass = throwable.javaClass.simpleName.take(100).ifBlank { "Exception" }
         runCatching {
