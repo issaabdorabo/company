@@ -881,10 +881,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _pairingError.value = null
             _accountJoinStatus.value = null
             try {
+                val cleanDeviceName = requestedDeviceName.trim()
+                require(cleanDeviceName.isNotBlank()) { "أدخل اسماً واضحاً لهذا الجهاز قبل طلب الربط" }
+                // Keep the approved display name locally so every later voucher and
+                // audit event is saved under the name shown on the owner's device list.
+                preferences.setDeviceName(cleanDeviceName)
                 val result = cloudOperationRepository.submitDeviceJoinRequest(
                     preferences = preferences,
                     ownerEmail = ownerEmail,
-                    deviceName = requestedDeviceName
+                    deviceName = cleanDeviceName
                 )
                 val workspaceId = result["workspace_id"]?.toString()?.trim('"').orEmpty()
                 val owner = result["owner_email"]?.toString()?.trim('"').orEmpty()
