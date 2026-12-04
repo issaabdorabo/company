@@ -513,7 +513,10 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 }
             } else if (serialLoadError != null) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 220.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -535,12 +538,18 @@ fun ItemUnitSerialTrackingScreen(
                     )
                 }
             } else if (filteredSerials.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 200.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text("لا توجد أرقام تسلسلية تطابق الفلتر المحدد", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
+                    // Keep the serial list compact while the whole screen scrolls
+                    // with the IME visible; the old 560dp viewport left a large
+                    // empty block above the keyboard on shorter phones.
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 20.dp)
                 ) {
