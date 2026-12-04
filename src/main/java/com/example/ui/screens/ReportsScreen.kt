@@ -122,6 +122,8 @@ fun ReportsScreen(
     val selectedItemCategories = remember { mutableStateListOf<String>() }
     val selectedSerialStatuses = remember { mutableStateListOf<String>() }
     val selectedSerialSubUnits = remember { mutableStateListOf<String>() }
+    val selectedFuelTypes = remember { mutableStateListOf("بترول", "ديزل") }
+    var showFuelTotals by remember { mutableStateOf(true) }
 
     // Multi-entity layout display mode: HORIZONTAL (single unified column) vs VERTICAL (dedicated column per entity)
     var entitiesDisplayMode by remember { mutableStateOf("HORIZONTAL") }
@@ -556,6 +558,93 @@ fun ReportsScreen(
         })
     }
 
+    val fuelReportRows = remember(
+        snapshot,
+        allItems,
+        allSerialRecords,
+        warehouses,
+        selectedWarehouseIds.toList(),
+        selectedItemIds.toList(),
+        selectedItemCategories.toList(),
+        selectedSerialStatuses.toList(),
+        selectedSerialSubUnits.toList(),
+        selectedFuelTypes.toList()
+    ) {
+        val itemById = allItems.associateBy { it.id }
+        val warehouseById = warehouses.associateBy { it.id }
+        val rows = mutableListOf<FuelReportLine>()
+        (snapshot?.warehouseItemStocks ?: emptyList()).forEach { stock ->
+            if (stock.warehouseId !in reportWarehouseIds) return@forEach
+            if (selectedWarehouseIds.isNotEmpty() && stock.warehouseId !in selectedWarehouseIds) return@forEach
+            if (selectedItemIds.isNotEmpty() && stock.itemId !in selectedItemIds) return@forEach
+            if (stock.currentStock <= 0.0001) return@forEach
+
+            val item = itemById[stock.itemId] ?: return@forEach
+            if (!item.category.trim().equals("آليات", ignoreCase = true)) return@forEach
+            if (selectedItemCategories.isNotEmpty() &&
+                item.category.ifBlank { "عام" } !in selectedItemCategories
+            ) return@forEach
+            if (item.fuelType !in selectedFuelTypes || item.fuelTankCapacity <= 0.0) return@forEach
+
+            val warehouseName = warehouseById[stock.warehouseId]?.name ?: "مخزن رقم ${stock.warehouseId}"
+            if (item.hasSerialNumbers) {
+                var serialRows = allSerialRecords.filter {
+                    it.warehouseId == stock.warehouseId &&
+                        it.itemId == stock.itemId &&
+                        it.disbursedVoucherId == null
+                }
+                if (selectedSerialStatuses.isNotEmpty()) {
+                    serialRows = serialRows.filter { it.status in selectedSerialStatuses }
+                }
+                if (selectedSerialSubUnits.isNotEmpty()) {
+                    serialRows = serialRows.filter { it.subUnit in selectedSerialSubUnits }
+                }
+
+                if (serialRows.isNotEmpty()) {
+                    serialRows.groupBy { it.subUnit.ifBlank { "بدون وحدة فرعية" } }
+                        .forEach { (subUnit, unitRows) ->
+                            val count = minOf(unitRows.size.toDouble(), stock.currentStock)
+                            if (count > 0.0) {
+                                rows.add(
+                                    FuelReportLine(
+                                        warehouseName = warehouseName,
+                                        itemName = item.name,
+                                        subUnit = subUnit,
+                                        machineCount = count,
+                                        fuelType = item.fuelType,
+                                        tankCapacityLiters = item.fuelTankCapacity
+                                    )
+                                )
+                            }
+                        }
+                } else if (selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty()) {
+                    rows.add(
+                        FuelReportLine(
+                            warehouseName = warehouseName,
+                            itemName = item.name,
+                            subUnit = "—",
+                            machineCount = stock.currentStock,
+                            fuelType = item.fuelType,
+                            tankCapacityLiters = item.fuelTankCapacity
+                        )
+                    )
+                }
+            } else if (selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty()) {
+                rows.add(
+                    FuelReportLine(
+                        warehouseName = warehouseName,
+                        itemName = item.name,
+                        subUnit = "—",
+                        machineCount = stock.currentStock,
+                        fuelType = item.fuelType,
+                        tankCapacityLiters = item.fuelTankCapacity
+                    )
+                )
+            }
+        }
+        rows.sortedWith(compareBy({ it.warehouseName }, { it.itemName }, { it.subUnit }))
+    }
+
     // Dynamic title based on report category
     val dynamicReportTitle = remember(selectedReportCategory) {
         when (selectedReportCategory) {
@@ -567,6 +656,7 @@ fun ReportsScreen(
             "DISBURSEMENT" -> "تقرير أوامر الصرف للجهات المستفيدة"
             "TRANSFER" -> "تقرير التحويلات المخزنية"
             "ITEM_FLOW" -> "تقرير حركة الوارد والمنصرف للأصناف"
+            "FUEL_REQUIRED" -> "تقرير احتياج وقود الآليات"
             else -> "تقرير المخزون"
         }
     }
@@ -656,6 +746,13 @@ fun ReportsScreen(
                                 selected = selectedReportCategory == "ITEM_FLOW",
                                 onClick = { selectedReportCategory = "ITEM_FLOW" },
                                 label = { Text("حركة صنف") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedReportCategory == "FUEL_REQUIRED",
+                                onClick = { selectedReportCategory = "FUEL_REQUIRED" },
+                                label = { Text("حساب وقود الآليات") }
                             )
                         }
                     }
@@ -876,6 +973,172 @@ fun ReportsScreen(
             }
         }
 
+
+        if (selectedReportCategory == "FUEL_REQUIRED") {
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("حساب كمية الوقود المطلوبة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "الحساب يفترض تعبئة خزان كل آلية بالكامل مرة واحدة: عدد الآليات المتاحة × سعة الخزان المسجلة للصنف.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text("نوع الوقود المطلوب إظهاره", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = "بترول" in selectedFuelTypes,
+                                onClick = {
+                                    if ("بترول" in selectedFuelTypes) selectedFuelTypes.remove("بترول")
+                                    else selectedFuelTypes.add("بترول")
+                                },
+                                label = { Text("بترول") }
+                            )
+                            FilterChip(
+                                selected = "ديزل" in selectedFuelTypes,
+                                onClick = {
+                                    if ("ديزل" in selectedFuelTypes) selectedFuelTypes.remove("ديزل")
+                                    else selectedFuelTypes.add("ديزل")
+                                },
+                                label = { Text("ديزل") }
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = showFuelTotals, onCheckedChange = { showFuelTotals = it })
+                            Text("إظهار صف الإجمالي أسفل آخر آلية")
+                        }
+                        Text(
+                            "الفلاتر الحالية للمخازن والأصناف والوحدات الفرعية تنطبق على هذا التقرير أيضاً.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (selectedFuelTypes.isEmpty()) {
+                            Text("اختر البترول أو الديزل أو كليهما.")
+                        } else if (fuelReportRows.isEmpty()) {
+                            Text("لا توجد آليات مطابقة للفلاتر المحددة أو لم تُدخل بيانات نوع الوقود وسعة الخزان للأصناف.")
+                        } else {
+                            val totalMachines = fuelReportRows.sumOf { it.machineCount }
+                            val petrolTotal = fuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
+                            val dieselTotal = fuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
+                            val tableScroll = rememberScrollState()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(tableScroll)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("المخزن", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    Text("الصنف / الآلية", modifier = Modifier.width(145.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    Text("الوحدة الفرعية", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    Text("عدد الآليات", modifier = Modifier.width(82.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    Text("سعة الخزان", modifier = Modifier.width(85.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    if ("بترول" in selectedFuelTypes) {
+                                        Text("بترول (لتر)", modifier = Modifier.width(95.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    if ("ديزل" in selectedFuelTypes) {
+                                        Text("ديزل (لتر)", modifier = Modifier.width(95.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                fuelReportRows.forEachIndexed { index, row ->
+                                    Row(
+                                        modifier = Modifier
+                                            .background(if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(row.warehouseName, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
+                                        Text(row.itemName, modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, softWrap = true)
+                                        Text(row.subUnit, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
+                                        Text("%.0f".format(row.machineCount), modifier = Modifier.width(82.dp), style = MaterialTheme.typography.bodySmall)
+                                        Text("%.1f".format(row.tankCapacityLiters), modifier = Modifier.width(85.dp), style = MaterialTheme.typography.bodySmall)
+                                        if ("بترول" in selectedFuelTypes) {
+                                            Text(
+                                                if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "—",
+                                                modifier = Modifier.width(95.dp),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        if ("ديزل" in selectedFuelTypes) {
+                                            Text(
+                                                if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "—",
+                                                modifier = Modifier.width(95.dp),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                    }
+                                }
+                                if (showFuelTotals) {
+                                    Row(
+                                        modifier = Modifier
+                                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("الإجمالي", modifier = Modifier.width(105.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                        Text("—", modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall)
+                                        Text("—", modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall)
+                                        Text("%.0f".format(totalMachines), modifier = Modifier.width(82.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                        Text("—", modifier = Modifier.width(85.dp), style = MaterialTheme.typography.bodySmall)
+                                        if ("بترول" in selectedFuelTypes) {
+                                            Text("%.1f".format(petrolTotal), modifier = Modifier.width(95.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if ("ديزل" in selectedFuelTypes) {
+                                            Text("%.1f".format(dieselTotal), modifier = Modifier.width(95.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    val csv = buildString {
+                                        val headers = mutableListOf("المخزن", "الصنف", "الوحدة الفرعية", "عدد الآليات", "سعة الخزان (لتر)")
+                                        if ("بترول" in selectedFuelTypes) headers.add("بترول (لتر)")
+                                        if ("ديزل" in selectedFuelTypes) headers.add("ديزل (لتر)")
+                                        appendLine(headers.joinToString(";"))
+                                        fuelReportRows.forEach { row ->
+                                            val cells = mutableListOf(
+                                                row.warehouseName,
+                                                row.itemName,
+                                                row.subUnit,
+                                                "%.0f".format(row.machineCount),
+                                                "%.1f".format(row.tankCapacityLiters)
+                                            )
+                                            if ("بترول" in selectedFuelTypes) cells.add(if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "")
+                                            if ("ديزل" in selectedFuelTypes) cells.add(if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "")
+                                            appendLine(cells.joinToString(";") { "\"" + it.replace("\"", "\"\"") + "\"" })
+                                        }
+                                        if (showFuelTotals) {
+                                            val totals = mutableListOf("الإجمالي", "", "", "%.0f".format(totalMachines), "")
+                                            if ("بترول" in selectedFuelTypes) totals.add("%.1f".format(petrolTotal))
+                                            if ("ديزل" in selectedFuelTypes) totals.add("%.1f".format(dieselTotal))
+                                            appendLine(totals.joinToString(";"))
+                                        }
+                                    }
+                                    val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+                                    val file = File(dir, "machinery_fuel_report_${System.currentTimeMillis()}.csv")
+                                    file.writeText("\uFEFF" + csv, Charsets.UTF_8)
+                                    ReportGenerator.shareFile(context, file, "text/csv", "مشاركة تقرير الوقود")
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("تصدير تقرير الوقود إلى Excel")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedReportCategory != "FUEL_REQUIRED") {
         // 3. Columns Selector Checkboxes
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -909,13 +1172,15 @@ fun ReportsScreen(
             }
         }
 
+        }
+
         // 4. Column layout selectors are independent and appear when the relevant field has multiple values.
         val showWarehouseLayout = selectedWarehouseIds.size > 1
         val showReceiverLayout = selectedReceivers.size > 1
         val showDisburserLayout = selectedDisbursers.size > 1
         val showEntityLayout = selectedBeneficiaryEntities.size > 1
         val showSubUnitLayout = selectedSerialSubUnits.size > 1
-        if (showWarehouseLayout || showReceiverLayout || showDisburserLayout || showEntityLayout || showSubUnitLayout) {
+        if (selectedReportCategory != "FUEL_REQUIRED" && (showWarehouseLayout || showReceiverLayout || showDisburserLayout || showEntityLayout || showSubUnitLayout)) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -958,6 +1223,7 @@ fun ReportsScreen(
             }
         }
 
+        if (selectedReportCategory != "FUEL_REQUIRED") {
         // 6. Export & Share Action Buttons (Direct Preview, Share PDF, Share Excel)
         item {
             Card(
@@ -1099,6 +1365,8 @@ fun ReportsScreen(
             }
         }
 
+        }
+        if (selectedReportCategory != "FUEL_REQUIRED") {
         // 6. Direct Live On-Screen Table Preview with Word Wrapping & Multi-Entity Pivot Columns
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -1407,6 +1675,7 @@ fun ReportsScreen(
         ) {
             DatePicker(state = datePickerState)
         }
+        }
     }
 
     // Modern To Date Picker Dialog
@@ -1657,4 +1926,17 @@ private fun MultiSelectDialog(
 private fun formatColumnLayout(value: String, mode: String): String {
     if (mode != "VERTICAL") return value
     return value.split("،", ",", " | ", "\n").map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
+}
+
+
+private data class FuelReportLine(
+    val warehouseName: String,
+    val itemName: String,
+    val subUnit: String,
+    val machineCount: Double,
+    val fuelType: String,
+    val tankCapacityLiters: Double
+) {
+    val requiredLiters: Double
+        get() = machineCount * tankCapacityLiters
 }
