@@ -1719,6 +1719,8 @@ class InventoryRepository(
                 put("createdAt", i.createdAt)
                 put("smallerUnitCapacity", i.smallerUnitCapacity)
                 put("hasSerialNumbers", i.hasSerialNumbers)
+                put("fuelType", i.fuelType)
+                put("fuelTankCapacity", i.fuelTankCapacity)
             })
         }
         json.put("items", iArr)
@@ -1900,6 +1902,7 @@ class InventoryRepository(
                 put("itemId", ser.itemId)
                 put("unitIndex", ser.unitIndex)
                 put("serialNumber", ser.serialNumber)
+                put("subUnit", ser.subUnit)
                 put("status", ser.status)
                 put("notes", ser.notes)
                 put("disbursedVoucherId", ser.disbursedVoucherId ?: JSONObject.NULL)
@@ -1907,6 +1910,22 @@ class InventoryRepository(
             })
         }
         json.put("itemUnitSerials", serArr)
+
+        // Back up the dedicated audit history separately from stock vouchers:
+        // this is the content shown in the "سجل العمليات" screen.
+        val auditArr = JSONArray()
+        auditLogDao.getAllList().sortedBy { it.timestamp }.forEach { log ->
+            auditArr.put(JSONObject().apply {
+                put("id", log.id)
+                put("timestamp", log.timestamp)
+                put("actorName", log.actorName)
+                put("deviceName", log.deviceName)
+                put("operationType", log.operationType)
+                put("title", log.title)
+                put("details", log.details)
+            })
+        }
+        json.put("operationAuditLogs", auditArr)
 
         val jsonString = if (compactJson) json.toString() else json.toString(2)
         val bytes = jsonString.toByteArray(Charsets.UTF_8)
@@ -1970,7 +1989,11 @@ class InventoryRepository(
                             notes = obj.optString("notes", ""),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                             smallerUnitCapacity = obj.optDouble("smallerUnitCapacity", 1.0),
-                            hasSerialNumbers = obj.optBoolean("hasSerialNumbers", false)
+                            hasSerialNumbers = obj.optBoolean("hasSerialNumbers", false),
+                            fuelType = obj.optString("fuelType", ""),
+                            fuelTankCapacity = obj.optDouble("fuelTankCapacity", 0.0),
+                            attachmentUri = if (obj.isNull("attachmentUri")) null else obj.optString("attachmentUri"),
+                            attachmentType = if (obj.isNull("attachmentType")) null else obj.optString("attachmentType")
                         )
                         itemDao.insertItem(item)
                     }
@@ -2215,6 +2238,7 @@ class InventoryRepository(
                                 itemId = obj.getLong("itemId"),
                                 unitIndex = obj.getInt("unitIndex"),
                                 serialNumber = obj.optString("serialNumber", ""),
+                                subUnit = obj.optString("subUnit", ""),
                                 status = obj.optString("status", "موجود"),
                                 notes = obj.optString("notes", ""),
                                 disbursedVoucherId = if (obj.isNull("disbursedVoucherId")) null else obj.optLong("disbursedVoucherId"),
@@ -2224,6 +2248,26 @@ class InventoryRepository(
                     }
                     if (serList.isNotEmpty()) {
                         itemUnitSerialDao.insertOrUpdateSerials(serList)
+                    }
+                }
+
+                // Restore operation/audit history as its own table. Older backups simply
+                // have no operationAuditLogs array and remain compatible.
+                val auditArr = json.optJSONArray("operationAuditLogs")
+                if (auditArr != null) {
+                    for (i in 0 until auditArr.length()) {
+                        val obj = auditArr.getJSONObject(i)
+                        auditLogDao.insert(
+                            OperationAuditLog(
+                                id = obj.optLong("id", 0L),
+                                timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                                actorName = obj.optString("actorName", ""),
+                                deviceName = obj.optString("deviceName", "الجهاز الرئيسي"),
+                                operationType = obj.optString("operationType", "GENERAL"),
+                                title = obj.optString("title", ""),
+                                details = obj.optString("details", "")
+                            )
+                        )
                     }
                 }
             }
@@ -2244,6 +2288,7 @@ class InventoryRepository(
             val hasInventoryStructure = json.has("warehouses") || json.has("items") || json.has("vouchers")
             if (!hasInventoryStructure) return@withContext false
             clearAllSyncedData()
+            database.withTransaction { auditLogDao.clearAll() }
             restoreBackup(backupJson)
         } catch (_: Exception) {
             false
@@ -2393,7 +2438,9 @@ class InventoryRepository(
                         "attachmentType" to i.attachmentType,
                         "createdAt" to i.createdAt,
                         "smallerUnitCapacity" to i.smallerUnitCapacity,
-                        "hasSerialNumbers" to i.hasSerialNumbers
+                        "hasSerialNumbers" to i.hasSerialNumbers,
+                        "fuelType" to i.fuelType,
+                        "fuelTankCapacity" to i.fuelTankCapacity
                     )
                 )
             )
@@ -2814,7 +2861,9 @@ class InventoryRepository(
                                 attachmentType = asNullableStr(p, "attachmentType"),
                                 createdAt = asLong(p, "createdAt", System.currentTimeMillis()),
                                 smallerUnitCapacity = asDouble(p, "smallerUnitCapacity", 1.0),
-                                hasSerialNumbers = asBool(p, "hasSerialNumbers", false)
+                                hasSerialNumbers = asBool(p, "hasSerialNumbers", false),
+                                fuelType = asStr(p, "fuelType"),
+                                fuelTankCapacity = asDouble(p, "fuelTankCapacity", 0.0)
                             )
                         )
                     }
