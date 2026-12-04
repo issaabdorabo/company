@@ -100,7 +100,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 return
             }
             viewModelScope.launch {
-                runCatching { SupabaseAuthClient.awaitInitialization() }
+                runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
                 if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
                     SupabaseSyncWorker.requestImmediate(application)
                     pullFromMainOnce(silent = true)
@@ -510,7 +510,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private fun startMultiDeviceCoordinator() {
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = viewModelScope.launch {
-            runCatching { SupabaseAuthClient.awaitInitialization() }
+            runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
                 if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
                     runCatching { app.supabaseSyncEngine.heartbeatNow("FOREGROUND") }
@@ -526,7 +526,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         deviceRevocationJob?.cancel()
         deviceRevocationJob = viewModelScope.launch {
-            runCatching { SupabaseAuthClient.awaitInitialization() }
+            runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
                 if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
                     preferences.deviceRoleFlow.first() != DeviceRole.SUB
@@ -557,10 +557,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         supabaseSyncJob?.cancel()
         supabaseSyncJob = viewModelScope.launch {
-            runCatching { SupabaseAuthClient.awaitInitialization() }
+            runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
                 if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
-                    runCatching { app.supabaseSyncEngine.syncOnce() }
+                    runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                         .onFailure { error ->
                             val message = error.localizedMessage.orEmpty()
                             if (message.isNotBlank() && !isTransientCloudFailure(error)) {
@@ -1163,7 +1163,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _userMessage.emit("رمز مساحة العمل ثابت للحفاظ على ارتباط البيانات السحابية: $current")
             } else {
                 val created = preferences.ensureWorkspaceCode()
-                runCatching { cloudSyncEngine.ensureMainWorkspace() }
+                runCatchingCancellable { cloudSyncEngine.ensureMainWorkspace() }
                 _userMessage.emit("تم إنشاء مساحة العمل السحابية: $created")
             }
         }
@@ -1452,7 +1452,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
             val removed = current.firstOrNull { it.id == slotId }
             if (removed != null) {
-                runCatching { cloudSyncEngine.removeDeviceSlot(slotId) }
+                runCatchingCancellable { cloudSyncEngine.removeDeviceSlot(slotId) }
                     .onFailure { _lastSyncError.value = it.localizedMessage ?: "تعذر إلغاء العضوية السحابية" }
                 current.removeAll { it.id == slotId }
                 preferences.saveLinkedSubDevices(current)
@@ -1551,7 +1551,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     /** Refresh remote records and permissions when the user navigates between screens. */
     fun syncOnNavigation() {
         viewModelScope.launch {
-            runCatching { SupabaseAuthClient.awaitInitialization() }
+            runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return@launch
             pullFromMainOnce(silent = true)
         }
@@ -1606,7 +1606,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 title = "فك ارتباط الجهاز الفرعي",
                 details = "طلب المستخدم فك ارتباط هذا الجهاز من مساحة العمل السحابية"
             )
-            runCatching {
+            runCatchingCancellable {
                 repository.recordOperation(unlinkLog)
                 cloudSyncEngine.syncOnce()
                 cloudSyncEngine.unlinkCurrentDevice()
@@ -1717,7 +1717,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             // Voucher data already travels in its own VOUCHER_UPSERT / VOUCHER_DELETE event.
             // All other mutations queue a scoped entity delta plus a shared audit event.
             if (!supabaseOnly) {
-                runCatching {
+                runCatchingCancellable {
                     app.supabaseSyncEngine.enqueueEntitySnapshot(
                         operationType = propagationOperationType,
                         warehouseIds = eventWarehouseIds,
@@ -1741,7 +1741,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     _lastSyncError.value = "تم حفظ التغيير محلياً، وتعذر إدراجه في مزامنة بيانات المخزون: ${error.localizedMessage}"
                 }
                 if (scopedWarehouses.isNotEmpty() && deletedWarehouseIds.isEmpty() && !cloudAuditViaVoucherEvent) {
-                    runCatching {
+                    runCatchingCancellable {
                         app.supabaseSyncEngine.enqueueAuditOperation(
                             operationType = propagationOperationType,
                             warehouseIds = scopedWarehouses,
@@ -1756,7 +1756,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             SupabaseSyncWorker.requestImmediate(getApplication())
-            runCatching { app.supabaseSyncEngine.syncOnce() }
+            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                 .onSuccess { _lastSyncError.value = null }
                 .onFailure { error ->
                     _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
@@ -1778,7 +1778,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // Room remains the local source of truth; Supabase carries collaboration sync.
         SupabaseSyncWorker.requestImmediate(getApplication())
         viewModelScope.launch {
-            runCatching { app.supabaseSyncEngine.syncOnce() }
+            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                 .onSuccess { _lastSyncError.value = null }
                 .onFailure { error ->
                     _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
@@ -3508,7 +3508,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _isRunningDiagnostics.value = true
             try {
                 val checks = mutableListOf<DiagnosticCheckItem>()
-                val localResult = runCatching { repository.getLocalDiagnosticsCounts() }
+                val localResult = runCatchingCancellable { repository.getLocalDiagnosticsCounts() }
                 localResult.onSuccess { counts ->
                     checks.add(
                         DiagnosticCheckItem(
@@ -3529,7 +3529,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
 
-                val cloudResult = runCatching {
+                val cloudResult = runCatchingCancellable {
                     if (isMainDevice.value) cloudSyncEngine.ensureMainWorkspace()
                     cloudSyncEngine.syncOnce()
                 }
@@ -3640,8 +3640,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 }
                 onDone()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
-                _userMessage.emit(error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ قد يكون مكرراً")
+                _userMessage.emit(ArabicErrorFormatter.translate(error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ قد يكون مكرراً"))
             }
         }
     }
@@ -3734,4 +3736,19 @@ class InventoryViewModelFactory(private val application: Application) : ViewMode
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }
+
+    /**
+     * runCatching variant for suspend work: coroutine cancellation is control flow,
+     * not an application failure, and must never be shown as "CancellationException".
+     */
+    private suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> {
+        return try {
+            Result.success(block())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
 }
