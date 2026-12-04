@@ -255,9 +255,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val securityDashboardLoading: StateFlow<Boolean> = _securityDashboardLoading.asStateFlow()
     private val _securityDashboardError = MutableStateFlow<String?>(null)
     val securityDashboardError: StateFlow<String?> = _securityDashboardError.asStateFlow()
+    private val _isResolvingSecurityIssues = MutableStateFlow(false)
+    val isResolvingSecurityIssues: StateFlow<Boolean> = _isResolvingSecurityIssues.asStateFlow()
 
     fun refreshSecurityDashboard() {
-        if (!isMainDevice.value || _securityDashboardLoading.value) return
+        if (!isMainDevice.value || _securityDashboardLoading.value || _isResolvingSecurityIssues.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _securityDashboardLoading.value = true
             _securityDashboardError.value = null
@@ -271,11 +273,62 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 _securityDashboard.value =
                     cloudOperationRepository.getOwnerSecurityDashboard(preferences, windowHours = 24)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 _securityDashboardError.value =
-                    error.localizedMessage?.take(180) ?: "تعذر تحميل مؤشرات الأمان"
+                    ArabicErrorFormatter.translate(error.localizedMessage ?: error.javaClass.simpleName).take(180)
             } finally {
                 _securityDashboardLoading.value = false
+            }
+        }
+    }
+
+    /**
+     * Performs only non-destructive recovery steps: submit queued health events,
+     * run the normal Supabase sync, and reload the dashboard. Historical crashes
+     * and ANRs are reports, not data that can be repaired or erased.
+     */
+    fun resolveSecurityIssues() {
+        if (!isMainDevice.value || _isResolvingSecurityIssues.value || _securityDashboardLoading.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isResolvingSecurityIssues.value = true
+            _securityDashboardLoading.value = true
+            _securityDashboardError.value = null
+            try {
+                AppDiagnostics.flushPending(
+                    context = app,
+                    cloud = cloudOperationRepository,
+                    preferences = preferences
+                )
+                val syncResult = app.supabaseSyncEngine.syncOnce()
+                preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
+                _lastSyncError.value = null
+                _isCloudConnected.value = true
+
+                _securityDashboard.value =
+                    cloudOperationRepository.getOwnerSecurityDashboard(preferences, windowHours = 24)
+
+                val pendingCount = AppDiagnostics.pendingEvents(app).size
+                val pendingMessage = if (pendingCount == 0) {
+                    "لا توجد أحداث محلية معلقة."
+                } else {
+                    "بقي $pendingCount حدث محلي ينتظر الإرسال بسبب مشكلة اتصال أو صلاحية."
+                }
+                _userMessage.emit(
+                    "اكتملت محاولة الإصلاح الآمن. مزامنة Supabase: رفع ${syncResult.uploaded} واستلام ${syncResult.downloaded}. $pendingMessage لم يتم حذف أي رصيد أو عملية."
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = ArabicErrorFormatter.translate(error.localizedMessage ?: error.javaClass.simpleName)
+                _lastSyncError.value = message
+                _securityDashboardError.value = message
+                _isCloudConnected.value = false
+                _userMessage.emit("تعذر إكمال الإصلاح التلقائي: $message")
+            } finally {
+                _securityDashboardLoading.value = false
+                _isResolvingSecurityIssues.value = false
             }
         }
     }
@@ -1473,17 +1526,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         )
         viewModelScope.launch {
             try {
-                runCatching { app.supabaseSyncEngine.syncOnce() }
-                    .onSuccess { result ->
-                        _lastSyncError.value = null
-                        _isCloudConnected.value = true
-                        preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
-                        _userMessage.emit("اكتملت مزامنة العمليات عبر Supabase: رفع ${result.uploaded} واستلام ${result.downloaded} عملية")
-                    }.onFailure { error ->
-                        _isCloudConnected.value = false
-                        _lastSyncError.value = ArabicErrorFormatter.translate(error.localizedMessage)
-                        _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
-                    }
+                val result = app.supabaseSyncEngine.syncOnce()
+                _lastSyncError.value = null
+                _isCloudConnected.value = true
+                preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
+                _userMessage.emit("اكتملت مزامنة العمليات عبر Supabase: رفع ${result.uploaded} واستلام ${result.downloaded} عملية")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _isCloudConnected.value = false
+                _lastSyncError.value = ArabicErrorFormatter.translate(error.localizedMessage ?: error.javaClass.simpleName)
+                _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
             } finally {
                 endSyncIndicator(indicatorToken)
             }
@@ -1511,6 +1564,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _isCloudConnected.value = true
             preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
             if (!silent) _userMessage.emit("تمت مزامنة العمليات والصلاحيات عبر Supabase")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             _isCloudConnected.value = false
             val message = error.localizedMessage ?: "تعذر الوصول إلى Supabase"
