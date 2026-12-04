@@ -210,6 +210,7 @@ fun MainApp(viewModel: InventoryViewModel) {
     val lastSyncAt by viewModel.lastSyncAt.collectAsState()
     val securityDashboard by viewModel.securityDashboard.collectAsState()
     val securityDashboardLoading by viewModel.securityDashboardLoading.collectAsState()
+    val isResolvingSecurityIssues by viewModel.isResolvingSecurityIssues.collectAsState()
     val securityDashboardError by viewModel.securityDashboardError.collectAsState()
     val lastCloudBackupAt by viewModel.lastCloudBackupAt.collectAsState()
     val lastCloudBackupName by viewModel.lastCloudBackupName.collectAsState()
@@ -541,7 +542,9 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     lastCloudBackupAt = lastCloudBackupAt,
                                     lastCloudBackupName = lastCloudBackupName,
                                     autoBackupNeedsConsent = autoBackupNeedsConsent,
+                                    isResolvingSecurityIssues = isResolvingSecurityIssues,
                                     onRefreshSecurityDashboard = { viewModel.refreshSecurityDashboard() },
+                                    onResolveSecurityIssues = { viewModel.resolveSecurityIssues() },
                                     onNavigateToAuditLog = {
                                         currentDestination = AppNavDestination.AUDIT_LOG
                                     },
