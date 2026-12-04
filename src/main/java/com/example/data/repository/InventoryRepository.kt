@@ -39,6 +39,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.random.Random
 
 private const val BACKUP_STOCK_BASELINE_PREFIX = "__BACKUP_STOCK_BASELINE__"
@@ -1421,6 +1422,223 @@ class InventoryRepository(
         if (warehouseId != null) "$prefix-W$warehouseId-${lastNumber + 1}" else "$prefix-${lastNumber + 1}"
     }
 
+    private suspend fun prepareTransferVoucherItems(
+        sourceWarehouseId: Long,
+        destinationWarehouseId: Long,
+        items: List<VoucherItem>,
+        updatedAt: Long,
+        allowAlreadyAtDestination: Boolean = false
+    ): List<VoucherItem> {
+        require(sourceWarehouseId > 0L && destinationWarehouseId > 0L && sourceWarehouseId != destinationWarehouseId) {
+            "يجب اختيار مخزنين مختلفين لإتمام التحويل"
+        }
+
+        val itemById = itemDao.getAllItemsList().associateBy { it.id }
+        val associations = warehouseItemAssociationDao.getAllAssociationsList()
+            .associateBy { it.warehouseId to it.itemId }
+        val reservedSerialIds = mutableMapOf<Long, MutableSet<Long>>()
+        val sourceNextIndex = mutableMapOf<Long, Int>()
+        val destinationNextIndex = mutableMapOf<Long, Int>()
+
+        suspend fun nextIndex(warehouseId: Long, itemId: Long, cache: MutableMap<Long, Int>): Int {
+            val next = cache[itemId] ?: ((itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1)
+            cache[itemId] = next + 1
+            return next
+        }
+
+        val normalized = mutableListOf<VoucherItem>()
+        for (line in items) {
+            val association = associations[destinationWarehouseId to line.itemId]
+            if (association == null) {
+                warehouseItemAssociationDao.insertAssociation(
+                    WarehouseItemAssociation(
+                        warehouseId = destinationWarehouseId,
+                        itemId = line.itemId,
+                        customMinStock = null,
+                        isRemoved = false
+                    )
+                )
+            } else if (association.isRemoved) {
+                warehouseItemAssociationDao.insertAssociation(association.copy(isRemoved = false))
+            }
+
+            val isSerialized = itemById[line.itemId]?.hasSerialNumbers == true ||
+                (line.sourceSerialRecordId ?: 0L) > 0L
+            if (!isSerialized) {
+                normalized.add(line)
+                continue
+            }
+
+            val unitsNeeded = ceil(line.quantity.coerceAtLeast(1.0)).toInt().coerceAtLeast(1)
+            val selectedRecords = mutableListOf<ItemUnitSerialRecord>()
+            val reservedForItem = reservedSerialIds.getOrPut(line.itemId) { mutableSetOf() }
+
+            val explicitId = line.sourceSerialRecordId?.takeIf { it > 0L }
+            if (explicitId != null) {
+                var record = itemUnitSerialDao.getSerialById(explicitId)
+                if (record == null) {
+                    val sourceIndex = line.sourceUnitIndex
+                        ?: nextIndex(sourceWarehouseId, line.itemId, sourceNextIndex)
+                    record = ItemUnitSerialRecord(
+                        id = explicitId,
+                        warehouseId = sourceWarehouseId,
+                        itemId = line.itemId,
+                        unitIndex = sourceIndex,
+                        serialNumber = line.serialNumber,
+                        status = line.itemStatus.ifBlank { "موجود" },
+                        notes = line.notes,
+                        updatedAt = updatedAt
+                    )
+                    itemUnitSerialDao.insertOrUpdateSerial(record)
+                }
+                if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
+                    normalized.add(line.copy(
+                        sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex,
+                        serialNumber = line.serialNumber.ifBlank { record.serialNumber },
+                        itemStatus = line.itemStatus.ifBlank { record.status },
+                        notes = line.notes.ifBlank { record.notes }
+                    ))
+                    reservedForItem.add(record.id)
+                    continue
+                }
+                if (record.warehouseId != sourceWarehouseId) {
+                    throw IllegalStateException("الوحدة ذات الرقم " + record.serialNumber + " لم تعد موجودة في مخزن المصدر")
+                }
+                if (record.disbursedVoucherId != null) {
+                    throw IllegalStateException("لا يمكن تحويل وحدة مصروفة أو غير متاحة")
+                }
+                if (reservedForItem.add(record.id)) selectedRecords.add(record)
+            }
+
+            if (selectedRecords.size < unitsNeeded) {
+                val activeSourceRecords = itemUnitSerialDao.getSerialsList(sourceWarehouseId, line.itemId)
+                    .filter { it.id !in reservedForItem }
+                    .take(unitsNeeded - selectedRecords.size)
+                activeSourceRecords.forEach { record ->
+                    if (reservedForItem.add(record.id)) selectedRecords.add(record)
+                }
+            }
+
+            while (selectedRecords.size < unitsNeeded) {
+                val sourceIndex = nextIndex(sourceWarehouseId, line.itemId, sourceNextIndex)
+                val record = ItemUnitSerialRecord(
+                    id = nextCloudSafeId(),
+                    warehouseId = sourceWarehouseId,
+                    itemId = line.itemId,
+                    unitIndex = sourceIndex,
+                    serialNumber = if (selectedRecords.isEmpty()) line.serialNumber else "",
+                    status = line.itemStatus.ifBlank { "موجود" },
+                    notes = line.notes,
+                    updatedAt = updatedAt
+                )
+                itemUnitSerialDao.insertOrUpdateSerial(record)
+                reservedForItem.add(record.id)
+                selectedRecords.add(record)
+            }
+
+            selectedRecords.forEachIndexed { index, record ->
+                val originalSourceIndex = record.unitIndex
+                val destinationIndex = nextIndex(destinationWarehouseId, line.itemId, destinationNextIndex)
+                itemUnitSerialDao.insertOrUpdateSerial(
+                    record.copy(
+                        warehouseId = destinationWarehouseId,
+                        unitIndex = destinationIndex,
+                        serialNumber = if (index == 0 && line.serialNumber.isNotBlank()) line.serialNumber else record.serialNumber,
+                        status = line.itemStatus.ifBlank { record.status },
+                        notes = line.notes.ifBlank { record.notes },
+                        disbursedVoucherId = null,
+                        updatedAt = updatedAt
+                    )
+                )
+                normalized.add(
+                    line.copy(
+                        id = if (index == 0) line.id else 0L,
+                        packageQuantity = 0.0,
+                        mediumQuantity = 0.0,
+                        singleQuantity = 1.0,
+                        quantity = 1.0,
+                        sourceSerialRecordId = record.id,
+                        sourceUnitIndex = originalSourceIndex,
+                        serialNumber = line.serialNumber.takeIf { index == 0 && it.isNotBlank() } ?: record.serialNumber,
+                        itemStatus = line.itemStatus.ifBlank { record.status },
+                        notes = line.notes.ifBlank { record.notes }
+                    )
+                )
+            }
+        }
+        return normalized
+    }
+
+    private suspend fun restoreTransferredSerialRecords(
+        voucher: Voucher,
+        items: List<VoucherItem>,
+        updatedAt: Long
+    ) {
+        val sourceWarehouseId = voucher.sourceWarehouseId ?: return
+        val destinationWarehouseId = voucher.destinationWarehouseId
+        val itemById = itemDao.getAllItemsList().associateBy { it.id }
+        val sourceNextIndex = mutableMapOf<Long, Int>()
+
+        suspend fun nextSourceIndex(itemId: Long): Int {
+            val next = sourceNextIndex[itemId]
+                ?: ((itemUnitSerialDao.getMaxUnitIndex(sourceWarehouseId, itemId) ?: 0) + 1)
+            sourceNextIndex[itemId] = next + 1
+            return next
+        }
+
+        items.forEach { line ->
+            val recordId = line.sourceSerialRecordId?.takeIf { it > 0L }
+            if (recordId != null) {
+                val current = itemUnitSerialDao.getSerialById(recordId)
+                if (current == null) {
+                    itemUnitSerialDao.insertOrUpdateSerial(
+                        ItemUnitSerialRecord(
+                            id = recordId,
+                            warehouseId = sourceWarehouseId,
+                            itemId = line.itemId,
+                            unitIndex = line.sourceUnitIndex ?: nextSourceIndex(line.itemId),
+                            serialNumber = line.serialNumber,
+                            status = line.itemStatus.ifBlank { "موجود" },
+                            notes = line.notes,
+                            disbursedVoucherId = null,
+                            updatedAt = updatedAt
+                        )
+                    )
+                } else if (
+                    current.warehouseId == sourceWarehouseId ||
+                    current.warehouseId == destinationWarehouseId ||
+                    current.disbursedVoucherId == voucher.id
+                ) {
+                    itemUnitSerialDao.insertOrUpdateSerial(
+                        current.copy(
+                            warehouseId = sourceWarehouseId,
+                            unitIndex = line.sourceUnitIndex ?: current.unitIndex,
+                            disbursedVoucherId = null,
+                            updatedAt = updatedAt
+                        )
+                    )
+                }
+            } else if (itemById[line.itemId]?.hasSerialNumbers == true) {
+                val unitsToRestore = ceil(line.quantity.coerceAtLeast(1.0)).toInt().coerceAtLeast(1)
+                repeat(unitsToRestore) { index ->
+                    itemUnitSerialDao.insertOrUpdateSerial(
+                        ItemUnitSerialRecord(
+                            id = nextCloudSafeId(),
+                            warehouseId = sourceWarehouseId,
+                            itemId = line.itemId,
+                            unitIndex = nextSourceIndex(line.itemId),
+                            serialNumber = if (index == 0) line.serialNumber else "",
+                            status = line.itemStatus.ifBlank { "موجود" },
+                            notes = line.notes,
+                            disbursedVoucherId = null,
+                            updatedAt = updatedAt
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     // 9. Voucher Operations
     suspend fun saveVoucherWithItems(
         voucher: Voucher,
@@ -1428,24 +1646,39 @@ class InventoryRepository(
     ): Long = withContext(Dispatchers.IO) {
         database.withTransaction {
             val now = System.currentTimeMillis()
+            val previous = if (voucher.id > 0L) voucherDao.getVoucherById(voucher.id) else null
+            if (previous != null) {
+                if (previous.voucher.voucherType == VoucherType.TRANSFER) {
+                    restoreTransferredSerialRecords(previous.voucher, previous.items, now)
+                } else {
+                    itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+                }
+            }
+
             val voucherId = if (voucher.id == 0L) {
                 val safeVoucher = voucher.copy(id = nextCloudSafeId())
                 voucherDao.insertVoucher(safeVoucher)
             } else {
-                // Restore any previously disbursed units linked to this voucher before re-applying
-                itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
                 voucherDao.updateVoucher(voucher)
                 voucherDao.deleteVoucherItemsByVoucherId(voucher.id)
                 voucher.id
             }
 
-            val itemsWithVoucherId = items.map { item ->
+            val preparedItems = if (voucher.voucherType == VoucherType.TRANSFER) {
+                val sourceId = voucher.sourceWarehouseId
+                    ?: throw IllegalArgumentException("يرجى اختيار مخزن المصدر")
+                val destinationId = voucher.destinationWarehouseId
+                    ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
+                prepareTransferVoucherItems(sourceId, destinationId, items, now)
+            } else items
+
+            val itemsWithVoucherId = preparedItems.map { item ->
                 val itemIdSafe = if (item.id == 0L) nextCloudSafeId() else item.id
                 item.copy(id = itemIdSafe, voucherId = voucherId)
             }
             voucherDao.insertVoucherItems(itemsWithVoucherId)
 
-            if (voucher.voucherType != VoucherType.INWARD) {
+            if (voucher.voucherType == VoucherType.DISBURSEMENT) {
                 val idsToMark = itemsWithVoucherId
                     .mapNotNull { it.sourceSerialRecordId }
                     .filter { it > 0L }
@@ -1468,13 +1701,30 @@ class InventoryRepository(
     ) = withContext(Dispatchers.IO) {
         database.withTransaction {
             val now = System.currentTimeMillis()
-            itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
             val existing = voucherDao.getVoucherById(voucher.id)
+            if (existing?.voucher?.voucherType == VoucherType.TRANSFER) {
+                restoreTransferredSerialRecords(existing.voucher, existing.items, now)
+            } else {
+                itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+            }
             if (existing == null) voucherDao.insertVoucher(voucher) else voucherDao.updateVoucher(voucher)
             voucherDao.deleteVoucherItemsByVoucherId(voucher.id)
-            val normalized = items.map { item -> item.copy(voucherId = voucher.id) }
+
+            val prepared = if (voucher.voucherType == VoucherType.TRANSFER) {
+                val sourceId = voucher.sourceWarehouseId ?: throw IllegalArgumentException("التحويل لا يحتوي على مخزن مصدر")
+                val destinationId = voucher.destinationWarehouseId ?: throw IllegalArgumentException("التحويل لا يحتوي على مخزن مستلم")
+                prepareTransferVoucherItems(
+                    sourceId,
+                    destinationId,
+                    items,
+                    now,
+                    allowAlreadyAtDestination = true
+                )
+            } else items
+            val normalized = prepared.map { item -> item.copy(voucherId = voucher.id) }
             if (normalized.isNotEmpty()) voucherDao.insertVoucherItems(normalized)
-            if (voucher.voucherType != VoucherType.INWARD) {
+
+            if (voucher.voucherType == VoucherType.DISBURSEMENT) {
                 val serialIds = normalized.mapNotNull { it.sourceSerialRecordId }.filter { it > 0L }.distinct()
                 if (serialIds.isNotEmpty()) itemUnitSerialDao.markSerialsDisbursed(serialIds, voucher.id, now)
             }
@@ -1485,9 +1735,13 @@ class InventoryRepository(
         database.withTransaction {
             val now = System.currentTimeMillis()
             val existing = voucherDao.getVoucherById(voucherId)
-            itemUnitSerialDao.restoreSerialsForVoucher(voucherId, now)
+            if (existing?.voucher?.voucherType == VoucherType.TRANSFER) {
+                restoreTransferredSerialRecords(existing.voucher, existing.items, now)
+            } else {
+                itemUnitSerialDao.restoreSerialsForVoucher(voucherId, now)
+            }
 
-            if (existing != null && existing.voucher.voucherType != VoucherType.INWARD) {
+            if (existing != null && existing.voucher.voucherType == VoucherType.DISBURSEMENT) {
                 val srcWarehouseId = existing.voucher.sourceWarehouseId
                 for (vi in existing.items) {
                     val recId = vi.sourceSerialRecordId
@@ -1726,6 +1980,149 @@ class InventoryRepository(
         record.copy(id = id)
     }
 
+    suspend fun createBackupSet(
+        name: String,
+        isCloud: Boolean = false,
+        accountEmail: String = ""
+    ): List<BackupRecord> = withContext(Dispatchers.IO) {
+        val parts = buildBackupParts(name, isCloud, accountEmail, compactJson = false)
+        database.withTransaction {
+            parts.map { part ->
+                val id = backupDao.insertBackup(part)
+                part.copy(id = id)
+            }
+        }
+    }
+
+    suspend fun buildCloudBackupParts(name: String, accountEmail: String): List<BackupRecord> =
+        withContext(Dispatchers.IO) {
+            buildBackupParts(name, isCloud = true, accountEmail = accountEmail, compactJson = true)
+        }
+
+    private suspend fun buildBackupParts(
+        name: String,
+        isCloud: Boolean,
+        accountEmail: String,
+        compactJson: Boolean
+    ): List<BackupRecord> {
+        val full = buildBackupRecord(name, isCloud, accountEmail, compactJson)
+        val source = JSONObject(full.backupJson)
+        val warehouses = source.optJSONArray("warehouses") ?: JSONArray()
+        val sourceItems = source.optJSONArray("items") ?: JSONArray()
+        val setId = full.timestamp.toString() + "-" + nextCloudSafeId()
+        val partCount = warehouses.length() + 1
+        val parts = mutableListOf<BackupRecord>()
+
+        fun filteredArray(key: String, predicate: (JSONObject) -> Boolean): JSONArray {
+            val original = source.optJSONArray(key) ?: JSONArray()
+            val filtered = JSONArray()
+            for (index in 0 until original.length()) {
+                val row = original.optJSONObject(index) ?: continue
+                if (predicate(row)) filtered.put(row)
+            }
+            return filtered
+        }
+
+        for (warehouseIndex in 0 until warehouses.length()) {
+            val warehouseRow = warehouses.optJSONObject(warehouseIndex) ?: continue
+            val warehouseId = warehouseRow.optLong("id", 0L)
+            if (warehouseId <= 0L) continue
+            val warehouseName = warehouseRow.optString("name", "مخزن $warehouseId")
+            val partIndex = parts.size + 1
+            val partTitle = "$name — مخزن $warehouseName"
+            val part = JSONObject().apply {
+                put("appName", source.optString("appName", "مخزني الذكي"))
+                put("version", source.optInt("version", 9))
+                put("warehouseInventorySnapshotVersion", source.optInt("warehouseInventorySnapshotVersion", 2))
+                put("backupName", name)
+                put("isCloud", isCloud)
+                put("cloudAccount", accountEmail)
+                put("timestamp", full.timestamp)
+                put("warehouseStockBaselineAt", source.optLong("warehouseStockBaselineAt", full.timestamp + 1L))
+                put("backupPartType", "WAREHOUSE")
+                put("backupSetId", setId)
+                put("backupSetTimestamp", full.timestamp)
+                put("backupPartIndex", partIndex)
+                put("backupPartCount", partCount)
+                put("backupPartTitle", partTitle)
+                put("backupWarehouseId", warehouseId)
+                put("backupWarehouseName", warehouseName)
+                put("items", sourceItems)
+                put("warehouses", JSONArray().put(warehouseRow))
+                put("warehouseInventorySnapshots", filteredArray("warehouseInventorySnapshots") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
+                put("warehouseStockBalances", filteredArray("warehouseStockBalances") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
+                put("associations", filteredArray("associations") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
+                put("warehouseItemMemberships", filteredArray("warehouseItemMemberships") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
+                put("adjustments", filteredArray("adjustments") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
+                put("itemUnitSerials", filteredArray("itemUnitSerials") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
+            }
+            val jsonString = if (compactJson) part.toString() else part.toString(2)
+            val bytes = jsonString.toByteArray(Charsets.UTF_8)
+            val snapshot = part.optJSONArray("warehouseInventorySnapshots")?.optJSONObject(0)
+            parts += BackupRecord(
+                name = partTitle,
+                timestamp = full.timestamp,
+                isCloud = isCloud,
+                cloudAccount = accountEmail,
+                warehouseCount = 1,
+                itemCount = snapshot?.optInt("itemCount", 0) ?: 0,
+                voucherCount = 0,
+                sizeBytes = bytes.size.toLong(),
+                backupJson = jsonString
+            )
+        }
+
+        val catalogPart = JSONObject().apply {
+            put("appName", source.optString("appName", "مخزني الذكي"))
+            put("version", source.optInt("version", 9))
+            put("warehouseInventorySnapshotVersion", source.optInt("warehouseInventorySnapshotVersion", 2))
+            put("backupName", name)
+            put("isCloud", isCloud)
+            put("cloudAccount", accountEmail)
+            put("timestamp", full.timestamp)
+            put("warehouseStockBaselineAt", source.optLong("warehouseStockBaselineAt", full.timestamp + 1L))
+            put("backupPartType", "CATALOG_OPERATIONS")
+            put("backupSetId", setId)
+            put("backupSetTimestamp", full.timestamp)
+            put("backupPartIndex", parts.size + 1)
+            put("backupPartCount", partCount)
+            put("backupPartTitle", "$name — الأصناف والعمليات وسجل العمليات")
+            listOf(
+                "items", "beneficiaries", "suppliers", "parties", "categories",
+                "units", "smallerUnits", "itemStatuses", "serialSubUnits",
+                "vouchers", "voucherItems", "operationAuditLogs"
+            ).forEach { key ->
+                if (source.has(key)) put(key, source.get(key))
+            }
+        }
+        val catalogTitle = "$name — الأصناف والعمليات وسجل العمليات"
+        val catalogJson = if (compactJson) catalogPart.toString() else catalogPart.toString(2)
+        parts += BackupRecord(
+            name = catalogTitle,
+            timestamp = full.timestamp,
+            isCloud = isCloud,
+            cloudAccount = accountEmail,
+            warehouseCount = full.warehouseCount,
+            itemCount = full.itemCount,
+            voucherCount = full.voucherCount,
+            sizeBytes = catalogJson.toByteArray(Charsets.UTF_8).size.toLong(),
+            backupJson = catalogJson
+        )
+        return parts
+    }
+
     suspend fun buildCloudBackupSnapshot(name: String, accountEmail: String): BackupRecord = withContext(Dispatchers.IO) {
         buildBackupRecord(name = name, isCloud = true, accountEmail = accountEmail, compactJson = true)
     }
@@ -1829,7 +2226,8 @@ class InventoryRepository(
         json.put("version", 9)
         json.put("warehouseInventorySnapshotVersion", 2)
         json.put("warehouseInventorySnapshots", warehouseInventorySnapshots)
-        json.put("timestamp", System.currentTimeMillis())
+        val backupTimestamp = System.currentTimeMillis()
+        json.put("timestamp", backupTimestamp)
         json.put("warehouseStockBaselineAt", baselineAt)
         val stockBalancesArray = JSONArray()
         stockBalances.forEach { (pair, quantity) ->
@@ -2126,7 +2524,7 @@ class InventoryRepository(
 
         return BackupRecord(
             name = name,
-            timestamp = System.currentTimeMillis(),
+            timestamp = backupTimestamp,
             isCloud = isCloud,
             cloudAccount = accountEmail,
             warehouseCount = warehouses.size,
@@ -2655,12 +3053,294 @@ class InventoryRepository(
     suspend fun restoreBackupReplacingExisting(backupJson: String): Boolean {
         return try {
             val json = JSONObject(backupJson)
-            val hasInventoryStructure = json.has("warehouses") || json.has("items") || json.has("vouchers")
-            if (!hasInventoryStructure) false
-            else restoreBackup(backupJson, replaceExisting = true)
-        } catch (_: Exception) {
+            val partType = json.optString("backupPartType").trim()
+            if (partType.isNotBlank()) {
+                val merged = mergeBackupPartIntoCurrentSnapshot(json, partType) ?: return false
+                restoreBackup(merged, replaceExisting = true)
+            } else {
+                val hasInventoryStructure = json.has("warehouses") || json.has("items") || json.has("vouchers")
+                if (!hasInventoryStructure) false
+                else restoreBackup(backupJson, replaceExisting = true)
+            }
+        } catch (error: Exception) {
+            error.printStackTrace()
             false
         }
+    }
+
+    /**
+     * Restore an individual warehouse/catalog part without deleting unrelated data.
+     * The selected part is merged into a fresh snapshot of the current database,
+     * then passed through the existing atomic full-restore transaction.
+     */
+    private suspend fun mergeBackupPartIntoCurrentSnapshot(
+        part: JSONObject,
+        partType: String
+    ): String? {
+        val currentRecord = buildBackupRecord(
+            name = "حالة الجهاز قبل استعادة جزء من النسخة",
+            isCloud = false,
+            accountEmail = "",
+            compactJson = true
+        )
+        val merged = JSONObject(currentRecord.backupJson)
+
+        fun arrayRows(array: JSONArray?): MutableList<JSONObject> {
+            val rows = mutableListOf<JSONObject>()
+            if (array != null) {
+                for (index in 0 until array.length()) {
+                    array.optJSONObject(index)?.let { rows.add(it) }
+                }
+            }
+            return rows
+        }
+
+        fun replaceArray(key: String, rows: List<JSONObject>) {
+            val array = JSONArray()
+            rows.forEach { row -> array.put(row) }
+            merged.put(key, array)
+        }
+
+        fun mergeById(currentRows: JSONArray?, restoredRows: JSONArray?, idKey: String): JSONArray {
+            val rows = linkedMapOf<Long, JSONObject>()
+            arrayRows(currentRows).forEach { row ->
+                val id = row.optLong(idKey, 0L)
+                if (id > 0L) rows[id] = row
+            }
+            arrayRows(restoredRows).forEach { row ->
+                val id = row.optLong(idKey, 0L)
+                if (id > 0L) rows[id] = row
+            }
+            return JSONArray().apply { rows.values.forEach { put(it) } }
+        }
+
+        when (partType) {
+            "WAREHOUSE" -> {
+                val warehouseId = part.optLong("backupWarehouseId", 0L)
+                if (warehouseId <= 0L) return null
+                val restoredWarehouse = part.optJSONArray("warehouses")?.optJSONObject(0) ?: return null
+                val restoredSnapshot = part.optJSONArray("warehouseInventorySnapshots")?.optJSONObject(0) ?: return null
+
+                // Item master details are shared by warehouses, so recover missing
+                // items and restore the item definitions included with this part.
+                merged.put("items", mergeById(
+                    merged.optJSONArray("items"),
+                    part.optJSONArray("items"),
+                    "id"
+                ))
+                merged.put("warehouses", mergeById(
+                    merged.optJSONArray("warehouses"),
+                    part.optJSONArray("warehouses"),
+                    "id"
+                ))
+
+                val masterItems = arrayRows(merged.optJSONArray("items"))
+                val restoredRows = arrayRows(restoredSnapshot.optJSONArray("items"))
+                    .associateBy { it.optLong("itemId", 0L) }
+                val existingSnapshots = arrayRows(merged.optJSONArray("warehouseInventorySnapshots"))
+                val snapshots = mutableListOf<JSONObject>()
+                var targetWasPresent = false
+
+                existingSnapshots.forEach { snapshot ->
+                    val currentWarehouseId = snapshot.optLong("warehouseId", 0L)
+                    val sourceRows = if (currentWarehouseId == warehouseId) {
+                        restoredRows
+                    } else {
+                        arrayRows(snapshot.optJSONArray("items")).associateBy { it.optLong("itemId", 0L) }
+                    }
+                    val rows = JSONArray()
+                    var visibleCount = 0
+                    var totalQuantity = 0.0
+                    masterItems.forEach { item ->
+                        val itemId = item.optLong("id", 0L)
+                        if (itemId <= 0L) return@forEach
+                        val row = sourceRows[itemId] ?: JSONObject().apply {
+                            put("itemId", itemId)
+                            put("itemName", item.optString("name", ""))
+                            put("unit", item.optString("unit", "حبة"))
+                            put("quantity", 0.0)
+                            put("isVisible", false)
+                            put("customMinStock", JSONObject.NULL)
+                            put("minStockLevel", item.optDouble("minStockLevel", 5.0))
+                            put("serialCount", 0)
+                        }
+                        rows.put(row)
+                        if (row.optBoolean("isVisible", false)) {
+                            visibleCount++
+                            totalQuantity += row.optDouble("quantity", 0.0)
+                        }
+                    }
+                    if (currentWarehouseId == warehouseId) {
+                        snapshot.put("warehouseName", restoredWarehouse.optString("name", ""))
+                        targetWasPresent = true
+                    }
+                    snapshot.put("items", rows)
+                    snapshot.put("itemCount", visibleCount)
+                    snapshot.put("totalQuantity", totalQuantity)
+                    snapshots.add(if (currentWarehouseId == warehouseId) restoredSnapshot.apply {
+                        put("items", rows)
+                        put("itemCount", visibleCount)
+                        put("totalQuantity", totalQuantity)
+                    } else snapshot)
+                }
+
+                if (!targetWasPresent) {
+                    val rows = JSONArray()
+                    var visibleCount = 0
+                    var totalQuantity = 0.0
+                    masterItems.forEach { item ->
+                        val itemId = item.optLong("id", 0L)
+                        if (itemId <= 0L) return@forEach
+                        val row = restoredRows[itemId] ?: JSONObject().apply {
+                            put("itemId", itemId)
+                            put("itemName", item.optString("name", ""))
+                            put("unit", item.optString("unit", "حبة"))
+                            put("quantity", 0.0)
+                            put("isVisible", false)
+                            put("customMinStock", JSONObject.NULL)
+                            put("minStockLevel", item.optDouble("minStockLevel", 5.0))
+                            put("serialCount", 0)
+                        }
+                        rows.put(row)
+                        if (row.optBoolean("isVisible", false)) {
+                            visibleCount++
+                            totalQuantity += row.optDouble("quantity", 0.0)
+                        }
+                    }
+                    snapshots.add(restoredSnapshot.apply {
+                        put("items", rows)
+                        put("itemCount", visibleCount)
+                        put("totalQuantity", totalQuantity)
+                    })
+                }
+                replaceArray("warehouseInventorySnapshots", snapshots)
+
+                // Keep all other warehouses' adjustment and serial histories intact.
+                merged.put("adjustments", JSONArray().apply {
+                    arrayRows(merged.optJSONArray("adjustments"))
+                        .filter { it.optLong("warehouseId", 0L) != warehouseId }
+                        .forEach { put(it) }
+                    arrayRows(part.optJSONArray("adjustments")).forEach { put(it) }
+                })
+                merged.put("itemUnitSerials", JSONArray().apply {
+                    arrayRows(merged.optJSONArray("itemUnitSerials"))
+                        .filter { it.optLong("warehouseId", 0L) != warehouseId }
+                        .forEach { put(it) }
+                    arrayRows(part.optJSONArray("itemUnitSerials")).forEach { put(it) }
+                })
+                // Operations and the audit log are restored by the separate final part.
+            }
+
+            "CATALOG_OPERATIONS" -> {
+                val catalogKeys = listOf(
+                    "items", "beneficiaries", "suppliers", "parties",
+                    "categories", "units", "smallerUnits", "itemStatuses",
+                    "serialSubUnits", "vouchers", "voucherItems", "operationAuditLogs"
+                )
+                catalogKeys.forEach { key ->
+                    if (part.has(key)) merged.put(key, part.get(key))
+                }
+
+                val masterItems = arrayRows(merged.optJSONArray("items"))
+                val validItemIds = masterItems.mapTo(mutableSetOf()) { it.optLong("id", 0L) }
+                    .filterTo(mutableSetOf()) { it > 0L }
+                val snapshots = arrayRows(merged.optJSONArray("warehouseInventorySnapshots"))
+                snapshots.forEach { snapshot ->
+                    val oldRows = arrayRows(snapshot.optJSONArray("items"))
+                        .filter { it.optLong("itemId", 0L) in validItemIds }
+                        .associateBy { it.optLong("itemId", 0L) }
+                    val rows = JSONArray()
+                    var visibleCount = 0
+                    var totalQuantity = 0.0
+                    masterItems.forEach { item ->
+                        val itemId = item.optLong("id", 0L)
+                        if (itemId <= 0L) return@forEach
+                        val row = oldRows[itemId] ?: JSONObject().apply {
+                            put("itemId", itemId)
+                            put("itemName", item.optString("name", ""))
+                            put("unit", item.optString("unit", "حبة"))
+                            put("quantity", 0.0)
+                            put("isVisible", false)
+                            put("customMinStock", JSONObject.NULL)
+                            put("minStockLevel", item.optDouble("minStockLevel", 5.0))
+                            put("serialCount", 0)
+                        }
+                        rows.put(row)
+                        if (row.optBoolean("isVisible", false)) {
+                            visibleCount++
+                            totalQuantity += row.optDouble("quantity", 0.0)
+                        }
+                    }
+                    snapshot.put("items", rows)
+                    snapshot.put("itemCount", visibleCount)
+                    snapshot.put("totalQuantity", totalQuantity)
+                }
+                replaceArray("warehouseInventorySnapshots", snapshots)
+
+                // Keep current quantities while replacing the catalogue and history.
+                merged.put("adjustments", JSONArray().apply {
+                    arrayRows(merged.optJSONArray("adjustments"))
+                        .filter { it.optLong("itemId", 0L) in validItemIds }
+                        .forEach { put(it) }
+                })
+                merged.put("itemUnitSerials", JSONArray().apply {
+                    arrayRows(merged.optJSONArray("itemUnitSerials"))
+                        .filter { it.optLong("itemId", 0L) in validItemIds }
+                        .forEach { put(it) }
+                })
+            }
+
+            else -> return null
+        }
+
+        // Rebuild the flattened compatibility arrays from the exact warehouse snapshots.
+        val updatedSnapshots = merged.optJSONArray("warehouseInventorySnapshots") ?: JSONArray()
+        val stockBalances = JSONArray()
+        val memberships = JSONArray()
+        val associations = JSONArray()
+        for (warehouseIndex in 0 until updatedSnapshots.length()) {
+            val warehouseRow = updatedSnapshots.optJSONObject(warehouseIndex) ?: continue
+            val warehouseId = warehouseRow.optLong("warehouseId", 0L)
+            val itemRows = warehouseRow.optJSONArray("items") ?: JSONArray()
+            for (itemIndex in 0 until itemRows.length()) {
+                val row = itemRows.optJSONObject(itemIndex) ?: continue
+                val itemId = row.optLong("itemId", 0L)
+                if (warehouseId <= 0L || itemId <= 0L) continue
+                val visible = row.optBoolean("isVisible", false)
+                val customMinStock = if (row.isNull("customMinStock")) JSONObject.NULL else row.optDouble("customMinStock")
+                stockBalances.put(JSONObject().apply {
+                    put("warehouseId", warehouseId)
+                    put("itemId", itemId)
+                    put("quantity", row.optDouble("quantity", 0.0))
+                })
+                associations.put(JSONObject().apply {
+                    put("warehouseId", warehouseId)
+                    put("itemId", itemId)
+                    put("customMinStock", customMinStock)
+                    put("isRemoved", !visible)
+                })
+                if (visible) {
+                    memberships.put(JSONObject().apply {
+                        put("warehouseId", warehouseId)
+                        put("itemId", itemId)
+                        put("customMinStock", customMinStock)
+                    })
+                }
+            }
+        }
+        merged.put("warehouseStockBalances", stockBalances)
+        merged.put("warehouseItemMemberships", memberships)
+        merged.put("associations", associations)
+        merged.put(
+            "warehouseStockBaselineAt",
+            maxOf(
+                merged.optLong("warehouseStockBaselineAt", 0L),
+                part.optLong("warehouseStockBaselineAt", 0L),
+                System.currentTimeMillis()
+            ) + 1L
+        )
+        merged.put("timestamp", System.currentTimeMillis())
+        return merged.toString()
     }
 
     // 12. Native Map Serialization & Atomic Cloud Replacement (Multi-Device Sync & Reinstall Recovery)

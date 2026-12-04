@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -124,7 +125,8 @@ fun ItemUnitSerialTrackingScreen(
     itemStock: WarehouseItemStock,
     viewModel: InventoryViewModel,
     onBack: () -> Unit,
-    onDisburseSelected: (List<ItemUnitSerialRecord>) -> Unit
+    onDisburseSelected: (List<ItemUnitSerialRecord>) -> Unit,
+    onTransferSelected: (List<ItemUnitSerialRecord>) -> Unit
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -329,6 +331,28 @@ fun ItemUnitSerialTrackingScreen(
                     ) {
                         Icon(Icons.Default.ArrowUpward, contentDescription = "صرف الوحدات المحددة", tint = WarningOrange)
                     }
+                    IconButton(
+                        enabled = selectedUnitIndices.isNotEmpty(),
+                        onClick = {
+                            viewModel.checkPermission(
+                                action = DeviceAction.TRANSFER,
+                                warehouseIds = setOf(warehouse.id),
+                                onDenied = { restrictedActionName = "تحويل الوحدات المحددة إلى مخزن آخر" }
+                            ) {
+                                coroutineScope.launch {
+                                    val persisted = saveCurrentSerials() ?: return@launch
+                                    val selectedRecords = persisted.filter { selectedUnitIndices.contains(it.unitIndex) }
+                                    if (selectedRecords.isNotEmpty()) {
+                                        onTransferSelected(selectedRecords)
+                                    } else {
+                                        Toast.makeText(context, "يرجى تحديد عنصر واحد على الأقل للتحويل", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Default.SwapHoriz, contentDescription = "تحويل الوحدات المحددة إلى مخزن آخر", tint = MaterialTheme.colorScheme.primary)
+                    }
                     IconButton(onClick = ::loadDuplicateSerialNumbers, enabled = !isCheckingDuplicateSerials) {
                         if (isCheckingDuplicateSerials) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -502,7 +526,11 @@ fun ItemUnitSerialTrackingScreen(
                     // Keep the serial list compact while the whole screen scrolls
                     // with the IME visible; the old 560dp viewport left a large
                     // empty block above the keyboard on shorter phones.
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                    // This screen is already vertically scrollable. An unbounded LazyColumn
+                    // nested inside it reserves its entire max viewport even for one row,
+                    // creating the black gap above the keyboard. Size the viewport to the
+                    // number of visible rows, capped for large serial sets.
+                    modifier = Modifier.fillMaxWidth().height(if (filteredSerials.isEmpty()) 0.dp else (filteredSerials.size * 118 + 28).coerceAtMost(280).dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 20.dp)
                 ) {
@@ -1049,7 +1077,7 @@ private fun UnitSerialCard(
                         modifier = Modifier.width(98.dp).height(44.dp).testTag("serial_fuel_capacity_$unitNumber"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
                     )
                 }
             }
@@ -1099,7 +1127,7 @@ private fun UnitSerialCard(
                                                             label = { Text("الوحدة الفرعية") },
                                                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subUnitDropdownExpanded) },
                                                             modifier = Modifier.menuAnchor().fillMaxWidth().height(44.dp).testTag("serial_subunit_dropdown_$unitNumber"),
-                                                            textStyle = MaterialTheme.typography.bodySmall
+                                                            textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
                                                         )
                                                         ExposedDropdownMenu(
                                                             expanded = subUnitDropdownExpanded,
@@ -1281,7 +1309,7 @@ private fun UnitSerialCard(
                     value = serialRecord.notes,
                     onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
                     label = { Text("ملاحظة") },
-                    modifier = Modifier.width(142.dp).height(44.dp),
+                    modifier = Modifier.width(213.dp).height(44.dp),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall
                 )

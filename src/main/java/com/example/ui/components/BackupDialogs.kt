@@ -199,8 +199,17 @@ fun CloudBackupRadioPickerDialog(
                                 items(backups.size) { idx ->
                                     val bkp = backups[idx]
                                     val isSelected = selectedBackupId == bkp.id
-                                    val tsMillis = maxOf(bkp.createdAtMillis, bkp.updatedAtMillis)
+                                    val tsMillis = bkp.backupSetTimestamp.takeIf { it > 0L }
+                                        ?: maxOf(bkp.createdAtMillis, bkp.updatedAtMillis)
                                     val dateStr = if (tsMillis > 0L) dateFormat.format(Date(tsMillis)) else "الآن"
+                                    val partLabel = when (bkp.backupPartType) {
+                                        "WAREHOUSE" -> "بيانات مخزن: " + bkp.backupWarehouseName
+                                        "CATALOG_OPERATIONS" -> "دليل الأصناف والعمليات وسجل العمليات"
+                                        else -> ""
+                                    }
+                                    val partSequence = if (bkp.backupPartCount > 0 && bkp.backupPartIndex > 0) {
+                                        "الجزء " + bkp.backupPartIndex + " من " + bkp.backupPartCount
+                                    } else ""
 
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
@@ -253,6 +262,15 @@ fun CloudBackupRadioPickerDialog(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
+                                                if (partLabel.isNotBlank()) {
+                                                    Text(
+                                                        text = partLabel + if (partSequence.isNotBlank()) " • " + partSequence else "",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                                 Text(
                                                     text = "${bkp.itemCount} صنف • ${bkp.warehouseCount} مخزن • ${bkp.voucherCount} سند",
                                                     style = MaterialTheme.typography.labelSmall,

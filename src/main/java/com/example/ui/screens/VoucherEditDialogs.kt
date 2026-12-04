@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,8 +142,18 @@ fun VoucherFormDialog(
 
     var destWarehouseId by remember {
         mutableStateOf(
-            initialV?.destinationWarehouseId ?: warehouses.getOrNull(1)?.id ?: warehouses.firstOrNull()?.id
+            initialV?.destinationWarehouseId
+                ?: warehouses.firstOrNull { it.id != sourceWarehouseId }?.id
+                ?: warehouses.firstOrNull()?.id
         )
+    }
+
+    LaunchedEffect(sourceWarehouseId, voucherType, warehouses) {
+        if (voucherType == VoucherType.TRANSFER &&
+            (destWarehouseId == null || destWarehouseId == sourceWarehouseId)
+        ) {
+            destWarehouseId = warehouses.firstOrNull { it.id != sourceWarehouseId }?.id
+        }
     }
 
     var selectedSupplierName by remember { mutableStateOf(initialV?.supplierName ?: suppliers.firstOrNull()?.name ?: "") }
@@ -153,11 +164,10 @@ fun VoucherFormDialog(
         mutableStateOf(initialV?.beneficiaryId ?: beneficiaries.firstOrNull()?.id)
     }
 
-    // For a disbursement, candidates come only from stock physically present in
-    // the selected source warehouse. Existing lines are retained only while
-    // editing the same source warehouse; serial-based preselected lines are kept.
+    // Inward orders can select from the full catalogue. Disbursement and
+    // warehouse-transfer orders are limited to items physically in the source.
     val eligibleItems = remember(items, stockMap, sourceWarehouseId, voucherType, initialV, initialVoucherWithItems, preselectedLineItems) {
-        if (voucherType != VoucherType.DISBURSEMENT) {
+        if (voucherType == VoucherType.INWARD) {
             items
         } else if (sourceWarehouseId == null) {
             emptyList()
@@ -171,6 +181,19 @@ fun VoucherFormDialog(
                     item.id in existingIds || item.id in preselectedIds
             }
         }
+    }
+    val voucherCategories = remember(eligibleItems) {
+        eligibleItems.map { it.category.ifBlank { "بدون تصنيف" } }.distinct().sorted()
+    }
+    var selectedVoucherCategory by remember(items) { mutableStateOf("الكل") }
+    LaunchedEffect(voucherCategories, selectedVoucherCategory) {
+        if (selectedVoucherCategory != "الكل" && selectedVoucherCategory !in voucherCategories) {
+            selectedVoucherCategory = "الكل"
+        }
+    }
+    val categoryEligibleItems = remember(eligibleItems, selectedVoucherCategory) {
+        if (selectedVoucherCategory == "الكل") eligibleItems
+        else eligibleItems.filter { it.category.ifBlank { "بدون تصنيف" } == selectedVoucherCategory }
     }
 
     var notes by remember { mutableStateOf(initialV?.notes ?: "") }
@@ -209,7 +232,7 @@ fun VoucherFormDialog(
     }
 
     LaunchedEffect(voucherType, sourceWarehouseId, eligibleItems.map { it.id }.toSet()) {
-        if (voucherType == VoucherType.DISBURSEMENT && sourceWarehouseId != null) {
+        if (voucherType != VoucherType.INWARD && sourceWarehouseId != null) {
             val allowedItemIds = eligibleItems.map { it.id }.toSet()
             lineItems.removeAll { it.itemId !in allowedItemIds }
             if (lineItems.isEmpty() && eligibleItems.isNotEmpty()) {
@@ -459,6 +482,32 @@ fun VoucherFormDialog(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
+                // Category chips narrow the item selector for all voucher types.
+                Text(
+                    "اختيار الفئة لتصفية الأصناف",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedVoucherCategory == "الكل",
+                            onClick = { selectedVoucherCategory = "الكل" },
+                            label = { Text("كل الفئات", fontSize = 11.sp, maxLines = 1) }
+                        )
+                    }
+                    items(voucherCategories) { category ->
+                        FilterChip(
+                            selected = selectedVoucherCategory == category,
+                            onClick = { selectedVoucherCategory = category },
+                            label = { Text(category, fontSize = 11.sp, maxLines = 1) }
+                        )
+                    }
+                }
+
                 // Line Items Section
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -472,8 +521,8 @@ fun VoucherFormDialog(
                     )
                     OutlinedButton(
                         onClick = {
-                            val candidate = eligibleItems.firstOrNull { i -> lineItems.none { it.itemId == i.id } }
-                                ?: eligibleItems.firstOrNull()
+                            val candidate = categoryEligibleItems.firstOrNull { i -> lineItems.none { it.itemId == i.id } }
+                                ?: categoryEligibleItems.firstOrNull()
                             if (candidate != null) {
                                 lineItems.add(
                                     VoucherItem(
@@ -518,7 +567,8 @@ fun VoucherFormDialog(
                     DualUnitLineItemEditor(
                         index = index,
                         item = lineItem,
-                        allItems = eligibleItems,
+                        allItems = categoryEligibleItems,
+                        selectedItemLabel = lineItem.itemName,
                         availableStock = availableStock,
                         totalRequestedForItem = totalRequestedForItem,
                         onUpdate = { updated -> lineItems[index] = updated },
@@ -832,6 +882,7 @@ private fun DualUnitLineItemEditor(
     index: Int,
     item: VoucherItem,
     allItems: List<Item>,
+    selectedItemLabel: String,
     availableStock: Double?,
     totalRequestedForItem: Double = item.quantity,
     onUpdate: (VoucherItem) -> Unit,
@@ -927,6 +978,7 @@ private fun DualUnitLineItemEditor(
             ItemDropdown(
                 items = allItems,
                 selectedId = item.itemId,
+                selectedLabel = selectedItemLabel,
                 onSelect = { selectedItem ->
                     val selHasMed = selectedItem.hasMediumUnit && selectedItem.mediumUnit.isNotBlank()
                     val selTotalPerLarge = selectedItem.totalSmallPerLargeEffective()
@@ -1727,6 +1779,7 @@ private fun WarehouseDropdown(
 private fun ItemDropdown(
     items: List<Item>,
     selectedId: Long,
+    selectedLabel: String,
     onSelect: (Item) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1748,7 +1801,7 @@ private fun ItemDropdown(
         modifier = Modifier.fillMaxWidth()
     ) {
         OutlinedTextField(
-            value = current?.let(::itemUnitsLabel) ?: "اختر الصنف",
+            value = current?.let(::itemUnitsLabel) ?: selectedLabel.ifBlank { "اختر الصنف" },
             onValueChange = {},
             readOnly = true,
             label = { Text("الصنف *") },

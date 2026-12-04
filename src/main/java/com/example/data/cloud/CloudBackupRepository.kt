@@ -29,7 +29,15 @@ data class CloudBackupItem(
     val sizeBytes: Long = 0L,
     val createdAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
-    val backupJson: String = ""
+    val backupJson: String = "",
+    val backupSetId: String = "",
+    val backupSetTimestamp: Long = 0L,
+    val backupPartType: String = "",
+    val backupPartTitle: String = "",
+    val backupWarehouseId: Long? = null,
+    val backupWarehouseName: String = "",
+    val backupPartIndex: Int = 0,
+    val backupPartCount: Int = 0
 )
 
 class CloudBackupRepository(
@@ -110,9 +118,19 @@ class CloudBackupRepository(
         require(keepCount >= 1) { "يجب الاحتفاظ بنسخة واحدة على الأقل" }
         val listed = fetchCloudBackupsFromDrive(accessToken, accountEmail)
         if (listed.isFailure) return@withContext Result.failure(listed.exceptionOrNull()!!)
-        val overflow = listed.getOrThrow()
-            .sortedByDescending { maxOf(it.createdAtMillis, it.updatedAtMillis) }
+        // Retain complete backup sessions, never orphan a warehouse part by
+        // counting individual files against the retention limit.
+        val groups = listed.getOrThrow().groupBy { backup ->
+            backup.backupSetId.takeIf { it.isNotBlank() } ?: ("legacy:" + backup.id)
+        }
+        val overflow = groups.entries
+            .sortedByDescending { entry ->
+                entry.value.maxOfOrNull {
+                    maxOf(it.backupSetTimestamp, it.createdAtMillis, it.updatedAtMillis)
+                } ?: 0L
+            }
             .drop(keepCount)
+            .flatMap { it.value }
         var deleted = 0
         for (backup in overflow) {
             val result = deleteCloudBackup(accessToken, backup.id)
@@ -130,7 +148,15 @@ class CloudBackupRepository(
         warehouseCount: Int,
         itemCount: Int,
         voucherCount: Int,
-        backupJson: String
+        backupJson: String,
+        backupSetId: String = "",
+        backupSetTimestamp: Long = 0L,
+        backupPartType: String = "",
+        backupPartTitle: String = "",
+        backupWarehouseId: Long? = null,
+        backupWarehouseName: String = "",
+        backupPartIndex: Int = 0,
+        backupPartCount: Int = 0
     ): Result<CloudBackupItem> = withContext(Dispatchers.IO) {
         try {
             val cleanName = name.trim().ifBlank { "نسخة_سحابية" }.take(120)
@@ -159,6 +185,14 @@ class CloudBackupRepository(
                         put(PROP_WAREHOUSE_COUNT, warehouseCount.coerceAtLeast(0).toString())
                         put(PROP_ITEM_COUNT, itemCount.coerceAtLeast(0).toString())
                         put(PROP_VOUCHER_COUNT, voucherCount.coerceAtLeast(0).toString())
+                        if (backupSetId.isNotBlank()) put(PROP_BACKUP_SET_ID, backupSetId.take(120))
+                        if (backupSetTimestamp > 0L) put(PROP_BACKUP_SET_TIMESTAMP, backupSetTimestamp.toString())
+                        if (backupPartType.isNotBlank()) put(PROP_BACKUP_PART_TYPE, backupPartType.take(32))
+                        if (backupPartTitle.isNotBlank()) put(PROP_BACKUP_PART_TITLE, backupPartTitle.take(120))
+                        if (backupWarehouseId != null && backupWarehouseId > 0L) put(PROP_BACKUP_WAREHOUSE_ID, backupWarehouseId.toString())
+                        if (backupWarehouseName.isNotBlank()) put(PROP_BACKUP_WAREHOUSE_NAME, backupWarehouseName.take(100))
+                        if (backupPartIndex > 0) put(PROP_BACKUP_PART_INDEX, backupPartIndex.toString())
+                        if (backupPartCount > 0) put(PROP_BACKUP_PART_COUNT, backupPartCount.toString())
                     }
                 )
             }.toString()
@@ -349,7 +383,15 @@ class CloudBackupRepository(
             voucherCount = props?.optString(PROP_VOUCHER_COUNT)?.toLongOrNull() ?: 0L,
             sizeBytes = fileJson.optString("size").toLongOrNull() ?: 0L,
             createdAtMillis = parseIsoTimestampMillis(fileJson.optString("createdTime")),
-            updatedAtMillis = parseIsoTimestampMillis(fileJson.optString("modifiedTime"))
+            updatedAtMillis = parseIsoTimestampMillis(fileJson.optString("modifiedTime")),
+            backupSetId = props?.optString(PROP_BACKUP_SET_ID).orEmpty(),
+            backupSetTimestamp = props?.optString(PROP_BACKUP_SET_TIMESTAMP)?.toLongOrNull() ?: 0L,
+            backupPartType = props?.optString(PROP_BACKUP_PART_TYPE).orEmpty(),
+            backupPartTitle = props?.optString(PROP_BACKUP_PART_TITLE).orEmpty(),
+            backupWarehouseId = props?.optString(PROP_BACKUP_WAREHOUSE_ID)?.toLongOrNull(),
+            backupWarehouseName = props?.optString(PROP_BACKUP_WAREHOUSE_NAME).orEmpty(),
+            backupPartIndex = props?.optString(PROP_BACKUP_PART_INDEX)?.toIntOrNull() ?: 0,
+            backupPartCount = props?.optString(PROP_BACKUP_PART_COUNT)?.toIntOrNull() ?: 0
         )
     }
 
@@ -386,6 +428,14 @@ class CloudBackupRepository(
         private const val PROP_WAREHOUSE_COUNT = "warehouseCount"
         private const val PROP_ITEM_COUNT = "itemCount"
         private const val PROP_VOUCHER_COUNT = "voucherCount"
+        private const val PROP_BACKUP_SET_ID = "backupSetId"
+        private const val PROP_BACKUP_SET_TIMESTAMP = "backupSetTimestamp"
+        private const val PROP_BACKUP_PART_TYPE = "backupPartType"
+        private const val PROP_BACKUP_PART_TITLE = "backupPartTitle"
+        private const val PROP_BACKUP_WAREHOUSE_ID = "backupWarehouseId"
+        private const val PROP_BACKUP_WAREHOUSE_NAME = "backupWarehouseName"
+        private const val PROP_BACKUP_PART_INDEX = "backupPartIndex"
+        private const val PROP_BACKUP_PART_COUNT = "backupPartCount"
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 

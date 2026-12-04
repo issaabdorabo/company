@@ -62,23 +62,48 @@ class DailyGoogleDriveBackupWorker(
                         val now = System.currentTimeMillis()
                         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date(now))
                         val backupName = "نسخة_تلقائية_" + stamp
-                        val snapshot = app.repository.buildCloudBackupSnapshot(backupName, email)
+                        val parts = app.repository.buildCloudBackupParts(backupName, email)
                         val organizationName = preferences.orgNameFlow.first()
-                        val created = app.cloudBackupRepository.createCloudBackup(
-                            accessToken = auth.accessToken,
-                            userEmail = email,
-                            name = backupName,
-                            orgName = organizationName,
-                            warehouseCount = snapshot.warehouseCount,
-                            itemCount = snapshot.itemCount,
-                            voucherCount = snapshot.voucherCount,
-                            backupJson = snapshot.backupJson
-                        ).getOrThrow()
+                        val uploadedParts = mutableListOf<com.example.data.cloud.CloudBackupItem>()
+                        try {
+                            for (part in parts) {
+                                val meta = org.json.JSONObject(part.backupJson)
+                                val createdPart = app.cloudBackupRepository.createCloudBackup(
+                                    accessToken = auth.accessToken,
+                                    userEmail = email,
+                                    name = part.name,
+                                    orgName = organizationName,
+                                    warehouseCount = part.warehouseCount,
+                                    itemCount = part.itemCount,
+                                    voucherCount = part.voucherCount,
+                                    backupJson = part.backupJson,
+                                    backupSetId = meta.optString("backupSetId"),
+                                    backupSetTimestamp = meta.optLong("backupSetTimestamp", part.timestamp),
+                                    backupPartType = meta.optString("backupPartType"),
+                                    backupPartTitle = meta.optString("backupPartTitle", part.name),
+                                    backupWarehouseId = meta.optLong("backupWarehouseId", 0L).takeIf { it > 0L },
+                                    backupWarehouseName = meta.optString("backupWarehouseName"),
+                                    backupPartIndex = meta.optInt("backupPartIndex", 0),
+                                    backupPartCount = meta.optInt("backupPartCount", parts.size)
+                                ).getOrThrow()
+                                uploadedParts.add(createdPart)
+                            }
+                        } catch (uploadError: Exception) {
+                            uploadedParts.forEach { createdPart ->
+                                runCatching {
+                                    app.cloudBackupRepository.deleteCloudBackup(auth.accessToken, createdPart.id)
+                                }
+                            }
+                            throw uploadError
+                        }
+                        val lastUploadedPart = uploadedParts.lastOrNull()
+                            ?: throw IllegalStateException("لم يتم إنشاء أي جزء من النسخة التلقائية")
 
                         preferences.recordCloudBackupSuccess(
                             email = email,
-                            backupName = created.name.ifBlank { backupName },
-                            timestampMillis = created.createdAtMillis.takeIf { it > 0L } ?: now
+                            backupName = lastUploadedPart.name.ifBlank { backupName },
+                            timestampMillis = lastUploadedPart.backupSetTimestamp.takeIf { it > 0L }
+                                ?: lastUploadedPart.createdAtMillis.takeIf { it > 0L } ?: now
                         )
 
                         // Reconcile again after uploading, so the set never intentionally

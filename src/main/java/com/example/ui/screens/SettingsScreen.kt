@@ -774,9 +774,19 @@ fun SettingsScreen(
 
     // Confirm Restore Local Backup Dialog
     if (backupToRestore != null) {
+        val selectedLocalPart = runCatching {
+            org.json.JSONObject(backupToRestore!!.backupJson)
+        }.getOrNull()
+        val localPartType = selectedLocalPart?.optString("backupPartType").orEmpty()
+        val localPartDescription = when (localPartType) {
+            "WAREHOUSE" -> "سيتم استعادة مخزن " + selectedLocalPart?.optString("backupWarehouseName").orEmpty() +
+                " فقط، مع تفاصيل أصنافه وكمياته، دون حذف بيانات بقية المخازن."
+            "CATALOG_OPERATIONS" -> "سيتم استعادة دليل الأصناف والسندات وسجل العمليات مع الحفاظ على أرصدة المخازن الحالية."
+            else -> "سيتم استبدال البيانات الحالية بكافة المخازن والأصناف والحركات المحفوظة في هذه النسخة."
+        }
         SimpleConfirmDialog(
-            title = "تأكيد استعادة النسخة المحلية",
-            message = "تحذير: هل أنت متأكد من استعادة النسخة: \"${backupToRestore!!.name}\"؟\nسيتم استبدال البيانات الحالية بكافة المخازن والأصناف والحركات المحفوظة في هذه النسخة.",
+            title = if (localPartType.isNotBlank()) "تأكيد استعادة جزء من النسخة المحلية" else "تأكيد استعادة النسخة المحلية",
+            message = "هل أنت متأكد من استعادة النسخة: \"" + backupToRestore!!.name + "\"؟\n" + localPartDescription,
             confirmButtonText = "نعم، استعد البيانات الآن",
             isDestructive = true,
             onConfirm = {
@@ -874,9 +884,15 @@ fun SettingsScreen(
 
     // Confirm Restore Specific Cloud Backup
     cloudBackupToRestore?.let { target ->
+        val cloudPartDescription = when (target.backupPartType) {
+            "WAREHOUSE" -> "سيتم استعادة مخزن " + target.backupWarehouseName +
+                " فقط مع تفاصيل أصنافه وكمياته، دون تغيير أرصدة بقية المخازن."
+            "CATALOG_OPERATIONS" -> "سيتم استعادة دليل الأصناف والسندات وسجل العمليات مع الحفاظ على أرصدة المخازن الحالية."
+            else -> "سيتم استبدال البيانات الحالية بكافة المخازن والأصناف والسندات المحفوظة في هذه النسخة."
+        }
         SimpleConfirmDialog(
-            title = "تأكيد استعادة النسخة السحابية",
-            message = "تحذير: هل تريد استعادة النسخة السحابية \"${target.name}\"؟\nسيتم استبدال كافة البيانات الحالية بالمخازن والأصناف والسندات المحفوظة في هذه النسخة.",
+            title = if (target.backupPartType.isNotBlank()) "تأكيد استعادة جزء من النسخة السحابية" else "تأكيد استعادة النسخة السحابية",
+            message = "هل تريد استعادة النسخة السحابية \"" + target.name + "\"؟\n" + cloudPartDescription,
             confirmButtonText = "نعم، استعد هذه النسخة",
             isDestructive = true,
             onConfirm = {

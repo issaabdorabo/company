@@ -136,6 +136,7 @@ fun WarehouseDetailsScreen(
 
     var showAddItemDialog by remember { mutableStateOf(false) }
     var showDisbursementDialog by remember { mutableStateOf(false) }
+    var showTransferDialog by remember { mutableStateOf(false) }
     var showWarehouseReportDialog by remember { mutableStateOf(false) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
@@ -147,6 +148,7 @@ fun WarehouseDetailsScreen(
     // Sub-screen for unit repetition & serial number tracking
     var selectedItemForSerials by remember { mutableStateOf<WarehouseItemStock?>(null) }
     var preselectedLineItemsForDisbursement by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
+    var preselectedLineItemsForTransfer by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
 
     val rawItemsInWarehouse = snapshot?.warehouseItemStocks?.filter { it.warehouseId == warehouse.id } ?: emptyList()
     val allCatalogItems = snapshot?.items ?: emptyList()
@@ -207,6 +209,28 @@ fun WarehouseDetailsScreen(
                 }
                 selectedItemForSerials = null
                 showDisbursementDialog = true
+            },
+            onTransferSelected = { selectedRecords ->
+                preselectedLineItemsForTransfer = selectedRecords.map { rec ->
+                    VoucherItem(
+                        voucherId = 0L,
+                        itemId = currentTargetItem.itemId,
+                        itemName = currentTargetItem.itemName,
+                        itemUnit = currentTargetItem.itemUnit,
+                        packageUnit = currentTargetItem.itemUnit,
+                        quantity = 1.0,
+                        singleQuantity = 1.0,
+                        unitsPerPackage = 1.0,
+                        unitPrice = currentTargetItem.purchasePrice,
+                        serialNumber = rec.serialNumber.trim(),
+                        itemStatus = rec.status,
+                        notes = rec.notes,
+                        sourceSerialRecordId = rec.id.takeIf { it > 0L },
+                        sourceUnitIndex = rec.unitIndex
+                    )
+                }
+                selectedItemForSerials = null
+                showTransferDialog = true
             }
         )
         return
@@ -291,6 +315,29 @@ fun WarehouseDetailsScreen(
                     Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("صرف مخزن", fontSize = 11.sp)
+                }
+
+                Button(
+                    onClick = {
+                        viewModel.checkPermission(
+                            action = DeviceAction.TRANSFER,
+                            warehouseIds = setOf(warehouse.id),
+                            onDenied = { restrictedActionName = "تحويل الأصناف من هذا المخزن" }
+                        ) {
+                            preselectedLineItemsForTransfer = emptyList()
+                            showTransferDialog = true
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("warehouse_transfer_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("تحويل", fontSize = 10.sp, maxLines = 1)
                 }
 
                 Button(
@@ -420,7 +467,59 @@ fun WarehouseDetailsScreen(
                                     showStep2DeleteConfirm = false
                                 }
                             },
-                            onSerialTracking = { selectedItemForSerials = itemStock }
+                            onSerialTracking = { selectedItemForSerials = itemStock },
+                            onDisburse = {
+                                viewModel.checkPermission(
+                                    action = DeviceAction.DISBURSEMENT,
+                                    warehouseIds = setOf(warehouse.id),
+                                    onDenied = { restrictedActionName = "الصرف من هذا المخزن" }
+                                ) {
+                                    if (itemStock.hasSerialNumbers) {
+                                        selectedItemForSerials = itemStock
+                                    } else {
+                                        preselectedLineItemsForDisbursement = listOf(
+                                            VoucherItem(
+                                                voucherId = 0L,
+                                                itemId = itemStock.itemId,
+                                                itemName = itemStock.itemName,
+                                                itemUnit = itemStock.itemUnit,
+                                                packageUnit = itemStock.packageUnit,
+                                                quantity = 1.0,
+                                                singleQuantity = 1.0,
+                                                unitsPerPackage = 1.0,
+                                                unitPrice = itemStock.purchasePrice
+                                            )
+                                        )
+                                        showDisbursementDialog = true
+                                    }
+                                }
+                            },
+                            onTransfer = {
+                                viewModel.checkPermission(
+                                    action = DeviceAction.TRANSFER,
+                                    warehouseIds = setOf(warehouse.id),
+                                    onDenied = { restrictedActionName = "تحويل الصنف إلى مخزن آخر" }
+                                ) {
+                                    if (itemStock.hasSerialNumbers) {
+                                        selectedItemForSerials = itemStock
+                                    } else {
+                                        preselectedLineItemsForTransfer = listOf(
+                                            VoucherItem(
+                                                voucherId = 0L,
+                                                itemId = itemStock.itemId,
+                                                itemName = itemStock.itemName,
+                                                itemUnit = itemStock.itemUnit,
+                                                packageUnit = itemStock.packageUnit,
+                                                quantity = 1.0,
+                                                singleQuantity = 1.0,
+                                                unitsPerPackage = 1.0,
+                                                unitPrice = itemStock.purchasePrice
+                                            )
+                                        )
+                                        showTransferDialog = true
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -651,6 +750,47 @@ fun WarehouseDetailsScreen(
         }
     }
 
+    if (showTransferDialog) {
+        var autoTransferNumber by remember { mutableStateOf("") }
+        LaunchedEffect(Unit) {
+            autoTransferNumber = viewModel.getNextVoucherNumber(VoucherType.TRANSFER)
+        }
+        if (autoTransferNumber.isNotBlank()) {
+            VoucherFormDialog(
+                voucherType = VoucherType.TRANSFER,
+                initialVoucherWithItems = null,
+                preselectedLineItems = if (preselectedLineItemsForTransfer.isNotEmpty()) preselectedLineItemsForTransfer else null,
+                fixedSourceWarehouseId = warehouse.id,
+                fixedVoucherNumber = autoTransferNumber,
+                warehouses = snapshot?.warehouses ?: listOf(warehouse),
+                items = allCatalogItems,
+                beneficiaries = beneficiaries,
+                suppliers = suppliers,
+                parties = parties,
+                stockMap = snapshot?.stockMap ?: emptyMap(),
+                onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
+                onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
+                onAddNewParty = { pty, onDone -> viewModel.saveParty(pty, onDone) },
+                onUpdateSupplier = { oldName, newName -> viewModel.updateSupplierName(oldName, newName) },
+                onDeleteSupplier = { supp, onResult -> viewModel.deleteSupplier(supp, onResult) },
+                checkSupplierHasTransactions = { name -> viewModel.checkSupplierHasTransactions(name) },
+                onUpdateParty = { oldName, newName -> viewModel.updatePartyName(oldName, newName) },
+                onDeleteParty = { pty, onResult -> viewModel.deleteParty(pty, onResult) },
+                checkPartyHasTransactions = { name -> viewModel.checkPartyHasTransactions(name) },
+                onDismiss = {
+                    preselectedLineItemsForTransfer = emptyList()
+                    showTransferDialog = false
+                },
+                onSave = { voucher, lineItems ->
+                    viewModel.saveVoucher(voucher, lineItems) {
+                        preselectedLineItemsForTransfer = emptyList()
+                        showTransferDialog = false
+                    }
+                }
+            )
+        }
+    }
+
     // Warehouse Report Export Dialog (PDF/Excel, Summary vs Detailed, Item/Status filters, Column selection)
     if (showWarehouseReportDialog) {
         WarehouseReportExportDialog(
@@ -675,7 +815,9 @@ private fun WarehouseItemCard(
     allVouchers: List<VoucherWithItems>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSerialTracking: () -> Unit
+    onSerialTracking: () -> Unit,
+    onDisburse: () -> Unit,
+    onTransfer: () -> Unit
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -787,6 +929,20 @@ private fun WarehouseItemCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onDisburse,
+                        enabled = itemStock.currentStock > 0.0001,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = "صرف من المخزن", tint = WarningOrange)
+                    }
+                    IconButton(
+                        onClick = onTransfer,
+                        enabled = itemStock.currentStock > 0.0001,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Default.SwapHoriz, contentDescription = "تحويل إلى مخزن آخر", tint = MaterialTheme.colorScheme.primary)
+                    }
                     // Button to open item serial / unit breakdown only for serialized items
                     if (itemStock.hasSerialNumbers) {
                         IconButton(

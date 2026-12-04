@@ -2020,8 +2020,8 @@ private fun AnimatedWarehouseBarChartCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2066,7 +2066,7 @@ private fun AnimatedWarehouseBarChartCard(
             if (warehouses.isEmpty() || snapshot.items.isEmpty()) {
                 Text("لا توجد مخازن أو أصناف متاحة لعرض المقارنة", style = MaterialTheme.typography.bodySmall)
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(
                         selected = !fuelMode,
                         onClick = { fuelMode = false },
@@ -2093,7 +2093,7 @@ private fun AnimatedWarehouseBarChartCard(
 
                 if (!fuelMode) {
                     Text("الفئة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
                         items(categories) { category ->
                             FilterChip(
                                 selected = selectedCategory == category,
@@ -2106,7 +2106,7 @@ private fun AnimatedWarehouseBarChartCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box {
@@ -2238,7 +2238,7 @@ private fun AnimatedWarehouseBarChartCard(
                             for (tick in 4 downTo 0) {
                                 val tickValue = maximumQuantity * tick / 4.0
                                 val tickLabel = if (tickValue % 1.0 == 0.0) "%.0f".format(tickValue) else "%.1f".format(tickValue)
-                                Text(tickLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(tickLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -2300,7 +2300,7 @@ private fun AnimatedWarehouseBarChartCard(
                                                                 modifier = Modifier.align(Alignment.TopCenter).offset(y = plotHeight * (1f - animatedRatio)),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 fontSize = 10.sp,
-                                                                fontWeight = FontWeight.Bold,
+                                                                fontWeight = FontWeight.ExtraBold,
                                                                 color = barColor,
                                                                 maxLines = 1
                                                             )

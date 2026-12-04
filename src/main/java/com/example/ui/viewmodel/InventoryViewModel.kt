@@ -3040,12 +3040,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
         viewModelScope.launch {
             try {
-                repository.createBackup(name, isCloud = false, accountEmail = "")
+                val savedParts = repository.createBackupSet(name, isCloud = false, accountEmail = "")
                 notificationManager.notifyOperation(
                     title = "إنشاء نسخة احتياطية محلية",
-                    details = "تم حفظ النسخة ($name) بنجاح"
+                    details = "تم حفظ " + savedParts.size + " ملفاً ضمن مجموعة النسخة (" + name + ")"
                 )
-                _userMessage.emit("تم إنشاء وحفظ النسخة الاحتياطية على الهاتف بنجاح")
+                _userMessage.emit("تم إنشاء النسخة الاحتياطية المحلية وحفظ " + savedParts.size + " ملفات مترابطة بالتاريخ والوقت نفسيهما")
             } catch (e: Exception) {
                 _userMessage.emit("تعذر إنشاء النسخة: ${e.localizedMessage}")
             }
@@ -3325,7 +3325,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _cloudAuthError.value = null
             try {
                 val cleanName = name.trim().ifBlank { "نسخة_سحابية" }
-                val snapshot = repository.buildCloudBackupSnapshot(cleanName, email)
+                val parts = repository.buildCloudBackupParts(cleanName, email)
                 val currentOrg = preferences.orgNameFlow.first()
 
                 val res = executeWithGoogleToken(
@@ -3333,27 +3333,51 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     email = email,
                     postConsentAction = PendingPostConsentAction.CreateBackup(email, cleanName)
                 ) { token ->
-                    val uploaded = cloudBackupRepo.createCloudBackup(
-                        accessToken = token,
-                        userEmail = email,
-                        name = cleanName,
-                        orgName = currentOrg,
-                        warehouseCount = snapshot.warehouseCount,
-                        itemCount = snapshot.itemCount,
-                        voucherCount = snapshot.voucherCount,
-                        backupJson = snapshot.backupJson
-                    )
-                    if (uploaded.isSuccess) {
-                        cloudBackupRepo.retainLatestCloudBackups(
+                    val uploadedParts = mutableListOf<CloudBackupItem>()
+                    var uploadFailure: Throwable? = null
+                    for (part in parts) {
+                        val meta = org.json.JSONObject(part.backupJson)
+                        val uploaded = cloudBackupRepo.createCloudBackup(
+                            accessToken = token,
+                            userEmail = email,
+                            name = part.name,
+                            orgName = currentOrg,
+                            warehouseCount = part.warehouseCount,
+                            itemCount = part.itemCount,
+                            voucherCount = part.voucherCount,
+                            backupJson = part.backupJson,
+                            backupSetId = meta.optString("backupSetId"),
+                            backupSetTimestamp = meta.optLong("backupSetTimestamp", part.timestamp),
+                            backupPartType = meta.optString("backupPartType"),
+                            backupPartTitle = meta.optString("backupPartTitle", part.name),
+                            backupWarehouseId = meta.optLong("backupWarehouseId", 0L).takeIf { it > 0L },
+                            backupWarehouseName = meta.optString("backupWarehouseName"),
+                            backupPartIndex = meta.optInt("backupPartIndex", 0),
+                            backupPartCount = meta.optInt("backupPartCount", parts.size)
+                        )
+                        uploaded.onSuccess { uploadedParts.add(it) }
+                            .onFailure { uploadFailure = it }
+                        if (uploadFailure != null) break
+                    }
+
+                    if (uploadFailure != null) {
+                        // Do not leave half a backup set visible when one part fails.
+                        uploadedParts.forEach { createdPart ->
+                            runCatching { cloudBackupRepo.deleteCloudBackup(token, createdPart.id) }
+                        }
+                        Result.failure(uploadFailure!!)
+                    } else {
+                        val retained = cloudBackupRepo.retainLatestCloudBackups(
                             accessToken = token,
                             accountEmail = email,
                             keepCount = 5
                         )
+                        if (retained.isFailure) Result.failure(retained.exceptionOrNull()!!)
+                        else Result.success(uploadedParts)
                     }
-                    uploaded
                 } ?: return@launch
 
-                res.onSuccess { created ->
+                res.onSuccess { createdParts ->
                     preferences.recordCloudBackupSuccess(
                         email = email,
                         backupName = cleanName,
@@ -3361,12 +3385,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                     DailyGoogleDriveBackupWorker.requestImmediate(context)
                     val currentList = (_cloudBackupsState.value as? CloudBackupUiState.Ready)?.backups.orEmpty()
-                    _cloudBackupsState.value = CloudBackupUiState.Ready(listOf(created) + currentList.filterNot { it.id == created.id })
+                    val uploadedIds = createdParts.mapTo(mutableSetOf()) { it.id }
+                    _cloudBackupsState.value = CloudBackupUiState.Ready(
+                        createdParts + currentList.filterNot { it.id in uploadedIds }
+                    )
                     notificationManager.notifyOperation(
                         title = "رفع نسخة احتياطية سحابية",
-                        details = "تم حفظ النسخة ($cleanName) على Google Drive للحساب ($email)"
+                        details = "تم رفع " + createdParts.size + " ملفات مترابطة ضمن النسخة (" + cleanName + ") إلى Google Drive للحساب (" + email + ")"
                     )
-                    _userMessage.emit("تم رفع النسخة السحابية ($cleanName) بنجاح على حساب $email")
+                    _userMessage.emit("تم رفع مجموعة النسخة السحابية (" + cleanName + ") وعدد ملفاتها " + createdParts.size + " بنجاح إلى حساب " + email)
                 }.onFailure { err ->
                     _cloudAuthError.value = err.localizedMessage ?: "تعذر رفع النسخة السحابية"
                 }

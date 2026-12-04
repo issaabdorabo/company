@@ -7,6 +7,8 @@ import com.example.data.cloud.CloudEntityRecord
 import com.example.data.database.AppDatabase
 import com.example.data.model.Item
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.Voucher
+import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
 import org.json.JSONArray
@@ -478,6 +480,123 @@ class CloudRecoveryOfflineTest {
         assertEquals(5.0, repository.getWarehouseItemStockQty(firstWarehouseId, filterId), 0.001)
         assertEquals(7.0, repository.getWarehouseItemStockQty(secondWarehouseId, engineId), 0.001)
         assertEquals(4.0, repository.getWarehouseItemStockQty(secondWarehouseId, tireId), 0.001)
+    }
+
+
+    @Test
+    fun backupSet_restoresOneWarehouseAtATimeAndPreservesOtherWarehouseBalances() = runBlocking {
+        val sourceWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن الميكانيكا"))
+        val otherWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن الكهرباء"))
+        val itemId = repository.insertItem(Item(name = "مضخة مياه", minStockLevel = 3.0))
+
+        repository.addItemDirectlyToWarehouse(sourceWarehouse, itemId, 5.0)
+        repository.addItemDirectlyToWarehouse(otherWarehouse, itemId, 2.0)
+
+        val parts = repository.createBackupSet("نسخة المخازن")
+        assertEquals(3, parts.size)
+        assertTrue(parts.all { it.timestamp == parts.first().timestamp })
+
+        val warehouseParts = parts.map { JSONObject(it.backupJson) }
+            .filter { it.optString("backupPartType") == "WAREHOUSE" }
+        val catalogPart = parts.map { JSONObject(it.backupJson) }
+            .first { it.optString("backupPartType") == "CATALOG_OPERATIONS" }
+        assertEquals(2, warehouseParts.size)
+        assertTrue(warehouseParts.all {
+            it.optString("backupSetId") == catalogPart.optString("backupSetId") &&
+                it.optLong("backupSetTimestamp") == catalogPart.optLong("backupSetTimestamp")
+        })
+
+        val sourcePart = parts.first {
+            val json = JSONObject(it.backupJson)
+            json.optString("backupPartType") == "WAREHOUSE" &&
+                json.optLong("backupWarehouseId") == sourceWarehouse
+        }
+        repository.removeItemFromWarehouse(sourceWarehouse, itemId)
+        repository.removeItemFromWarehouse(otherWarehouse, itemId)
+        repository.addItemDirectlyToWarehouse(sourceWarehouse, itemId, 9.0)
+        repository.addItemDirectlyToWarehouse(otherWarehouse, itemId, 8.0)
+
+        assertTrue(repository.restoreBackupReplacingExisting(sourcePart.backupJson))
+        assertEquals(5.0, repository.getWarehouseItemStockQty(sourceWarehouse, itemId), 0.001)
+        assertEquals(8.0, repository.getWarehouseItemStockQty(otherWarehouse, itemId), 0.001)
+
+        assertTrue(repository.restoreBackupReplacingExisting(catalogPart.toString()))
+        assertEquals(5.0, repository.getWarehouseItemStockQty(sourceWarehouse, itemId), 0.001)
+        assertEquals(8.0, repository.getWarehouseItemStockQty(otherWarehouse, itemId), 0.001)
+    }
+
+    @Test
+    fun transferVoucher_movesWholeSerialRecordToDestinationAndDeleteRestoresIt() = runBlocking {
+        val sourceWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن المصدر"))
+        val destinationWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن الوجهة"))
+        val itemId = repository.insertItem(
+            Item(name = "مولد كهربائي", hasSerialNumbers = true, category = "آليات")
+        )
+        repository.addItemDirectlyToWarehouse(sourceWarehouse, itemId, 1.0)
+
+        val savedSerial = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = sourceWarehouse,
+                    itemId = itemId,
+                    unitIndex = 4,
+                    serialNumber = "GEN-004",
+                    subUnit = "المحرك",
+                    status = "عاطل",
+                    statusDate = "2026-12-01",
+                    fuelTypeOverride = "ديزل",
+                    fuelTankCapacityOverride = 85.0,
+                    notes = "يحتاج فحص"
+                )
+            )
+        ).single()
+
+        val transferId = repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "TR-TEST-004",
+                voucherType = VoucherType.TRANSFER,
+                date = System.currentTimeMillis() + 5_000L,
+                sourceWarehouseId = sourceWarehouse,
+                destinationWarehouseId = destinationWarehouse,
+                createdAt = System.currentTimeMillis() + 5_000L
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "مولد كهربائي",
+                    quantity = 1.0,
+                    singleQuantity = 1.0,
+                    sourceSerialRecordId = savedSerial.id,
+                    sourceUnitIndex = savedSerial.unitIndex,
+                    serialNumber = savedSerial.serialNumber,
+                    itemStatus = savedSerial.status,
+                    notes = savedSerial.notes
+                )
+            )
+        )
+
+        assertEquals(0.0, repository.getWarehouseItemStockQty(sourceWarehouse, itemId), 0.001)
+        assertEquals(1.0, repository.getWarehouseItemStockQty(destinationWarehouse, itemId), 0.001)
+        assertTrue(repository.getSerialsList(sourceWarehouse, itemId).none { it.id == savedSerial.id })
+        val movedSerial = repository.getSerialsList(destinationWarehouse, itemId).single()
+        assertEquals(savedSerial.id, movedSerial.id)
+        assertEquals(savedSerial.serialNumber, movedSerial.serialNumber)
+        assertEquals(savedSerial.subUnit, movedSerial.subUnit)
+        assertEquals(savedSerial.status, movedSerial.status)
+        assertEquals(savedSerial.statusDate, movedSerial.statusDate)
+        assertEquals(savedSerial.fuelTypeOverride, movedSerial.fuelTypeOverride)
+        assertEquals(savedSerial.fuelTankCapacityOverride, movedSerial.fuelTankCapacityOverride)
+        assertEquals(savedSerial.notes, movedSerial.notes)
+
+        repository.deleteVoucher(transferId)
+        assertEquals(1.0, repository.getWarehouseItemStockQty(sourceWarehouse, itemId), 0.001)
+        assertEquals(0.0, repository.getWarehouseItemStockQty(destinationWarehouse, itemId), 0.001)
+        val restoredSerial = repository.getSerialsList(sourceWarehouse, itemId).single()
+        assertEquals(savedSerial.id, restoredSerial.id)
+        assertEquals(savedSerial.unitIndex, restoredSerial.unitIndex)
+        assertEquals(savedSerial.statusDate, restoredSerial.statusDate)
+        assertEquals(savedSerial.fuelTankCapacityOverride, restoredSerial.fuelTankCapacityOverride)
     }
 
 }
