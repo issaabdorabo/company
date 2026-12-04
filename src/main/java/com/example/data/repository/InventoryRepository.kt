@@ -1183,7 +1183,8 @@ class InventoryRepository(
         // A serial is a duplicate only within the same catalogue item. The same
         // printed number on two different products is valid and must not be reported.
         serials.groupBy { it.itemId to it.serialNumber.trim().uppercase(Locale.ROOT) }
-            .mapValues { (_, rows) -> rows.distinctBy { it.warehouseId to it.unitIndex } }
+            // Every persisted row is a distinct unit claim. Do not collapse two
+            // separate records merely because legacy data reused the same unit index.
             .filterValues { it.size > 1 }
             .map { (_, rows) ->
                 DuplicateSerialGroup(
@@ -1216,9 +1217,7 @@ class InventoryRepository(
 
             val localDuplicates = candidates
                 .groupBy { it.itemId to it.serialNumber.trim().uppercase(Locale.ROOT) }
-                .entries.firstOrNull { (_, rows) ->
-                    rows.distinctBy { it.warehouseId to it.unitIndex }.size > 1
-                }
+                .entries.firstOrNull { (_, rows) -> rows.size > 1 }
             if (localDuplicates != null) {
                 throw IllegalArgumentException(
                     "الرقم المميز (" + localDuplicates.value.first().serialNumber +
