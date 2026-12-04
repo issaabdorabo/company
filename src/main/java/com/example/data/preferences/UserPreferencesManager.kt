@@ -125,6 +125,13 @@ class UserPreferencesManager(private val context: Context) {
         prefs[KEY_DEVICE_NAME] ?: ""
     }
 
+    suspend fun setDeviceName(name: String) {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) {
+            context.dataStore.edit { prefs -> prefs[KEY_DEVICE_NAME] = clean }
+        }
+    }
+
     val syncRevisionFlow: Flow<Long> = context.dataStore.data.map { prefs ->
         prefs[KEY_SYNC_REVISION] ?: 1L
     }
