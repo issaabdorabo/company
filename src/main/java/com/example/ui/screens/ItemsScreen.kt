@@ -969,6 +969,12 @@ private fun ItemFormDialog(
     }
 
     var hasSerialNumbers by remember { mutableStateOf(initialItem?.hasSerialNumbers ?: false) }
+    var fuelType by remember { mutableStateOf(initialItem?.fuelType.orEmpty()) }
+    var fuelTankCapacityText by remember {
+        mutableStateOf(
+            if ((initialItem?.fuelTankCapacity ?: 0.0) > 0.0) initialItem!!.fuelTankCapacity.toString() else ""
+        )
+    }
 
     var category by remember {
         mutableStateOf(
@@ -1145,6 +1151,52 @@ private fun ItemFormDialog(
                             modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "إضافة فئة جديدة", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+
+                if (category.trim().equals("آليات", ignoreCase = true)) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("بيانات وقود الآلية", fontWeight = FontWeight.Bold)
+                            Text("حدد نوع الوقود وسعة خزان الآلية الواحدة باللتر.", style = MaterialTheme.typography.labelSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = fuelType == "بترول",
+                                    onClick = { fuelType = "بترول" },
+                                    label = { Text("بترول") }
+                                )
+                                FilterChip(
+                                    selected = fuelType == "ديزل",
+                                    onClick = { fuelType = "ديزل" },
+                                    label = { Text("ديزل") }
+                                )
+                            }
+                            OutlinedTextField(
+                                value = fuelTankCapacityText,
+                                onValueChange = { input ->
+                                    fuelTankCapacityText = input.filter { it.isDigit() || it == '.' }
+                                    errorMessage = ""
+                                },
+                                label = { Text("سعة خزان الوقود للآلية الواحدة (لتر) *") },
+                                placeholder = { Text("مثال: 80") },
+                                modifier = Modifier.fillMaxWidth().testTag("item_fuel_tank_capacity"),
+                                singleLine = true
+                            )
+                            Text(
+                                "سيستخدم التقرير هذه السعة لحساب إجمالي الوقود المطلوب حسب عدد الآليات والمخازن والوحدات الفرعية المختارة.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -1730,6 +1782,17 @@ private fun ItemFormDialog(
                         errorMessage = "اختر وحدة صغرى محفوظة."
                         return@Button
                     }
+                    val isMachinery = category.trim().equals("آليات", ignoreCase = true)
+                    val fuelCapacity = fuelTankCapacityText.toDoubleOrNull() ?: 0.0
+                    if (isMachinery && fuelType !in setOf("بترول", "ديزل")) {
+                        errorMessage = "اختر نوع وقود الآلية: بترول أو ديزل."
+                        return@Button
+                    }
+                    if (isMachinery && fuelCapacity <= 0.0) {
+                        errorMessage = "أدخل سعة خزان وقود الآلية باللتر، ويجب أن تكون أكبر من صفر."
+                        return@Button
+                    }
+
                     val totalCapacity = if (packageUnit != unit) {
                         totalSmallPerLargeVal.coerceAtLeast(1.0)
                     } else 1.0
@@ -1752,6 +1815,8 @@ private fun ItemFormDialog(
                         smallerUnitCapacity = smallerCap,
                         openingStock = opening,
                         hasSerialNumbers = hasSerialNumbers,
+                        fuelType = if (isMachinery) fuelType else "",
+                        fuelTankCapacity = if (isMachinery) fuelCapacity else 0.0,
                         category = category.trim(),
                         minStockLevel = minStockVal,
                         purchasePrice = priceVal,
