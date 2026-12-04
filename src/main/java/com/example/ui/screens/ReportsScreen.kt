@@ -1645,6 +1645,7 @@ fun ReportsScreen(
                 }
             }
         }
+        }
     }
 
     // Modern From Date Picker Dialog
