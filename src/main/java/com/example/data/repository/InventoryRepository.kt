@@ -291,13 +291,19 @@ class InventoryRepository(
     suspend fun updateCategorySafely(cat: ItemCategory, newName: String, newNotes: String = cat.notes): Boolean = withContext(Dispatchers.IO) {
         val trimmed = newName.trim()
         if (trimmed.isBlank()) return@withContext false
+
+        // Keep a category immutable while any catalogue item or historical voucher
+        // still references it. Renaming in-use categories can desynchronize item,
+        // voucher, report and cloud-sync records.
         val currentItems = itemDao.getAllItems().first()
             .filter { it.category.equals(cat.name, ignoreCase = true) }
+        val hasVoucherHistory = categoryDao.getVoucherItemsCountForCategory(cat.name) > 0
+        if (currentItems.isNotEmpty() || hasVoucherHistory) {
+            return@withContext false
+        }
+
         database.withTransaction {
             categoryDao.updateCategory(cat.copy(name = trimmed, notes = newNotes.trim()))
-            if (cat.name != trimmed) {
-                currentItems.forEach { itemDao.updateItem(it.copy(category = trimmed)) }
-            }
         }
         true
     }
@@ -305,7 +311,8 @@ class InventoryRepository(
     suspend fun deleteCategorySafely(cat: ItemCategory): Boolean = withContext(Dispatchers.IO) {
         val currentItems = itemDao.getAllItems().first()
             .filter { it.category.equals(cat.name, ignoreCase = true) }
-        if (currentItems.isNotEmpty()) {
+        val hasVoucherHistory = categoryDao.getVoucherItemsCountForCategory(cat.name) > 0
+        if (currentItems.isNotEmpty() || hasVoucherHistory) {
             false
         } else {
             database.withTransaction { categoryDao.deleteCategory(cat) }
