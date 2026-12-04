@@ -364,6 +364,7 @@ fun TransactionsScreen(
                             vWithItems = vWithItems,
                             warehouses = warehouses,
                             dateFormat = dateFormat,
+                            deviceNameResolver = { rawName -> resolveTransactionDeviceName(rawName) },
                             // Buttons are available to both roles. The dedicated warehouse action
                             // matrix below decides whether this account may edit/delete this voucher.
                             canManage = true,
@@ -592,6 +593,7 @@ private fun ExpandableVoucherCard(
     vWithItems: VoucherWithItems,
     warehouses: List<Warehouse>,
     dateFormat: SimpleDateFormat,
+    deviceNameResolver: (String) -> String,
     canManage: Boolean,
     isMainDevice: Boolean,
     onEdit: () -> Unit,
@@ -732,7 +734,7 @@ private fun ExpandableVoucherCard(
                     Text("المستخدم: ${v.createdBy.ifBlank { "غير محدد" }}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text("الجهاز: ${resolveTransactionDeviceName(v.deviceName)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("الجهاز: ${deviceNameResolver(v.deviceName)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text(
