@@ -58,8 +58,10 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     // The audit log is shared workspace history. Both owner and linked
     // secondary devices see operations from every active device.
     val logs by viewModel.operationAuditLogs.collectAsState()
+    val linkedDevices by viewModel.linkedSubDevices.collectAsState()
     var search by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("ALL") }
+    var deviceFilter by remember { mutableStateOf<String?>(null) }
     val selectedIds = remember { mutableStateListOf<Long>() }
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var fromDate by remember { mutableStateOf<Long?>(null) }
@@ -69,14 +71,35 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     val dateTimeFormat = remember { SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
     val types = remember(logs) { logs.map { it.operationType }.filter { it.isNotBlank() }.distinct().sorted() }
+    val activeLinkedDeviceNames = remember(linkedDevices) {
+        linkedDevices.filter { it.isClaimed && !it.isKicked }
+            .map { it.deviceName.trim() }.filter { it.isNotBlank() }.distinct()
+    }
+    val legacyDeviceLabel = if (activeLinkedDeviceNames.size == 1) activeLinkedDeviceNames.single() else "جهاز قديم غير منسوب"
+    fun displayDeviceName(rawName: String): String {
+        val clean = rawName.trim()
+        return when {
+            clean.isBlank() -> "اسم جهاز غير محفوظ"
+            clean.equals("جهاز فرعي", true) ||
+                clean.equals("جهاز فرعي مجهول", true) ||
+                clean.equals("جهاز Android فرعي", true) ||
+                clean.equals("جهاز Android", true) -> legacyDeviceLabel
+            else -> clean
+        }
+    }
+    val deviceOptions = remember(logs, activeLinkedDeviceNames) {
+        (listOf("الجهاز الرئيسي") + activeLinkedDeviceNames + logs.map { displayDeviceName(it.deviceName) })
+            .filter { it.isNotBlank() }.distinct().sorted()
+    }
 
-    val filteredLogs = remember(logs, search, typeFilter, fromDate, toDate) {
+    val filteredLogs = remember(logs, search, typeFilter, deviceFilter, fromDate, toDate, activeLinkedDeviceNames) {
         logs.filter { log ->
             val queryMatch = search.isBlank() || listOf(log.title, log.details, log.actorName, log.deviceName, log.operationType).any { it.contains(search.trim(), true) }
             val typeMatch = typeFilter == "ALL" || log.operationType == typeFilter
+            val deviceMatch = deviceFilter == null || displayDeviceName(log.deviceName) == deviceFilter
             val fromMatch = fromDate == null || log.timestamp >= (fromDate!! / 86_400_000L) * 86_400_000L
             val toMatch = toDate == null || log.timestamp < ((toDate!! / 86_400_000L) + 1L) * 86_400_000L
-            queryMatch && typeMatch && fromMatch && toMatch
+            queryMatch && typeMatch && deviceMatch && fromMatch && toMatch
         }.sortedByDescending { it.timestamp }
     }
 
@@ -95,13 +118,26 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                         item { FilterChip(selected = typeFilter == "ALL", onClick = { typeFilter = "ALL" }, label = { Text("الكل") }) }
                         items(types) { type -> FilterChip(selected = typeFilter == type, onClick = { typeFilter = type }, label = { Text(operationTypeLabel(type)) }) }
                     }
+                    Text("فلترة حسب الجهاز المرتبط", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(selected = deviceFilter == null, onClick = { deviceFilter = null }, label = { Text("كل الأجهزة") })
+                        }
+                        items(deviceOptions) { device ->
+                            FilterChip(
+                                selected = deviceFilter == device,
+                                onClick = { deviceFilter = if (deviceFilter == device) null else device },
+                                label = { Text(device, maxLines = 1) }
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = { showFromPicker = true }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.CalendarMonth, contentDescription = null); Spacer(Modifier.width(4.dp)); Text(fromDate?.let { "من ${dateFormat.format(Date(it))}" } ?: "من تاريخ") }
                         Button(onClick = { showToPicker = true }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.CalendarMonth, contentDescription = null); Spacer(Modifier.width(4.dp)); Text(toDate?.let { "إلى ${dateFormat.format(Date(it))}" } ?: "إلى تاريخ") }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("النتائج: ${filteredLogs.size} من ${logs.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        TextButton(onClick = { search = ""; typeFilter = "ALL"; fromDate = null; toDate = null }) { Text("مسح الفلاتر") }
+                        TextButton(onClick = { search = ""; typeFilter = "ALL"; deviceFilter = null; fromDate = null; toDate = null }) { Text("مسح الفلاتر") }
                     }
                     if (selectedIds.isNotEmpty()) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -156,7 +192,7 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                         Text(if (selected) "✓" else if (expanded) "−" else "+", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        "${operationTypeLabel(log.operationType)} • ${log.deviceName.ifBlank { "جهاز غير محدد" }} • ${log.actorName.ifBlank { "مستخدم غير محدد" }}",
+                        "${operationTypeLabel(log.operationType)} • ${displayDeviceName(log.deviceName)} • ${log.actorName.ifBlank { "مستخدم غير محدد" }}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
