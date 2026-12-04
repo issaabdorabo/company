@@ -79,6 +79,16 @@ fun CloudBackupRadioPickerDialog(
     var selectedBackupId by remember { mutableStateOf<String?>(null) }
 
     val backups = (cloudBackupsState as? CloudBackupUiState.Ready)?.backups.orEmpty()
+    val orderedBackups = remember(backups) {
+        backups.sortedWith(
+            compareByDescending<CloudBackupItem> {
+                it.backupSetTimestamp.takeIf { timestamp -> timestamp > 0L }
+                    ?: maxOf(it.createdAtMillis, it.updatedAtMillis)
+            }.thenBy {
+                it.backupPartIndex.takeIf { index -> index > 0 } ?: Int.MAX_VALUE
+            }.thenByDescending { it.createdAtMillis }
+        )
+    }
 
     LaunchedEffect(backups) {
         if (selectedBackupId != null && backups.none { it.id == selectedBackupId }) {
@@ -196,8 +206,8 @@ fun CloudBackupRadioPickerDialog(
                                     .heightIn(max = 300.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(backups.size) { idx ->
-                                    val bkp = backups[idx]
+                                items(orderedBackups.size) { idx ->
+                                    val bkp = orderedBackups[idx]
                                     val isSelected = selectedBackupId == bkp.id
                                     val tsMillis = bkp.backupSetTimestamp.takeIf { it > 0L }
                                         ?: maxOf(bkp.createdAtMillis, bkp.updatedAtMillis)
@@ -583,6 +593,16 @@ fun LocalBackupSelectorDialog(
     onDismiss: () -> Unit
 ) {
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
+    val orderedLocalBackups = remember(backups) {
+        backups.sortedWith(
+            compareByDescending<BackupRecord> { it.timestamp }
+                .thenBy {
+                    runCatching {
+                        org.json.JSONObject(it.backupJson).optInt("backupPartIndex", Int.MAX_VALUE)
+                    }.getOrDefault(Int.MAX_VALUE)
+                }.thenBy { it.id }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -622,8 +642,8 @@ fun LocalBackupSelectorDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(backups.size) { i ->
-                                val bkp = backups[i]
+                            items(orderedLocalBackups.size) { i ->
+                                val bkp = orderedLocalBackups[i]
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
