@@ -253,30 +253,6 @@ fun DashboardScreen(
         }
 
 
-        if (isMainDevice) {
-            item {
-                MainSecurityStabilityCard(
-                    logs = operationAuditLogs,
-                    linkedDevices = linkedSubDevices,
-                    isCloudConnected = isCloudConnected,
-                    isSyncing = isSyncing,
-                    isOperationInProgress = isOperationInProgress,
-                    lastSyncError = lastSyncError,
-                    lastSyncAt = lastSyncAt,
-                    securityDashboard = securityDashboard,
-                    securityDashboardLoading = securityDashboardLoading,
-                    securityDashboardError = securityDashboardError,
-                    lastCloudBackupAt = lastCloudBackupAt,
-                    lastCloudBackupName = lastCloudBackupName,
-                    autoBackupNeedsConsent = autoBackupNeedsConsent,
-                    isResolvingSecurityIssues = isResolvingSecurityIssues,
-                    onRefreshSecurityDashboard = onRefreshSecurityDashboard,
-                    onResolveSecurityIssues = onResolveSecurityIssues,
-                    onOpenAuditLog = onNavigateToAuditLog
-                )
-            }
-        }
-
         // 6. Inventory Distribution Inside Selected Warehouse by Items (animated bars)
         item {
             Card(
