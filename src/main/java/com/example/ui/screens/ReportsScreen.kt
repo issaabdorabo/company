@@ -1675,7 +1675,6 @@ fun ReportsScreen(
         ) {
             DatePicker(state = datePickerState)
         }
-        }
     }
 
     // Modern To Date Picker Dialog
