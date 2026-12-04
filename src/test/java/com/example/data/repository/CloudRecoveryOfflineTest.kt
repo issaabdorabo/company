@@ -335,4 +335,62 @@ class CloudRecoveryOfflineTest {
     }
 
 
+
+    @Test
+    fun saveSerialsAndReturn_persistsChangedSerialNumberAcrossReload() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن الأرقام"))
+        val itemId = repository.insertItem(Item(name = "مولد تسلسلي", hasSerialNumbers = true))
+        val original = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "GEN-OLD"
+                )
+            )
+        ).single()
+
+        repository.saveSerialsAndReturn(listOf(original.copy(serialNumber = "GEN-NEW")))
+
+        val reloaded = repository.getSerialsList(warehouseId, itemId).single()
+        assertEquals(original.id, reloaded.id)
+        assertEquals("GEN-NEW", reloaded.serialNumber)
+    }
+
+    @Test
+    fun localAndCloudBackups_restoreWarehouseItemMembershipAfterLaterRemoval() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن استعادة الصنف"))
+        val itemId = repository.insertItem(Item(name = "صنف قابل للاستعادة"))
+        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 4.0)
+
+        val localBackup = repository.createBackup("نسخة قبل الحذف")
+        val savedMemberships = JSONObject(localBackup.backupJson).getJSONArray("warehouseItemMemberships")
+        assertTrue((0 until savedMemberships.length()).any {
+            val row = savedMemberships.getJSONObject(it)
+            row.optLong("warehouseId") == warehouseId && row.optLong("itemId") == itemId
+        })
+
+        repository.removeItemFromWarehouse(warehouseId, itemId)
+        assertTrue(repository.getCombinedStockStream().first().warehouseItemStocks.none {
+            it.warehouseId == warehouseId && it.itemId == itemId
+        })
+
+        assertTrue(repository.restoreBackupReplacingExisting(localBackup.backupJson))
+        var restoredRows = repository.getCombinedStockStream().first().warehouseItemStocks
+        assertTrue(restoredRows.any { it.warehouseId == warehouseId && it.itemId == itemId })
+        assertEquals(4.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+
+        val cloudBackup = repository.buildCloudBackupSnapshot("نسخة سحابية قبل الحذف", "owner@example.com")
+        repository.removeItemFromWarehouse(warehouseId, itemId)
+        assertTrue(repository.getCombinedStockStream().first().warehouseItemStocks.none {
+            it.warehouseId == warehouseId && it.itemId == itemId
+        })
+
+        assertTrue(repository.restoreBackupReplacingExisting(cloudBackup.backupJson))
+        restoredRows = repository.getCombinedStockStream().first().warehouseItemStocks
+        assertTrue(restoredRows.any { it.warehouseId == warehouseId && it.itemId == itemId })
+        assertEquals(4.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+    }
+
 }

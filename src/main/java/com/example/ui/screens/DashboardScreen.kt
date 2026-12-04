@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.graphics.Paint as PdfPaint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,6 +52,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material.icons.filled.Warning
@@ -51,6 +61,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +76,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +92,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +102,9 @@ import com.example.data.model.OperationAuditLog
 import com.example.data.cloud.LinkedSubDevice
 import com.example.data.cloud.SecurityDashboardSnapshot
 import com.example.data.model.VoucherType
+import com.example.data.model.Item
+import com.example.data.model.Warehouse
+import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.WarehouseStockSummary
 import com.example.data.repository.StockSnapshot
 import com.example.util.ArabicErrorFormatter
@@ -96,6 +115,9 @@ import com.example.ui.theme.WarningOrange
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DashboardScreen(
@@ -1827,44 +1849,127 @@ private fun HealthStatPill(label: String, color: Color) {
     }
 }
 
+private data class WarehouseComparisonPdfRow(
+    val itemName: String,
+    val quantities: List<Double>
+)
+
 @Composable
 private fun AnimatedWarehouseBarChartCard(
     snapshot: StockSnapshot,
     animProgress: Float,
     onNavigateToWarehouses: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val categories = remember(snapshot.items) {
         snapshot.items.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
+    val warehouses = snapshot.warehouses
+    val serialRecords = remember(snapshot.serialRecords) {
+        snapshot.serialRecords.filter { it.disbursedVoucherId == null }
+    }
+    val subUnitOptions = remember(serialRecords) {
+        (listOf("__NONE__") + serialRecords.map { it.subUnit.ifBlank { "__NONE__" } })
+            .distinct()
+            .filter { it == "__NONE__" || it.isNotBlank() }
+    }
+    val statusOptions = remember(serialRecords) {
+        serialRecords.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
+    }
+
     var selectedCategory by remember(snapshot.items) {
         mutableStateOf(categories.firstOrNull() ?: "عام")
     }
-    val warehouses = snapshot.warehouses
-    val categoryItems = remember(snapshot.items, selectedCategory) {
-        snapshot.items
-            .filter { it.category.ifBlank { "عام" } == selectedCategory }
-            .sortedBy { it.name.lowercase(Locale.getDefault()) }
+    var fuelMode by remember { mutableStateOf(false) }
+    var selectedFuelType by remember { mutableStateOf("بترول") }
+    var selectedWarehouseIds by remember(snapshot.warehouses) {
+        mutableStateOf(snapshot.warehouses.map { it.id }.toSet())
     }
-    val stockByWarehouseAndItem = remember(snapshot.warehouseItemStocks) {
+    var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var hideZeroStock by remember { mutableStateOf(true) }
+    var warehousesMenuExpanded by remember { mutableStateOf(false) }
+    var subUnitsMenuExpanded by remember { mutableStateOf(false) }
+
+    val chartWarehouses = remember(warehouses, selectedWarehouseIds) {
+        warehouses.filter { it.id in selectedWarehouseIds }
+    }
+    val activeSubUnitFilter = selectedSubUnits.isNotEmpty()
+    val activeStatusFilter = selectedStatuses.isNotEmpty()
+    val hasSerialFilters = activeSubUnitFilter || activeStatusFilter
+
+    val serialsByPair = remember(serialRecords) {
+        serialRecords.groupBy { it.warehouseId to it.itemId }
+    }
+    val stockByPair = remember(snapshot.warehouseItemStocks) {
         snapshot.warehouseItemStocks.associate { (it.warehouseId to it.itemId) to it.currentStock }
     }
-    val maximumQuantity = remember(categoryItems, warehouses, stockByWarehouseAndItem) {
-        categoryItems.maxOfOrNull { item ->
-            warehouses.maxOfOrNull { warehouse ->
-                stockByWarehouseAndItem[warehouse.id to item.id] ?: 0.0
-            } ?: 0.0
-        }?.coerceAtLeast(1.0) ?: 1.0
+
+    fun selectedSerialsFor(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> {
+        return serialsByPair[warehouseId to itemId].orEmpty().filter { serial ->
+            (!activeSubUnitFilter ||
+                (if (serial.subUnit.isBlank()) "__NONE__" else serial.subUnit) in selectedSubUnits) &&
+                (!activeStatusFilter || (serial.status.ifBlank { "موجود" }) in selectedStatuses)
+        }
     }
+
+    fun quantityFor(item: Item, warehouse: Warehouse): Double {
+        val stock = stockByPair[warehouse.id to item.id] ?: 0.0
+        val records = serialsByPair[warehouse.id to item.id].orEmpty()
+        val matchingRecords = selectedSerialsFor(warehouse.id, item.id)
+        if (!fuelMode) {
+            return if (hasSerialFilters) matchingRecords.size.toDouble() else stock
+        }
+
+        val fuelRecords = matchingRecords.filter { serial ->
+            serial.fuelTypeOverride.ifBlank { item.fuelType } == selectedFuelType
+        }
+        if (records.isNotEmpty()) {
+            return fuelRecords.sumOf {
+                it.fuelTankCapacityOverride ?: item.fuelTankCapacity
+            }
+        }
+        if (hasSerialFilters || item.fuelType != selectedFuelType) return 0.0
+        return stock * item.fuelTankCapacity
+    }
+
+    val candidateItems = remember(snapshot.items, selectedCategory, fuelMode, serialRecords) {
+        if (fuelMode) {
+            snapshot.items.filter { item ->
+                item.fuelTankCapacity > 0.0 ||
+                    serialRecords.any { it.itemId == item.id && (it.fuelTankCapacityOverride ?: 0.0) > 0.0 } ||
+                    item.category.equals("آليات", ignoreCase = true)
+            }.sortedBy { it.name.lowercase(Locale.getDefault()) }
+        } else {
+            snapshot.items.filter { it.category.ifBlank { "عام" } == selectedCategory }
+                .sortedBy { it.name.lowercase(Locale.getDefault()) }
+        }
+    }
+    val quantitiesByPair = remember(candidateItems, chartWarehouses, selectedStatuses, selectedSubUnits, fuelMode, selectedFuelType, stockByPair, serialsByPair) {
+        buildMap {
+            candidateItems.forEach { item ->
+                chartWarehouses.forEach { warehouse ->
+                    put(warehouse.id to item.id, quantityFor(item, warehouse))
+                }
+            }
+        }
+    }
+    val chartItems = remember(candidateItems, chartWarehouses, quantitiesByPair, hideZeroStock) {
+        candidateItems.filter { item ->
+            !hideZeroStock || chartWarehouses.any {
+                (quantitiesByPair[it.id to item.id] ?: 0.0) > 0.0001
+            }
+        }
+    }
+    val maximumQuantity = chartItems.maxOfOrNull { item ->
+        chartWarehouses.maxOfOrNull { wh -> quantitiesByPair[wh.id to item.id] ?: 0.0 } ?: 0.0
+    }?.coerceAtLeast(1.0) ?: 1.0
+
     val barPalette = listOf(
-        Color(0xFF2563EB),
-        Color(0xFF0F9D78),
-        Color(0xFFF59E0B),
-        Color(0xFF8B5CF6),
-        Color(0xFFEA580C),
-        Color(0xFF0891B2),
-        Color(0xFFDB2777),
-        Color(0xFF65A30D),
-        Color(0xFF4F46E5),
+        Color(0xFF2563EB), Color(0xFF0F9D78), Color(0xFFF59E0B),
+        Color(0xFF8B5CF6), Color(0xFFEA580C), Color(0xFF0891B2),
+        Color(0xFFDB2777), Color(0xFF65A30D), Color(0xFF4F46E5),
         Color(0xFFB45309)
     )
     val plotHeight = 172.dp
@@ -1874,20 +1979,49 @@ private fun AnimatedWarehouseBarChartCard(
     val chartContentHeight = chartRegionHeight + xLabelHeight
     val barWidth = 28.dp
     val barGap = 5.dp
-    val groupWidth = maxOf(94.dp, (warehouses.size * (barWidth.value + barGap.value) + 18f).dp)
-    val contentWidth = groupWidth * categoryItems.size.coerceAtLeast(1).toFloat()
+    val groupWidth = maxOf(94.dp, (chartWarehouses.size * (barWidth.value + barGap.value) + 18f).dp)
+    val contentWidth = groupWidth * chartItems.size.coerceAtLeast(1).toFloat()
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
 
+    val pdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val names = chartWarehouses.map { it.name }
+            val rows = chartItems.map { item ->
+                WarehouseComparisonPdfRow(
+                    itemName = item.name,
+                    quantities = chartWarehouses.map { wh -> quantitiesByPair[wh.id to item.id] ?: 0.0 }
+                )
+            }
+            val subtitle = if (fuelMode) {
+                "الوقود: " + selectedFuelType + " • إجمالي سعة الخزانات باللتر"
+            } else {
+                "مقارنة أرصدة الأصناف • الفئة: " + selectedCategory
+            }
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        writeWarehouseComparisonPdf(context, uri, "مقارنة أرصدة الأصناف", subtitle, names, rows)
+                    }
+                }
+                Toast.makeText(
+                    context,
+                    if (result.isSuccess) "تم حفظ ملف PDF بنجاح" else "تعذر حفظ ملف PDF: " + (result.exceptionOrNull()?.localizedMessage ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("dashboard_warehouse_bar_chart"),
+        modifier = Modifier.fillMaxWidth().testTag("dashboard_warehouse_bar_chart"),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1910,10 +2044,16 @@ private fun AnimatedWarehouseBarChartCard(
                         )
                     }
                     Text(
-                        text = "أعمدة متجاورة لكل صنف • المحور الرأسي يمثل الكمية",
+                        text = if (fuelMode) "سعة خزانات الآليات المسجلة (لتر)، وليست الوقود المتبقي فعلياً" else "أعمدة متجاورة لكل صنف • المحور الرأسي يمثل الكمية",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                IconButton(
+                    enabled = chartItems.isNotEmpty() && chartWarehouses.isNotEmpty(),
+                    onClick = { pdfLauncher.launch("comparison-stock-" + System.currentTimeMillis() + ".pdf") }
+                ) {
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ مقارنة الأرصدة PDF", tint = MaterialTheme.colorScheme.primary)
                 }
                 Text(
                     text = "المخازن",
@@ -1924,37 +2064,163 @@ private fun AnimatedWarehouseBarChartCard(
             }
 
             if (warehouses.isEmpty() || snapshot.items.isEmpty()) {
-                Text(
-                    text = "لا توجد مخازن أو أصناف متاحة لعرض المقارنة",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("لا توجد مخازن أو أصناف متاحة لعرض المقارنة", style = MaterialTheme.typography.bodySmall)
             } else {
-                Text(
-                    text = "اختر فئة الأصناف",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                androidx.compose.foundation.lazy.LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(categories) { category ->
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = !fuelMode,
+                        onClick = { fuelMode = false },
+                        label = { Text("الأصناف") }
+                    )
+                    FilterChip(
+                        selected = fuelMode,
+                        onClick = { fuelMode = true },
+                        label = { Text("الوقود") }
+                    )
+                    if (fuelMode) {
                         FilterChip(
-                            selected = selectedCategory == category,
-                            onClick = { selectedCategory = category },
-                            label = { Text(category, maxLines = 1) }
+                            selected = selectedFuelType == "بترول",
+                            onClick = { selectedFuelType = "بترول" },
+                            label = { Text("بترول") }
+                        )
+                        FilterChip(
+                            selected = selectedFuelType == "ديزل",
+                            onClick = { selectedFuelType = "ديزل" },
+                            label = { Text("ديزل") }
                         )
                     }
                 }
 
-                if (categoryItems.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(120.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                if (!fuelMode) {
+                    Text("الفئة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                        items(categories) { category ->
+                            FilterChip(
+                                selected = selectedCategory == category,
+                                onClick = { selectedCategory = category },
+                                label = { Text(category, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box {
+                        FilterChip(
+                            selected = warehousesMenuExpanded || selectedWarehouseIds.size != warehouses.size,
+                            onClick = { warehousesMenuExpanded = true },
+                            label = { Text("المخازن (${chartWarehouses.size})", maxLines = 1) }
+                        )
+                        DropdownMenu(
+                            expanded = warehousesMenuExpanded,
+                            onDismissRequest = { warehousesMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("تحديد الكل") },
+                                onClick = { selectedWarehouseIds = warehouses.map { it.id }.toSet() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("إلغاء الكل") },
+                                onClick = { selectedWarehouseIds = emptySet() }
+                            )
+                            warehouses.forEach { warehouse ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(
+                                                checked = warehouse.id in selectedWarehouseIds,
+                                                onCheckedChange = null,
+                                                enabled = true
+                                            )
+                                            Text(warehouse.name, maxLines = 1)
+                                        }
+                                    },
+                                    onClick = {
+                                        selectedWarehouseIds = if (warehouse.id in selectedWarehouseIds) selectedWarehouseIds - warehouse.id
+                                        else selectedWarehouseIds + warehouse.id
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Box {
+                        FilterChip(
+                            selected = subUnitsMenuExpanded || selectedSubUnits.isNotEmpty(),
+                            onClick = { subUnitsMenuExpanded = true },
+                            label = { Text("الوحدات الفرعية (${selectedSubUnits.size})", maxLines = 1) }
+                        )
+                        DropdownMenu(
+                            expanded = subUnitsMenuExpanded,
+                            onDismissRequest = { subUnitsMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("كل الوحدات") },
+                                onClick = { selectedSubUnits = emptySet() }
+                            )
+                            subUnitOptions.forEach { option ->
+                                val label = if (option == "__NONE__") "بدون وحدة فرعية" else option
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(
+                                                checked = option in selectedSubUnits,
+                                                onCheckedChange = null,
+                                                enabled = true
+                                            )
+                                            Text(label, maxLines = 1)
+                                        }
+                                    },
+                                    onClick = {
+                                        selectedSubUnits = if (option in selectedSubUnits) selectedSubUnits - option
+                                        else selectedSubUnits + option
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    FilterChip(
+                        selected = !hideZeroStock,
+                        onClick = { hideZeroStock = !hideZeroStock },
+                        label = { Text(if (hideZeroStock) "إخفاء الصفر" else "إظهار الصفر") }
+                    )
+                }
+
+                if (statusOptions.isNotEmpty()) {
+                    Text("فلترة إضافية حسب الحالة (يمكن اختيار أكثر من حالة)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            FilterChip(
+                                selected = selectedStatuses.isEmpty(),
+                                onClick = { selectedStatuses = emptySet() },
+                                label = { Text("كل الحالات") }
+                            )
+                        }
+                        items(statusOptions) { status ->
+                            FilterChip(
+                                selected = status in selectedStatuses,
+                                onClick = {
+                                    selectedStatuses = if (status in selectedStatuses) selectedStatuses - status
+                                    else selectedStatuses + status
+                                },
+                                label = { Text(status, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+
+                if (chartWarehouses.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().height(110.dp), contentAlignment = Alignment.Center) {
+                        Text("اختر مخزناً واحداً على الأقل")
+                    }
+                } else if (chartItems.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().height(110.dp), contentAlignment = Alignment.Center) {
                         Text(
-                            "لا توجد أصناف في هذه الفئة",
+                            if (fuelMode) "لا توجد سعات خزانات تطابق نوع الوقود والفلاتر المحددة"
+                            else "لا توجد أصناف تطابق الفلاتر المحددة",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1965,42 +2231,23 @@ private fun AnimatedWarehouseBarChartCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Column(
-                            modifier = Modifier
-                                .width(38.dp)
-                                .padding(top = valueLabelHeight)
-                                .height(plotHeight),
+                            modifier = Modifier.width(38.dp).padding(top = valueLabelHeight).height(plotHeight),
                             verticalArrangement = Arrangement.SpaceBetween,
                             horizontalAlignment = Alignment.End
                         ) {
                             for (tick in 4 downTo 0) {
                                 val tickValue = maximumQuantity * tick / 4.0
                                 val tickLabel = if (tickValue % 1.0 == 0.0) "%.0f".format(tickValue) else "%.1f".format(tickValue)
-                                Text(
-                                    text = tickLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
+                                Text(tickLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
-
                         Column(modifier = Modifier.weight(1f)) {
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(chartContentHeight)
-                                    .horizontalScroll(rememberScrollState())
+                                modifier = Modifier.fillMaxWidth().height(chartContentHeight).horizontalScroll(rememberScrollState())
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(contentWidth)
-                                        .height(chartContentHeight)
-                                ) {
+                                Box(modifier = Modifier.width(contentWidth).height(chartContentHeight)) {
                                     Canvas(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = valueLabelHeight)
-                                            .height(plotHeight)
+                                        modifier = Modifier.fillMaxWidth().padding(top = valueLabelHeight).height(plotHeight)
                                     ) {
                                         for (tick in 0..4) {
                                             val y = size.height * tick / 4f
@@ -2013,28 +2260,22 @@ private fun AnimatedWarehouseBarChartCard(
                                         }
                                     }
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 3.dp),
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
                                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
-                                        categoryItems.forEach { item ->
+                                        chartItems.forEach { item ->
                                             Column(
-                                                modifier = Modifier
-                                                    .width(groupWidth)
-                                                    .height(chartContentHeight),
+                                                modifier = Modifier.width(groupWidth).height(chartContentHeight),
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(chartRegionHeight),
+                                                    modifier = Modifier.fillMaxWidth().height(chartRegionHeight),
                                                     horizontalArrangement = Arrangement.Center,
                                                     verticalAlignment = Alignment.Bottom
                                                 ) {
-                                                    warehouses.forEachIndexed { warehouseIndex, warehouse ->
-                                                        val quantity = stockByWarehouseAndItem[warehouse.id to item.id] ?: 0.0
+                                                    chartWarehouses.forEachIndexed { warehouseIndex, warehouse ->
+                                                        val quantity = quantitiesByPair[warehouse.id to item.id] ?: 0.0
                                                         val ratio = (quantity / maximumQuantity).toFloat().coerceIn(0f, 1f)
                                                         val animatedRatio by animateFloatAsState(
                                                             targetValue = ratio * animProgress,
@@ -2043,32 +2284,20 @@ private fun AnimatedWarehouseBarChartCard(
                                                                 delayMillis = (warehouseIndex * 45).coerceAtMost(350),
                                                                 easing = FastOutSlowInEasing
                                                             ),
-                                                            label = "grouped_stock_bar_${item.id}_${warehouse.id}"
+                                                            label = "comparison_bar_${item.id}_${warehouse.id}"
                                                         )
                                                         val barColor = barPalette[warehouseIndex % barPalette.size]
                                                         val quantityLabel = if (quantity % 1.0 == 0.0) "%.0f".format(quantity) else "%.1f".format(quantity)
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(barWidth)
-                                                                .height(chartRegionHeight)
-                                                        ) {
+                                                        Box(modifier = Modifier.width(barWidth).height(chartRegionHeight)) {
                                                             Box(
-                                                                modifier = Modifier
-                                                                    .align(Alignment.BottomCenter)
-                                                                    .width(barWidth)
+                                                                modifier = Modifier.align(Alignment.BottomCenter).width(barWidth)
                                                                     .height((plotHeight * animatedRatio).coerceAtLeast(2.dp))
                                                                     .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                                                    .background(
-                                                                        Brush.verticalGradient(
-                                                                            listOf(barColor, barColor.copy(alpha = 0.68f))
-                                                                        )
-                                                                    )
+                                                                    .background(Brush.verticalGradient(listOf(barColor, barColor.copy(alpha = 0.68f))))
                                                             )
                                                             Text(
                                                                 text = quantityLabel,
-                                                                modifier = Modifier
-                                                                    .align(Alignment.TopCenter)
-                                                                    .offset(y = plotHeight * (1f - animatedRatio)),
+                                                                modifier = Modifier.align(Alignment.TopCenter).offset(y = plotHeight * (1f - animatedRatio)),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.Bold,
@@ -2076,18 +2305,13 @@ private fun AnimatedWarehouseBarChartCard(
                                                                 maxLines = 1
                                                             )
                                                         }
-                                                        if (warehouseIndex < warehouses.lastIndex) {
-                                                            Spacer(modifier = Modifier.width(barGap))
-                                                        }
+                                                        if (warehouseIndex < chartWarehouses.lastIndex) Spacer(modifier = Modifier.width(barGap))
                                                     }
                                                 }
                                                 Spacer(modifier = Modifier.height(5.dp))
                                                 Text(
                                                     text = item.name,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(xLabelHeight - 5.dp)
-                                                        .padding(horizontal = 3.dp),
+                                                    modifier = Modifier.fillMaxWidth().height(xLabelHeight - 5.dp).padding(horizontal = 3.dp),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
                                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -2101,7 +2325,7 @@ private fun AnimatedWarehouseBarChartCard(
                                 }
                             }
                             Text(
-                                text = "الأصناف على المحور الأفقي",
+                                text = if (fuelMode) "سعة الخزانات باللتر على المحور الأفقي حسب الصنف" else "الأصناف على المحور الأفقي",
                                 modifier = Modifier.fillMaxWidth(),
                                 style = MaterialTheme.typography.labelSmall,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -2110,39 +2334,139 @@ private fun AnimatedWarehouseBarChartCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "مفتاح الرسم — لون كل عمود يمثل المخزن",
+                        text = if (fuelMode) "تنبيه: قيمة الوقود المعروضة هي مجموع سعات الخزانات المسجلة لكل آلية، وليست قياساً للوقود المتبقي داخل الخزان." else "مفتاح الرسم — لون كل عمود يمثل المخزن",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    androidx.compose.foundation.lazy.LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(warehouses) { warehouse ->
-                            val warehouseIndex = warehouses.indexOfFirst { it.id == warehouse.id }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        items(chartWarehouses) { warehouse ->
+                            val warehouseIndex = chartWarehouses.indexOfFirst { it.id == warehouse.id }
                             val color = barPalette[warehouseIndex.coerceAtLeast(0) % barPalette.size]
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(color)
-                                )
+                                Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = warehouse.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Text(warehouse.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun writeWarehouseComparisonPdf(
+    context: Context,
+    uri: Uri,
+    title: String,
+    subtitle: String,
+    warehouseNames: List<String>,
+    rows: List<WarehouseComparisonPdfRow>
+) {
+    val pdf = PdfDocument()
+    val pageWidth = 842
+    val pageHeight = 595
+    val rowsPerPage = 9
+    val pageCount = maxOf(1, (rows.size + rowsPerPage - 1) / rowsPerPage)
+    val paints = warehouseNames.indices.map { index ->
+        PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(
+                (38 + index * 61) % 210,
+                (105 + index * 37) % 210,
+                (178 + index * 23) % 210
+            )
+            style = PdfPaint.Style.FILL
+        }
+    }
+    val titlePaint = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        textSize = 23f
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textAlign = PdfPaint.Align.CENTER
+    }
+    val subtitlePaint = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.DKGRAY
+        textSize = 12f
+        textAlign = PdfPaint.Align.CENTER
+    }
+    val labelPaint = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        textSize = 10f
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        textAlign = PdfPaint.Align.CENTER
+    }
+    val valuePaint = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.DKGRAY
+        textSize = 10f
+        textAlign = PdfPaint.Align.CENTER
+    }
+    val gridPaint = PdfPaint(PdfPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.LTGRAY
+        strokeWidth = 1f
+    }
+    val maxValue = rows.flatMap { it.quantities }.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+    val dateLabel = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault()).format(Date())
+
+    try {
+        for (pageIndex in 0 until pageCount) {
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
+            val page = pdf.startPage(pageInfo)
+            val canvas = page.canvas
+            canvas.drawText(title, pageWidth / 2f, 38f, titlePaint)
+            canvas.drawText(subtitle, pageWidth / 2f, 60f, subtitlePaint)
+            canvas.drawText(dateLabel, pageWidth - 55f, 84f, subtitlePaint.apply { textAlign = PdfPaint.Align.RIGHT })
+
+            var legendX = 50f
+            val legendY = 105f
+            warehouseNames.forEachIndexed { index, name ->
+                val paint = paints.getOrNull(index) ?: valuePaint
+                canvas.drawRect(legendX, legendY - 9f, legendX + 10f, legendY + 1f, paint)
+                canvas.drawText(name.take(25), legendX + 15f, legendY, valuePaint.apply { textAlign = PdfPaint.Align.LEFT })
+                legendX += (name.length.coerceAtMost(25) * 6.4f + 40f).coerceAtLeast(90f)
+            }
+
+            val from = pageIndex * rowsPerPage
+            val pageRows = rows.drop(from).take(rowsPerPage)
+            val top = 145f
+            val bottom = 510f
+            val chartHeight = bottom - top
+            val left = 52f
+            val right = 805f
+            for (tick in 0..4) {
+                val y = bottom - chartHeight * tick / 4f
+                canvas.drawLine(left, y, right, y, gridPaint)
+                val tickValue = maxValue * tick / 4.0
+                canvas.drawText(String.format(Locale.getDefault(), "%.1f", tickValue), 30f, y + 3f, valuePaint.apply { textAlign = PdfPaint.Align.RIGHT })
+            }
+            val groupWidth = (right - left) / pageRows.size.coerceAtLeast(1)
+            pageRows.forEachIndexed { rowIndex, row ->
+                val centerX = left + groupWidth * (rowIndex + 0.5f)
+                val totalBarsWidth = minOf(groupWidth * 0.74f, maxOf(12f, row.quantities.size * 24f))
+                val perBarWidth = (totalBarsWidth / row.quantities.size.coerceAtLeast(1)).coerceAtMost(25f)
+                row.quantities.forEachIndexed { warehouseIndex, quantity ->
+                    val barHeight = (quantity / maxValue * chartHeight.toDouble()).toFloat().coerceAtLeast(if (quantity > 0) 1f else 0f)
+                    val x = centerX - totalBarsWidth / 2f + warehouseIndex * perBarWidth
+                    val colorPaint = paints.getOrNull(warehouseIndex) ?: valuePaint
+                    canvas.drawRect(x + 1f, bottom - barHeight, x + perBarWidth - 1f, bottom, colorPaint)
+                    canvas.drawText(
+                        String.format(Locale.getDefault(), "%.1f", quantity),
+                        x + perBarWidth / 2f,
+                        (bottom - barHeight - 4f).coerceAtLeast(top - 4f),
+                        valuePaint
+                    )
+                }
+                val clippedName = if (row.itemName.length > 17) row.itemName.take(16) + "…" else row.itemName
+                canvas.drawText(clippedName, centerX, bottom + 20f, labelPaint)
+            }
+            canvas.drawText("ورقة " + (pageIndex + 1) + " من " + pageCount, pageWidth / 2f, pageHeight - 18f, subtitlePaint)
+            pdf.finishPage(page)
+        }
+        context.contentResolver.openOutputStream(uri, "w")?.use { output ->
+            pdf.writeTo(output)
+        } ?: throw IllegalStateException("تعذر فتح ملف الحفظ")
+    } finally {
+        pdf.close()
     }
 }
 

@@ -1322,15 +1322,70 @@ class InventoryRepository(
 
     suspend fun saveSerialsAndReturn(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         if (serials.isEmpty()) return@withContext emptyList()
-        val now = System.currentTimeMillis()
-        val prepared = serials.map { rec ->
-            rec.copy(
-                id = if (rec.id == 0L) nextCloudSafeId() else rec.id,
-                updatedAt = now
-            )
+        database.withTransaction {
+            val existingRows = itemUnitSerialDao.getAllSerialsList()
+            val existingById = existingRows.associateBy { it.id }
+            val existingByUnit = existingRows.groupBy { Triple(it.warehouseId, it.itemId, it.unitIndex) }
+            val reservedIds = existingRows.mapTo(mutableSetOf()) { it.id }
+            val assignedIds = mutableSetOf<Long>()
+            val identities = serials.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }
+            require(identities.distinct().size == identities.size) {
+                "توجد وحدات مكررة بنفس رقم التسلسل داخل قائمة الحفظ"
+            }
+            val now = System.currentTimeMillis()
+
+            fun allocateId(): Long {
+                var candidate: Long
+                do {
+                    candidate = nextCloudSafeId()
+                } while (candidate <= 0L || candidate in reservedIds)
+                reservedIds.add(candidate)
+                return candidate
+            }
+
+            val prepared = serials.map { rec ->
+                val identity = Triple(rec.warehouseId, rec.itemId, rec.unitIndex)
+                val rowWithSameId = existingById[rec.id]
+                val rowForUnit = existingByUnit[identity]
+                    ?.firstOrNull { it.id == rec.id }
+                    ?: existingByUnit[identity]?.firstOrNull()
+                val resolvedId = when {
+                    rec.id > 0L && rowWithSameId != null &&
+                        rowWithSameId.warehouseId == rec.warehouseId &&
+                        rowWithSameId.itemId == rec.itemId &&
+                        rowWithSameId.unitIndex == rec.unitIndex -> rec.id
+                    rowForUnit != null -> rowForUnit.id
+                    rec.id > 0L && rowWithSameId == null && rec.id !in assignedIds ->
+                        rec.id.also { reservedIds.add(it); assignedIds.add(it) }
+                    else -> allocateId().also { assignedIds.add(it) }
+                }
+                if (resolvedId > 0L) assignedIds.add(resolvedId)
+                rec.copy(id = resolvedId, updatedAt = now)
+            }
+
+            itemUnitSerialDao.insertOrUpdateSerials(prepared)
+            val persisted = prepared.mapNotNull { itemUnitSerialDao.getSerialById(it.id) }
+            check(persisted.size == prepared.size) {
+                "لم يتم حفظ جميع الأرقام المميزة في قاعدة البيانات"
+            }
+            prepared.forEach { expected ->
+                val actual = persisted.firstOrNull { it.id == expected.id }
+                check(actual != null &&
+                    actual.warehouseId == expected.warehouseId &&
+                    actual.itemId == expected.itemId &&
+                    actual.unitIndex == expected.unitIndex &&
+                    actual.serialNumber == expected.serialNumber &&
+                    actual.status == expected.status &&
+                    actual.statusDate == expected.statusDate &&
+                    actual.fuelTypeOverride == expected.fuelTypeOverride &&
+                    actual.fuelTankCapacityOverride == expected.fuelTankCapacityOverride &&
+                    actual.notes == expected.notes
+                ) {
+                    "تعذر التحقق من حفظ بيانات الوحدة رقم " + expected.unitIndex
+                }
+            }
+            persisted
         }
-        itemUnitSerialDao.insertOrUpdateSerials(prepared)
-        prepared
     }
 
     suspend fun saveSerials(serials: List<ItemUnitSerialRecord>) {
@@ -1467,14 +1522,28 @@ class InventoryRepository(
 
     // 10. Reactive Stock Calculations & Stream
     fun getCombinedStockStream(): Flow<StockSnapshot> {
-        return combine(
+        val inventoryInputs = combine(
             allWarehouses,
             allItems,
             allVouchers,
             allAssociations,
             allStockAdjustmentLogs
         ) { warehouses, items, vouchers, associations, adjustments ->
-            calculateStockSnapshot(warehouses, items, vouchers, associations, adjustments)
+            Triple(
+                Triple(warehouses, items, vouchers),
+                associations,
+                adjustments
+            )
+        }
+        return combine(inventoryInputs, allSerialRecords) { input, serialRecords ->
+            calculateStockSnapshot(
+                warehouses = input.first.first,
+                items = input.first.second,
+                vouchers = input.first.third,
+                associations = input.second,
+                adjustments = input.third,
+                serialRecords = serialRecords
+            )
         }
     }
 
@@ -1483,7 +1552,8 @@ class InventoryRepository(
         items: List<Item>,
         vouchers: List<VoucherWithItems>,
         associations: List<WarehouseItemAssociation>,
-        adjustments: List<StockAdjustmentLog>
+        adjustments: List<StockAdjustmentLog>,
+        serialRecords: List<ItemUnitSerialRecord> = emptyList()
     ): StockSnapshot {
         val warehouseItemStockMap = mutableMapOf<Pair<Long, Long>, Double>()
         val latestAdjustmentByPair = adjustments
@@ -1637,7 +1707,8 @@ class InventoryRepository(
             lowStockItems = lowStockItems,
             totalInventoryValue = itemStockInfos.sumOf { it.totalValue },
             totalInventoryQuantity = itemStockInfos.sumOf { it.currentStock },
-            stockMap = warehouseItemStockMap
+            stockMap = warehouseItemStockMap,
+            serialRecords = serialRecords
         )
     }
 
@@ -1684,7 +1755,8 @@ class InventoryRepository(
             items = items,
             vouchers = vouchersWithItems,
             associations = associations,
-            adjustments = adjustments
+            adjustments = adjustments,
+            serialRecords = serials
         )
         val baselineAt = maxOf(
             System.currentTimeMillis(),
@@ -1699,7 +1771,7 @@ class InventoryRepository(
 
         val json = JSONObject()
         json.put("appName", "مخزني الذكي")
-        json.put("version", 6)
+        json.put("version", 7)
         json.put("timestamp", System.currentTimeMillis())
         json.put("warehouseStockBaselineAt", baselineAt)
         val stockBalancesArray = JSONArray()
@@ -1867,6 +1939,22 @@ class InventoryRepository(
             })
         }
         json.put("associations", assocArr)
+
+        // Persist the active warehouse/item visibility set at backup time.
+        // The list is restored after old removal tombstones so previously-deleted
+        // warehouse membership can be reactivated by the restore.
+        val membershipArr = JSONArray()
+        stockSnapshot.warehouseItemStocks.forEach { row ->
+            val association = associations.firstOrNull {
+                it.warehouseId == row.warehouseId && it.itemId == row.itemId
+            }
+            membershipArr.put(JSONObject().apply {
+                put("warehouseId", row.warehouseId)
+                put("itemId", row.itemId)
+                put("customMinStock", association?.customMinStock ?: JSONObject.NULL)
+            })
+        }
+        json.put("warehouseItemMemberships", membershipArr)
 
         val adjArr = JSONArray()
         adjustments
@@ -2245,6 +2333,26 @@ class InventoryRepository(
                                 itemId = obj.getLong("itemId"),
                                 customMinStock = if (obj.isNull("customMinStock")) null else obj.optDouble("customMinStock"),
                                 isRemoved = obj.optBoolean("isRemoved", false)
+                            )
+                        )
+                    }
+                }
+
+                // Restore the saved active membership set after reading associations:
+                // an old backup must override newer isRemoved tombstones.
+                val membershipArr = json.optJSONArray("warehouseItemMemberships")
+                if (membershipArr != null) {
+                    for (i in 0 until membershipArr.length()) {
+                        val obj = membershipArr.getJSONObject(i)
+                        val warehouseId = obj.optLong("warehouseId", 0L)
+                        val itemId = obj.optLong("itemId", 0L)
+                        if (warehouseId <= 0L || itemId <= 0L) continue
+                        warehouseItemAssociationDao.insertAssociation(
+                            WarehouseItemAssociation(
+                                warehouseId = warehouseId,
+                                itemId = itemId,
+                                customMinStock = if (obj.isNull("customMinStock")) null else obj.optDouble("customMinStock"),
+                                isRemoved = false
                             )
                         )
                     }

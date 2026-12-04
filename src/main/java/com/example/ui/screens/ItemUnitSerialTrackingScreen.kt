@@ -88,6 +88,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -306,6 +307,28 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        enabled = selectedUnitIndices.isNotEmpty(),
+                        onClick = {
+                            viewModel.checkPermission(
+                                action = DeviceAction.DISBURSEMENT,
+                                warehouseIds = setOf(warehouse.id),
+                                onDenied = { restrictedActionName = "صرف الوحدات المحددة" }
+                            ) {
+                                coroutineScope.launch {
+                                    val persisted = saveCurrentSerials() ?: return@launch
+                                    val selectedRecords = persisted.filter { selectedUnitIndices.contains(it.unitIndex) }
+                                    if (selectedRecords.isNotEmpty()) {
+                                        onDisburseSelected(selectedRecords)
+                                    } else {
+                                        Toast.makeText(context, "يرجى تحديد عنصر واحد على الأقل للصرف", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = "صرف الوحدات المحددة", tint = WarningOrange)
+                    }
                     IconButton(onClick = ::loadDuplicateSerialNumbers, enabled = !isCheckingDuplicateSerials) {
                         if (isCheckingDuplicateSerials) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -314,23 +337,26 @@ fun ItemUnitSerialTrackingScreen(
                         }
                     }
                     IconButton(onClick = { showExportDialog = true }) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "معاينة وتصدير", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ PDF", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.EDIT_SERIALS,
-                            warehouseIds = setOf(warehouse.id),
-                            onDenied = { restrictedActionName = "حفظ وتعديل الأرقام المميزة" }
-                        ) {
-                            coroutineScope.launch {
-                                val saved = saveCurrentSerials()
-                                if (saved != null) {
-                                    Toast.makeText(context, "تم حفظ بيانات الترقيم بنجاح", Toast.LENGTH_SHORT).show()
+                    IconButton(
+                        modifier = Modifier.testTag("save_serials_btn"),
+                        onClick = {
+                            viewModel.checkPermission(
+                                action = DeviceAction.EDIT_SERIALS,
+                                warehouseIds = setOf(warehouse.id),
+                                onDenied = { restrictedActionName = "حفظ وتعديل الأرقام المميزة" }
+                            ) {
+                                coroutineScope.launch {
+                                    val saved = saveCurrentSerials()
+                                    if (saved != null) {
+                                        Toast.makeText(context, "تم حفظ بيانات الترقيم بنجاح", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         }
-                    }) {
-                        Icon(Icons.Default.Save, contentDescription = "حفظ البيانات", tint = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = "حفظ التعديلات", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             )
@@ -344,17 +370,6 @@ fun ItemUnitSerialTrackingScreen(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
         ) {
-            OutlinedButton(
-                onClick = ::loadDuplicateSerialNumbers,
-                enabled = !isCheckingDuplicateSerials,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = WarningOrange)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isCheckingDuplicateSerials) "جارٍ فحص الأرقام..." else "فحص الأرقام المميزة المكررة")
-            }
-
             if (requestedSerialCount > MAX_SERIAL_ROWS_PER_SCREEN) {
                 androidx.compose.material3.Text(
                     text = "تنبيه: رصيد الصنف كبير جداً لعرض جميع الوحدات دفعة واحدة. يتم عرض أول $MAX_SERIAL_ROWS_PER_SCREEN وحدة لتجنب إغلاق التطبيق.",
@@ -363,71 +378,6 @@ fun ItemUnitSerialTrackingScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
                 )
             }
-            // Action bar: Disburse Selected, Save, Export & Preview
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Button to disburse selected units
-                Button(
-                    onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.DISBURSEMENT,
-                            warehouseIds = setOf(warehouse.id),
-                            onDenied = { restrictedActionName = "صرف الوحدات المحددة" }
-                        ) {
-                            coroutineScope.launch {
-                                val persisted = saveCurrentSerials() ?: return@launch
-                                val selectedRecords = persisted.filter { selectedUnitIndices.contains(it.unitIndex) }
-                                if (selectedRecords.isNotEmpty()) {
-                                    onDisburseSelected(selectedRecords)
-                                } else {
-                                    Toast.makeText(context, "يرجى تحديد عنصر واحد على الأقل للصرف", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    },
-                    enabled = selectedUnitIndices.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = WarningOrange),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1.2f).testTag("disburse_selected_units_btn")
-                ) {
-                    Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (selectedUnitIndices.isEmpty()) "صرف محدد" else "صرف المحدد (${selectedUnitIndices.size})",
-                        fontSize = 11.sp
-                    )
-                }
-
-                // Button to save
-                Button(
-                    onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.EDIT_SERIALS,
-                            warehouseIds = setOf(warehouse.id),
-                            onDenied = { restrictedActionName = "حفظ وتعديل الأرقام المميزة" }
-                        ) {
-                            coroutineScope.launch {
-                                val saved = saveCurrentSerials()
-                                if (saved != null) {
-                                    Toast.makeText(context, "تم حفظ البيانات بنجاح", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f).testTag("save_serials_btn")
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("حفظ الترقيم", fontSize = 11.sp)
-                }
-            }
-
             // Quick select all / unselect all
             Row(
                 modifier = Modifier
@@ -583,7 +533,13 @@ fun ItemUnitSerialTrackingScreen(
                                 else selectedUnitIndices.add(unitKey)
                             },
                             onUpdate = { updated ->
-                                val originalIndex = serialsList.indexOfFirst { it.unitIndex == unitKey }
+                                val originalIndex = if (updated.id > 0L) {
+                                    serialsList.indexOfFirst { it.id == updated.id }
+                                        .takeIf { it >= 0 }
+                                        ?: serialsList.indexOfFirst { it.unitIndex == unitKey }
+                                } else {
+                                    serialsList.indexOfFirst { it.unitIndex == unitKey }
+                                }
                                 if (originalIndex >= 0) serialsList[originalIndex] = updated
                             },
                             onAddNewStatus = {
@@ -996,6 +952,7 @@ private fun UnitSerialCard(
 ) {
     var statusDropdownExpanded by remember { mutableStateOf(false) }
     var subUnitDropdownExpanded by remember { mutableStateOf(false) }
+    var fuelTypeDropdownExpanded by remember { mutableStateOf(false) }
     var showStatusDatePicker by remember { mutableStateOf(false) }
     var fuelCapacityText by remember(serialRecord.id, serialRecord.unitIndex, defaultFuelTankCapacity) {
         mutableStateOf(
@@ -1029,106 +986,96 @@ private fun UnitSerialCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Row 1: Checkbox, Index #, Item Name, Status Badge
+            // Compact centered machine identity and per-machine fuel settings.
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = isSelected,
-                        onCheckedChange = { onToggleSelect() }
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                        modifier = Modifier.size(28.dp)
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onToggleSelect() }
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "$unitNumber",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Text(
+                    text = itemName,
+                    modifier = Modifier.width(104.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (showFuelFields) {
+                    ExposedDropdownMenuBox(
+                        expanded = fuelTypeDropdownExpanded,
+                        onExpandedChange = { fuelTypeDropdownExpanded = !fuelTypeDropdownExpanded },
+                        modifier = Modifier.width(102.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "$unitNumber",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                        OutlinedTextField(
+                            value = effectiveFuelType.ifBlank { "حسب الصنف" },
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("نوع الوقود", maxLines = 1) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fuelTypeDropdownExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodySmall,
+                            singleLine = true
+                        )
+                        ExposedDropdownMenu(
+                            expanded = fuelTypeDropdownExpanded,
+                            onDismissRequest = { fuelTypeDropdownExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("بترول") },
+                                onClick = {
+                                    onUpdate(serialRecord.copy(fuelTypeOverride = "بترول"))
+                                    fuelTypeDropdownExpanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ديزل") },
+                                onClick = {
+                                    onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل"))
+                                    fuelTypeDropdownExpanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("حسب الصنف") },
+                                onClick = {
+                                    onUpdate(serialRecord.copy(fuelTypeOverride = ""))
+                                    fuelTypeDropdownExpanded = false
+                                }
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = itemName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
+                    OutlinedTextField(
+                        value = fuelCapacityText,
+                        onValueChange = { entered ->
+                            val normalized = normalizeFuelCapacityInput(entered)
+                            fuelCapacityText = normalized
+                            onUpdate(serialRecord.copy(fuelTankCapacityOverride = normalized.toDoubleOrNull()))
+                        },
+                        label = { Text("سعة الخزان") },
+                        placeholder = { Text("لتر") },
+                        modifier = Modifier.width(98.dp).testTag("serial_fuel_capacity_$unitNumber"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall
                     )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = statusColor.copy(alpha = 0.15f)
-                ) {
-                    Text(
-                        text = serialRecord.status.ifBlank { "موجود" },
-                        color = statusColor,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            if (showFuelFields) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text("نوع الوقود", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                        FilterChip(
-                            selected = effectiveFuelType == "بترول",
-                            onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "بترول")) },
-                            label = { Text("بترول", fontSize = 11.sp) }
-                        )
-                        FilterChip(
-                            selected = effectiveFuelType == "ديزل",
-                            onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل")) },
-                            label = { Text("ديزل", fontSize = 11.sp) }
-                        )
-                        FilterChip(
-                            selected = serialRecord.fuelTypeOverride.isBlank(),
-                            onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "")) },
-                            label = { Text("حسب الصنف", fontSize = 10.sp) }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = fuelCapacityText,
-                            onValueChange = { entered ->
-                                val normalized = normalizeFuelCapacityInput(entered)
-                                fuelCapacityText = normalized
-                                onUpdate(
-                                    serialRecord.copy(
-                                        fuelTankCapacityOverride = normalized.toDoubleOrNull()
-                                    )
-                                )
-                            },
-                            label = { Text("سعة الخزان (لتر)") },
-                            modifier = Modifier.width(142.dp).testTag("serial_fuel_capacity_$unitNumber"),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            "تعديل هذه الآلية فقط",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
 
@@ -1162,7 +1109,7 @@ private fun UnitSerialCard(
                     singleLine = true
                 )
                 // Main device manages the options; every linked user can select a value.
-                                                Box(modifier = Modifier.width(160.dp)) {
+                                                Box(modifier = Modifier.width(126.dp)) {
                                                     ExposedDropdownMenuBox(
                                                         expanded = subUnitDropdownExpanded,
                                                         onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
@@ -1241,7 +1188,7 @@ private fun UnitSerialCard(
                                                         }
                                                     }
                                                 }
-                Box(modifier = Modifier.width(140.dp)) {
+                Box(modifier = Modifier.width(110.dp)) {
                                                         ExposedDropdownMenuBox(
                                                             expanded = statusDropdownExpanded,
                                                             onExpandedChange = { statusDropdownExpanded = !statusDropdownExpanded },
@@ -1334,58 +1281,60 @@ private fun UnitSerialCard(
                                                             }
                                                         }
                                                     }
+                if (serialRecord.status.ifBlank { "موجود" } != "موجود") {
+                    OutlinedTextField(
+                        value = serialRecord.statusDate,
+                        onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
+                        label = { Text("تاريخ الحالة") },
+                        placeholder = { Text("yyyy/MM/dd") },
+                        modifier = Modifier.width(142.dp).testTag("serial_status_date_$unitNumber"),
+                        trailingIcon = {
+                            IconButton(onClick = { showStatusDatePicker = true }) {
+                                Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                }
                 OutlinedTextField(
-                                                    value = serialRecord.notes,
-                                                    onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
-                                                    label = { Text("ملاحظة") },
-                                                    modifier = Modifier.width(180.dp),
-                                                    singleLine = true
-                                                )
+                    value = serialRecord.notes,
+                    onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
+                    label = { Text("ملاحظة") },
+                    modifier = Modifier.width(142.dp),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall
+                )
             }
 
-            if (serialRecord.status.ifBlank { "موجود" } != "موجود") {
-                OutlinedTextField(
-                    value = serialRecord.statusDate,
-                    onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
-                    label = { Text("تاريخ الحالة") },
-                    placeholder = { Text("yyyy/MM/dd") },
-                    modifier = Modifier.fillMaxWidth().testTag("serial_status_date_$unitNumber"),
-                    trailingIcon = {
-                        IconButton(onClick = { showStatusDatePicker = true }) {
-                            Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
-                        }
-                    },
-                    singleLine = true
-                )
-                if (showStatusDatePicker) {
-                    val initialDate = runCatching {
-                        SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).parse(serialRecord.statusDate)
-                    }.getOrNull()
-                    val calendar = Calendar.getInstance().apply {
-                        if (initialDate != null) time = initialDate
-                    }
-                    DatePickerDialog(
-                        context,
-                        { _, year, month, day ->
-                            val selected = Calendar.getInstance().apply {
-                                set(Calendar.YEAR, year)
-                                set(Calendar.MONTH, month)
-                                set(Calendar.DAY_OF_MONTH, day)
-                            }
-                            onUpdate(
-                                serialRecord.copy(
-                                    statusDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(selected.time)
-                                )
-                            )
-                            showStatusDatePicker = false
-                        },
-                        calendar.get(Calendar.YEAR),
-                        calendar.get(Calendar.MONTH),
-                        calendar.get(Calendar.DAY_OF_MONTH)
-                    ).apply {
-                        setOnDismissListener { showStatusDatePicker = false }
-                    }.show()
+            if (showStatusDatePicker && serialRecord.status.ifBlank { "موجود" } != "موجود") {
+                val initialDate = runCatching {
+                    SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).parse(serialRecord.statusDate)
+                }.getOrNull()
+                val calendar = Calendar.getInstance().apply {
+                    if (initialDate != null) time = initialDate
                 }
+                DatePickerDialog(
+                    context,
+                    { _, year, month, day ->
+                        val selected = Calendar.getInstance().apply {
+                            set(Calendar.YEAR, year)
+                            set(Calendar.MONTH, month)
+                            set(Calendar.DAY_OF_MONTH, day)
+                        }
+                        onUpdate(
+                            serialRecord.copy(
+                                statusDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(selected.time)
+                            )
+                        )
+                        showStatusDatePicker = false
+                    },
+                    calendar.get(Calendar.YEAR),
+                    calendar.get(Calendar.MONTH),
+                    calendar.get(Calendar.DAY_OF_MONTH)
+                ).apply {
+                    setOnDismissListener { showStatusDatePicker = false }
+                }.show()
             }
         }
     }

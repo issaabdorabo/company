@@ -3607,10 +3607,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
         return serials.filter { candidate ->
             val oldRows = existingByWarehouseItem[candidate.warehouseId to candidate.itemId].orEmpty()
-            val old = if (candidate.id > 0L) oldRows.firstOrNull { it.id == candidate.id }
-                else oldRows.firstOrNull { it.unitIndex == candidate.unitIndex }
-            old == null || old.serialNumber != candidate.serialNumber ||
-                old.subUnit != candidate.subUnit || old.status != candidate.status || old.notes != candidate.notes
+            val old = if (candidate.id > 0L) {
+                oldRows.firstOrNull { it.id == candidate.id }
+                    ?: oldRows.firstOrNull { it.unitIndex == candidate.unitIndex }
+            } else {
+                oldRows.firstOrNull { it.unitIndex == candidate.unitIndex }
+            }
+            old == null ||
+                old.serialNumber != candidate.serialNumber ||
+                old.subUnit != candidate.subUnit ||
+                old.status != candidate.status ||
+                old.statusDate != candidate.statusDate ||
+                old.fuelTypeOverride != candidate.fuelTypeOverride ||
+                old.fuelTankCapacityOverride != candidate.fuelTankCapacityOverride ||
+                old.notes != candidate.notes
         }
     }
 
@@ -3618,13 +3628,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val changed = findChangedSerialRecords(serials)
         repository.validateUniqueSerialNumbers(changed)
         val saved = repository.saveSerialsAndReturn(serials)
-        if (changed.isNotEmpty()) {
+        val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
+        val persistedChanges = saved.filter {
+            Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
+        }
+        if (persistedChanges.isNotEmpty()) {
             notifyAndPropagate(
                 action = DeviceAction.EDIT_SERIALS,
                 notificationTitle = "تحديث الأرقام التسلسلية والحالات والملاحظات",
-                notificationDetails = buildSerialAuditDetails(changed, "تم تعديل ${changed.size} وحدة فقط"),
-                warehouseIds = changed.map { it.warehouseId }.toSet(),
-                targetItemIds = changed.map { it.itemId }.toSet()
+                notificationDetails = buildSerialAuditDetails(persistedChanges, "تم تعديل ${persistedChanges.size} وحدة فقط"),
+                warehouseIds = persistedChanges.map { it.warehouseId }.toSet(),
+                targetItemIds = persistedChanges.map { it.itemId }.toSet()
             )
         }
         return saved
@@ -3637,14 +3651,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.validateUniqueSerialNumbers(changed)
                 val saved = repository.saveSerialsAndReturn(serials)
                 _userMessage.emit(if (changed.isEmpty()) "لا توجد تغييرات جديدة لحفظها" else "تم حفظ الأرقام المميزة والحالات بنجاح")
-            if (changed.isNotEmpty()) {
-                notifyAndPropagate(
-                    action = DeviceAction.EDIT_SERIALS,
-                    notificationTitle = "تحديث الأرقام التسلسلية والحالات والملاحظات",
-                    notificationDetails = buildSerialAuditDetails(changed, "تم تعديل ${changed.size} وحدة فقط"),
-                    warehouseIds = changed.map { it.warehouseId }.toSet(),
-                    targetItemIds = changed.map { it.itemId }.toSet()
-                )
+                val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
+                val persistedChanges = saved.filter {
+                    Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
+                }
+                if (persistedChanges.isNotEmpty()) {
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_SERIALS,
+                        notificationTitle = "تحديث الأرقام التسلسلية والحالات والملاحظات",
+                        notificationDetails = buildSerialAuditDetails(persistedChanges, "تم تعديل ${persistedChanges.size} وحدة فقط"),
+                        warehouseIds = persistedChanges.map { it.warehouseId }.toSet(),
+                        targetItemIds = persistedChanges.map { it.itemId }.toSet()
+                    )
                 }
                 onDone()
             } catch (cancelled: CancellationException) {
