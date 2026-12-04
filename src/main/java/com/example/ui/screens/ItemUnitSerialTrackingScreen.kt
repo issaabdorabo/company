@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -181,6 +182,8 @@ fun ItemUnitSerialTrackingScreen(
             try {
                 duplicateSerialGroups = viewModel.findDuplicateSerialNumbers()
                 showDuplicateSerialDialog = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 Toast.makeText(
                     context,
@@ -199,6 +202,8 @@ fun ItemUnitSerialTrackingScreen(
                 serialsList.clear()
                 serialsList.addAll(saved)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             Toast.makeText(
                 context,
@@ -334,6 +339,7 @@ fun ItemUnitSerialTrackingScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
                 .imePadding()
+                .verticalScroll(rememberScrollState())
         ) {
             OutlinedButton(
                 onClick = ::loadDuplicateSerialNumbers,
@@ -497,7 +503,7 @@ fun ItemUnitSerialTrackingScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             if (isLoadingSerials) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 320.dp), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -519,7 +525,7 @@ fun ItemUnitSerialTrackingScreen(
                 }
             } else if (serialsList.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 320.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -534,7 +540,7 @@ fun ItemUnitSerialTrackingScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 20.dp)
                 ) {
@@ -654,7 +660,7 @@ fun ItemUnitSerialTrackingScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "كل رقم أدناه مستخدم في أكثر من وحدة. راجع تفاصيل الصنف والمخزن قبل تعديل الرقم.",
+                            "يعرض الفحص التكرار داخل الصنف نفسه فقط، ولا يعتبر تطابق الرقم بين صنفين مختلفين تكراراً. تم استبعاد الوحدات المصروفة والأصناف أو ارتباطات المخازن المحذوفة.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -668,11 +674,15 @@ fun ItemUnitSerialTrackingScreen(
                                     verticalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
                                     Text(
+                                        "الصنف: " + group.entries.firstOrNull()?.itemName.orEmpty(),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
                                         "الرقم المميز: " + group.serialNumber,
                                         color = DangerRed,
                                         fontWeight = FontWeight.ExtraBold
                                     )
-                                    Text("عدد مرات الاستخدام: " + group.entries.size)
+                                    Text("عدد مرات الاستخدام داخل الصنف: " + group.entries.size)
                                     group.entries.forEachIndexed { index, entry ->
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
