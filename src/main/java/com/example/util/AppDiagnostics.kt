@@ -147,7 +147,7 @@ object AppDiagnostics {
         if (queued.isEmpty()) return
         var uploaded = 0
         for (event in queued) {
-            val sent = runCatching {
+            val sent = try {
                 cloud.reportAppSecurityEvent(
                     preferences = preferences,
                     eventType = event.eventType,
@@ -155,7 +155,13 @@ object AppDiagnostics {
                     summary = event.summary,
                     occurredAtMillis = event.occurredAt
                 )
-            }.getOrDefault(false)
+            } catch (cancelled: CancellationException) {
+                // Cancellation is normal coroutine lifecycle control flow.
+                // Do not swallow it or report it as a failed health event.
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             if (!sent) break
             uploaded++
         }
