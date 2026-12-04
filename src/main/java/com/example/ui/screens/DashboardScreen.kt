@@ -867,6 +867,14 @@ private fun MainSecurityStabilityCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                selectedMetricInfo = explainSecurityEvent(
+                                    eventType = event.eventType,
+                                    summary = event.summary,
+                                    severity = event.severity,
+                                    occurredAt = event.occurredAt
+                                )
+                            }
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -1016,6 +1024,74 @@ private data class StabilityMetricInfo(
     val resolution: String,
     val canAutoFix: Boolean = true
 )
+
+private fun explainSecurityEvent(
+    eventType: String,
+    summary: String,
+    severity: String,
+    occurredAt: String
+): StabilityMetricInfo {
+    val details = when (eventType.uppercase()) {
+        "APP_CRASH", "NATIVE_CRASH" -> Triple(
+            "هذا الحدث يعني أن Android أغلق التطبيق بسبب استثناء غير معالج أو انهيار في التطبيق أو مكتبة أصلية.",
+            "قد ينتج عن خطأ برمجي أو نقص ذاكرة أو تعارض في مكتبة أو مشكلة خاصة بإصدار Android.",
+            "حدّث التطبيق إلى أحدث نسخة، ثم أرسل تفاصيل الحدث للمطور. لا تمسح بيانات التطبيق ولا تحذف قاعدة البيانات المحلية قبل التأكد من وجود نسخة احتياطية."
+        ) to false
+        "APP_ANR" -> Triple(
+            "توقف التطبيق عن الاستجابة (ANR)، أي أن واجهة التطبيق لم تستجب خلال المهلة التي يراقبها Android.",
+            "قد تكون عملية ثقيلة على الواجهة أو انتظار شبكة أو قاعدة بيانات أو معالجة طويلة.",
+            "أغلق التطبيق وافتحه مجدداً، وتأكد من استخدام أحدث نسخة. يلزم تحليل تقرير ANR لإصلاح السبب البرمجي؛ لا يمكن محو الحادث السابق تلقائياً."
+        ) to false
+        "SYNC_FAILURE" -> Triple(
+            "فشلت محاولة إرسال أو استقبال تغييرات المخزون عبر Supabase.",
+            "انقطاع الإنترنت أو DNS، انتهاء جلسة الدخول، رفض صلاحية، أو تأخر الخادم.",
+            "اضغط «محاولة الإصلاح الآمن» لإرسال الأحداث المعلقة وإعادة المزامنة. احتفظ بالبيانات المحلية ولا تحذف العمليات قبل التأكد من وصولها للطرف الآخر."
+        ) to true
+        "AUTH_SESSION_FAILURE" -> Triple(
+            "فشلت مرحلة من مراحل تسجيل الدخول أو استعادة جلسة الحساب.",
+            "قد تكون جلسة Google منتهية أو الاتصال غير مستقر أو الحساب لم يمنح الإذن المطلوب.",
+            "تحقق من اتصال الإنترنت ثم سجّل الدخول مجدداً بحساب Google الصحيح. لا تشارك رموز التحقق أو كلمات المرور."
+        ) to false
+        "PERMISSION_DENIED" -> Triple(
+            "رفض التطبيق أو الخادم تنفيذ عملية لأن الجهاز لا يملك الصلاحية المطلوبة.",
+            "قد تكون صلاحية المخزن غير ممنوحة أو أن المستخدم يحاول تنفيذ إجراء مخصص للجهاز الرئيسي.",
+            "راجع صلاحيات الجهاز والمخزن من حساب المستخدم الرئيسي. لا توسع الصلاحيات تلقائياً قبل التأكد من هوية الجهاز والعملية."
+        ) to false
+        "CLIENT_EXCEPTION" -> Triple(
+            "سجّل التطبيق استثناءً أثناء تنفيذ عملية. هذا لا يعني بالضرورة أن التطبيق انهار.",
+            "قد يكون خطأ إدخال أو اتصال أو حالة غير متوقعة في الشاشة أو قاعدة البيانات.",
+            "أعد المحاولة بعد التأكد من الاتصال. إذا تكرر الحدث، أرسل نوع الحدث ووقته للمطور حتى يمكن تحديد موضع الخطأ."
+        ) to false
+        "DEVICE_REVOKED", "MEMBER_DEACTIVATED" -> Triple(
+            "تم إيقاف جهاز أو تعطيل عضوية مستخدم في مساحة العمل.",
+            "قد يكون ذلك إجراءً مقصوداً من المستخدم الرئيسي أو تغييراً يحتاج إلى مراجعة.",
+            "راجع شاشة الأجهزة والعضويات. أعد تفعيل الجهاز أو العضوية فقط إذا تأكدت من أن الطلب صحيح."
+        ) to false
+        "DEVICE_RESTORED", "MEMBER_REACTIVATED" -> Triple(
+            "تمت إعادة تفعيل جهاز أو عضوية مستخدم.",
+            "هذا سجل تغيّر إداري ناجح وليس عطلاً بحد ذاته.",
+            "تحقق من أن إعادة التفعيل تمت بواسطة المستخدم الرئيسي وأن الصلاحيات الحالية مناسبة."
+        ) to false
+        "MEMBER_ROLE_CHANGED", "WAREHOUSE_PERMISSION_CHANGED" -> Triple(
+            "تم تغيير دور مستخدم أو صلاحياته على أحد المخازن.",
+            "قد يكون التغيير مقصوداً أو يحتاج إلى مراجعة إذا لم يتعرف عليه المستخدم الرئيسي.",
+            "راجع العضوية والمخازن المصرح بها وسجل التغييرات. لا توجد معالجة آلية آمنة لتغيير الصلاحيات."
+        ) to false
+        else -> Triple(
+            "سجّل التطبيق حدثاً أمنياً أو تشغيلياً من النوع: $eventType.",
+            "راجع ملخص الحدث ومصدره ووقت حدوثه لتحديد ما إذا كان متوقعاً.",
+            "إذا كان الحدث متعلقاً بالمزامنة استخدم الإصلاح الآمن؛ أما تغييرات الحسابات والصلاحيات والانهيارات فتحتاج مراجعة يدوية."
+        ) to false
+    }
+    return StabilityMetricInfo(
+        title = summary.ifBlank { eventType },
+        count = "$severity • ${occurredAt.replace("T", " ").take(16)}",
+        meaning = details.first.first,
+        causes = details.first.second,
+        resolution = details.first.third,
+        canAutoFix = details.second
+    )
+}
 
 @Composable
 private fun SecurityRecommendations(
