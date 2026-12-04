@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -55,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,7 +115,9 @@ fun DashboardScreen(
     lastCloudBackupAt: Long = 0L,
     lastCloudBackupName: String = "",
     autoBackupNeedsConsent: Boolean = false,
+    isResolvingSecurityIssues: Boolean = false,
     onRefreshSecurityDashboard: () -> Unit = {},
+    onResolveSecurityIssues: () -> Unit = {},
     onNavigateToAuditLog: () -> Unit = {},
     onNavigateToTransactions: () -> Unit,
     onNavigateToInward: () -> Unit,
@@ -265,7 +269,9 @@ fun DashboardScreen(
                     lastCloudBackupAt = lastCloudBackupAt,
                     lastCloudBackupName = lastCloudBackupName,
                     autoBackupNeedsConsent = autoBackupNeedsConsent,
+                    isResolvingSecurityIssues = isResolvingSecurityIssues,
                     onRefreshSecurityDashboard = onRefreshSecurityDashboard,
+                    onResolveSecurityIssues = onResolveSecurityIssues,
                     onOpenAuditLog = onNavigateToAuditLog
                 )
             }
@@ -547,9 +553,12 @@ private fun MainSecurityStabilityCard(
     lastCloudBackupAt: Long,
     lastCloudBackupName: String,
     autoBackupNeedsConsent: Boolean,
+    isResolvingSecurityIssues: Boolean,
     onRefreshSecurityDashboard: () -> Unit,
+    onResolveSecurityIssues: () -> Unit,
     onOpenAuditLog: () -> Unit
 ) {
+    var selectedMetricInfo by remember { mutableStateOf<StabilityMetricInfo?>(null) }
     val now = System.currentTimeMillis()
     val last24Hours = now - 24L * 60L * 60L * 1000L
     val recentLogs = logs
@@ -565,15 +574,14 @@ private fun MainSecurityStabilityCard(
     val statusColor = when {
         syncProblem || (securityDashboard?.criticalEvents ?: 0) > 0 -> DangerRed
         securityIssues > 0 || (securityDashboard?.warningEvents ?: 0) > 0 -> WarningOrange
-        securityDashboard?.hasAuthAuditRows == true -> SuccessGreen
+        securityDashboard != null -> SuccessGreen
         else -> InfoBlue
     }
     val statusLabel = when {
         syncProblem -> "تحتاج مراجعة"
         (securityDashboard?.criticalEvents ?: 0) > 0 -> "تنبيه أمني مهم"
         securityIssues > 0 -> "أحداث تتطلب فحصاً"
-        securityDashboard?.hasAuthAuditRows == true -> "المراقبة تعمل"
-        securityDashboard != null -> "المراقبة جزئية"
+        securityDashboard != null -> "المراقبة تعمل"
         else -> "بانتظار البيانات"
     }
     val pulse = rememberInfiniteTransition(label = "security_status_pulse")
@@ -652,19 +660,46 @@ private fun MainSecurityStabilityCard(
                     modifier = Modifier.weight(1f),
                     title = "أحداث مرصودة",
                     value = securityDashboard?.totalEvents?.toString() ?: "—",
-                    color = InfoBlue
+                    color = InfoBlue,
+                    onClick = {
+                        selectedMetricInfo = StabilityMetricInfo(
+                            "أحداث مرصودة",
+                            securityDashboard?.totalEvents?.toString() ?: "—",
+                            "إجمالي الأحداث التي سجلها التطبيق خلال الفترة المعروضة، مثل تغييرات الصلاحيات، رفض الوصول، أخطاء التطبيق وأحداث المزامنة.",
+                            "قد تكون أحداثاً طبيعية أو تنبيهات تحتاج مراجعة. افتح قائمة آخر الأحداث لمعرفة نوع الحدث والجهاز والوقت.",
+                            "يمكن للإصلاح الآمن إرسال الأحداث المعلقة، وفحص الاتصال، وتشغيل مزامنة Supabase ثم تحديث المؤشرات."
+                        )
+                    }
                 )
                 SecurityMetricTile(
                     modifier = Modifier.weight(1f),
                     title = "حرجة",
                     value = securityDashboard?.criticalEvents?.toString() ?: "—",
-                    color = DangerRed
+                    color = DangerRed,
+                    onClick = {
+                        selectedMetricInfo = StabilityMetricInfo(
+                            "حالات حرجة",
+                            securityDashboard?.criticalEvents?.toString() ?: "—",
+                            "أحداث عالية الأثر قد تشير إلى مشكلة أمنية أو خطأ يؤثر في سلامة التشغيل.",
+                            "راجع تفاصيل الحدث والجهاز والوقت. لا توقف جهازاً أو تلغِ صلاحية تلقائياً قبل التأكد من أن النشاط غير مصرح به.",
+                            "يمكن تحديث المؤشرات وإعادة المزامنة وإرسال الأحداث المعلقة، لكن مراجعة هوية الجهاز أو تغيير الصلاحيات تحتاج قرار المستخدم الرئيسي."
+                        )
+                    }
                 )
                 SecurityMetricTile(
                     modifier = Modifier.weight(1f),
                     title = "تحذيرات",
                     value = securityDashboard?.warningEvents?.toString() ?: "—",
-                    color = WarningOrange
+                    color = WarningOrange,
+                    onClick = {
+                        selectedMetricInfo = StabilityMetricInfo(
+                            "تحذيرات",
+                            securityDashboard?.warningEvents?.toString() ?: "—",
+                            "أحداث لا تعني دائماً وجود عطل؛ قد تكون محاولة عملية بصلاحية غير متاحة أو اتصالاً مؤقتاً.",
+                            "افحص اسم الجهاز والعملية والصلاحيات. إذا كان الرفض متوقعاً فلا حاجة لتغيير الصلاحيات.",
+                            "الإصلاح الآمن يعيد اختبار الاتصال والمزامنة ويرسل الأحداث المحفوظة محلياً؛ ولا يوسع صلاحيات أي مستخدم."
+                        )
+                    }
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -672,19 +707,48 @@ private fun MainSecurityStabilityCard(
                     modifier = Modifier.weight(1f),
                     title = "انهيارات",
                     value = securityDashboard?.appCrashes?.toString() ?: "—",
-                    color = DangerRed
+                    color = DangerRed,
+                    onClick = {
+                        selectedMetricInfo = StabilityMetricInfo(
+                            "انهيارات التطبيق",
+                            securityDashboard?.appCrashes?.toString() ?: "—",
+                            "عدد مرات إغلاق التطبيق بسبب خطأ غير معالج أو انهيار في التطبيق أو إحدى المكتبات.",
+                            "حدّث التطبيق، وأعد تشغيل الجهاز، ثم راجع تقرير الانهيار في أداة تتبع الأعطال. لا تمسح بيانات التطبيق قبل وجود نسخة احتياطية.",
+                            "لا يمكن إصلاح انهيار حدث في الماضي أو محو أثره تلقائياً. يمكن فقط إرسال سجل الحدث المعلق وتحديث المزامنة.",
+                            canAutoFix = false
+                        )
+                    }
                 )
                 SecurityMetricTile(
                     modifier = Modifier.weight(1f),
                     title = "توقف مفاجئ",
                     value = securityDashboard?.appAnrs?.toString() ?: "—",
-                    color = WarningOrange
+                    color = WarningOrange,
+                    onClick = {
+                        selectedMetricInfo = StabilityMetricInfo(
+                            "توقف التطبيق عن الاستجابة",
+                            securityDashboard?.appAnrs?.toString() ?: "—",
+                            "عدد حالات توقف التطبيق عن الاستجابة (ANR)، عندما لا يستجيب التطبيق خلال المهلة التي يراقبها Android.",
+                            "أغلق التطبيقات الثقيلة، حدّث التطبيق، وأرسل تقرير المشكلة. لا تحذف قاعدة البيانات المحلية بسبب هذا المؤشر.",
+                            "لا يمكن تغيير سجل توقف سابق. يمكن فحص الاتصال وإرسال الحدث المعلق وإعادة مزامنة البيانات.",
+                            canAutoFix = false
+                        )
+                    }
                 )
                 SecurityMetricTile(
                     modifier = Modifier.weight(1f),
                     title = "فشل المزامنة",
                     value = securityDashboard?.syncFailures?.toString() ?: "—",
-                    color = InfoBlue
+                    color = InfoBlue,
+                    onClick = {
+                        selectedMetricInfo = StabilityMetricInfo(
+                            "فشل المزامنة",
+                            securityDashboard?.syncFailures?.toString() ?: "—",
+                            "عدد محاولات المزامنة التي لم تكتمل خلال الفترة المعروضة.",
+                            "قد يكون السبب انقطاع الإنترنت، أو انتهاء جلسة الدخول، أو رفض الصلاحيات، أو تأخر الخادم. تأكد من الاتصال ثم تحقق من بقاء البيانات المحلية.",
+                            "سيحاول الإصلاح الآمن إرسال الأحداث المعلقة وتشغيل مزامنة Supabase. لا يحذف عمليات أو أرصدة محلية."
+                        )
+                    }
                 )
             }
 
@@ -732,11 +796,6 @@ private fun MainSecurityStabilityCard(
                 }
             )
             StabilityMetricRow(
-                label = "أحداث الدخول المسجلة في Auth",
-                value = securityDashboard?.authLoginEvents?.toString() ?: "—",
-                color = MaterialTheme.colorScheme.primary
-            )
-            StabilityMetricRow(
                 label = "فشل تسجيل الدخول الملتقط من التطبيق",
                 value = securityDashboard?.authSessionFailures?.toString() ?: "—",
                 color = if ((securityDashboard?.authSessionFailures ?: 0) > 0) WarningOrange else SuccessGreen
@@ -745,15 +804,6 @@ private fun MainSecurityStabilityCard(
                 label = "رفض الوصول أو الصلاحية من التطبيق",
                 value = securityDashboard?.permissionDenials?.toString() ?: "—",
                 color = if ((securityDashboard?.permissionDenials ?: 0) > 0) WarningOrange else SuccessGreen
-            )
-            StabilityMetricRow(
-                label = "سجلات المصادقة المحفوظة في قاعدة البيانات",
-                value = when {
-                    securityDashboard == null -> "غير محمّلة"
-                    securityDashboard.hasAuthAuditRows -> "${securityDashboard.authAuditEvents} حدث"
-                    else -> "لم يتم العثور على سجلات"
-                },
-                color = if (securityDashboard?.hasAuthAuditRows == true) SuccessGreen else WarningOrange
             )
             StabilityMetricRow(
                 label = "آخر مزامنة مسجلة",
@@ -891,13 +941,18 @@ private fun MainSecurityStabilityCard(
                 autoBackupNeedsConsent = autoBackupNeedsConsent
             )
 
-            if (securityDashboard?.hasAuthAuditRows != true) {
-                Text(
-                    "لتسجيل أحداث الدخول داخل هذه اللوحة، فعّل خيار حفظ Auth Audit Logs في قاعدة البيانات من إعدادات Authentication في Supabase. سجلات Auth موجودة في مستكشف السجلات، لكنها غير محفوظة حالياً في جدول auth.audit_log_entries.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = WarningOrange
-                )
+            Button(
+                onClick = onResolveSecurityIssues,
+                enabled = !isResolvingSecurityIssues && !securityDashboardLoading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isResolvingSecurityIssues) "جارٍ فحص الإشكاليات ومحاولة إصلاحها..." else "حل الإشكاليات تلقائياً")
             }
+            Text(
+                "سيتم فحص الاتصال، وإرسال الأحداث المعلقة، وتشغيل مزامنة Supabase وتحديث المؤشرات. لا يحذف هذا الإجراء أرصدة أو عمليات، ولا يمحو سجلات الانهيارات السابقة.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -919,7 +974,48 @@ private fun MainSecurityStabilityCard(
             }
         }
     }
+
+    selectedMetricInfo?.let { info ->
+        AlertDialog(
+            onDismissRequest = { selectedMetricInfo = null },
+            title = { Text(info.title, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("العدد الحالي: ${info.count}", fontWeight = FontWeight.Bold)
+                    Text("ما معنى المؤشر؟", fontWeight = FontWeight.Bold)
+                    Text(info.meaning, style = MaterialTheme.typography.bodySmall)
+                    Text("الأسباب المحتملة:", fontWeight = FontWeight.Bold)
+                    Text(info.causes, style = MaterialTheme.typography.bodySmall)
+                    Text("طريقة المعالجة:", fontWeight = FontWeight.Bold)
+                    Text(info.resolution, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedMetricInfo = null }) { Text("إغلاق") }
+            },
+            dismissButton = {
+                if (info.canAutoFix) {
+                    TextButton(
+                        onClick = {
+                            selectedMetricInfo = null
+                            onResolveSecurityIssues()
+                        },
+                        enabled = !isResolvingSecurityIssues
+                    ) { Text("محاولة الإصلاح الآمن") }
+                }
+            }
+        )
+    }
 }
+
+private data class StabilityMetricInfo(
+    val title: String,
+    val count: String,
+    val meaning: String,
+    val causes: String,
+    val resolution: String,
+    val canAutoFix: Boolean = true
+)
 
 @Composable
 private fun SecurityRecommendations(
@@ -1009,10 +1105,11 @@ private fun SecurityMetricTile(
     modifier: Modifier = Modifier,
     title: String,
     value: String,
-    color: Color
+    color: Color,
+    onClick: () -> Unit = {}
 ) {
     Card(
-        modifier = modifier,
+        modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
