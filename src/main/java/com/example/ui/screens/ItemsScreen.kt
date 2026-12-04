@@ -1184,12 +1184,20 @@ private fun ItemFormDialog(
                             OutlinedTextField(
                                 value = fuelTankCapacityText,
                                 onValueChange = { input ->
-                                    fuelTankCapacityText = input.filter { it.isDigit() || it == '.' }
+                                    val asciiDigits = input.map { char ->
+                                        char.digitToIntOrNull()?.let { "0123456789"[it] } ?: char
+                                    }.joinToString("")
+                                    val normalized = asciiDigits.replace(',', '.')
+                                        .filter { it.isDigit() || it == '.' }
+                                    val dot = normalized.indexOf('.')
+                                    fuelTankCapacityText = if (dot < 0) normalized
+                                    else normalized.take(dot + 1) + normalized.drop(dot + 1).replace(".", "")
                                     errorMessage = ""
                                 },
                                 label = { Text("سعة خزان الوقود للآلية الواحدة (لتر) *") },
                                 placeholder = { Text("مثال: 80") },
                                 modifier = Modifier.fillMaxWidth().testTag("item_fuel_tank_capacity"),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true
                             )
                             Text(
