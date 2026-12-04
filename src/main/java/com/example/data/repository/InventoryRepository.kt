@@ -41,6 +41,8 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.Locale
 import kotlin.random.Random
 
+private const val BACKUP_STOCK_BASELINE_PREFIX = "__BACKUP_STOCK_BASELINE__"
+
 class InventoryRepository(
     private val database: AppDatabase,
     private val context: Context
@@ -1583,7 +1585,10 @@ class InventoryRepository(
                             hasMediumUnit = item.hasMediumUnit,
                             mediumUnit = item.mediumUnit,
                             mediumUnitsPerLarge = item.mediumUnitsPerLarge,
-                            smallUnitsPerMedium = item.smallUnitsPerMedium
+                            smallUnitsPerMedium = item.smallUnitsPerMedium,
+                            category = item.category,
+                            fuelType = item.fuelType,
+                            fuelTankCapacity = item.fuelTankCapacity
                         )
                     )
                 }
@@ -1673,11 +1678,39 @@ class InventoryRepository(
         val adjustments = adjustmentDao.getAllLogs()
         val serials = itemUnitSerialDao.getAllSerialsList()
         val serialSubUnits = serialSubUnitDao.getAllList()
+        val vouchersWithItems = voucherDao.getAllVouchersWithItemsList()
+        val stockSnapshot = calculateStockSnapshot(
+            warehouses = warehouses,
+            items = items,
+            vouchers = vouchersWithItems,
+            associations = associations,
+            adjustments = adjustments
+        )
+        val baselineAt = maxOf(
+            System.currentTimeMillis(),
+            vouchers.maxOfOrNull { if (it.createdAt > 0L) it.createdAt else it.date } ?: 0L,
+            adjustments.maxOfOrNull { it.adjustedAt } ?: 0L
+        ) + 1L
+        val stockBalances = linkedMapOf<Pair<Long, Long>, Double>()
+        stockSnapshot.stockMap.forEach { (key, quantity) -> stockBalances[key] = quantity }
+        stockSnapshot.warehouseItemStocks.forEach { row ->
+            stockBalances[Pair(row.warehouseId, row.itemId)] = row.currentStock
+        }
 
         val json = JSONObject()
         json.put("appName", "مخزني الذكي")
-        json.put("version", 5)
+        json.put("version", 6)
         json.put("timestamp", System.currentTimeMillis())
+        json.put("warehouseStockBaselineAt", baselineAt)
+        val stockBalancesArray = JSONArray()
+        stockBalances.forEach { (pair, quantity) ->
+            stockBalancesArray.put(JSONObject().apply {
+                put("warehouseId", pair.first)
+                put("itemId", pair.second)
+                put("quantity", quantity)
+            })
+        }
+        json.put("warehouseStockBalances", stockBalancesArray)
         json.put("backupName", name)
         json.put("isCloud", isCloud)
         json.put("cloudAccount", accountEmail)
@@ -1836,7 +1869,9 @@ class InventoryRepository(
         json.put("associations", assocArr)
 
         val adjArr = JSONArray()
-        adjustments.forEach { adj ->
+        adjustments
+            .filterNot { it.reasonNote.startsWith(BACKUP_STOCK_BASELINE_PREFIX) }
+            .forEach { adj ->
             adjArr.put(JSONObject().apply {
                 put("id", adj.id)
                 put("warehouseId", adj.warehouseId)
@@ -1914,6 +1949,9 @@ class InventoryRepository(
                 put("serialNumber", ser.serialNumber)
                 put("subUnit", ser.subUnit)
                 put("status", ser.status)
+                put("statusDate", ser.statusDate)
+                put("fuelTypeOverride", ser.fuelTypeOverride)
+                put("fuelTankCapacityOverride", ser.fuelTankCapacityOverride ?: JSONObject.NULL)
                 put("notes", ser.notes)
                 put("disbursedVoucherId", ser.disbursedVoucherId ?: JSONObject.NULL)
                 put("updatedAt", ser.updatedAt)
@@ -2285,6 +2323,9 @@ class InventoryRepository(
                                 serialNumber = obj.optString("serialNumber", ""),
                                 subUnit = obj.optString("subUnit", ""),
                                 status = obj.optString("status", "موجود"),
+                                statusDate = obj.optString("statusDate", ""),
+                                fuelTypeOverride = obj.optString("fuelTypeOverride", ""),
+                                fuelTankCapacityOverride = if (obj.isNull("fuelTankCapacityOverride")) null else obj.optDouble("fuelTankCapacityOverride"),
                                 notes = obj.optString("notes", ""),
                                 disbursedVoucherId = if (obj.isNull("disbursedVoucherId")) null else obj.optLong("disbursedVoucherId"),
                                 updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
@@ -2293,6 +2334,31 @@ class InventoryRepository(
                     }
                     if (serList.isNotEmpty()) {
                         itemUnitSerialDao.insertOrUpdateSerials(serList)
+                    }
+                }
+
+                // Rebuild each saved warehouse balance from an absolute hidden baseline.
+                // Older backups without this array retain their original voucher replay behavior.
+                val balanceArr = json.optJSONArray("warehouseStockBalances")
+                val balanceBaselineAt = json.optLong("warehouseStockBaselineAt", 0L)
+                if (balanceArr != null && balanceBaselineAt > 0L) {
+                    for (i in 0 until balanceArr.length()) {
+                        val obj = balanceArr.getJSONObject(i)
+                        val warehouseId = obj.optLong("warehouseId", 0L)
+                        val itemId = obj.optLong("itemId", 0L)
+                        if (warehouseId <= 0L || itemId <= 0L) continue
+                        val quantity = obj.optDouble("quantity", 0.0)
+                        adjustmentDao.insertLog(
+                            StockAdjustmentLog(
+                                id = 0L,
+                                warehouseId = warehouseId,
+                                itemId = itemId,
+                                oldQuantity = quantity,
+                                newQuantity = quantity,
+                                reasonNote = "$BACKUP_STOCK_BASELINE_PREFIX:$balanceBaselineAt",
+                                adjustedAt = balanceBaselineAt
+                            )
+                        )
                     }
                 }
 
@@ -2727,6 +2793,9 @@ class InventoryRepository(
                         "serialNumber" to ser.serialNumber,
                         "subUnit" to ser.subUnit,
                         "status" to ser.status,
+                        "statusDate" to ser.statusDate,
+                        "fuelTypeOverride" to ser.fuelTypeOverride,
+                        "fuelTankCapacityOverride" to ser.fuelTankCapacityOverride,
                         "notes" to ser.notes,
                         "disbursedVoucherId" to ser.disbursedVoucherId,
                         "updatedAt" to ser.updatedAt
@@ -3123,6 +3192,9 @@ class InventoryRepository(
                                 serialNumber = asStr(p, "serialNumber"),
                                 subUnit = asStr(p, "subUnit"),
                                 status = asStr(p, "status", "موجود"),
+                                statusDate = asStr(p, "statusDate"),
+                                fuelTypeOverride = asStr(p, "fuelTypeOverride"),
+                                fuelTankCapacityOverride = asNullableDouble(p, "fuelTankCapacityOverride"),
                                 notes = asStr(p, "notes"),
                                 disbursedVoucherId = asNullableLong(p, "disbursedVoucherId"),
                                 updatedAt = asLong(p, "updatedAt", System.currentTimeMillis())

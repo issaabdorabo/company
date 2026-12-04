@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.DatePickerDialog
 import android.content.Context
 import android.util.Log
 import android.widget.Toast
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Save
@@ -108,6 +110,7 @@ import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -567,6 +570,9 @@ fun ItemUnitSerialTrackingScreen(
                             unitNumber = serialRec.unitIndex,
                             itemName = itemStock.itemName,
                             serialRecord = serialRec,
+                            defaultFuelType = itemStock.fuelType,
+                            defaultFuelTankCapacity = itemStock.fuelTankCapacity,
+                            isMachinery = itemStock.category.trim().equals("آليات", ignoreCase = true),
                             statusOptions = statusOptions,
                             subUnitOptions = subUnitOptions,
                             canManageSubUnits = isMainDevice,
@@ -971,6 +977,9 @@ private fun UnitSerialCard(
     unitNumber: Int,
     itemName: String,
     serialRecord: ItemUnitSerialRecord,
+    defaultFuelType: String,
+    defaultFuelTankCapacity: Double,
+    isMachinery: Boolean,
     statusOptions: List<String>,
     subUnitOptions: List<String>,
     canManageSubUnits: Boolean,
@@ -987,6 +996,18 @@ private fun UnitSerialCard(
 ) {
     var statusDropdownExpanded by remember { mutableStateOf(false) }
     var subUnitDropdownExpanded by remember { mutableStateOf(false) }
+    var showStatusDatePicker by remember { mutableStateOf(false) }
+    var fuelCapacityText by remember(serialRecord.id, serialRecord.unitIndex, defaultFuelTankCapacity) {
+        mutableStateOf(
+            (serialRecord.fuelTankCapacityOverride ?: defaultFuelTankCapacity)
+                .takeIf { it > 0.0 }?.toString().orEmpty()
+        )
+    }
+    val context = LocalContext.current
+    val showFuelFields = isMachinery || defaultFuelType.isNotBlank() ||
+        defaultFuelTankCapacity > 0.0 || serialRecord.fuelTypeOverride.isNotBlank() ||
+        serialRecord.fuelTankCapacityOverride != null
+    val effectiveFuelType = serialRecord.fuelTypeOverride.ifBlank { defaultFuelType }
     val serialBringIntoViewRequester = remember { BringIntoViewRequester() }
     val serialInputScope = rememberCoroutineScope()
 
@@ -1056,7 +1077,62 @@ private fun UnitSerialCard(
                 }
             }
 
-            // All four fields share one horizontal row; swipe on narrow screens.
+            if (showFuelFields) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text("نوع الوقود", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        FilterChip(
+                            selected = effectiveFuelType == "بترول",
+                            onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "بترول")) },
+                            label = { Text("بترول", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = effectiveFuelType == "ديزل",
+                            onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل")) },
+                            label = { Text("ديزل", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = serialRecord.fuelTypeOverride.isBlank(),
+                            onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "")) },
+                            label = { Text("حسب الصنف", fontSize = 10.sp) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = fuelCapacityText,
+                            onValueChange = { entered ->
+                                val normalized = normalizeFuelCapacityInput(entered)
+                                fuelCapacityText = normalized
+                                onUpdate(
+                                    serialRecord.copy(
+                                        fuelTankCapacityOverride = normalized.toDoubleOrNull()
+                                    )
+                                )
+                            },
+                            label = { Text("سعة الخزان (لتر)") },
+                            modifier = Modifier.width(142.dp).testTag("serial_fuel_capacity_$unitNumber"),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "تعديل هذه الآلية فقط",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Serial number, sub-unit and status fields share one horizontal row.
             // A single scroll container avoids nested horizontal-scroll measurement crashes.
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1230,7 +1306,12 @@ private fun UnitSerialCard(
                                                                             }
                                                                         },
                                                                         onClick = {
-                                                                            onUpdate(serialRecord.copy(status = opt))
+                                                                            onUpdate(
+                                                                                serialRecord.copy(
+                                                                                    status = opt,
+                                                                                    statusDate = if (opt == "موجود") "" else serialRecord.statusDate
+                                                                                )
+                                                                            )
                                                                             statusDropdownExpanded = false
                                                                         }
                                                                     )
@@ -1262,8 +1343,69 @@ private fun UnitSerialCard(
                                                 )
             }
 
+            if (serialRecord.status.ifBlank { "موجود" } != "موجود") {
+                OutlinedTextField(
+                    value = serialRecord.statusDate,
+                    onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
+                    label = { Text("تاريخ الحالة") },
+                    placeholder = { Text("yyyy/MM/dd") },
+                    modifier = Modifier.fillMaxWidth().testTag("serial_status_date_$unitNumber"),
+                    trailingIcon = {
+                        IconButton(onClick = { showStatusDatePicker = true }) {
+                            Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
+                        }
+                    },
+                    singleLine = true
+                )
+                if (showStatusDatePicker) {
+                    val initialDate = runCatching {
+                        SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).parse(serialRecord.statusDate)
+                    }.getOrNull()
+                    val calendar = Calendar.getInstance().apply {
+                        if (initialDate != null) time = initialDate
+                    }
+                    DatePickerDialog(
+                        context,
+                        { _, year, month, day ->
+                            val selected = Calendar.getInstance().apply {
+                                set(Calendar.YEAR, year)
+                                set(Calendar.MONTH, month)
+                                set(Calendar.DAY_OF_MONTH, day)
+                            }
+                            onUpdate(
+                                serialRecord.copy(
+                                    statusDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(selected.time)
+                                )
+                            )
+                            showStatusDatePicker = false
+                        },
+                        calendar.get(Calendar.YEAR),
+                        calendar.get(Calendar.MONTH),
+                        calendar.get(Calendar.DAY_OF_MONTH)
+                    ).apply {
+                        setOnDismissListener { showStatusDatePicker = false }
+                    }.show()
+                }
+            }
         }
     }
+}
+
+private fun normalizeFuelCapacityInput(value: String): String {
+    val normalizedDigits = buildString {
+        value.forEach { char ->
+            when (char) {
+                in '٠'..'٩' -> append(('0'.code + (char.code - '٠'.code)).toChar())
+                in '۰'..'۹' -> append(('0'.code + (char.code - '۰'.code)).toChar())
+                '٫', ',' -> append('.')
+                else -> if (char in '0'..'9' || char == '.') append(char)
+            }
+        }
+    }
+    val dotIndex = normalizedDigits.indexOf('.')
+    return if (dotIndex < 0) normalizedDigits
+    else normalizedDigits.substring(0, dotIndex + 1) +
+        normalizedDigits.substring(dotIndex + 1).replace(".", "")
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,11 +13,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.example.util.ReportHeaderSettings
 import com.example.util.ReportHeaderSettingsStore
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -138,6 +145,54 @@ fun ReportHeaderSettingsEditor(
                             value = settings.reportDateTime,
                             onValueChange = { value -> update { current -> current.copy(reportDateTime = value) } },
                             modifier = Modifier.fillMaxWidth(),
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        val initialCalendar = Calendar.getInstance()
+                                        val parsedDate = listOf(
+                                            "yyyy/MM/dd • HH:mm",
+                                            "yyyy/MM/dd HH:mm"
+                                        ).firstNotNullOfOrNull { pattern ->
+                                            runCatching {
+                                                SimpleDateFormat(pattern, Locale.getDefault()).parse(settings.reportDateTime)
+                                            }.getOrNull()
+                                        }
+                                        if (parsedDate != null) initialCalendar.time = parsedDate
+
+                                        DatePickerDialog(
+                                            context,
+                                            { _, year, month, day ->
+                                                val selectedCalendar = Calendar.getInstance().apply {
+                                                    set(Calendar.YEAR, year)
+                                                    set(Calendar.MONTH, month)
+                                                    set(Calendar.DAY_OF_MONTH, day)
+                                                }
+                                                TimePickerDialog(
+                                                    context,
+                                                    { _, hour, minute ->
+                                                        selectedCalendar.set(Calendar.HOUR_OF_DAY, hour)
+                                                        selectedCalendar.set(Calendar.MINUTE, minute)
+                                                        selectedCalendar.set(Calendar.SECOND, 0)
+                                                        val formatted = SimpleDateFormat(
+                                                            "yyyy/MM/dd • HH:mm",
+                                                            Locale.getDefault()
+                                                        ).format(selectedCalendar.time)
+                                                        update { current -> current.copy(reportDateTime = formatted) }
+                                                    },
+                                                    initialCalendar.get(Calendar.HOUR_OF_DAY),
+                                                    initialCalendar.get(Calendar.MINUTE),
+                                                    true
+                                                ).show()
+                                            },
+                                            initialCalendar.get(Calendar.YEAR),
+                                            initialCalendar.get(Calendar.MONTH),
+                                            initialCalendar.get(Calendar.DAY_OF_MONTH)
+                                        ).show()
+                                    }
+                                ) {
+                                    Icon(Icons.Default.DateRange, contentDescription = "اختيار التاريخ والوقت")
+                                }
+                            },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodySmall,
                             placeholder = { Text("التاريخ التلقائي", fontSize = 9.sp, maxLines = 1) }

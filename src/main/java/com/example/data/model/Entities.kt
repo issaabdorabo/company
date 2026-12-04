@@ -277,7 +277,10 @@ data class WarehouseItemStock(
     val hasMediumUnit: Boolean = false,
     val mediumUnit: String = "",
     val mediumUnitsPerLarge: Double = 0.0,
-    val smallUnitsPerMedium: Double = 1.0
+    val smallUnitsPerMedium: Double = 1.0,
+    val category: String = "عام",
+    val fuelType: String = "",
+    val fuelTankCapacity: Double = 0.0
 )
 
 @Entity(
@@ -292,6 +295,9 @@ data class ItemUnitSerialRecord(
     val serialNumber: String = "",
     val subUnit: String = "",
     val status: String = "موجود", // موجود، مفقود، مدمر، عاطل
+    val statusDate: String = "",
+    val fuelTypeOverride: String = "",
+    val fuelTankCapacityOverride: Double? = null,
     val notes: String = "",
     val disbursedVoucherId: Long? = null,
     val updatedAt: Long = System.currentTimeMillis()

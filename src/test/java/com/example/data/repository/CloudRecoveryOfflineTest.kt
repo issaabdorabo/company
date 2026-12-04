@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.cloud.CloudEntityRecord
 import com.example.data.database.AppDatabase
+import com.example.data.model.Item
+import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
 import org.json.JSONArray
@@ -213,6 +215,61 @@ class CloudRecoveryOfflineTest {
         assertTrue(ok)
         val restoredWarehouses = repository.allWarehouses.first()
         assertTrue(restoredWarehouses.any { it.name == "مخزن الاختبار" })
+    }
+
+    @Test
+    fun backupRestore_preservesEachWarehouseBalanceAndSerialMetadataForLocalAndCloud() = runBlocking {
+        val firstWarehouseId = repository.insertWarehouse(Warehouse(name = "مخزن آ"))
+        val secondWarehouseId = repository.insertWarehouse(Warehouse(name = "مخزن ب"))
+        val itemId = repository.insertItem(
+            Item(
+                name = "آلية اختبار",
+                category = "آليات",
+                hasSerialNumbers = true,
+                fuelType = "ديزل",
+                fuelTankCapacity = 70.0
+            )
+        )
+
+        repository.adjustWarehouseStock(firstWarehouseId, itemId, 6.0, "رصيد أول مخزن")
+        repository.adjustWarehouseStock(secondWarehouseId, itemId, 3.0, "رصيد ثاني مخزن")
+        repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = secondWarehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "TRUCK-001",
+                    status = "عاطل",
+                    statusDate = "2026/12/04",
+                    fuelTypeOverride = "بترول",
+                    fuelTankCapacityOverride = 85.0
+                )
+            )
+        )
+
+        val localBackup = repository.createBackup("نسخة محلية شاملة")
+        val localJson = JSONObject(localBackup.backupJson)
+        assertTrue(localJson.has("warehouseStockBalances"))
+        assertTrue(localJson.getJSONArray("warehouseStockBalances").length() >= 2)
+
+        assertTrue(repository.restoreBackupReplacingExisting(localBackup.backupJson))
+        assertEquals(6.0, repository.getWarehouseItemStockQty(firstWarehouseId, itemId), 0.001)
+        assertEquals(3.0, repository.getWarehouseItemStockQty(secondWarehouseId, itemId), 0.001)
+
+        val localSerial = repository.getSerialsList(secondWarehouseId, itemId).single()
+        assertEquals("2026/12/04", localSerial.statusDate)
+        assertEquals("بترول", localSerial.fuelTypeOverride)
+        assertEquals(85.0, localSerial.fuelTankCapacityOverride!!, 0.001)
+
+        val cloudBackup = repository.buildCloudBackupSnapshot("نسخة سحابية شاملة", "owner@example.com")
+        assertTrue(repository.restoreBackupReplacingExisting(cloudBackup.backupJson))
+        assertEquals(6.0, repository.getWarehouseItemStockQty(firstWarehouseId, itemId), 0.001)
+        assertEquals(3.0, repository.getWarehouseItemStockQty(secondWarehouseId, itemId), 0.001)
+        val cloudSerial = repository.getSerialsList(secondWarehouseId, itemId).single()
+        assertEquals("2026/12/04", cloudSerial.statusDate)
+        assertEquals("بترول", cloudSerial.fuelTypeOverride)
+        assertEquals(85.0, cloudSerial.fuelTankCapacityOverride!!, 0.001)
     }
 
     @Test

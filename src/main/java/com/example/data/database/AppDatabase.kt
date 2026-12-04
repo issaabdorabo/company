@@ -79,7 +79,7 @@ class DatabaseConverters {
         SerialSubUnit::class,
         OperationAuditLog::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -373,6 +373,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "item_unit_serials", "statusDate")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `statusDate` TEXT NOT NULL DEFAULT ''")
+                }
+                if (!hasColumn(db, "item_unit_serials", "fuelTypeOverride")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `fuelTypeOverride` TEXT NOT NULL DEFAULT ''")
+                }
+                if (!hasColumn(db, "item_unit_serials", "fuelTankCapacityOverride")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `fuelTankCapacityOverride` REAL")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -393,7 +407,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()

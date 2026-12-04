@@ -627,8 +627,6 @@ fun ReportsScreen(
             if (selectedItemCategories.isNotEmpty() &&
                 item.category.ifBlank { "عام" } !in selectedItemCategories
             ) return@forEach
-            if (item.fuelType !in selectedFuelTypes || item.fuelTankCapacity <= 0.0) return@forEach
-
             val warehouseName = warehouseById[stock.warehouseId]?.name ?: "مخزن رقم ${stock.warehouseId}"
             if (item.hasSerialNumbers) {
                 var serialRows = allSerialRecords.filter {
@@ -644,25 +642,34 @@ fun ReportsScreen(
                 }
 
                 if (serialRows.isNotEmpty()) {
-                    serialRows.groupBy { it.subUnit.ifBlank { "بدون وحدة فرعية" } }
-                        .forEach { (subUnit, unitRows) ->
-                            // A serial record is one physical machine; count each matching
-                            // active record once, even when legacy stock summaries disagree.
-                            val count = unitRows.size.toDouble()
-                            if (count > 0.0) {
-                                rows.add(
-                                    FuelReportLine(
-                                        warehouseName = warehouseName,
-                                        itemName = item.name,
-                                        subUnit = subUnit,
-                                        machineCount = count,
-                                        fuelType = item.fuelType,
-                                        tankCapacityLiters = item.fuelTankCapacity
-                                    )
+                    serialRows.groupBy { serial ->
+                        Triple(
+                            serial.subUnit.ifBlank { "بدون وحدة فرعية" },
+                            serial.fuelTypeOverride.ifBlank { item.fuelType },
+                            serial.fuelTankCapacityOverride ?: item.fuelTankCapacity
+                        )
+                    }.forEach { (configuration, unitRows) ->
+                        val (subUnit, fuelType, tankCapacity) = configuration
+                        val count = unitRows.size.toDouble()
+                        if (count > 0.0 && fuelType in selectedFuelTypes && tankCapacity > 0.0) {
+                            rows.add(
+                                FuelReportLine(
+                                    warehouseName = warehouseName,
+                                    itemName = item.name,
+                                    subUnit = subUnit,
+                                    machineCount = count,
+                                    fuelType = fuelType,
+                                    tankCapacityLiters = tankCapacity
                                 )
-                            }
+                            )
                         }
-                } else if (selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty()) {
+                    }
+                } else if (
+                    selectedSerialStatuses.isEmpty() &&
+                    selectedSerialSubUnits.isEmpty() &&
+                    item.fuelType in selectedFuelTypes &&
+                    item.fuelTankCapacity > 0.0
+                ) {
                     rows.add(
                         FuelReportLine(
                             warehouseName = warehouseName,
@@ -674,7 +681,12 @@ fun ReportsScreen(
                         )
                     )
                 }
-            } else if (selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty()) {
+            } else if (
+                selectedSerialStatuses.isEmpty() &&
+                selectedSerialSubUnits.isEmpty() &&
+                item.fuelType in selectedFuelTypes &&
+                item.fuelTankCapacity > 0.0
+            ) {
                 rows.add(
                     FuelReportLine(
                         warehouseName = warehouseName,
