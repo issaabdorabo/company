@@ -163,6 +163,7 @@ fun WarehouseDetailsScreen(
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val suppliers by viewModel.suppliers.collectAsState()
     val parties by viewModel.parties.collectAsState()
+    val serialRecords by viewModel.serialRecords.collectAsState()
 
     val categoryByItemId = remember(allCatalogItems) { allCatalogItems.associate { it.id to it.category.ifBlank { "عام" } } }
     val categoryCounts = remember(rawItemsInWarehouse, categoryByItemId) {
@@ -729,6 +730,7 @@ fun WarehouseDetailsScreen(
                 suppliers = suppliers,
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
+                serialRecords = serialRecords,
                 onAddNewBeneficiary = { ben, onDone ->
                     viewModel.saveBeneficiary(ben, onDone)
                 },
@@ -776,6 +778,7 @@ fun WarehouseDetailsScreen(
                 suppliers = suppliers,
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
+                serialRecords = serialRecords,
                 onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
                 onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
                 onAddNewParty = { pty, onDone -> viewModel.saveParty(pty, onDone) },

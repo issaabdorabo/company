@@ -43,6 +43,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.Beneficiary
 import com.example.data.model.Item
+import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.Supplier
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
@@ -106,6 +108,7 @@ fun VoucherFormDialog(
     suppliers: List<Supplier> = emptyList(),
     parties: List<WarehouseParty> = emptyList(),
     stockMap: Map<Pair<Long, Long>, Double> = emptyMap(),
+    serialRecords: List<ItemUnitSerialRecord> = emptyList(),
     preselectedLineItems: List<VoucherItem>? = null,
     onAddNewBeneficiary: ((Beneficiary, (Long) -> Unit) -> Unit)? = null,
     onAddNewSupplier: ((Supplier, (Long) -> Unit) -> Unit)? = null,
@@ -226,6 +229,42 @@ fun VoucherFormDialog(
                         quantity = 1.0,
                         unitPrice = firstItem.purchasePrice
                     )
+                )
+            }
+        }
+    }
+
+    // Changing category also changes any line's selected item when it is no longer in that category.
+    LaunchedEffect(selectedVoucherCategory, categoryEligibleItems.map { it.id }.toSet()) {
+        if (selectedVoucherCategory == "الكل" || categoryEligibleItems.isEmpty()) return@LaunchedEffect
+        val allowedIds = categoryEligibleItems.map { it.id }.toSet()
+        val replacement = categoryEligibleItems.first()
+        lineItems.indices.forEach { lineIndex ->
+            val current = lineItems[lineIndex]
+            if (current.itemId !in allowedIds) {
+                lineItems[lineIndex] = current.copy(
+                    itemId = replacement.id,
+                    itemName = replacement.name,
+                    itemUnit = replacement.unit,
+                    packageUnit = replacement.packageUnit,
+                    packageQuantity = 0.0,
+                    mediumUnit = if (replacement.hasMediumUnit) replacement.mediumUnit else "",
+                    mediumQuantity = 0.0,
+                    singleQuantity = 1.0,
+                    unitsPerPackage = replacement.totalSmallPerLargeEffective(),
+                    mediumUnitsPerLarge = if (replacement.hasMediumUnit) replacement.mediumUnitsPerLarge else 0.0,
+                    smallUnitsPerMedium = if (replacement.hasMediumUnit) replacement.smallPerMediumEffective() else 1.0,
+                    quantity = 1.0,
+                    unitPrice = replacement.purchasePrice,
+                    serialNumber = "",
+                    itemStatus = "",
+                    serialSubUnit = "",
+                    serialStatusDate = "",
+                    serialFuelTypeOverride = "",
+                    serialFuelTankCapacityOverride = null,
+                    notes = "",
+                    sourceSerialRecordId = null,
+                    sourceUnitIndex = null
                 )
             }
         }
@@ -568,6 +607,10 @@ fun VoucherFormDialog(
                         index = index,
                         item = lineItem,
                         allItems = categoryEligibleItems,
+                        voucherType = voucherType,
+                        sourceWarehouseId = sourceWarehouseId,
+                        currentVoucherId = initialV?.id,
+                        serialRecords = serialRecords,
                         selectedItemLabel = lineItem.itemName,
                         availableStock = availableStock,
                         totalRequestedForItem = totalRequestedForItem,
@@ -732,6 +775,31 @@ fun VoucherFormDialog(
                         return@Button
                     }
 
+                    if (voucherType != VoucherType.INWARD) {
+                        val serialItems = lineItems.filter { line ->
+                            items.firstOrNull { it.id == line.itemId }?.hasSerialNumbers == true
+                        }
+                        val missingSerial = serialItems.firstOrNull { (it.sourceSerialRecordId ?: 0L) <= 0L }
+                        if (missingSerial != null) {
+                            errorMessage = "اختر الوحدة التسلسلية للصنف (${missingSerial.itemName}) قبل حفظ السند"
+                            return@Button
+                        }
+                        val duplicateRecord = serialItems.filter { (it.sourceSerialRecordId ?: 0L) > 0L }
+                            .groupBy { it.sourceSerialRecordId }
+                            .entries.firstOrNull { it.value.size > 1 }
+                        if (duplicateRecord != null) {
+                            errorMessage = "تم اختيار الوحدة التسلسلية نفسها أكثر من مرة للصنف (${duplicateRecord.value.first().itemName})"
+                            return@Button
+                        }
+                        val duplicateSerial = serialItems.filter { it.serialNumber.isNotBlank() }
+                            .groupBy { it.itemId to it.serialNumber.trim().lowercase(Locale.ROOT) }
+                            .entries.firstOrNull { it.value.size > 1 }
+                        if (duplicateSerial != null) {
+                            errorMessage = "الرقم المميز (${duplicateSerial.value.first().serialNumber}) مكرر للصنف (${duplicateSerial.value.first().itemName}) في نفس السند"
+                            return@Button
+                        }
+                    }
+
                     val beneficiaryName = beneficiaries.find { it.id == selectedBeneficiaryId }?.name ?: ""
 
                     val v = (initialV ?: Voucher(
@@ -882,6 +950,10 @@ private fun DualUnitLineItemEditor(
     index: Int,
     item: VoucherItem,
     allItems: List<Item>,
+    voucherType: VoucherType,
+    sourceWarehouseId: Long?,
+    currentVoucherId: Long?,
+    serialRecords: List<ItemUnitSerialRecord>,
     selectedItemLabel: String,
     availableStock: Double?,
     totalRequestedForItem: Double = item.quantity,
@@ -890,6 +962,19 @@ private fun DualUnitLineItemEditor(
     canRemove: Boolean
 ) {
     val selectedItemCatalog = allItems.find { it.id == item.itemId }
+    val isSerialVoucherLine = voucherType != VoucherType.INWARD && selectedItemCatalog?.hasSerialNumbers == true
+    val serialChoices = remember(serialRecords, item.itemId, sourceWarehouseId, currentVoucherId, item.sourceSerialRecordId) {
+        serialRecords.filter { record ->
+            record.itemId == item.itemId && (
+                record.id == item.sourceSerialRecordId ||
+                    (record.warehouseId == sourceWarehouseId &&
+                        (record.disbursedVoucherId == null || record.disbursedVoucherId == currentVoucherId))
+                )
+        }.distinctBy { it.id }.sortedBy { it.unitIndex }
+    }
+    val selectedSerialRecord = serialChoices.firstOrNull { it.id == item.sourceSerialRecordId }
+        ?: serialChoices.firstOrNull { item.sourceUnitIndex != null && it.unitIndex == item.sourceUnitIndex }
+    var serialMenuExpanded by remember(item.itemId) { mutableStateOf(false) }
     val packageUnit = selectedItemCatalog?.packageUnit ?: item.packageUnit.ifBlank { "صندوق" }
     val singleUnit = selectedItemCatalog?.unit ?: item.itemUnit.ifBlank { "حبة" }
     val hasMedium = (selectedItemCatalog?.hasMediumUnit == true && selectedItemCatalog.mediumUnit.isNotBlank()) ||
@@ -994,16 +1079,104 @@ private fun DualUnitLineItemEditor(
                             itemUnit = selectedItem.unit,
                             packageUnit = selectedItem.packageUnit,
                             mediumUnit = if (selHasMed) selectedItem.mediumUnit else "",
-                            mediumQuantity = selMeds,
+                            packageQuantity = 0.0,
+                            mediumQuantity = 0.0,
+                            singleQuantity = 1.0,
                             unitsPerPackage = selTotalPerLarge,
                             mediumUnitsPerLarge = if (selHasMed) selectedItem.mediumUnitsPerLarge else 0.0,
                             smallUnitsPerMedium = if (selHasMed) selSmallPerMed else 1.0,
-                            quantity = newTotal,
-                            unitPrice = selectedItem.purchasePrice
+                            quantity = 1.0,
+                            unitPrice = selectedItem.purchasePrice,
+                            serialNumber = "",
+                            itemStatus = "",
+                            serialSubUnit = "",
+                            serialStatusDate = "",
+                            serialFuelTypeOverride = "",
+                            serialFuelTankCapacityOverride = null,
+                            notes = "",
+                            sourceSerialRecordId = null,
+                            sourceUnitIndex = null
                         )
                     )
                 }
             )
+
+            if (isSerialVoucherLine) {
+                Spacer(modifier = Modifier.height(6.dp))
+                ExposedDropdownMenuBox(
+                    expanded = serialMenuExpanded,
+                    onExpandedChange = { serialMenuExpanded = !serialMenuExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = selectedSerialRecord?.let { record ->
+                            "الوحدة #${record.unitIndex} • ${record.serialNumber.ifBlank { "بدون رقم مميز" }}"
+                        }.orEmpty(),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("اختر الرقم المميز / الوحدة *") },
+                        placeholder = { Text("اختر الوحدة من المخزن المصدر") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = serialMenuExpanded) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(),
+                        singleLine = true,
+                        supportingText = {
+                            Text("يمكن اختيار وحدة دون رقم مميز؛ يجب اختيار سجل وحدة مختلف لكل سطر")
+                        }
+                    )
+                    ExposedDropdownMenu(
+                        expanded = serialMenuExpanded,
+                        onDismissRequest = { serialMenuExpanded = false }
+                    ) {
+                        serialChoices.forEach { record ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            "وحدة #${record.unitIndex} • ${record.serialNumber.ifBlank { "بدون رقم مميز" }}",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "الحالة: ${record.status} • الوحدة الفرعية: ${record.subUnit.ifBlank { "بدون وحدة فرعية" }}",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    serialMenuExpanded = false
+                                    onUpdate(
+                                        item.copy(
+                                            packageQuantity = 0.0,
+                                            mediumQuantity = 0.0,
+                                            singleQuantity = 1.0,
+                                            quantity = 1.0,
+                                            serialNumber = record.serialNumber,
+                                            itemStatus = record.status,
+                                            serialSubUnit = record.subUnit,
+                                            serialStatusDate = record.statusDate,
+                                            serialFuelTypeOverride = record.fuelTypeOverride,
+                                            serialFuelTankCapacityOverride = record.fuelTankCapacityOverride,
+                                            notes = record.notes,
+                                            sourceSerialRecordId = record.id,
+                                            sourceUnitIndex = record.unitIndex
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                if (serialChoices.isEmpty()) {
+                    Text(
+                        "لا توجد وحدات تسلسلية متاحة لهذا الصنف في مخزن المصدر",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Text(
+                    "سيتم صرف أو تحويل الوحدة المختارة فقط (1 $singleUnit)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -1041,6 +1214,8 @@ private fun DualUnitLineItemEditor(
                 }
             }
 
+            // Normal items use package/medium quantities. Serial items always represent one chosen unit.
+            if (!isSerialVoucherLine) {
             // Unit selection chips (User picks which unit(s) to enter)
             if (isPackageApplicable || hasMedium) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1233,6 +1408,8 @@ private fun DualUnitLineItemEditor(
                         fontWeight = if (isExceedingStock) FontWeight.Bold else FontWeight.Normal
                     )
                 }
+            }
+
             }
 
             // Serial Number, Status, and Unit Notes badges if item has them
