@@ -200,4 +200,172 @@ class ExactUnitDisbursementTest {
         val nextIdx = repository.getNextStartUnitIndex(whId, itemId)
         assertEquals(3, nextIdx)
     }
+    @Test
+    fun permanentlyDeletedSerial_canReuseNumber_andNewUnitDoesNotInheritDeletedDetails() = runBlocking {
+        val whId = repository.insertWarehouse(Warehouse(name = "مخزن الحذف", managerName = "أمين"))
+        val itemId = repository.insertItem(Item(name = "مولد كهربائي", hasSerialNumbers = true))
+        repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "IN-DELETE-1",
+                voucherType = VoucherType.INWARD,
+                destinationWarehouseId = whId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "مولد كهربائي",
+                    quantity = 1.0,
+                    singleQuantity = 1.0
+                )
+            )
+        )
+
+        val deleted = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = whId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "GEN-REMOVED-01",
+                    subUnit = "كبير",
+                    status = "عاطل",
+                    statusDate = "2026/12/01",
+                    fuelTypeOverride = "ديزل",
+                    fuelTankCapacityOverride = 80.0,
+                    notes = "بيانات الوحدة القديمة"
+                )
+            )
+        ).single()
+
+        val (deletedRecords, _) = repository.deleteSerialUnitsAndReduceStock(
+            warehouseId = whId,
+            itemId = itemId,
+            unitIndices = setOf(deleted.unitIndex),
+            reasonNote = "حذف نهائي للوحدة"
+        )
+        assertEquals(listOf(deleted.id), deletedRecords.map { it.id })
+        assertTrue(repository.getSerialsList(whId, itemId).isEmpty())
+
+        // The deleted number is no longer reserved by a stale serial row.
+        repository.validateUniqueSerialNumbers(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = whId,
+                    itemId = itemId,
+                    unitIndex = repository.getNextStartUnitIndex(whId, itemId),
+                    serialNumber = "GEN-REMOVED-01"
+                )
+            )
+        )
+
+        val newUnit = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = whId,
+                    itemId = itemId,
+                    unitIndex = repository.getNextStartUnitIndex(whId, itemId)
+                )
+            )
+        ).single()
+        assertTrue(newUnit.id != deleted.id)
+        assertEquals("", newUnit.serialNumber)
+        assertEquals("", newUnit.subUnit)
+        assertEquals("موجود", newUnit.status)
+        assertEquals("", newUnit.statusDate)
+        assertEquals("", newUnit.fuelTypeOverride)
+        assertNull(newUnit.fuelTankCapacityOverride)
+        assertEquals("", newUnit.notes)
+    }
+
+    @Test
+    fun transferredSerial_movesSameUnitWithAllMetadata_andDeletedUnitIsNotRestoredByOldTransfer() = runBlocking {
+        val sourceId = repository.insertWarehouse(Warehouse(name = "المصدر", managerName = "أمين 1"))
+        val destinationId = repository.insertWarehouse(Warehouse(name = "الوجهة", managerName = "أمين 2"))
+        val itemId = repository.insertItem(Item(name = "آلية", hasSerialNumbers = true))
+        repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "IN-TRANSFER-1",
+                voucherType = VoucherType.INWARD,
+                destinationWarehouseId = sourceId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "آلية",
+                    quantity = 1.0,
+                    singleQuantity = 1.0
+                )
+            )
+        )
+        val sourceUnit = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = sourceId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "VEHICLE-UNIT-77",
+                    subUnit = "آلية ثقيلة",
+                    status = "بحاجة لصيانة",
+                    statusDate = "2026/11/29",
+                    fuelTypeOverride = "ديزل",
+                    fuelTankCapacityOverride = 120.0,
+                    notes = "المحرك يحتاج فحصاً"
+                )
+            )
+        ).single()
+
+        val transferId = repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "TR-TRANSFER-1",
+                voucherType = VoucherType.TRANSFER,
+                sourceWarehouseId = sourceId,
+                destinationWarehouseId = destinationId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "آلية",
+                    quantity = 1.0,
+                    singleQuantity = 1.0,
+                    serialNumber = sourceUnit.serialNumber,
+                    itemStatus = sourceUnit.status,
+                    serialSubUnit = sourceUnit.subUnit,
+                    serialStatusDate = sourceUnit.statusDate,
+                    serialFuelTypeOverride = sourceUnit.fuelTypeOverride,
+                    serialFuelTankCapacityOverride = sourceUnit.fuelTankCapacityOverride,
+                    notes = sourceUnit.notes,
+                    sourceSerialRecordId = sourceUnit.id,
+                    sourceUnitIndex = sourceUnit.unitIndex
+                )
+            )
+        )
+
+        assertTrue(repository.getSerialsList(sourceId, itemId).isEmpty())
+        val moved = repository.getSerialsList(destinationId, itemId).single()
+        assertEquals(sourceUnit.id, moved.id)
+        assertEquals(sourceUnit.serialNumber, moved.serialNumber)
+        assertEquals(sourceUnit.subUnit, moved.subUnit)
+        assertEquals(sourceUnit.status, moved.status)
+        assertEquals(sourceUnit.statusDate, moved.statusDate)
+        assertEquals(sourceUnit.fuelTypeOverride, moved.fuelTypeOverride)
+        assertEquals(sourceUnit.fuelTankCapacityOverride, moved.fuelTankCapacityOverride)
+        assertEquals(sourceUnit.notes, moved.notes)
+
+        // A subsequent permanent deletion must not be undone by deleting the old
+        // transfer voucher: its historical payload is not an authority to recreate a unit.
+        repository.deleteSerialUnitsAndReduceStock(
+            warehouseId = destinationId,
+            itemId = itemId,
+            unitIndices = setOf(moved.unitIndex),
+            reasonNote = "حذف الوحدة المنقولة نهائياً"
+        )
+        repository.deleteVoucher(transferId)
+
+        assertTrue(repository.getSerialsList(sourceId, itemId).isEmpty())
+        assertTrue(repository.getSerialsList(destinationId, itemId).isEmpty())
+    }
+
 }
