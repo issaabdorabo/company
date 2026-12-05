@@ -1383,6 +1383,7 @@ class InventoryRepository(
                     actual.itemId == expected.itemId &&
                     actual.unitIndex == expected.unitIndex &&
                     actual.serialNumber == expected.serialNumber &&
+                    actual.subUnit == expected.subUnit &&
                     actual.status == expected.status &&
                     actual.statusDate == expected.statusDate &&
                     actual.fuelTypeOverride == expected.fuelTypeOverride &&
