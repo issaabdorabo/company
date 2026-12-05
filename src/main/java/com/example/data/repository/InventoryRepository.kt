@@ -1400,6 +1400,44 @@ class InventoryRepository(
         saveSerialsAndReturn(serials)
     }
 
+    /**
+     * Remove selected active serial units and reduce the absolute warehouse balance
+     * in the same transaction. The stock adjustment produces an auditable voucher.
+     */
+    suspend fun deleteSerialUnitsAndReduceStock(
+        warehouseId: Long,
+        itemId: Long,
+        unitIndices: Set<Int>,
+        reasonNote: String,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): Pair<Int, Long?> = withContext(Dispatchers.IO) {
+        require(unitIndices.isNotEmpty()) { "حدد وحدة واحدة على الأقل للحذف" }
+        database.withTransaction {
+            val activeRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+            val selectedRows = activeRows.filter { it.unitIndex in unitIndices }
+            require(selectedRows.isNotEmpty()) { "الوحدات المحددة لم تعد موجودة في هذا المخزن" }
+            require(selectedRows.size == unitIndices.size) {
+                "تغيرت بعض الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة"
+            }
+            val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
+            require(currentQuantity + 0.0001 >= selectedRows.size.toDouble()) {
+                "لا يمكن حذف وحدات أكثر من الرصيد الفعلي المتاح"
+            }
+            selectedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+            val newQuantity = (currentQuantity - selectedRows.size).coerceAtLeast(0.0)
+            val adjustmentId = adjustWarehouseStock(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                newQuantity = newQuantity,
+                reasonNote = reasonNote,
+                actorName = actorName,
+                actorDeviceName = actorDeviceName
+            )
+            selectedRows.size to adjustmentId
+        }
+    }
+
     suspend fun getAllSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
     }
@@ -3062,6 +3100,100 @@ class InventoryRepository(
                 if (!hasInventoryStructure) false
                 else restoreBackup(backupJson, replaceExisting = true)
             }
+        } catch (error: Exception) {
+            error.printStackTrace()
+            false
+        }
+    }
+
+    /**
+     * Reassemble every part of a multi-warehouse backup and restore it atomically.
+     * No existing database rows are changed unless the complete set validates.
+     */
+    suspend fun restoreBackupSetReplacingExisting(partJsons: List<String>): Boolean {
+        return try {
+            if (partJsons.isEmpty()) return false
+            if (partJsons.size == 1) {
+                val single = JSONObject(partJsons.single())
+                if (single.optString("backupPartType").isBlank()) {
+                    return restoreBackupReplacingExisting(partJsons.single())
+                }
+            }
+
+            val parts = partJsons.map { JSONObject(it) }
+            val setIds = parts.map { it.optString("backupSetId").trim() }.toSet()
+            val timestamps = parts.map {
+                it.optLong("backupSetTimestamp", it.optLong("timestamp", 0L))
+            }.toSet()
+            val expectedCounts = parts.map { it.optInt("backupPartCount", 0) }.toSet()
+            val indices = parts.map { it.optInt("backupPartIndex", 0) }.sorted()
+
+            require(setIds.size == 1 && setIds.single().isNotBlank()) {
+                "أجزاء النسخة لا تنتمي إلى مجموعة واحدة"
+            }
+            require(timestamps.size == 1 && timestamps.single() > 0L) {
+                "توقيت أجزاء النسخة غير متطابق"
+            }
+            require(expectedCounts.size == 1 && expectedCounts.single() == parts.size) {
+                "النسخة غير مكتملة؛ لم يتم العثور على جميع أجزائها"
+            }
+            require(indices == (1..parts.size).toList()) {
+                "ترتيب أجزاء النسخة غير مكتمل أو يحتوي على أجزاء مكررة"
+            }
+
+            val catalogParts = parts.filter { it.optString("backupPartType") == "CATALOG_OPERATIONS" }
+            val warehouseParts = parts.filter { it.optString("backupPartType") == "WAREHOUSE" }
+            require(catalogParts.size == 1 && catalogParts.size + warehouseParts.size == parts.size) {
+                "ملف الأصناف والعمليات مفقود أو يوجد جزء غير معروف"
+            }
+            val catalog = catalogParts.single()
+            val warehouseIds = warehouseParts.map { it.optLong("backupWarehouseId", 0L) }
+            require(warehouseIds.all { it > 0L } && warehouseIds.distinct().size == warehouseIds.size) {
+                "تحتوي النسخة على مخزن مكرر أو معرّف غير صالح"
+            }
+
+            val complete = JSONObject(catalog.toString())
+            fun combineWarehouseArray(key: String): JSONArray {
+                val combined = JSONArray()
+                warehouseParts.sortedBy { it.optInt("backupPartIndex", Int.MAX_VALUE) }.forEach { part ->
+                    val source = part.optJSONArray(key) ?: JSONArray()
+                    for (index in 0 until source.length()) {
+                        val row = source.opt(index)
+                        if (row != null && row !== JSONObject.NULL) combined.put(row)
+                    }
+                }
+                return combined
+            }
+
+            listOf(
+                "warehouses",
+                "warehouseInventorySnapshots",
+                "warehouseStockBalances",
+                "associations",
+                "warehouseItemMemberships",
+                "adjustments",
+                "itemUnitSerials"
+            ).forEach { key ->
+                complete.put(key, combineWarehouseArray(key))
+            }
+            complete.put("timestamp", timestamps.single())
+            complete.put("backupName", catalog.optString("backupName", "نسخة احتياطية مجمعة"))
+            complete.put(
+                "warehouseInventorySnapshotVersion",
+                catalog.optInt("warehouseInventorySnapshotVersion", 2)
+            )
+            listOf(
+                "backupPartType",
+                "backupSetId",
+                "backupSetTimestamp",
+                "backupPartIndex",
+                "backupPartCount",
+                "backupPartTitle",
+                "backupWarehouseId",
+                "backupWarehouseName"
+            ).forEach { key -> complete.remove(key) }
+
+            restoreBackup(complete.toString(), replaceExisting = true)
         } catch (error: Exception) {
             error.printStackTrace()
             false

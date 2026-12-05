@@ -3089,9 +3089,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
         viewModelScope.launch {
             _isCloudBackupBusy.value = true
-            _cloudSyncOperationLabel.value = "جاري استعادة النسخة المحلية..."
+            _cloudSyncOperationLabel.value = "جاري استعادة مجموعة النسخ المحلية..."
             try {
-                val ok = repository.restoreBackupReplacingExisting(record.backupJson)
+                val selectedJson = org.json.JSONObject(record.backupJson)
+                val setId = selectedJson.optString("backupSetId").trim()
+                val selectedParts = if (setId.isBlank()) {
+                    listOf(record)
+                } else {
+                    backups.value.filter { backup ->
+                        runCatching {
+                            org.json.JSONObject(backup.backupJson).optString("backupSetId").trim() == setId
+                        }.getOrDefault(false)
+                    }.sortedBy {
+                        runCatching {
+                            org.json.JSONObject(it.backupJson).optInt("backupPartIndex", Int.MAX_VALUE)
+                        }.getOrDefault(Int.MAX_VALUE)
+                    }.ifEmpty { listOf(record) }
+                }
+                val ok = repository.restoreBackupSetReplacingExisting(selectedParts.map { it.backupJson })
                 if (ok) {
                     notifyAndPropagate(
                         action = DeviceAction.BACKUP_RESTORE,
@@ -3455,30 +3470,52 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             _isCloudBackupBusy.value = true
-            _cloudSyncOperationLabel.value = "جاري تنزيل واستعادة النسخة (${item.name})..."
+            _cloudSyncOperationLabel.value = "جاري تنزيل واستعادة مجموعة النسخ (${item.name})..."
             _cloudAuthError.value = null
             try {
-                val jsonRes = if (item.backupJson.isNotBlank()) {
-                    Result.success(item.backupJson)
+                val readyParts = (_cloudBackupsState.value as? CloudBackupUiState.Ready)?.backups.orEmpty()
+                val selectedParts = if (item.backupSetId.isBlank()) {
+                    listOf(item)
+                } else {
+                    readyParts.filter { it.backupSetId == item.backupSetId }
+                        .sortedBy { it.backupPartIndex.takeIf { index -> index > 0 } ?: Int.MAX_VALUE }
+                        .ifEmpty { listOf(item) }
+                }
+
+                val jsonRes = if (selectedParts.all { it.backupJson.isNotBlank() }) {
+                    Result.success(selectedParts.map { it.backupJson })
                 } else {
                     executeWithGoogleToken(
                         context = context,
                         email = email,
                         postConsentAction = PendingPostConsentAction.RestoreBackup(email, item)
                     ) { token ->
-                        cloudBackupRepo.downloadBackupJson(token, item.id)
+                        val downloadedParts = mutableListOf<String>()
+                        var downloadFailure: Throwable? = null
+                        for (part in selectedParts) {
+                            val partResult = if (part.backupJson.isNotBlank()) {
+                                Result.success(part.backupJson)
+                            } else {
+                                cloudBackupRepo.downloadBackupJson(token, part.id)
+                            }
+                            partResult.onSuccess { downloadedParts.add(it) }
+                                .onFailure { downloadFailure = it }
+                            if (downloadFailure != null) break
+                        }
+                        if (downloadFailure != null) Result.failure(downloadFailure!!)
+                        else Result.success(downloadedParts)
                     } ?: return@launch
                 }
 
-                jsonRes.onSuccess { rawJson ->
-                    val ok = repository.restoreBackupReplacingExisting(rawJson)
+                jsonRes.onSuccess { rawJsonParts ->
+                    val ok = repository.restoreBackupSetReplacingExisting(rawJsonParts)
                     if (ok) {
                         notifyAndPropagate(
                             action = DeviceAction.BACKUP_RESTORE,
                             notificationTitle = "استعادة نسخة سحابية",
-                            notificationDetails = "تمت استعادة (${item.name}) بالكامل"
+                            notificationDetails = "تمت استعادة المجموعة المرتبطة بالنسخة (${item.name}) بالكامل"
                         )
-                        _userMessage.emit("تمت استعادة النسخة السحابية (${item.name}) بالكامل ✓")
+                        _userMessage.emit("تمت استعادة مجموعة النسخة السحابية (${item.name}) بالكامل ✓")
                     } else {
                         _userMessage.emit("تعذر قراءة محتوى النسخة السحابية")
                     }
@@ -3617,6 +3654,49 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     suspend fun getNextStartUnitIndex(warehouseId: Long, itemId: Long): Int {
         return repository.getNextStartUnitIndex(warehouseId, itemId)
+    }
+
+    fun deleteSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        unitIndices: Set<Int>,
+        onDone: (Int) -> Unit = {}
+    ) {
+        if (unitIndices.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+                val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+                val (deletedCount, adjustmentVoucherId) = repository.deleteSerialUnitsAndReduceStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndices = unitIndices,
+                    reasonNote = "حذف الوحدات التسلسلية المحددة من $itemName",
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                )
+                val voucherQueued = queueGeneratedStockVoucher(
+                    voucherId = adjustmentVoucherId,
+                    operationType = "ADJUST_STOCK",
+                    title = "حذف وحدات تسلسلية من $itemName",
+                    details = "تم حذف $deletedCount وحدة من $itemName داخل $warehouseName وتخفيض الرصيد بالمقدار نفسه"
+                )
+                notifyAndPropagate(
+                    action = DeviceAction.ADJUST_STOCK,
+                    cloudAuditViaVoucherEvent = voucherQueued,
+                    notificationTitle = "حذف وحدات تسلسلية",
+                    notificationDetails = "تم حذف $deletedCount وحدة من $itemName داخل $warehouseName",
+                    warehouseIds = setOf(warehouseId),
+                    targetItemIds = setOf(itemId)
+                )
+                _userMessage.emit("تم حذف $deletedCount وحدة تسلسلية وتحديث رصيد المخزن")
+                onDone(deletedCount)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر حذف الوحدات المحددة")
+            }
+        }
     }
 
     suspend fun findDuplicateSerialNumbers(): List<DuplicateSerialGroup> {

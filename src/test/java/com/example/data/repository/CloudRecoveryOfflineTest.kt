@@ -526,6 +526,135 @@ class CloudRecoveryOfflineTest {
     }
 
     @Test
+    fun backupSetRestore_selectedPartRestoresAllWarehousesAsOneCompleteSnapshot() = runBlocking {
+        val firstWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن النسخة الأول"))
+        val secondWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن النسخة الثاني"))
+        val itemId = repository.insertItem(Item(name = "مولد احتياطي", minStockLevel = 2.0))
+        repository.addItemDirectlyToWarehouse(firstWarehouse, itemId, 6.0)
+        repository.addItemDirectlyToWarehouse(secondWarehouse, itemId, 3.0)
+
+        val parts = repository.createBackupSet("نسخة كاملة")
+        assertEquals(3, parts.size)
+        val selectedPart = parts.first { JSONObject(it.backupJson).optString("backupPartType") == "WAREHOUSE" }
+
+        repository.removeItemFromWarehouse(firstWarehouse, itemId)
+        repository.removeItemFromWarehouse(secondWarehouse, itemId)
+        val extraWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن أُضيف بعد النسخة"))
+        val extraItem = repository.insertItem(Item(name = "صنف أُضيف بعد النسخة"))
+        repository.addItemDirectlyToWarehouse(extraWarehouse, extraItem, 9.0)
+
+        // The user selects one part; the repository must reassemble every part
+        // sharing its set ID/timestamp and replace the whole database atomically.
+        assertTrue(
+            repository.restoreBackupSetReplacingExisting(
+                parts.reversed().map { it.backupJson }
+            )
+        )
+
+        assertEquals(6.0, repository.getWarehouseItemStockQty(firstWarehouse, itemId), 0.001)
+        assertEquals(3.0, repository.getWarehouseItemStockQty(secondWarehouse, itemId), 0.001)
+        val restoredWarehouses = repository.allWarehouses.first().map { it.id }.toSet()
+        assertEquals(setOf(firstWarehouse, secondWarehouse), restoredWarehouses)
+        assertTrue(repository.allItems.first().none { it.id == extraItem })
+
+        // A missing part must not partially restore or clear the current database.
+        repository.addItemDirectlyToWarehouse(firstWarehouse, itemId, 8.0)
+        val beforeIncompleteRestore = repository.getWarehouseItemStockQty(firstWarehouse, itemId)
+        assertTrue(!repository.restoreBackupSetReplacingExisting(parts.dropLast(1).map { it.backupJson }))
+        assertEquals(beforeIncompleteRestore, repository.getWarehouseItemStockQty(firstWarehouse, itemId), 0.001)
+        assertTrue(selectedPart.backupJson.isNotBlank())
+    }
+
+    @Test
+    fun serialEdits_saveAndReloadPreservesEveryEditableField() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن وحدات الاختبار"))
+        val itemId = repository.insertItem(
+            Item(
+                name = "مولد ديزل",
+                hasSerialNumbers = true,
+                category = "آليات",
+                fuelType = "ديزل",
+                fuelTankCapacity = 90.0
+            )
+        )
+        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 1.0)
+
+        val initial = repository.saveSerialsAndReturn(
+            listOf(ItemUnitSerialRecord(warehouseId = warehouseId, itemId = itemId, unitIndex = 1))
+        ).single()
+        val edited = initial.copy(
+            serialNumber = "GEN-UPDATED-01",
+            subUnit = "المحرك",
+            status = "عاطل",
+            statusDate = "2026/12/05",
+            fuelTypeOverride = "بترول",
+            fuelTankCapacityOverride = 75.5,
+            notes = "تم تعديل جميع التفاصيل"
+        )
+
+        val saved = repository.saveSerialsAndReturn(listOf(edited)).single()
+        val reloaded = repository.getSerialsList(warehouseId, itemId).single()
+
+        assertEquals(saved.id, reloaded.id)
+        assertEquals("GEN-UPDATED-01", reloaded.serialNumber)
+        assertEquals("المحرك", reloaded.subUnit)
+        assertEquals("عاطل", reloaded.status)
+        assertEquals("2026/12/05", reloaded.statusDate)
+        assertEquals("بترول", reloaded.fuelTypeOverride)
+        assertEquals(75.5, reloaded.fuelTankCapacityOverride ?: 0.0, 0.001)
+        assertEquals("تم تعديل جميع التفاصيل", reloaded.notes)
+    }
+
+    @Test
+    fun deletingSelectedSerialUnitsAlsoReducesOnlyTheirWarehouseBalance() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن حذف الوحدات"))
+        val itemId = repository.insertItem(Item(name = "آلية اختبار", hasSerialNumbers = true))
+        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 2.0)
+        val saved = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "UNIT-DELETE-1",
+                    subUnit = "المحرك",
+                    status = "عاطل",
+                    statusDate = "2026/12/05",
+                    fuelTypeOverride = "ديزل",
+                    fuelTankCapacityOverride = 80.0,
+                    notes = "سجل يجب حذفه"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 2,
+                    serialNumber = "UNIT-KEEP-2",
+                    subUnit = "المولد",
+                    status = "موجود",
+                    notes = "يبقى في المخزن"
+                )
+            )
+        )
+
+        val (deletedCount, adjustmentId) = repository.deleteSerialUnitsAndReduceStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            unitIndices = setOf(saved.first().unitIndex),
+            reasonNote = "حذف وحدة محددة من اختبار",
+            actorName = "اختبار",
+            actorDeviceName = "جهاز الاختبار"
+        )
+
+        assertEquals(1, deletedCount)
+        assertNotNull(adjustmentId)
+        assertEquals(1.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+        val remaining = repository.getSerialsList(warehouseId, itemId)
+        assertEquals(1, remaining.size)
+        assertEquals("UNIT-KEEP-2", remaining.single().serialNumber)
+        assertEquals("يبقى في المخزن", remaining.single().notes)
+    }
+
+    @Test
     fun transferVoucher_movesWholeSerialRecordToDestinationAndDeleteRestoresIt() = runBlocking {
         val sourceWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن المصدر"))
         val destinationWarehouse = repository.insertWarehouse(Warehouse(name = "مخزن الوجهة"))

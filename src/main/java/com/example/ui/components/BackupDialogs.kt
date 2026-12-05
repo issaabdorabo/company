@@ -97,6 +97,9 @@ fun CloudBackupRadioPickerDialog(
     }
 
     val selectedBackup = backups.firstOrNull { it.id == selectedBackupId }
+    val selectedBackupPartCount = selectedBackup?.let { selected ->
+        if (selected.backupSetId.isBlank()) 1 else backups.count { it.backupSetId == selected.backupSetId }
+    } ?: 0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -330,7 +333,11 @@ fun CloudBackupRadioPickerDialog(
                     .testTag("confirm_selected_cloud_restore_btn")
             ) {
                 Text(
-                    text = "استعادة النسخة المختارة",
+                    text = if (selectedBackupPartCount > 1) {
+                        "استعادة المجموعة كاملة ($selectedBackupPartCount أجزاء)"
+                    } else {
+                        "استعادة النسخة المختارة"
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -676,6 +683,21 @@ fun LocalBackupSelectorDialog(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            val localSetId = runCatching {
+                                                org.json.JSONObject(bkp.backupJson).optString("backupSetId").trim()
+                                            }.getOrDefault("")
+                                            val localSetPartCount = if (localSetId.isBlank()) 1 else orderedLocalBackups.count { candidate ->
+                                                runCatching {
+                                                    org.json.JSONObject(candidate.backupJson).optString("backupSetId").trim() == localSetId
+                                                }.getOrDefault(false)
+                                            }
+                                            if (localSetPartCount > 1) {
+                                                Text(
+                                                    text = "مجموعة من $localSetPartCount أجزاء — استعادة جميع المخازن والعمليات معاً",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                             Text(
                                                 text = "مخازن: ${bkp.warehouseCount} • أصناف: ${bkp.itemCount}",
                                                 style = MaterialTheme.typography.labelSmall,

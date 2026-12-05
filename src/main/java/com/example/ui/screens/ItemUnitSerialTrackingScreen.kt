@@ -141,7 +141,13 @@ fun ItemUnitSerialTrackingScreen(
     // Never allocate an unbounded number of serial rows from a corrupt or
     // unexpectedly large stock quantity; this previously could exhaust memory
     // while opening the serial-number screen.
-    val requestedSerialCount = itemStock.currentStock
+    var displayedStockQuantity by remember(warehouse.id, itemStock.itemId) {
+        mutableStateOf(itemStock.currentStock)
+    }
+    LaunchedEffect(itemStock.currentStock) {
+        displayedStockQuantity = itemStock.currentStock
+    }
+    val requestedSerialCount = displayedStockQuantity
         .takeIf { it.isFinite() && it > 0.0 }
         ?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
     val totalCount = requestedSerialCount.coerceAtMost(MAX_SERIAL_ROWS_PER_SCREEN)
@@ -180,6 +186,9 @@ fun ItemUnitSerialTrackingScreen(
     var showDuplicateSerialDialog by remember { mutableStateOf(false) }
     var duplicateSerialGroups by remember { mutableStateOf<List<DuplicateSerialGroup>>(emptyList()) }
     var isCheckingDuplicateSerials by remember { mutableStateOf(false) }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
+    var canAutoSaveSerials by remember { mutableStateOf(false) }
+    var lastSavedSerialSignature by remember(warehouse.id, itemStock.itemId) { mutableStateOf("") }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
     fun loadDuplicateSerialNumbers() {
@@ -202,12 +211,29 @@ fun ItemUnitSerialTrackingScreen(
         }
     }
 
+    fun serialSignature(records: List<ItemUnitSerialRecord>): String =
+        records.sortedBy { it.unitIndex }.joinToString("\u001e") { record ->
+            listOf(
+                record.warehouseId.toString(),
+                record.itemId.toString(),
+                record.unitIndex.toString(),
+                record.serialNumber,
+                record.subUnit,
+                record.status,
+                record.statusDate,
+                record.fuelTypeOverride,
+                record.fuelTankCapacityOverride?.toString().orEmpty(),
+                record.notes
+            ).joinToString("\u001f")
+        }
+
     suspend fun saveCurrentSerials(): List<ItemUnitSerialRecord>? {
         return try {
-            viewModel.saveSerialsAndGet(serialsList.toList()).also { saved ->
-                serialsList.clear()
-                serialsList.addAll(saved)
-            }
+            val saved = viewModel.saveSerialsAndGet(serialsList.toList())
+            lastSavedSerialSignature = serialSignature(saved)
+            serialsList.clear()
+            serialsList.addAll(saved)
+            saved
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -235,6 +261,18 @@ fun ItemUnitSerialTrackingScreen(
         subUnitOptions.associateWith { option -> serialsList.count { it.subUnit == option } }
     }
     val noSubUnitCount = remember(serialsList.toList()) { serialsList.count { it.subUnit.isBlank() } }
+
+    LaunchedEffect(warehouse.id, itemStock.itemId) {
+        var allowed = false
+        viewModel.checkPermission(
+            action = DeviceAction.EDIT_SERIALS,
+            warehouseIds = setOf(warehouse.id),
+            onDenied = {}
+        ) {
+            allowed = true
+        }
+        canAutoSaveSerials = allowed
+    }
 
     // Load serial rows defensively. Legacy duplicate indices or a database-read error
     // must produce an on-screen error, not terminate the whole Activity.
@@ -270,6 +308,7 @@ fun ItemUnitSerialTrackingScreen(
 
             serialsList.clear()
             serialsList.addAll(activeRecords)
+            lastSavedSerialSignature = serialSignature(activeRecords)
             val validUnitIndices = activeRecords.map { it.unitIndex }.toSet()
             selectedUnitIndices.removeAll { it !in validUnitIndices }
         } catch (cancelled: CancellationException) {
@@ -286,6 +325,42 @@ fun ItemUnitSerialTrackingScreen(
         }
     }
 
+    LaunchedEffect(
+        warehouse.id,
+        itemStock.itemId,
+        serialsList.toList(),
+        isLoadingSerials,
+        serialLoadError,
+        canAutoSaveSerials
+    ) {
+        if (!canAutoSaveSerials || isLoadingSerials || serialLoadError != null || serialsList.isEmpty()) {
+            return@LaunchedEffect
+        }
+        val pendingRecords = serialsList.toList()
+        val pendingSignature = serialSignature(pendingRecords)
+        if (pendingSignature == lastSavedSerialSignature) return@LaunchedEffect
+
+        delay(700)
+        if (serialSignature(serialsList.toList()) != pendingSignature) return@LaunchedEffect
+
+        try {
+            val saved = viewModel.saveSerialsAndGet(pendingRecords)
+            lastSavedSerialSignature = pendingSignature
+            if (serialSignature(serialsList.toList()) == pendingSignature) {
+                serialsList.clear()
+                serialsList.addAll(saved)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Toast.makeText(
+                context,
+                error.localizedMessage ?: "تعذر الحفظ التلقائي لبيانات الوحدة",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -297,7 +372,7 @@ fun ItemUnitSerialTrackingScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "المخزن: ${warehouse.name} | الكمية: ${itemStock.currentStock.toInt()} ${itemStock.itemUnit}",
+                            text = "المخزن: ${warehouse.name} | الكمية: ${displayedStockQuantity.toInt()} ${itemStock.itemUnit}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -309,6 +384,39 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            viewModel.checkPermission(
+                                action = DeviceAction.ADJUST_STOCK,
+                                warehouseIds = setOf(warehouse.id),
+                                onDenied = { restrictedActionName = "إضافة وحدة جديدة إلى الصنف" }
+                            ) {
+                                coroutineScope.launch {
+                                    if (saveCurrentSerials() == null) return@launch
+                                    val nextQuantity = displayedStockQuantity + 1.0
+                                    viewModel.adjustWarehouseStock(
+                                        warehouseId = warehouse.id,
+                                        itemId = itemStock.itemId,
+                                        newQuantity = nextQuantity,
+                                        reasonNote = "إضافة وحدة تسلسلية جديدة من شاشة تفصيل الصنف"
+                                    ) {
+                                        displayedStockQuantity = nextQuantity
+                                        serialReloadToken += 1
+                                    }
+                                }
+                            }
+                        },
+                        enabled = displayedStockQuantity < MAX_SERIAL_ROWS_PER_SCREEN.toDouble()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "إضافة وحدة جديدة للصنف", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(
+                        enabled = selectedUnitIndices.isNotEmpty(),
+                        onClick = { showDeleteSelectedConfirm = true },
+                        modifier = Modifier.testTag("delete_selected_serial_units_btn")
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المحددة", tint = DangerRed)
+                    }
                     IconButton(
                         enabled = selectedUnitIndices.isNotEmpty(),
                         onClick = {
@@ -714,6 +822,53 @@ fun ItemUnitSerialTrackingScreen(
         )
     }
 
+    if (showDeleteSelectedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSelectedConfirm = false },
+            title = { Text("حذف الوحدات المحددة") },
+            text = {
+                Text("سيتم حذف ${selectedUnitIndices.size} وحدة من هذا المخزن وتخفيض رصيد الصنف بالمقدار نفسه. لا يمكن التراجع عن هذه العملية.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteSelectedConfirm = false
+                        viewModel.checkPermission(
+                            action = DeviceAction.ADJUST_STOCK,
+                            warehouseIds = setOf(warehouse.id),
+                            onDenied = { restrictedActionName = "حذف الوحدات المحددة وتخفيض رصيدها" }
+                        ) {
+                            coroutineScope.launch {
+                                val persisted = saveCurrentSerials() ?: return@launch
+                                val selectedIndices = selectedUnitIndices.toSet()
+                                val count = persisted.count { it.unitIndex in selectedIndices }
+                                if (count == 0) {
+                                    selectedUnitIndices.clear()
+                                    Toast.makeText(context, "لم تعد الوحدات المحددة موجودة", Toast.LENGTH_SHORT).show()
+                                    return@launch
+                                }
+                                viewModel.deleteSerialUnits(
+                                    warehouseId = warehouse.id,
+                                    itemId = itemStock.itemId,
+                                    unitIndices = selectedIndices
+                                ) { deletedCount ->
+                                    displayedStockQuantity = (displayedStockQuantity - deletedCount).coerceAtLeast(0.0)
+                                    selectedUnitIndices.clear()
+                                    serialReloadToken += 1
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("حذف وتخفيض الرصيد")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showDeleteSelectedConfirm = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (restrictedActionName != null) {
         SubDeviceRestrictedDialog(
             actionName = restrictedActionName!!,
@@ -1047,20 +1202,20 @@ private fun UnitSerialCard(
                     FilterChip(
                         selected = effectiveFuelType == "بترول",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "بترول")) },
-                        modifier = Modifier.height(28.dp),
-                        label = { Text("بترول", fontSize = 10.sp) }
+                        modifier = Modifier.height(56.dp),
+                        label = { Text("بترول", fontSize = 12.sp) }
                     )
                     FilterChip(
                         selected = effectiveFuelType == "ديزل",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل")) },
-                        modifier = Modifier.height(28.dp),
-                        label = { Text("ديزل", fontSize = 10.sp) }
+                        modifier = Modifier.height(56.dp),
+                        label = { Text("ديزل", fontSize = 12.sp) }
                     )
                     FilterChip(
                         selected = serialRecord.fuelTypeOverride.isBlank(),
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "")) },
-                        modifier = Modifier.height(28.dp),
-                        label = { Text("حسب الصنف", fontSize = 9.sp) }
+                        modifier = Modifier.height(56.dp),
+                        label = { Text("حسب الصنف", fontSize = 11.sp) }
                     )
                     OutlinedTextField(
                         value = fuelCapacityText,
