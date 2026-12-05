@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -777,10 +778,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             viewModelScope.launch {
                 try {
                     try {
-                        verifySupabaseWarehousePermission(action, warehouseIds)
+                        val cloudVerified = withTimeoutOrNull(2_500L) {
+                            verifySupabaseWarehousePermission(action, warehouseIds)
+                            true
+                        }
+                        if (cloudVerified == null) {
+                            _lastSyncError.value = "الاتصال بطيء؛ تم اعتماد الصلاحية المحلية مؤقتاً وحفظ العملية للمزامنة عند عودة الاتصال."
+                        }
                     } catch (cloudError: Exception) {
                         // Offline work is allowed only after the local grant check above.
-                        // Supabase revalidates the event before accepting it when connectivity returns.
+                        // Supabase revalidates the event before accepting the durable event when connectivity returns.
                         if (!isTransientCloudFailure(cloudError)) throw cloudError
                         _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
                     }
@@ -1762,14 +1769,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
             }
-            SupabaseSyncWorker.requestImmediate(getApplication())
-            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                .onSuccess { _lastSyncError.value = null }
-                .onFailure { error ->
-                    _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
-                }
             } finally {
                 endBusyOperation(busyToken)
+            }
+
+            // WorkManager waits for connectivity; the foreground sync attempt is detached
+            // from the operation spinner because the local mutation and outbox are already safe.
+            SupabaseSyncWorker.requestImmediate(getApplication())
+            viewModelScope.launch {
+                runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                    .onSuccess { _lastSyncError.value = null }
+                    .onFailure { error ->
+                        _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                    }
             }
         }
     }
@@ -2874,7 +2886,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     else -> "أمر الصرف"
                 }
                 val totalQty = items.sumOf { it.quantity }.toInt()
-                val itemSummary = items.take(2).joinToString("، ") { it.itemName }
+                val itemSummary = items.map { it.itemName }.filter { it.isNotBlank() }.distinct().joinToString("، ")
+                    .ifBlank { "أصناف غير محددة" }
                 val notifTitle = if (original == null) {
                     "عملية $actionName (${savedVoucher.voucherNumber})"
                 } else {
@@ -2975,10 +2988,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     else -> "التحويل المخزني"
                 }
                 val notifTitle = "حذف عملية " + operationName
+                val deletedItemNames = existing.items.map { it.itemName }.filter { it.isNotBlank() }.distinct()
+                    .joinToString("، ").ifBlank { "أصناف غير محددة" }
+                val itemNameDetail = " • الأصناف: $deletedItemNames"
                 val notifDetails = when {
-                    preserveStock -> "تم حذف بطاقة " + voucher.voucherNumber + " مع الإبقاء على أرصدة المخزون دون تغيير"
-                    isAdjustment -> "تم حذف تسوية المخزون رقم " + voucher.voucherNumber + " وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة"
-                    else -> "تم حذف السند رقم " + voucher.voucherNumber + " وعكس أرصدة المخزون المرتبطة به"
+                    preserveStock -> "تم حذف بطاقة " + voucher.voucherNumber + " مع الإبقاء على أرصدة المخزون دون تغيير" + itemNameDetail
+                    isAdjustment -> "تم حذف تسوية المخزون رقم " + voucher.voucherNumber + " وإعادة احتساب الرصيد من آخر تسوية سابقة والحركات اللاحقة" + itemNameDetail
+                    else -> "تم حذف السند رقم " + voucher.voucherNumber + " وعكس أرصدة المخزون المرتبطة به" + itemNameDetail
                 }
                 runCatchingCancellable {
                     app.supabaseSyncEngine.enqueueVoucherDelete(

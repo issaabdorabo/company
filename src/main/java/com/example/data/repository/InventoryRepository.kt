@@ -1426,6 +1426,19 @@ class InventoryRepository(
                 "لا يمكن حذف وحدات أكثر من الرصيد الفعلي المتاح"
             }
             selectedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+
+            val remainingRows = itemUnitSerialDao.getAllSerialsList()
+                .filter { it.warehouseId == warehouseId && it.itemId == itemId }
+                .sortedWith(compareBy<ItemUnitSerialRecord>({ it.unitIndex }, { it.updatedAt }, { it.id }))
+            if (remainingRows.isNotEmpty()) {
+                val reindexedAt = System.currentTimeMillis()
+                itemUnitSerialDao.insertOrUpdateSerials(
+                    remainingRows.mapIndexed { index, row ->
+                        row.copy(unitIndex = index + 1, updatedAt = reindexedAt)
+                    }
+                )
+            }
+
             val newQuantity = (currentQuantity - selectedRows.size).coerceAtLeast(0.0)
             val adjustmentId = adjustWarehouseStock(
                 warehouseId = warehouseId,
