@@ -12,6 +12,7 @@ import com.example.data.cloud.DeviceRole
 import com.example.data.cloud.DevicePermissions
 import com.example.data.cloud.WarehousePermission
 import com.example.data.model.OperationAuditLog
+import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
@@ -231,6 +232,7 @@ class SupabaseSyncEngine(
         targetVoucherIds: Set<Long>,
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
+        deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedCategoryIds: Set<Long> = emptySet(),
         deletedUnitIds: Set<Long> = emptySet(),
@@ -353,6 +355,23 @@ class SupabaseSyncEngine(
                     isDeleted = true
                 )
             }
+        }
+        // Serial-unit deletion must be replicated as an explicit tombstone. A normal
+        // snapshot omits deleted Room rows and therefore cannot remove stale copies
+        // from the linked device by itself.
+        deletedSerialRecords.forEach { deleted ->
+            selected.removeAll { it.entityType == "serial" && it.localId == deleted.id }
+            selected += CloudEntityUpsert(
+                docId = "serial_${deleted.id}",
+                entityType = "serial",
+                localId = deleted.id,
+                payload = mapOf(
+                    "id" to deleted.id,
+                    "warehouseId" to deleted.warehouseId,
+                    "itemId" to deleted.itemId
+                ),
+                isDeleted = true
+            )
         }
         deletedItemStatusIds.forEach { id ->
             selected.removeAll { it.entityType == "item_status" && it.localId == id }
