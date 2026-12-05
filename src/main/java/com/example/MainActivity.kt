@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -292,6 +295,8 @@ fun MainApp(viewModel: InventoryViewModel) {
     } else {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpandedWidth = maxWidth >= 700.dp
+            // Do not reserve the bottom navigation bar while the IME is visible.
+            val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
             Scaffold(
                 snackbarHost = {
@@ -441,7 +446,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                     }
                 },
                 bottomBar = {
-                    if (!isExpandedWidth) {
+                    if (!isExpandedWidth && !imeVisible) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 8.dp

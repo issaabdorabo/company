@@ -73,8 +73,8 @@ fun ReportHeaderSettingsEditor(
         )
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            modifier = Modifier.padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -117,7 +117,7 @@ fun ReportHeaderSettingsEditor(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text("المؤسسة", style = MaterialTheme.typography.labelSmall)
                         OutlinedTextField(
                             value = settings.organizationName,
@@ -128,7 +128,7 @@ fun ReportHeaderSettingsEditor(
                             placeholder = { Text("الاسم التلقائي", fontSize = 9.sp, maxLines = 1) }
                         )
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text("عنوان التقرير", style = MaterialTheme.typography.labelSmall)
                         OutlinedTextField(
                             value = settings.reportTitle,
@@ -139,7 +139,7 @@ fun ReportHeaderSettingsEditor(
                             placeholder = { Text("العنوان التلقائي", fontSize = 9.sp, maxLines = 1) }
                         )
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text("التاريخ والوقت", style = MaterialTheme.typography.labelSmall)
                         OutlinedTextField(
                             value = settings.reportDateTime,
@@ -202,7 +202,7 @@ fun ReportHeaderSettingsEditor(
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         HeaderVisibilityRow(
@@ -214,7 +214,7 @@ fun ReportHeaderSettingsEditor(
                             update { current -> current.copy(organizationAlignment = alignment) }
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         HeaderVisibilityRow(
                             label = "عنوان التقرير",
                             checked = settings.showReportTitle,
@@ -224,7 +224,7 @@ fun ReportHeaderSettingsEditor(
                             update { current -> current.copy(reportTitleAlignment = alignment) }
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         HeaderVisibilityRow(
                             label = "التاريخ والوقت",
                             checked = settings.showReportDateTime,
@@ -244,8 +244,8 @@ fun ReportHeaderSettingsEditor(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         "معاينة الترويسة المباشرة",

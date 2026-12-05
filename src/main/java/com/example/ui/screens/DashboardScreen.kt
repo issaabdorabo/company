@@ -2067,23 +2067,23 @@ private fun AnimatedWarehouseBarChartCard(
                 Text("لا توجد مخازن أو أصناف متاحة لعرض المقارنة", style = MaterialTheme.typography.bodySmall)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(
+                    FilterChip(modifier = Modifier.height(32.dp), 
                         selected = !fuelMode,
                         onClick = { fuelMode = false },
                         label = { Text("الأصناف") }
                     )
-                    FilterChip(
+                    FilterChip(modifier = Modifier.height(32.dp), 
                         selected = fuelMode,
                         onClick = { fuelMode = true },
                         label = { Text("الوقود") }
                     )
                     if (fuelMode) {
-                        FilterChip(
+                        FilterChip(modifier = Modifier.height(32.dp), 
                             selected = selectedFuelType == "بترول",
                             onClick = { selectedFuelType = "بترول" },
                             label = { Text("بترول") }
                         )
-                        FilterChip(
+                        FilterChip(modifier = Modifier.height(32.dp), 
                             selected = selectedFuelType == "ديزل",
                             onClick = { selectedFuelType = "ديزل" },
                             label = { Text("ديزل") }
@@ -2095,7 +2095,7 @@ private fun AnimatedWarehouseBarChartCard(
                     Text("الفئة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
                         items(categories) { category ->
-                            FilterChip(
+                            FilterChip(modifier = Modifier.height(32.dp), 
                                 selected = selectedCategory == category,
                                 onClick = { selectedCategory = category },
                                 label = { Text(category, maxLines = 1) }
@@ -2110,7 +2110,7 @@ private fun AnimatedWarehouseBarChartCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box {
-                        FilterChip(
+                        FilterChip(modifier = Modifier.height(32.dp), 
                             selected = warehousesMenuExpanded || selectedWarehouseIds.size != warehouses.size,
                             onClick = { warehousesMenuExpanded = true },
                             label = { Text("المخازن (${chartWarehouses.size})", maxLines = 1) }
@@ -2148,7 +2148,7 @@ private fun AnimatedWarehouseBarChartCard(
                         }
                     }
                     Box {
-                        FilterChip(
+                        FilterChip(modifier = Modifier.height(32.dp), 
                             selected = subUnitsMenuExpanded || selectedSubUnits.isNotEmpty(),
                             onClick = { subUnitsMenuExpanded = true },
                             label = { Text("الوحدات الفرعية (${selectedSubUnits.size})", maxLines = 1) }
@@ -2182,7 +2182,7 @@ private fun AnimatedWarehouseBarChartCard(
                             }
                         }
                     }
-                    FilterChip(
+                    FilterChip(modifier = Modifier.height(32.dp), 
                         selected = !hideZeroStock,
                         onClick = { hideZeroStock = !hideZeroStock },
                         label = { Text(if (hideZeroStock) "إخفاء الصفر" else "إظهار الصفر") }
@@ -2193,14 +2193,14 @@ private fun AnimatedWarehouseBarChartCard(
                     Text("فلترة إضافية حسب الحالة (يمكن اختيار أكثر من حالة)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         item {
-                            FilterChip(
+                            FilterChip(modifier = Modifier.height(32.dp), 
                                 selected = selectedStatuses.isEmpty(),
                                 onClick = { selectedStatuses = emptySet() },
                                 label = { Text("كل الحالات") }
                             )
                         }
                         items(statusOptions) { status ->
-                            FilterChip(
+                            FilterChip(modifier = Modifier.height(32.dp), 
                                 selected = status in selectedStatuses,
                                 onClick = {
                                     selectedStatuses = if (status in selectedStatuses) selectedStatuses - status
@@ -2238,7 +2238,7 @@ private fun AnimatedWarehouseBarChartCard(
                             for (tick in 4 downTo 0) {
                                 val tickValue = maximumQuantity * tick / 4.0
                                 val tickLabel = if (tickValue % 1.0 == 0.0) "%.0f".format(tickValue) else "%.1f".format(tickValue)
-                                Text(tickLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                Text(tickLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Black, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -2299,8 +2299,8 @@ private fun AnimatedWarehouseBarChartCard(
                                                                 text = quantityLabel,
                                                                 modifier = Modifier.align(Alignment.TopCenter).offset(y = plotHeight * (1f - animatedRatio)),
                                                                 style = MaterialTheme.typography.labelSmall,
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.ExtraBold,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.Black,
                                                                 color = barColor,
                                                                 maxLines = 1
                                                             )

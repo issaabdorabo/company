@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -388,10 +387,9 @@ fun ItemUnitSerialTrackingScreen(
     ) { padding ->
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .padding(padding)
                 .padding(horizontal = 16.dp)
-                .imePadding()
                 .verticalScroll(rememberScrollState())
         ) {
             if (requestedSerialCount > MAX_SERIAL_ROWS_PER_SCREEN) {
@@ -993,6 +991,8 @@ private fun UnitSerialCard(
         serialRecord.fuelTankCapacityOverride != null
     val effectiveFuelType = serialRecord.fuelTypeOverride.ifBlank { defaultFuelType }
     val serialBringIntoViewRequester = remember { BringIntoViewRequester() }
+    val fuelBringIntoViewRequester = remember { BringIntoViewRequester() }
+    val notesBringIntoViewRequester = remember { BringIntoViewRequester() }
     val serialInputScope = rememberCoroutineScope()
 
     val statusColor = when (serialRecord.status) {
@@ -1072,9 +1072,19 @@ private fun UnitSerialCard(
                             fuelCapacityText = normalized
                             onUpdate(serialRecord.copy(fuelTankCapacityOverride = normalized.toDoubleOrNull()))
                         },
-                        label = { Text("سعة الخزان") },
-                        placeholder = { Text("لتر") },
-                        modifier = Modifier.width(98.dp).height(44.dp).testTag("serial_fuel_capacity_$unitNumber"),
+                        label = { Text("سعة الخزان", fontSize = 9.sp) },
+                        placeholder = { Text("لتر", fontSize = 9.sp) },
+                        modifier = Modifier
+                            .width(98.dp)
+                            .height(44.dp)
+                            .bringIntoViewRequester(fuelBringIntoViewRequester)
+                            .onFocusChanged { state ->
+                                if (state.isFocused) serialInputScope.launch {
+                                    delay(300)
+                                    fuelBringIntoViewRequester.bringIntoView()
+                                }
+                            }
+                            .testTag("serial_fuel_capacity_$unitNumber"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
@@ -1094,8 +1104,8 @@ private fun UnitSerialCard(
                     onValueChange = { entered ->
                         onUpdate(serialRecord.copy(serialNumber = normalizeSerialDigits(entered)))
                     },
-                    label = { Text("الرقم المميز / السيريال") },
-                    placeholder = { Text("SN-000$unitNumber") },
+                    label = { Text("الرقم المميز / السيريال", fontSize = 9.sp) },
+                    placeholder = { Text("SN-000$unitNumber", fontSize = 9.sp) },
                     modifier = Modifier
                         .width(160.dp)
                         .height(44.dp)
@@ -1111,7 +1121,7 @@ private fun UnitSerialCard(
                         .testTag("serial_number_input_$unitNumber"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
                 )
                 // Main device manages the options; every linked user can select a value.
                                                 Box(modifier = Modifier.width(126.dp)) {
@@ -1124,7 +1134,7 @@ private fun UnitSerialCard(
                                                             value = serialRecord.subUnit,
                                                             onValueChange = {},
                                                             readOnly = true,
-                                                            label = { Text("الوحدة الفرعية") },
+                                                            label = { Text("الوحدة الفرعية", fontSize = 9.sp) },
                                                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = subUnitDropdownExpanded) },
                                                             modifier = Modifier.menuAnchor().fillMaxWidth().height(44.dp).testTag("serial_subunit_dropdown_$unitNumber"),
                                                             textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
@@ -1204,14 +1214,14 @@ private fun UnitSerialCard(
                                                                 value = serialRecord.status.ifBlank { "موجود" },
                                                                 onValueChange = {},
                                                                 readOnly = true,
-                                                                label = { Text("الحالة") },
+                                                                label = { Text("الحالة", fontSize = 9.sp) },
                                                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = statusDropdownExpanded) },
                                                                 modifier = Modifier
                                                                     .menuAnchor()
                                                                     .fillMaxWidth()
                                                                     .height(44.dp)
                                                                     .testTag("serial_status_dropdown_$unitNumber"),
-                                                                textStyle = MaterialTheme.typography.bodySmall
+                                                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
                                                             )
                                                             ExposedDropdownMenu(
                                                                 expanded = statusDropdownExpanded,
@@ -1293,8 +1303,8 @@ private fun UnitSerialCard(
                     OutlinedTextField(
                         value = serialRecord.statusDate,
                         onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
-                        label = { Text("تاريخ الحالة") },
-                        placeholder = { Text("yyyy/MM/dd") },
+                        label = { Text("تاريخ الحالة", fontSize = 9.sp) },
+                        placeholder = { Text("yyyy/MM/dd", fontSize = 9.sp) },
                         modifier = Modifier.width(142.dp).height(48.dp).testTag("serial_status_date_$unitNumber"),
                         trailingIcon = {
                             IconButton(onClick = { showStatusDatePicker = true }) {
@@ -1302,16 +1312,26 @@ private fun UnitSerialCard(
                             }
                         },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
                     )
                 }
                 OutlinedTextField(
                     value = serialRecord.notes,
                     onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
-                    label = { Text("ملاحظة") },
-                    modifier = Modifier.width(213.dp).height(44.dp),
+                    label = { Text("ملاحظة", fontSize = 9.sp) },
+                    modifier = Modifier
+                        .width(320.dp)
+                        .height(44.dp)
+                        .bringIntoViewRequester(notesBringIntoViewRequester)
+                        .onFocusChanged { state ->
+                            if (state.isFocused) serialInputScope.launch {
+                                delay(300)
+                                notesBringIntoViewRequester.bringIntoView()
+                            }
+                        }
+                        .testTag("serial_notes_input_$unitNumber"),
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
                 )
             }
 
