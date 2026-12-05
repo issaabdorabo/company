@@ -636,7 +636,7 @@ class CloudRecoveryOfflineTest {
             )
         )
 
-        val (deletedCount, adjustmentId) = repository.deleteSerialUnitsAndReduceStock(
+        val (deletedRecords, adjustmentId) = repository.deleteSerialUnitsAndReduceStock(
             warehouseId = warehouseId,
             itemId = itemId,
             unitIndices = setOf(saved.first().unitIndex),
@@ -645,7 +645,9 @@ class CloudRecoveryOfflineTest {
             actorDeviceName = "جهاز الاختبار"
         )
 
-        assertEquals(1, deletedCount)
+        assertEquals(1, deletedRecords.size)
+        assertEquals(saved.first().id, deletedRecords.single().id)
+        assertEquals("UNIT-DELETE-1", deletedRecords.single().serialNumber)
         assertNotNull(adjustmentId)
         assertEquals(1.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
         val remaining = repository.getSerialsList(warehouseId, itemId)
