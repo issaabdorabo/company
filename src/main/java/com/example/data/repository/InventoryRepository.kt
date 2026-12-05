@@ -1412,7 +1412,7 @@ class InventoryRepository(
         reasonNote: String,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي"
-    ): Pair<Int, Long?> = withContext(Dispatchers.IO) {
+    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
         require(unitIndices.isNotEmpty()) { "حدد وحدة واحدة على الأقل للحذف" }
         database.withTransaction {
             val activeRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
@@ -1425,19 +1425,11 @@ class InventoryRepository(
             require(currentQuantity + 0.0001 >= selectedRows.size.toDouble()) {
                 "لا يمكن حذف وحدات أكثر من الرصيد الفعلي المتاح"
             }
-            selectedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
 
-            val remainingRows = itemUnitSerialDao.getAllSerialsList()
-                .filter { it.warehouseId == warehouseId && it.itemId == itemId }
-                .sortedWith(compareBy<ItemUnitSerialRecord>({ it.unitIndex }, { it.updatedAt }, { it.id }))
-            if (remainingRows.isNotEmpty()) {
-                val reindexedAt = System.currentTimeMillis()
-                itemUnitSerialDao.insertOrUpdateSerials(
-                    remainingRows.mapIndexed { index, row ->
-                        row.copy(unitIndex = index + 1, updatedAt = reindexedAt)
-                    }
-                )
-            }
+            // A deleted unit is removed from the live table. Keep the original indices of
+            // every surviving unit: reindexing would detach the stable unit identity from
+            // older voucher references and could make a replacement inherit stale details.
+            selectedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
 
             val newQuantity = (currentQuantity - selectedRows.size).coerceAtLeast(0.0)
             val adjustmentId = adjustWarehouseStock(
@@ -1448,7 +1440,7 @@ class InventoryRepository(
                 actorName = actorName,
                 actorDeviceName = actorDeviceName
             )
-            selectedRows.size to adjustmentId
+            selectedRows to adjustmentId
         }
     }
 
@@ -1527,26 +1519,10 @@ class InventoryRepository(
 
             val explicitId = line.sourceSerialRecordId?.takeIf { it > 0L }
             if (explicitId != null) {
-                var record = itemUnitSerialDao.getSerialById(explicitId)
-                if (record == null) {
-                    val sourceIndex = line.sourceUnitIndex
-                        ?: nextIndex(sourceWarehouseId, line.itemId, sourceNextIndex)
-                    record = ItemUnitSerialRecord(
-                        id = explicitId,
-                        warehouseId = sourceWarehouseId,
-                        itemId = line.itemId,
-                        unitIndex = sourceIndex,
-                        serialNumber = line.serialNumber,
-                        subUnit = line.serialSubUnit,
-                        status = line.itemStatus.ifBlank { "موجود" },
-                        statusDate = line.serialStatusDate,
-                        fuelTypeOverride = line.serialFuelTypeOverride,
-                        fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
-                        notes = line.notes,
-                        updatedAt = updatedAt
+                val record = itemUnitSerialDao.getSerialById(explicitId)
+                    ?: throw IllegalStateException(
+                        "الوحدة المحددة ذات المعرّف $explicitId لم تعد موجودة؛ ربما حُذفت نهائياً. حدّث القائمة قبل التحويل."
                     )
-                    itemUnitSerialDao.insertOrUpdateSerial(record)
-                }
                 if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
                     normalized.add(line.copy(
                         sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex,
@@ -1661,29 +1637,13 @@ class InventoryRepository(
             val recordId = line.sourceSerialRecordId?.takeIf { it > 0L }
             if (recordId != null) {
                 val current = itemUnitSerialDao.getSerialById(recordId)
-                if (current == null) {
-                    itemUnitSerialDao.insertOrUpdateSerial(
-                        ItemUnitSerialRecord(
-                            id = recordId,
-                            warehouseId = sourceWarehouseId,
-                            itemId = line.itemId,
-                            unitIndex = line.sourceUnitIndex ?: nextSourceIndex(line.itemId),
-                            serialNumber = line.serialNumber,
-                            subUnit = line.serialSubUnit,
-                            status = line.itemStatus.ifBlank { "موجود" },
-                            statusDate = line.serialStatusDate,
-                            fuelTypeOverride = line.serialFuelTypeOverride,
-                            fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
-                            notes = line.notes,
-                            disbursedVoucherId = null,
-                            updatedAt = updatedAt
-                        )
-                    )
-                } else if (
+                // A missing explicit ID means the tracked unit was permanently removed.
+                // Historical transfer vouchers must not recreate it from their old payload.
+                if (current != null && (
                     current.warehouseId == sourceWarehouseId ||
                     current.warehouseId == destinationWarehouseId ||
                     current.disbursedVoucherId == voucher.id
-                ) {
+                )) {
                     itemUnitSerialDao.insertOrUpdateSerial(
                         current.copy(
                             warehouseId = sourceWarehouseId,
@@ -1817,34 +1777,15 @@ class InventoryRepository(
             }
 
             if (existing != null && existing.voucher.voucherType == VoucherType.DISBURSEMENT) {
-                val srcWarehouseId = existing.voucher.sourceWarehouseId
                 for (vi in existing.items) {
                     val recId = vi.sourceSerialRecordId
                     if (recId != null && recId > 0L) {
                         val existingRec = itemUnitSerialDao.getSerialById(recId)
+                        // Only un-disburse an existing unit. Never recreate a missing ID:
+                        // it may have been permanently deleted from its warehouse.
                         if (existingRec != null && existingRec.disbursedVoucherId != null) {
                             itemUnitSerialDao.insertOrUpdateSerial(
                                 existingRec.copy(disbursedVoucherId = null, updatedAt = now)
-                            )
-                        } else if (existingRec == null && srcWarehouseId != null) {
-                            val nextIdx = vi.sourceUnitIndex
-                                ?: ((itemUnitSerialDao.getMaxUnitIndex(srcWarehouseId, vi.itemId) ?: 0) + 1)
-                            itemUnitSerialDao.insertOrUpdateSerial(
-                                ItemUnitSerialRecord(
-                                    id = recId,
-                                    warehouseId = srcWarehouseId,
-                                    itemId = vi.itemId,
-                                    unitIndex = nextIdx,
-                                    serialNumber = vi.serialNumber,
-                                    subUnit = vi.serialSubUnit,
-                                    status = vi.itemStatus.ifBlank { "موجود" },
-                                    statusDate = vi.serialStatusDate,
-                                    fuelTypeOverride = vi.serialFuelTypeOverride,
-                                    fuelTankCapacityOverride = vi.serialFuelTankCapacityOverride,
-                                    notes = vi.notes,
-                                    disbursedVoucherId = null,
-                                    updatedAt = now
-                                )
                             )
                         }
                     }
