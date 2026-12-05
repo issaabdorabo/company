@@ -1309,10 +1309,6 @@ private fun AdjustStockQuantityDialog(
                         error = "يرجى إدخال كمية صحيحة"
                         return@Button
                     }
-                    if (itemStock.hasSerialNumbers && qty + 0.0001 < itemStock.currentStock) {
-                        error = "لا يمكن تخفيض رصيد الصنف ذي الأرقام التسلسلية عن الرصيد الحالي. احذف الوحدات التسلسلية المحددة من شاشة الترقيم أولاً."
-                        return@Button
-                    }
                     val minStock = customMinStockText.toDoubleOrNull()
                     if (minStock == null || minStock < 0.0) {
                         error = "يرجى إدخال حد إعادة طلب صحيح"
