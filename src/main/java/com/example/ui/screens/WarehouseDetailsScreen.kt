@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -82,9 +83,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -178,6 +181,37 @@ fun WarehouseDetailsScreen(
         }
     }
 
+    val openWarehouseAddItem: () -> Unit = {
+        viewModel.checkPermission(
+            action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
+            warehouseIds = setOf(warehouse.id),
+            onDenied = { restrictedActionName = "إضافة صنف إلى هذا المخزن" }
+        ) {
+            showAddItemDialog = true
+        }
+    }
+    val openWarehouseDisbursement: () -> Unit = {
+        viewModel.checkPermission(
+            action = DeviceAction.DISBURSEMENT,
+            warehouseIds = setOf(warehouse.id),
+            onDenied = { restrictedActionName = "الصرف من المخزن" }
+        ) {
+            preselectedLineItemsForDisbursement = emptyList()
+            showDisbursementDialog = true
+        }
+    }
+    val openWarehouseTransfer: () -> Unit = {
+        viewModel.checkPermission(
+            action = DeviceAction.TRANSFER,
+            warehouseIds = setOf(warehouse.id),
+            onDenied = { restrictedActionName = "تحويل الأصناف من هذا المخزن" }
+        ) {
+            preselectedLineItemsForTransfer = emptyList()
+            showTransferDialog = true
+        }
+    }
+    val openWarehouseReport: () -> Unit = { showWarehouseReportDialog = true }
+
     // If unit serial tracking screen is active, display it full screen
     if (selectedItemForSerials != null) {
         val currentTargetItem = selectedItemForSerials!!
@@ -267,90 +301,107 @@ fun WarehouseDetailsScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
-            // Action Buttons Row: Add Item, Quick Disbursement, and Warehouse Report Export
-            Row(
+            // Responsive action layout: two rows on narrow phones, one row on wider screens.
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(vertical = 8.dp)
             ) {
-                Button(
-                    onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
-                            warehouseIds = setOf(warehouse.id),
-                            onDenied = { restrictedActionName = "إضافة صنف إلى هذا المخزن" }
+                val compactActions = maxWidth < 560.dp
+                if (compactActions) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            showAddItemDialog = true
+                            WarehouseHeaderActionButton(
+                                label = "إضافة صنف",
+                                icon = Icons.Default.Add,
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                testTag = "warehouse_add_item_btn",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = openWarehouseAddItem
+                            )
+                            WarehouseHeaderActionButton(
+                                label = "صرف مخزن",
+                                icon = Icons.Default.ArrowUpward,
+                                containerColor = WarningOrange,
+                                testTag = "warehouse_disbursement_btn",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = openWarehouseDisbursement
+                            )
                         }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("warehouse_add_item_btn"),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("إضافة صنف", fontSize = 11.sp)
-                }
-
-                Button(
-                    onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.DISBURSEMENT,
-                            warehouseIds = setOf(warehouse.id),
-                            onDenied = { restrictedActionName = "الصرف من المخزن" }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            preselectedLineItemsForDisbursement = emptyList()
-                            showDisbursementDialog = true
+                            WarehouseHeaderActionButton(
+                                label = "تحويل مخزني",
+                                icon = Icons.Default.SwapHoriz,
+                                containerColor = MaterialTheme.colorScheme.tertiary,
+                                testTag = "warehouse_transfer_btn",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = openWarehouseTransfer
+                            )
+                            WarehouseHeaderActionButton(
+                                label = "تقرير المخزن",
+                                icon = Icons.Default.PictureAsPdf,
+                                containerColor = InfoBlue,
+                                testTag = "warehouse_report_export_btn",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = openWarehouseReport
+                            )
                         }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("warehouse_disbursement_btn"),
-                    colors = ButtonDefaults.buttonColors(containerColor = WarningOrange),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("صرف مخزن", fontSize = 11.sp)
-                }
-
-                Button(
-                    onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.TRANSFER,
-                            warehouseIds = setOf(warehouse.id),
-                            onDenied = { restrictedActionName = "تحويل الأصناف من هذا المخزن" }
-                        ) {
-                            preselectedLineItemsForTransfer = emptyList()
-                            showTransferDialog = true
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("warehouse_transfer_btn"),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-                ) {
-                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("تحويل", fontSize = 10.sp, maxLines = 1)
-                }
-
-                Button(
-                    onClick = { showWarehouseReportDialog = true },
-                    modifier = Modifier
-                        .weight(1.1f)
-                        .testTag("warehouse_report_export_btn"),
-                    colors = ButtonDefaults.buttonColors(containerColor = InfoBlue),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("تقرير المخزن", fontSize = 11.sp)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WarehouseHeaderActionButton(
+                            label = "إضافة صنف",
+                            icon = Icons.Default.Add,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            testTag = "warehouse_add_item_btn",
+                            compact = false,
+                            modifier = Modifier.weight(1f),
+                            onClick = openWarehouseAddItem
+                        )
+                        WarehouseHeaderActionButton(
+                            label = "صرف مخزن",
+                            icon = Icons.Default.ArrowUpward,
+                            containerColor = WarningOrange,
+                            testTag = "warehouse_disbursement_btn",
+                            compact = false,
+                            modifier = Modifier.weight(1f),
+                            onClick = openWarehouseDisbursement
+                        )
+                        WarehouseHeaderActionButton(
+                            label = "تحويل مخزني",
+                            icon = Icons.Default.SwapHoriz,
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            testTag = "warehouse_transfer_btn",
+                            compact = false,
+                            modifier = Modifier.weight(1f),
+                            onClick = openWarehouseTransfer
+                        )
+                        WarehouseHeaderActionButton(
+                            label = "تقرير المخزن",
+                            icon = Icons.Default.PictureAsPdf,
+                            containerColor = InfoBlue,
+                            testTag = "warehouse_report_export_btn",
+                            compact = false,
+                            modifier = Modifier.weight(1.1f),
+                            onClick = openWarehouseReport
+                        )
+                    }
                 }
             }
 
@@ -468,58 +519,7 @@ fun WarehouseDetailsScreen(
                                 }
                             },
                             onSerialTracking = { selectedItemForSerials = itemStock },
-                            onDisburse = {
-                                viewModel.checkPermission(
-                                    action = DeviceAction.DISBURSEMENT,
-                                    warehouseIds = setOf(warehouse.id),
-                                    onDenied = { restrictedActionName = "الصرف من هذا المخزن" }
-                                ) {
-                                    if (itemStock.hasSerialNumbers) {
-                                        selectedItemForSerials = itemStock
-                                    } else {
-                                        preselectedLineItemsForDisbursement = listOf(
-                                            VoucherItem(
-                                                voucherId = 0L,
-                                                itemId = itemStock.itemId,
-                                                itemName = itemStock.itemName,
-                                                itemUnit = itemStock.itemUnit,
-                                                packageUnit = itemStock.packageUnit,
-                                                quantity = 1.0,
-                                                singleQuantity = 1.0,
-                                                unitsPerPackage = 1.0,
-                                                unitPrice = itemStock.purchasePrice
-                                            )
-                                        )
-                                        showDisbursementDialog = true
-                                    }
-                                }
-                            },
-                            onTransfer = {
-                                viewModel.checkPermission(
-                                    action = DeviceAction.TRANSFER,
-                                    warehouseIds = setOf(warehouse.id),
-                                    onDenied = { restrictedActionName = "تحويل الصنف إلى مخزن آخر" }
-                                ) {
-                                    if (itemStock.hasSerialNumbers) {
-                                        selectedItemForSerials = itemStock
-                                    } else {
-                                        preselectedLineItemsForTransfer = listOf(
-                                            VoucherItem(
-                                                voucherId = 0L,
-                                                itemId = itemStock.itemId,
-                                                itemName = itemStock.itemName,
-                                                itemUnit = itemStock.itemUnit,
-                                                packageUnit = itemStock.packageUnit,
-                                                quantity = 1.0,
-                                                singleQuantity = 1.0,
-                                                unitsPerPackage = 1.0,
-                                                unitPrice = itemStock.purchasePrice
-                                            )
-                                        )
-                                        showTransferDialog = true
-                                    }
-                                }
-                            }
+
                         )
                     }
                 }
@@ -805,6 +805,37 @@ fun WarehouseDetailsScreen(
     }
 }
 
+@Composable
+private fun WarehouseHeaderActionButton(
+    label: String,
+    icon: ImageVector,
+    containerColor: Color,
+    testTag: String,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp).testTag(testTag),
+        colors = ButtonDefaults.buttonColors(containerColor = containerColor),
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(
+            horizontal = if (compact) 8.dp else 10.dp,
+            vertical = 8.dp
+        )
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            fontSize = if (compact) 11.sp else 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 /**
  * Warehouse Item Card with expandable last 3 operations, edit button, unit repetition button, and delete button
  */
@@ -815,9 +846,7 @@ private fun WarehouseItemCard(
     allVouchers: List<VoucherWithItems>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSerialTracking: () -> Unit,
-    onDisburse: () -> Unit,
-    onTransfer: () -> Unit
+    onSerialTracking: () -> Unit
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -929,20 +958,6 @@ private fun WarehouseItemCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onDisburse,
-                        enabled = itemStock.currentStock > 0.0001,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(Icons.Default.ArrowUpward, contentDescription = "صرف من المخزن", tint = WarningOrange)
-                    }
-                    IconButton(
-                        onClick = onTransfer,
-                        enabled = itemStock.currentStock > 0.0001,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(Icons.Default.SwapHoriz, contentDescription = "تحويل إلى مخزن آخر", tint = MaterialTheme.colorScheme.primary)
-                    }
                     // Button to open item serial / unit breakdown only for serialized items
                     if (itemStock.hasSerialNumbers) {
                         IconButton(
