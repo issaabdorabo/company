@@ -2238,7 +2238,7 @@ private fun AnimatedWarehouseBarChartCard(
                             for (tick in 4 downTo 0) {
                                 val tickValue = maximumQuantity * tick / 4.0
                                 val tickLabel = if (tickValue % 1.0 == 0.0) "%.0f".format(tickValue) else "%.1f".format(tickValue)
-                                Text(tickLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Black, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                Text(tickLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Black, fontSize = 11.sp, maxLines = 1)
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
