@@ -235,6 +235,10 @@ fun WarehouseDetailsScreen(
                         unitPrice = currentTargetItem.purchasePrice,
                         serialNumber = rec.serialNumber.trim(),
                         itemStatus = rec.status,
+                        serialSubUnit = rec.subUnit,
+                        serialStatusDate = rec.statusDate,
+                        serialFuelTypeOverride = rec.fuelTypeOverride,
+                        serialFuelTankCapacityOverride = rec.fuelTankCapacityOverride,
                         itemReceiverName = "",
                         notes = rec.notes,
                         sourceSerialRecordId = rec.id.takeIf { it > 0L },
@@ -258,6 +262,10 @@ fun WarehouseDetailsScreen(
                         unitPrice = currentTargetItem.purchasePrice,
                         serialNumber = rec.serialNumber.trim(),
                         itemStatus = rec.status,
+                        serialSubUnit = rec.subUnit,
+                        serialStatusDate = rec.statusDate,
+                        serialFuelTypeOverride = rec.fuelTypeOverride,
+                        serialFuelTankCapacityOverride = rec.fuelTankCapacityOverride,
                         notes = rec.notes,
                         sourceSerialRecordId = rec.id.takeIf { it > 0L },
                         sourceUnitIndex = rec.unitIndex
@@ -1228,7 +1236,7 @@ private fun AdjustStockQuantityDialog(
 
     val currentQty = itemStock.currentStock.toInt()
     val enteredQty = newQtyText.toIntOrNull() ?: currentQty
-    val isStockChanged = enteredQty != currentQty
+    val isStockChanged = enteredQty.toDouble() != itemStock.currentStock
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1312,6 +1320,10 @@ private fun AdjustStockQuantityDialog(
                     val minStock = customMinStockText.toDoubleOrNull()
                     if (minStock == null || minStock < 0.0) {
                         error = "يرجى إدخال حد إعادة طلب صحيح"
+                        return@Button
+                    }
+                    if (itemStock.hasSerialNumbers && qty + 0.0001 < itemStock.currentStock) {
+                        error = "لا يمكن تقليل رصيد الصنف الذي يحتوي على أرقام تسلسلية. احذف الوحدات المحددة من شاشة الترقيم أولاً."
                         return@Button
                     }
                     if (isStockChanged && reasonNote.isBlank()) {

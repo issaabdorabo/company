@@ -1306,11 +1306,13 @@ class SupabaseSyncEngine(
             )
             // The sync worker may run while the UI/ViewModel is not alive, so post the
             // notification here after the incoming event is durably applied and logged.
-            notificationManager.notifyOperation(
-                title = "$title • $actorDevice",
-                details = "بواسطة $actorName • $details",
-                isRemoteSubDeviceAlert = true
-            )
+            if (event.receiptId != "historical-import") {
+                notificationManager.notifyOperation(
+                    title = "$title • $actorDevice",
+                    details = "بواسطة $actorName • $details",
+                    isRemoteSubDeviceAlert = true
+                )
+            }
         }
     }
 
@@ -1351,7 +1353,11 @@ class SupabaseSyncEngine(
         .put("unitsPerPackage", v.unitsPerPackage).put("mediumUnitsPerLarge", v.mediumUnitsPerLarge)
         .put("smallUnitsPerMedium", v.smallUnitsPerMedium).put("quantity", v.quantity)
         .put("unitPrice", v.unitPrice).put("notes", v.notes).put("serialNumber", v.serialNumber)
-        .put("itemStatus", v.itemStatus).put("itemReceiverName", v.itemReceiverName)
+        .put("itemStatus", v.itemStatus)
+        .put("serialSubUnit", v.serialSubUnit).put("serialStatusDate", v.serialStatusDate)
+        .put("serialFuelTypeOverride", v.serialFuelTypeOverride)
+        .put("serialFuelTankCapacityOverride", v.serialFuelTankCapacityOverride ?: JSONObject.NULL)
+        .put("itemReceiverName", v.itemReceiverName)
         .put("attachmentType", v.attachmentType ?: JSONObject.NULL)
         .put("sourceSerialRecordId", v.sourceSerialRecordId ?: JSONObject.NULL)
         .put("sourceUnitIndex", v.sourceUnitIndex ?: JSONObject.NULL)
@@ -1361,6 +1367,9 @@ class SupabaseSyncEngine(
 
     private fun JSONObject.intOrNull(key: String): Int? =
         if (isNull(key) || !has(key)) null else optInt(key)
+
+    private fun JSONObject.doubleOrNull(key: String): Double? =
+        if (isNull(key) || !has(key)) null else optDouble(key).takeIf { it.isFinite() }
 
     private fun JSONObject.stringOrNull(key: String): String? =
         if (isNull(key) || !has(key)) null else optString(key)
@@ -1405,6 +1414,10 @@ class SupabaseSyncEngine(
         notes = j.optString("notes"),
         serialNumber = j.optString("serialNumber"),
         itemStatus = j.optString("itemStatus"),
+        serialSubUnit = j.optString("serialSubUnit"),
+        serialStatusDate = j.optString("serialStatusDate"),
+        serialFuelTypeOverride = j.optString("serialFuelTypeOverride"),
+        serialFuelTankCapacityOverride = j.doubleOrNull("serialFuelTankCapacityOverride"),
         itemReceiverName = j.optString("itemReceiverName"),
         attachmentUri = null,
         attachmentType = j.stringOrNull("attachmentType"),

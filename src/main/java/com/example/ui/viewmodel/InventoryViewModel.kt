@@ -84,7 +84,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val cloudSyncEngine = app.cloudSyncEngine
     private val cloudOperationRepository = app.cloudOperationRepository
     private val notificationManager = AppNotificationManager(application)
-    private var hasInitializedSubAuditNotifications = false
     private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -1572,28 +1571,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             "استغرقت المزامنة أكثر من 10 ثوانٍ؛ أخفينا مؤشر التحميل. تحقق من الإنترنت وDNS ثم أعد المحاولة."
         ) else null
         try {
-            val knownAuditIds = repository.operationAuditLogs.first().mapTo(mutableSetOf()) { it.id }
             app.supabaseSyncEngine.syncOnce()
             _lastSyncError.value = null
             _isCloudConnected.value = true
-            val syncedAuditLogs = repository.operationAuditLogs.first()
-            if (!isMainDevice.value) {
-                if (hasInitializedSubAuditNotifications) {
-                    syncedAuditLogs
-                        .filter { it.id !in knownAuditIds }
-                        .filter { !it.deviceName.equals(deviceName.value, ignoreCase = true) }
-                        .sortedBy { it.timestamp }
-                        .takeLast(8)
-                        .forEach { log ->
-                            notificationManager.notifyOperation(
-                                title = log.title.ifBlank { "عملية جديدة في المخزن المرتبط" },
-                                details = log.details.ifBlank { "${log.operationType} — ${log.deviceName}" },
-                                isRemoteSubDeviceAlert = true
-                            )
-                        }
-                }
-                hasInitializedSubAuditNotifications = true
-            }
             preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
             if (!silent) _userMessage.emit("تمت مزامنة العمليات والصلاحيات عبر Supabase")
         } catch (cancelled: CancellationException) {
@@ -2074,7 +2054,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deniedMessage = "لا تملك صلاحية تسوية المخزون في هذا المخزن"
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
-            val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
+            val item = items.value.find { it.id == itemId }
+            val itemName = item?.name ?: "صنف"
+            val currentQuantity = repository.getWarehouseItemStockQty(warehouseId, itemId)
+            require(item?.hasSerialNumbers != true || newQuantity + 0.0001 >= currentQuantity) {
+                "لا يمكن تقليل رصيد الصنف الذي يحتوي على أرقام تسلسلية. احذف الوحدات المحددة من شاشة الترقيم أولاً."
+            }
             val adjustmentVoucherId = repository.adjustWarehouseStock(
                 warehouseId = warehouseId,
                 itemId = itemId,

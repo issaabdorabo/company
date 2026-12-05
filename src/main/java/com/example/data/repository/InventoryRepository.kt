@@ -1524,7 +1524,11 @@ class InventoryRepository(
                         itemId = line.itemId,
                         unitIndex = sourceIndex,
                         serialNumber = line.serialNumber,
+                        subUnit = line.serialSubUnit,
                         status = line.itemStatus.ifBlank { "موجود" },
+                        statusDate = line.serialStatusDate,
+                        fuelTypeOverride = line.serialFuelTypeOverride,
+                        fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
                         notes = line.notes,
                         updatedAt = updatedAt
                     )
@@ -1535,6 +1539,10 @@ class InventoryRepository(
                         sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex,
                         serialNumber = line.serialNumber.ifBlank { record.serialNumber },
                         itemStatus = line.itemStatus.ifBlank { record.status },
+                        serialSubUnit = line.serialSubUnit.ifBlank { record.subUnit },
+                        serialStatusDate = line.serialStatusDate.ifBlank { record.statusDate },
+                        serialFuelTypeOverride = line.serialFuelTypeOverride.ifBlank { record.fuelTypeOverride },
+                        serialFuelTankCapacityOverride = line.serialFuelTankCapacityOverride ?: record.fuelTankCapacityOverride,
                         notes = line.notes.ifBlank { record.notes }
                     ))
                     reservedForItem.add(record.id)
@@ -1566,7 +1574,11 @@ class InventoryRepository(
                     itemId = line.itemId,
                     unitIndex = sourceIndex,
                     serialNumber = if (selectedRecords.isEmpty()) line.serialNumber else "",
+                    subUnit = line.serialSubUnit,
                     status = line.itemStatus.ifBlank { "موجود" },
+                    statusDate = line.serialStatusDate,
+                    fuelTypeOverride = line.serialFuelTypeOverride,
+                    fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
                     notes = line.notes,
                     updatedAt = updatedAt
                 )
@@ -1578,17 +1590,20 @@ class InventoryRepository(
             selectedRecords.forEachIndexed { index, record ->
                 val originalSourceIndex = record.unitIndex
                 val destinationIndex = nextIndex(destinationWarehouseId, line.itemId, destinationNextIndex)
-                itemUnitSerialDao.insertOrUpdateSerial(
-                    record.copy(
-                        warehouseId = destinationWarehouseId,
-                        unitIndex = destinationIndex,
-                        serialNumber = if (index == 0 && line.serialNumber.isNotBlank()) line.serialNumber else record.serialNumber,
-                        status = line.itemStatus.ifBlank { record.status },
-                        notes = line.notes.ifBlank { record.notes },
-                        disbursedVoucherId = null,
-                        updatedAt = updatedAt
-                    )
+                val destinationRecord = record.copy(
+                    warehouseId = destinationWarehouseId,
+                    unitIndex = destinationIndex,
+                    serialNumber = record.serialNumber.ifBlank { line.serialNumber },
+                    subUnit = record.subUnit.ifBlank { line.serialSubUnit },
+                    status = record.status.ifBlank { line.itemStatus.ifBlank { "موجود" } },
+                    statusDate = record.statusDate.ifBlank { line.serialStatusDate },
+                    fuelTypeOverride = record.fuelTypeOverride.ifBlank { line.serialFuelTypeOverride },
+                    fuelTankCapacityOverride = record.fuelTankCapacityOverride ?: line.serialFuelTankCapacityOverride,
+                    notes = record.notes.ifBlank { line.notes },
+                    disbursedVoucherId = null,
+                    updatedAt = updatedAt
                 )
+                itemUnitSerialDao.insertOrUpdateSerial(destinationRecord)
                 normalized.add(
                     line.copy(
                         id = if (index == 0) line.id else 0L,
@@ -1598,9 +1613,13 @@ class InventoryRepository(
                         quantity = 1.0,
                         sourceSerialRecordId = record.id,
                         sourceUnitIndex = originalSourceIndex,
-                        serialNumber = line.serialNumber.takeIf { index == 0 && it.isNotBlank() } ?: record.serialNumber,
-                        itemStatus = line.itemStatus.ifBlank { record.status },
-                        notes = line.notes.ifBlank { record.notes }
+                        serialNumber = destinationRecord.serialNumber,
+                        itemStatus = destinationRecord.status,
+                        serialSubUnit = destinationRecord.subUnit,
+                        serialStatusDate = destinationRecord.statusDate,
+                        serialFuelTypeOverride = destinationRecord.fuelTypeOverride,
+                        serialFuelTankCapacityOverride = destinationRecord.fuelTankCapacityOverride,
+                        notes = destinationRecord.notes
                     )
                 )
             }
@@ -1637,7 +1656,11 @@ class InventoryRepository(
                             itemId = line.itemId,
                             unitIndex = line.sourceUnitIndex ?: nextSourceIndex(line.itemId),
                             serialNumber = line.serialNumber,
+                            subUnit = line.serialSubUnit,
                             status = line.itemStatus.ifBlank { "موجود" },
+                            statusDate = line.serialStatusDate,
+                            fuelTypeOverride = line.serialFuelTypeOverride,
+                            fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
                             notes = line.notes,
                             disbursedVoucherId = null,
                             updatedAt = updatedAt
@@ -1800,7 +1823,11 @@ class InventoryRepository(
                                     itemId = vi.itemId,
                                     unitIndex = nextIdx,
                                     serialNumber = vi.serialNumber,
+                                    subUnit = vi.serialSubUnit,
                                     status = vi.itemStatus.ifBlank { "موجود" },
+                                    statusDate = vi.serialStatusDate,
+                                    fuelTypeOverride = vi.serialFuelTypeOverride,
+                                    fuelTankCapacityOverride = vi.serialFuelTankCapacityOverride,
                                     notes = vi.notes,
                                     disbursedVoucherId = null,
                                     updatedAt = now

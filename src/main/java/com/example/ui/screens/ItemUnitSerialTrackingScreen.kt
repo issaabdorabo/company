@@ -7,6 +7,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -66,6 +68,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,12 +88,14 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ItemStatus
@@ -187,8 +192,9 @@ fun ItemUnitSerialTrackingScreen(
     var duplicateSerialGroups by remember { mutableStateOf<List<DuplicateSerialGroup>>(emptyList()) }
     var isCheckingDuplicateSerials by remember { mutableStateOf(false) }
     var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
-    var canAutoSaveSerials by remember { mutableStateOf(false) }
-    var lastSavedSerialSignature by remember(warehouse.id, itemStock.itemId) { mutableStateOf("") }
+    var showAddSerialCountDialog by remember { mutableStateOf(false) }
+    var addSerialCountText by remember { mutableStateOf("1") }
+    var addSerialCountError by remember { mutableStateOf("") }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
     fun loadDuplicateSerialNumbers() {
@@ -211,26 +217,9 @@ fun ItemUnitSerialTrackingScreen(
         }
     }
 
-    fun serialSignature(records: List<ItemUnitSerialRecord>): String =
-        records.sortedBy { it.unitIndex }.joinToString("\u001e") { record ->
-            listOf(
-                record.warehouseId.toString(),
-                record.itemId.toString(),
-                record.unitIndex.toString(),
-                record.serialNumber,
-                record.subUnit,
-                record.status,
-                record.statusDate,
-                record.fuelTypeOverride,
-                record.fuelTankCapacityOverride?.toString().orEmpty(),
-                record.notes
-            ).joinToString("\u001f")
-        }
-
     suspend fun saveCurrentSerials(): List<ItemUnitSerialRecord>? {
         return try {
             val saved = viewModel.saveSerialsAndGet(serialsList.toList())
-            lastSavedSerialSignature = serialSignature(saved)
             serialsList.clear()
             serialsList.addAll(saved)
             saved
@@ -261,18 +250,6 @@ fun ItemUnitSerialTrackingScreen(
         subUnitOptions.associateWith { option -> serialsList.count { it.subUnit == option } }
     }
     val noSubUnitCount = remember(serialsList.toList()) { serialsList.count { it.subUnit.isBlank() } }
-
-    LaunchedEffect(warehouse.id, itemStock.itemId) {
-        var allowed = false
-        viewModel.checkPermission(
-            action = DeviceAction.EDIT_SERIALS,
-            warehouseIds = setOf(warehouse.id),
-            onDenied = {}
-        ) {
-            allowed = true
-        }
-        canAutoSaveSerials = allowed
-    }
 
     // Load serial rows defensively. Legacy duplicate indices or a database-read error
     // must produce an on-screen error, not terminate the whole Activity.
@@ -308,7 +285,6 @@ fun ItemUnitSerialTrackingScreen(
 
             serialsList.clear()
             serialsList.addAll(activeRecords)
-            lastSavedSerialSignature = serialSignature(activeRecords)
             val validUnitIndices = activeRecords.map { it.unitIndex }.toSet()
             selectedUnitIndices.removeAll { it !in validUnitIndices }
         } catch (cancelled: CancellationException) {
@@ -322,42 +298,6 @@ fun ItemUnitSerialTrackingScreen(
             serialLoadError = error.localizedMessage ?: "تعذر تحميل الأرقام التسلسلية لهذا الصنف"
         } finally {
             isLoadingSerials = false
-        }
-    }
-
-    LaunchedEffect(
-        warehouse.id,
-        itemStock.itemId,
-        serialsList.toList(),
-        isLoadingSerials,
-        serialLoadError,
-        canAutoSaveSerials
-    ) {
-        if (!canAutoSaveSerials || isLoadingSerials || serialLoadError != null || serialsList.isEmpty()) {
-            return@LaunchedEffect
-        }
-        val pendingRecords = serialsList.toList()
-        val pendingSignature = serialSignature(pendingRecords)
-        if (pendingSignature == lastSavedSerialSignature) return@LaunchedEffect
-
-        delay(700)
-        if (serialSignature(serialsList.toList()) != pendingSignature) return@LaunchedEffect
-
-        try {
-            val saved = viewModel.saveSerialsAndGet(pendingRecords)
-            lastSavedSerialSignature = pendingSignature
-            if (serialSignature(serialsList.toList()) == pendingSignature) {
-                serialsList.clear()
-                serialsList.addAll(saved)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Toast.makeText(
-                context,
-                error.localizedMessage ?: "تعذر الحفظ التلقائي لبيانات الوحدة",
-                Toast.LENGTH_LONG
-            ).show()
         }
     }
 
@@ -391,24 +331,14 @@ fun ItemUnitSerialTrackingScreen(
                                 warehouseIds = setOf(warehouse.id),
                                 onDenied = { restrictedActionName = "إضافة وحدة جديدة إلى الصنف" }
                             ) {
-                                coroutineScope.launch {
-                                    if (saveCurrentSerials() == null) return@launch
-                                    val nextQuantity = displayedStockQuantity + 1.0
-                                    viewModel.adjustWarehouseStock(
-                                        warehouseId = warehouse.id,
-                                        itemId = itemStock.itemId,
-                                        newQuantity = nextQuantity,
-                                        reasonNote = "إضافة وحدة تسلسلية جديدة من شاشة تفصيل الصنف"
-                                    ) {
-                                        displayedStockQuantity = nextQuantity
-                                        serialReloadToken += 1
-                                    }
-                                }
+                                addSerialCountText = "1"
+                                addSerialCountError = ""
+                                showAddSerialCountDialog = true
                             }
                         },
                         enabled = displayedStockQuantity < MAX_SERIAL_ROWS_PER_SCREEN.toDouble()
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "إضافة وحدة جديدة للصنف", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Default.Add, contentDescription = "إضافة وحدات للصنف", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(
                         enabled = selectedUnitIndices.isNotEmpty(),
@@ -741,6 +671,60 @@ fun ItemUnitSerialTrackingScreen(
                 }
             }
         }
+    }
+
+    if (showAddSerialCountDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddSerialCountDialog = false },
+            title = { Text("إضافة وحدات تسلسلية") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("أدخل عدد الوحدات التي تريد إضافتها إلى هذا الصنف:")
+                    OutlinedTextField(
+                        value = addSerialCountText,
+                        onValueChange = {
+                            addSerialCountText = it.filter(Char::isDigit)
+                            addSerialCountError = ""
+                        },
+                        label = { Text("عدد الوحدات") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (addSerialCountError.isNotBlank()) {
+                        Text(addSerialCountError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val count = addSerialCountText.toIntOrNull()
+                    when {
+                        count == null || count <= 0 -> addSerialCountError = "أدخل عدداً صحيحاً أكبر من صفر"
+                        count > MAX_SERIAL_ROWS_PER_SCREEN - requestedSerialCount ->
+                            addSerialCountError = "الحد الأقصى المعروض هو $MAX_SERIAL_ROWS_PER_SCREEN وحدة في هذه الشاشة"
+                        else -> coroutineScope.launch {
+                            if (saveCurrentSerials() == null) return@launch
+                            val nextQuantity = displayedStockQuantity + count.toDouble()
+                            showAddSerialCountDialog = false
+                            viewModel.adjustWarehouseStock(
+                                warehouseId = warehouse.id,
+                                itemId = itemStock.itemId,
+                                newQuantity = nextQuantity,
+                                reasonNote = "إضافة $count وحدة تسلسلية من شاشة تفصيل الصنف"
+                            ) {
+                                displayedStockQuantity = nextQuantity
+                                serialReloadToken += 1
+                                Toast.makeText(context, "تمت إضافة $count وحدة إلى الصنف", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }) { Text("إضافة") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showAddSerialCountDialog = false }) { Text("إلغاء") }
+            }
+        )
     }
 
     if (showDuplicateSerialDialog) {
@@ -1146,6 +1130,8 @@ private fun UnitSerialCard(
     val fuelBringIntoViewRequester = remember { BringIntoViewRequester() }
     val notesBringIntoViewRequester = remember { BringIntoViewRequester() }
     val serialInputScope = rememberCoroutineScope()
+    val notesInteractionSource = remember { MutableInteractionSource() }
+    val fuelCapacityInteractionSource = remember { MutableInteractionSource() }
 
     val statusColor = when (serialRecord.status) {
         "موجود" -> SuccessGreen
@@ -1202,33 +1188,31 @@ private fun UnitSerialCard(
                     FilterChip(
                         selected = effectiveFuelType == "بترول",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "بترول")) },
-                        modifier = Modifier.height(56.dp),
-                        label = { Text("بترول", fontSize = 12.sp) }
+                        modifier = Modifier.height(28.dp),
+                        label = { Text("بترول", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = effectiveFuelType == "ديزل",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل")) },
-                        modifier = Modifier.height(56.dp),
-                        label = { Text("ديزل", fontSize = 12.sp) }
+                        modifier = Modifier.height(28.dp),
+                        label = { Text("ديزل", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = serialRecord.fuelTypeOverride.isBlank(),
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "")) },
-                        modifier = Modifier.height(56.dp),
-                        label = { Text("حسب الصنف", fontSize = 11.sp) }
+                        modifier = Modifier.height(28.dp),
+                        label = { Text("حسب الصنف", fontSize = 10.sp) }
                     )
-                    OutlinedTextField(
+                    BasicTextField(
                         value = fuelCapacityText,
                         onValueChange = { entered ->
                             val normalized = normalizeFuelCapacityInput(entered)
                             fuelCapacityText = normalized
                             onUpdate(serialRecord.copy(fuelTankCapacityOverride = normalized.toDoubleOrNull()))
                         },
-                        label = { Text("سعة الخزان", fontSize = 11.sp) },
-                        placeholder = { Text("لتر", fontSize = 10.sp) },
                         modifier = Modifier
                             .width(98.dp)
-                            .height(56.dp)
+                            .height(28.dp)
                             .bringIntoViewRequester(fuelBringIntoViewRequester)
                             .onFocusChanged { state ->
                                 if (state.isFocused) serialInputScope.launch {
@@ -1239,7 +1223,24 @@ private fun UnitSerialCard(
                             .testTag("serial_fuel_capacity_$unitNumber"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                        interactionSource = fuelCapacityInteractionSource,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        decorationBox = { innerTextField ->
+                            OutlinedTextFieldDefaults.DecorationBox(
+                                value = fuelCapacityText,
+                                innerTextField = innerTextField,
+                                enabled = true,
+                                singleLine = true,
+                                visualTransformation = VisualTransformation.None,
+                                interactionSource = fuelCapacityInteractionSource,
+                                placeholder = { Text("لتر", fontSize = 10.sp) },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            )
+                        }
                     )
                 }
             }
@@ -1467,13 +1468,11 @@ private fun UnitSerialCard(
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
                     )
                 }
-                OutlinedTextField(
+                BasicTextField(
                     value = serialRecord.notes,
                     onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
-                    label = { Text("ملاحظة", fontSize = 11.sp) },
-                    placeholder = { Text("اكتب ملاحظة...", fontSize = 10.sp) },
                     modifier = Modifier
-                        .width(320.dp)
+                        .width(360.dp)
                         .height(56.dp)
                         .bringIntoViewRequester(notesBringIntoViewRequester)
                         .onFocusChanged { state ->
@@ -1484,7 +1483,25 @@ private fun UnitSerialCard(
                         }
                         .testTag("serial_notes_input_$unitNumber"),
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                    interactionSource = notesInteractionSource,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    decorationBox = { innerTextField ->
+                        OutlinedTextFieldDefaults.DecorationBox(
+                            value = serialRecord.notes,
+                            innerTextField = innerTextField,
+                            enabled = true,
+                            singleLine = true,
+                            visualTransformation = VisualTransformation.None,
+                            interactionSource = notesInteractionSource,
+                            label = { Text("ملاحظة", fontSize = 11.sp) },
+                            placeholder = { Text("اكتب ملاحظة...", fontSize = 10.sp) },
+                            contentPadding = PaddingValues(start = 4.dp, top = 5.dp, end = 4.dp, bottom = 2.dp)
+                        )
+                    }
                 )
             }
 
