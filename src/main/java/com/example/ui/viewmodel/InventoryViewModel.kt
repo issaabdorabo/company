@@ -1682,6 +1682,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         cloudAuditViaVoucherEvent: Boolean = false,
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
+        deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedCategoryIds: Set<Long> = emptySet(),
         deletedUnitIds: Set<Long> = emptySet(),
@@ -1739,6 +1740,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         targetVoucherIds = targetVoucherIds,
                         includeSerialSubUnits = includeSerialSubUnits,
                         deletedSerialSubUnitIds = deletedSerialSubUnitIds,
+                        deletedSerialRecords = deletedSerialRecords,
                         deletedItemStatusIds = deletedItemStatusIds,
                         deletedCategoryIds = deletedCategoryIds,
                         deletedUnitIds = deletedUnitIds,
@@ -3688,7 +3690,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                 val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
-                val (deletedCount, adjustmentVoucherId) = repository.deleteSerialUnitsAndReduceStock(
+                val (deletedRecords, adjustmentVoucherId) = repository.deleteSerialUnitsAndReduceStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
                     unitIndices = unitIndices,
@@ -3696,6 +3698,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
                 )
+                val deletedCount = deletedRecords.size
                 val voucherQueued = queueGeneratedStockVoucher(
                     voucherId = adjustmentVoucherId,
                     operationType = "ADJUST_STOCK",
@@ -3708,7 +3711,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationTitle = "حذف وحدات تسلسلية",
                     notificationDetails = "تم حذف $deletedCount وحدة من $itemName داخل $warehouseName",
                     warehouseIds = setOf(warehouseId),
-                    targetItemIds = setOf(itemId)
+                    targetItemIds = setOf(itemId),
+                    deletedSerialRecords = deletedRecords
                 )
                 _userMessage.emit("تم حذف $deletedCount وحدة تسلسلية وتحديث رصيد المخزن")
                 onDone(deletedCount)
