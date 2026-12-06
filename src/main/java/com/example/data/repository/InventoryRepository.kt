@@ -1686,6 +1686,22 @@ class InventoryRepository(
                     updatedAt = updatedAt
                 )
                 itemUnitSerialDao.insertOrUpdateSerial(destinationRecord)
+                val persistedDestination = itemUnitSerialDao.getSerialById(record.id)
+                    ?: throw IllegalStateException("تعذر العثور على الوحدة بعد نقلها إلى المخزن المستلم")
+                check(
+                    persistedDestination.warehouseId == destinationWarehouseId &&
+                        persistedDestination.itemId == record.itemId &&
+                        persistedDestination.unitIndex == destinationIndex &&
+                        persistedDestination.serialNumber == record.serialNumber &&
+                        persistedDestination.subUnit == record.subUnit &&
+                        persistedDestination.status == record.status &&
+                        persistedDestination.statusDate == record.statusDate &&
+                        persistedDestination.fuelTypeOverride == record.fuelTypeOverride &&
+                        persistedDestination.fuelTankCapacityOverride == record.fuelTankCapacityOverride &&
+                        persistedDestination.notes == record.notes
+                ) {
+                    "لم يتم حفظ جميع تفاصيل الوحدة رقم ${record.unitIndex} في المخزن المستلم"
+                }
                 normalized.add(
                     line.copy(
                         id = if (index == 0) line.id else 0L,
