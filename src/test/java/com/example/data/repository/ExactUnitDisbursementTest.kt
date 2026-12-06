@@ -652,7 +652,7 @@ class ExactUnitDisbursementTest {
         assertNull(newUnit.fuelTankCapacityOverride)
         assertEquals("", newUnit.notes)
         assertEquals("LIVE-1", afterAdding.records[0].serialNumber)
-        assertEquals("LIVE-3", afterAdding.records[0].serialNumber.takeIf { afterAdding.records[0].id == originalRows[0].id })
+        assertEquals("LIVE-3", afterAdding.records[1].serialNumber)
     }
 
     @Test
