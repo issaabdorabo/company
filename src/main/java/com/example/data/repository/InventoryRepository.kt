@@ -44,6 +44,12 @@ import kotlin.random.Random
 
 private const val BACKUP_STOCK_BASELINE_PREFIX = "__BACKUP_STOCK_BASELINE__"
 
+data class SerialUnitReconciliationResult(
+    val records: List<ItemUnitSerialRecord>,
+    val deletedRecords: List<ItemUnitSerialRecord>,
+    val changed: Boolean
+)
+
 class InventoryRepository(
     private val database: AppDatabase,
     private val context: Context
@@ -1333,12 +1339,15 @@ class InventoryRepository(
         database.withTransaction {
             val existingRows = itemUnitSerialDao.getAllSerialsList()
             val existingById = existingRows.associateBy { it.id }
-            val existingByUnit = existingRows.groupBy { Triple(it.warehouseId, it.itemId, it.unitIndex) }
             val reservedIds = existingRows.mapTo(mutableSetOf()) { it.id }
             val assignedIds = mutableSetOf<Long>()
             val identities = serials.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }
+            val explicitIds = serials.mapNotNull { it.id.takeIf { id -> id > 0L } }
             require(identities.distinct().size == identities.size) {
                 "توجد وحدات مكررة بنفس رقم التسلسل داخل قائمة الحفظ"
+            }
+            require(explicitIds.distinct().size == explicitIds.size) {
+                "معرّف الوحدة الداخلية مكرر داخل قائمة الحفظ"
             }
             val now = System.currentTimeMillis()
 
@@ -1352,22 +1361,21 @@ class InventoryRepository(
             }
 
             val prepared = serials.map { rec ->
-                val identity = Triple(rec.warehouseId, rec.itemId, rec.unitIndex)
-                val rowWithSameId = existingById[rec.id]
-                val rowForUnit = existingByUnit[identity]
-                    ?.firstOrNull { it.id == rec.id }
-                    ?: existingByUnit[identity]?.firstOrNull()
-                val resolvedId = when {
-                    rec.id > 0L && rowWithSameId != null &&
-                        rowWithSameId.warehouseId == rec.warehouseId &&
-                        rowWithSameId.itemId == rec.itemId &&
-                        rowWithSameId.unitIndex == rec.unitIndex -> rec.id
-                    rowForUnit != null -> rowForUnit.id
-                    rec.id > 0L && rowWithSameId == null && rec.id !in assignedIds ->
-                        rec.id.also { reservedIds.add(it); assignedIds.add(it) }
-                    else -> allocateId().also { assignedIds.add(it) }
+                val rowWithSameId = rec.id.takeIf { it > 0L }?.let(existingById::get)
+                val resolvedId = if (rec.id > 0L) {
+                    val existing = rowWithSameId
+                        ?: throw IllegalStateException("الوحدة ذات المعرّف ${rec.id} لم تعد موجودة؛ حدّث القائمة قبل الحفظ")
+                    require(
+                        existing.warehouseId == rec.warehouseId &&
+                            existing.itemId == rec.itemId
+                    ) {
+                        "معرّف الوحدة ${rec.id} مرتبط حالياً بمخزن أو صنف آخر؛ حدّث القائمة قبل الحفظ"
+                    }
+                    require(rec.id !in assignedIds) { "معرّف الوحدة الداخلية مستخدم أكثر من مرة" }
+                    rec.id.also { assignedIds.add(it) }
+                } else {
+                    allocateId().also { assignedIds.add(it) }
                 }
-                if (resolvedId > 0L) assignedIds.add(resolvedId)
                 rec.copy(id = resolvedId, updatedAt = now)
             }
 
@@ -1402,23 +1410,112 @@ class InventoryRepository(
     }
 
     /**
-     * Remove selected active serial units and reduce the absolute warehouse balance
-     * in the same transaction. The stock adjustment produces an auditable voucher.
+     * Make active serial rows match the current warehouse quantity. The database
+     * ID remains the permanent hidden identity; unitIndex is only the visible order.
+     */
+    suspend fun ensureSerialUnitsForStock(
+        warehouseId: Long,
+        itemId: Long,
+        expectedCount: Int
+    ): SerialUnitReconciliationResult = withContext(Dispatchers.IO) {
+        require(expectedCount >= 0) { "عدد الوحدات لا يمكن أن يكون سالباً" }
+        database.withTransaction {
+            val currentRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+                .distinctBy { it.id }
+                .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
+            val keptRows = currentRows.take(expectedCount)
+            val deletedRows = currentRows.drop(expectedCount)
+            deletedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+
+            val now = System.currentTimeMillis()
+            var changed = deletedRows.isNotEmpty()
+            val renumberedRows = keptRows.mapIndexed { index, record ->
+                val visibleIndex = index + 1
+                if (record.unitIndex == visibleIndex) record
+                else {
+                    changed = true
+                    record.copy(unitIndex = visibleIndex, updatedAt = now)
+                }
+            }
+            val changedRows = renumberedRows.filterIndexed { index, record ->
+                keptRows[index].unitIndex != record.unitIndex
+            }
+            if (changedRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(changedRows)
+
+            val reservedIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
+            val newRows = mutableListOf<ItemUnitSerialRecord>()
+            while (renumberedRows.size + newRows.size < expectedCount) {
+                var newId: Long
+                do {
+                    newId = nextCloudSafeId()
+                } while (newId <= 0L || newId in reservedIds)
+                reservedIds.add(newId)
+                newRows.add(
+                    ItemUnitSerialRecord(
+                        id = newId,
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        unitIndex = renumberedRows.size + newRows.size + 1,
+                        serialNumber = "",
+                        subUnit = "",
+                        status = "موجود",
+                        statusDate = "",
+                        fuelTypeOverride = "",
+                        fuelTankCapacityOverride = null,
+                        notes = "",
+                        disbursedVoucherId = null,
+                        updatedAt = now
+                    )
+                )
+                changed = true
+            }
+            if (newRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(newRows)
+
+            SerialUnitReconciliationResult(
+                records = renumberedRows + newRows,
+                deletedRecords = deletedRows,
+                changed = changed
+            )
+        }
+    }
+
+    /**
+     * Compact the visible sequence when a unit leaves or returns to a warehouse.
+     * The hidden record IDs never change.
+     */
+    private suspend fun reindexActiveSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        updatedAt: Long
+    ) {
+        val rows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+            .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
+        val changedRows = rows.mapIndexedNotNull { index, record ->
+            val visibleIndex = index + 1
+            if (record.unitIndex == visibleIndex) null
+            else record.copy(unitIndex = visibleIndex, updatedAt = updatedAt)
+        }
+        if (changedRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(changedRows)
+    }
+
+    /**
+     * Remove selected units by their permanent hidden IDs and reduce the absolute
+     * warehouse balance in the same transaction.
      */
     suspend fun deleteSerialUnitsAndReduceStock(
         warehouseId: Long,
         itemId: Long,
-        unitIndices: Set<Int>,
+        serialRecordIds: Set<Long>,
         reasonNote: String,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي"
     ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
-        require(unitIndices.isNotEmpty()) { "حدد وحدة واحدة على الأقل للحذف" }
+        require(serialRecordIds.isNotEmpty()) { "حدد وحدة واحدة على الأقل للحذف" }
         database.withTransaction {
             val activeRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
-            val selectedRows = activeRows.filter { it.unitIndex in unitIndices }
+            val selectedRows = activeRows.filter { it.id in serialRecordIds }
             require(selectedRows.isNotEmpty()) { "الوحدات المحددة لم تعد موجودة في هذا المخزن" }
-            require(selectedRows.size == unitIndices.size) {
+            require(selectedRows.size == serialRecordIds.size) {
                 "تغيرت بعض الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة"
             }
             val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
@@ -1426,10 +1523,8 @@ class InventoryRepository(
                 "لا يمكن حذف وحدات أكثر من الرصيد الفعلي المتاح"
             }
 
-            // A deleted unit is removed from the live table. Keep the original indices of
-            // every surviving unit: reindexing would detach the stable unit identity from
-            // older voucher references and could make a replacement inherit stale details.
             selectedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+            reindexActiveSerialUnits(warehouseId, itemId, System.currentTimeMillis())
 
             val newQuantity = (currentQuantity - selectedRows.size).coerceAtLeast(0.0)
             val adjustmentId = adjustWarehouseStock(
@@ -1613,6 +1708,17 @@ class InventoryRepository(
                 )
             }
         }
+
+        // unitIndex is an ordinal within each warehouse, not the permanent unit identity.
+        // Re-sequence both warehouses after moving selected records, preserving each ID.
+        items.asSequence()
+            .filter { itemById[it.itemId]?.hasSerialNumbers == true || (it.sourceSerialRecordId ?: 0L) > 0L }
+            .map { it.itemId }
+            .distinct()
+            .forEach { itemId ->
+                reindexActiveSerialUnits(sourceWarehouseId, itemId, updatedAt)
+                reindexActiveSerialUnits(destinationWarehouseId, itemId, updatedAt)
+            }
         return normalized
     }
 
@@ -1672,6 +1778,19 @@ class InventoryRepository(
                 }
             }
         }
+
+        // Restore the same IDs, then re-sequence their visible numbers in both
+        // warehouses. sourceUnitIndex stays historical voucher metadata only.
+        items.asSequence()
+            .filter { itemById[it.itemId]?.hasSerialNumbers == true || (it.sourceSerialRecordId ?: 0L) > 0L }
+            .map { it.itemId }
+            .distinct()
+            .forEach { itemId ->
+                reindexActiveSerialUnits(sourceWarehouseId, itemId, updatedAt)
+                if (destinationWarehouseId != null) {
+                    reindexActiveSerialUnits(destinationWarehouseId, itemId, updatedAt)
+                }
+            }
     }
 
     // 9. Voucher Operations
