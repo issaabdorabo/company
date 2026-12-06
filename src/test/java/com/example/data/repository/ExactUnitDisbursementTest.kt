@@ -640,7 +640,7 @@ class ExactUnitDisbursementTest {
         // Adding stock after the explicit deletion creates a genuinely new blank row.
         repository.adjustWarehouseStock(warehouseId, itemId, 3.0, "إضافة وحدة جديدة")
         val afterAdding = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 3)
-        assertEquals(2, afterAdding.records.size)
+        assertEquals(3, afterAdding.records.size)
         val newUnit = afterAdding.records.last()
         assertTrue(newUnit.id > 0L)
         assertTrue(newUnit.id != originalRows[2].id)
