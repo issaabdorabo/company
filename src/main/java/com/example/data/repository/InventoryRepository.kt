@@ -37,10 +37,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.atomic.AtomicLong
+import java.security.SecureRandom
 import java.util.Locale
 import kotlin.math.ceil
-import kotlin.random.Random
 
 private const val BACKUP_STOCK_BASELINE_PREFIX = "__BACKUP_STOCK_BASELINE__"
 
@@ -88,13 +87,16 @@ class InventoryRepository(
     val allAssociations: Flow<List<WarehouseItemAssociation>> = warehouseItemAssociationDao.getAllAssociations()
     val allStockAdjustmentLogs: Flow<List<StockAdjustmentLog>> = adjustmentDao.getAllLogsFlow()
 
-    private val idCounter = AtomicLong(0L)
+    // IDs are shared across independently working devices. A timestamp plus a
+    // six-bit random suffix can collide when two devices create rows at the same
+    // millisecond, so use the full positive 63-bit space instead.
+    private val cloudIdRandom = SecureRandom()
 
     fun nextCloudSafeId(): Long {
-        val ts = System.currentTimeMillis()
-        val seq = idCounter.incrementAndGet() and 0x3FFL
-        val rnd = Random.nextLong(0, 64)
-        return ((ts shl 16) or (seq shl 6) or rnd) and Long.MAX_VALUE
+        while (true) {
+            val candidate = cloudIdRandom.nextLong() and Long.MAX_VALUE
+            if (candidate > 0L) return candidate
+        }
     }
 
     // 1. Warehouse Operations
@@ -1612,72 +1614,30 @@ class InventoryRepository(
             val selectedRecords = mutableListOf<ItemUnitSerialRecord>()
             val reservedForItem = reservedSerialIds.getOrPut(line.itemId) { mutableSetOf() }
 
+            // A serialized voucher line must identify exactly one concrete row. Never
+            // substitute a neighbouring row (or manufacture a new one) when its ID is
+            // missing, stale, duplicated, or its quantity asks for multiple units.
             val explicitId = line.sourceSerialRecordId?.takeIf { it > 0L }
-            if (explicitId != null) {
-                val record = itemUnitSerialDao.getSerialById(explicitId)
-                    ?: throw IllegalStateException(
-                        "الوحدة المحددة ذات المعرّف $explicitId لم تعد موجودة؛ ربما حُذفت نهائياً. حدّث القائمة قبل التحويل."
-                    )
-                if (record.itemId != line.itemId) {
-                    throw IllegalStateException("معرّف الوحدة المحددة لا يطابق الصنف الموجود في سطر التحويل")
-                }
-                if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
-                    // A replayed voucher carries the selected unit's exact metadata. Apply
-                    // that snapshot to the same immutable ID so a stale remote Room copy
-                    // cannot replace the sender's current unit details.
-                    val replayedRecord = record.copy(
-                        serialNumber = line.serialNumber,
-                        subUnit = line.serialSubUnit,
-                        status = line.itemStatus.ifBlank { "موجود" },
-                        statusDate = line.serialStatusDate,
-                        fuelTypeOverride = line.serialFuelTypeOverride,
-                        fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
-                        notes = line.notes,
-                        updatedAt = updatedAt
-                    )
-                    itemUnitSerialDao.insertOrUpdateSerial(replayedRecord)
-                    val persistedReplay = itemUnitSerialDao.getSerialById(record.id)
-                        ?: throw IllegalStateException("تعذر التحقق من الوحدة المستلمة بعد إعادة تطبيق التحويل")
-                    check(
-                        persistedReplay.warehouseId == destinationWarehouseId &&
-                            persistedReplay.serialNumber == line.serialNumber &&
-                            persistedReplay.subUnit == line.serialSubUnit &&
-                            persistedReplay.status == line.itemStatus.ifBlank { "موجود" } &&
-                            persistedReplay.statusDate == line.serialStatusDate &&
-                            persistedReplay.fuelTypeOverride == line.serialFuelTypeOverride &&
-                            persistedReplay.fuelTankCapacityOverride == line.serialFuelTankCapacityOverride &&
-                            persistedReplay.notes == line.notes
-                    ) { "تعذر استعادة كل تفاصيل الوحدة من سند التحويل" }
-                    normalized.add(line.copy(sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex))
-                    reservedForItem.add(record.id)
-                    continue
-                }
-                if (record.warehouseId != sourceWarehouseId) {
-                    throw IllegalStateException("الوحدة ذات الرقم " + record.serialNumber + " لم تعد موجودة في مخزن المصدر")
-                }
-                if (record.disbursedVoucherId != null) {
-                    throw IllegalStateException("لا يمكن تحويل وحدة مصروفة أو غير متاحة")
-                }
-                if (reservedForItem.add(record.id)) selectedRecords.add(record)
+                ?: throw IllegalStateException("يجب اختيار الوحدة التسلسلية المطلوبة صراحةً قبل التحويل")
+            check(unitsNeeded == 1) {
+                "كل وحدة تسلسلية يجب أن تكون في سطر مستقل حتى تنتقل بياناتها مع معرّفها الصحيح"
             }
-
-            if (selectedRecords.size < unitsNeeded) {
-                val activeSourceRecords = itemUnitSerialDao.getSerialsList(sourceWarehouseId, line.itemId)
-                    .filter { it.id !in reservedForItem }
-                    .take(unitsNeeded - selectedRecords.size)
-                activeSourceRecords.forEach { record ->
-                    if (reservedForItem.add(record.id)) selectedRecords.add(record)
-                }
+            val record = itemUnitSerialDao.getSerialById(explicitId)
+                ?: throw IllegalStateException(
+                    "الوحدة المحددة ذات المعرّف $explicitId لم تعد موجودة؛ ربما حُذفت نهائياً. حدّث القائمة قبل التحويل."
+                )
+            if (record.itemId != line.itemId) {
+                throw IllegalStateException("معرّف الوحدة المحددة لا يطابق الصنف الموجود في سطر التحويل")
             }
-
-            while (selectedRecords.size < unitsNeeded) {
-                val sourceIndex = nextIndex(sourceWarehouseId, line.itemId, sourceNextIndex)
-                val record = ItemUnitSerialRecord(
-                    id = nextCloudSafeId(),
-                    warehouseId = sourceWarehouseId,
-                    itemId = line.itemId,
-                    unitIndex = sourceIndex,
-                    serialNumber = if (selectedRecords.isEmpty()) line.serialNumber else "",
+            if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
+                // A replayed voucher carries the selected unit's exact metadata. Apply
+                // that snapshot to the same immutable ID so a stale remote Room copy
+                // cannot replace the sender's current unit details.
+                check(reservedForItem.add(record.id)) {
+                    "تم تحديد الوحدة التسلسلية نفسها أكثر من مرة في سند التحويل"
+                }
+                val replayedRecord = record.copy(
+                    serialNumber = line.serialNumber,
                     subUnit = line.serialSubUnit,
                     status = line.itemStatus.ifBlank { "موجود" },
                     statusDate = line.serialStatusDate,
@@ -1686,10 +1646,32 @@ class InventoryRepository(
                     notes = line.notes,
                     updatedAt = updatedAt
                 )
-                itemUnitSerialDao.insertOrUpdateSerial(record)
-                reservedForItem.add(record.id)
-                selectedRecords.add(record)
+                itemUnitSerialDao.insertOrUpdateSerial(replayedRecord)
+                val persistedReplay = itemUnitSerialDao.getSerialById(record.id)
+                    ?: throw IllegalStateException("تعذر التحقق من الوحدة المستلمة بعد إعادة تطبيق التحويل")
+                check(
+                    persistedReplay.warehouseId == destinationWarehouseId &&
+                        persistedReplay.serialNumber == line.serialNumber &&
+                        persistedReplay.subUnit == line.serialSubUnit &&
+                        persistedReplay.status == line.itemStatus.ifBlank { "موجود" } &&
+                        persistedReplay.statusDate == line.serialStatusDate &&
+                        persistedReplay.fuelTypeOverride == line.serialFuelTypeOverride &&
+                        persistedReplay.fuelTankCapacityOverride == line.serialFuelTankCapacityOverride &&
+                        persistedReplay.notes == line.notes
+                ) { "تعذر استعادة كل تفاصيل الوحدة من سند التحويل" }
+                normalized.add(line.copy(sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex))
+                continue
             }
+            if (record.warehouseId != sourceWarehouseId) {
+                throw IllegalStateException("الوحدة ذات الرقم " + record.serialNumber + " لم تعد موجودة في مخزن المصدر")
+            }
+            if (record.disbursedVoucherId != null) {
+                throw IllegalStateException("لا يمكن تحويل وحدة مصروفة أو غير متاحة")
+            }
+            check(reservedForItem.add(record.id)) {
+                "تم تحديد الوحدة التسلسلية نفسها أكثر من مرة في سند التحويل"
+            }
+            selectedRecords.add(record)
 
             selectedRecords.forEachIndexed { index, record ->
                 val originalSourceIndex = record.unitIndex
