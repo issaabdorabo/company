@@ -1578,7 +1578,6 @@ class InventoryRepository(
         val associations = warehouseItemAssociationDao.getAllAssociationsList()
             .associateBy { it.warehouseId to it.itemId }
         val reservedSerialIds = mutableMapOf<Long, MutableSet<Long>>()
-        val sourceNextIndex = mutableMapOf<Long, Int>()
         val destinationNextIndex = mutableMapOf<Long, Int>()
 
         suspend fun nextIndex(warehouseId: Long, itemId: Long, cache: MutableMap<Long, Int>): Int {
@@ -1629,13 +1628,13 @@ class InventoryRepository(
             if (record.itemId != line.itemId) {
                 throw IllegalStateException("معرّف الوحدة المحددة لا يطابق الصنف الموجود في سطر التحويل")
             }
+            check(reservedForItem.add(record.id)) {
+                "تم تحديد الوحدة التسلسلية نفسها أكثر من مرة في سند التحويل"
+            }
             if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
                 // A replayed voucher carries the selected unit's exact metadata. Apply
                 // that snapshot to the same immutable ID so a stale remote Room copy
                 // cannot replace the sender's current unit details.
-                check(reservedForItem.add(record.id)) {
-                    "تم تحديد الوحدة التسلسلية نفسها أكثر من مرة في سند التحويل"
-                }
                 val replayedRecord = record.copy(
                     serialNumber = line.serialNumber,
                     subUnit = line.serialSubUnit,
@@ -1667,9 +1666,6 @@ class InventoryRepository(
             }
             if (record.disbursedVoucherId != null) {
                 throw IllegalStateException("لا يمكن تحويل وحدة مصروفة أو غير متاحة")
-            }
-            check(reservedForItem.add(record.id)) {
-                "تم تحديد الوحدة التسلسلية نفسها أكثر من مرة في سند التحويل"
             }
             selectedRecords.add(record)
 
