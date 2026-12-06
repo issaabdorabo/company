@@ -630,12 +630,13 @@ fun ItemUnitSerialTrackingScreen(
                                 }
                             },
                             onUpdate = { updated ->
+                                // Persisted rows are addressed only by their immutable DB ID.
+                                // Never fall back to unitIndex: a stale card callback can otherwise
+                                // overwrite a different unit after deletion, transfer, or re-numbering.
                                 val originalIndex = if (updated.id > 0L) {
                                     serialsList.indexOfFirst { it.id == updated.id }
-                                        .takeIf { it >= 0 }
-                                        ?: serialsList.indexOfFirst { it.unitIndex == unitKey }
                                 } else {
-                                    serialsList.indexOfFirst { it.unitIndex == unitKey }
+                                    serialsList.indexOfFirst { it.id == 0L && it.unitIndex == unitKey }
                                 }
                                 if (originalIndex >= 0) serialsList[originalIndex] = updated
                             },
