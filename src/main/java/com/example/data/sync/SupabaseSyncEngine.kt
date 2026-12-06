@@ -64,7 +64,9 @@ class SupabaseSyncEngine(
     private val cloud: SupabaseOperationRepository
 ) {
     private val appContext = context.applicationContext
-    private val mutex = Mutex()
+    private val syncMutex = Mutex()
+    private val outboxMutex = Mutex()
+    private val localSerialMutationMutex = Mutex()
     private val outboxFile = File(appContext.noBackupFilesDir, "supabase-stock-outbox.json")
     private val notificationManager = AppNotificationManager(appContext)
 
@@ -126,7 +128,7 @@ class SupabaseSyncEngine(
         // Do not delete Supabase identity: the same Google account must be able to
         // submit a new join request and recover the owner's retained history/grants.
         repository.clearAllUserData(preserveAuditLogs = false)
-        runCatching { outboxFile.delete() }
+        runCatching { outboxMutex.withLock { outboxFile.delete() } }
         preferences.markSubDeviceKicked()
     }
 
@@ -249,7 +251,7 @@ class SupabaseSyncEngine(
         // sync that already owns the mutex can merge an older cloud snapshot first
         // and the queued event would accidentally capture that rolled-back state.
         val allRecords = repository.exportAllEntitiesForCloud()
-        mutex.withLock {
+        outboxMutex.withLock {
         val vouchersById = allRecords.filter { it.entityType == "voucher" }.associateBy { it.localId }
         fun asLong(value: Any?): Long? = when (value) {
             is Number -> value.toLong()
@@ -477,7 +479,7 @@ class SupabaseSyncEngine(
         payload: JSONObject,
         title: String,
         details: String
-    ) = mutex.withLock {
+    ) = outboxMutex.withLock {
         require(warehouseIds.isNotEmpty()) { "لا يمكن مزامنة عملية من دون مخزن محدد" }
         val queue = readQueue()
         val eventId = UUID.randomUUID().toString()
@@ -506,7 +508,7 @@ class SupabaseSyncEngine(
         }
     }
 
-    suspend fun syncOnce(): SupabaseSyncResult = mutex.withLock {
+    suspend fun syncOnce(): SupabaseSyncResult = syncMutex.withLock {
         com.example.data.cloud.SupabaseAuthClient.awaitInitialization()
         check(!com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
             "سجّل الدخول بحساب Google أولاً"
@@ -546,7 +548,7 @@ class SupabaseSyncEngine(
                 }
             }.toSet()
 
-        var queue = readQueue()
+        var queue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
 
         // The 11->12 database migration stores the IDs it removed locally.
         // The owner must publish those tombstones once so older Supabase catalog
@@ -589,7 +591,7 @@ class SupabaseSyncEngine(
                     )
                 }
                 val localWarehouseIds = repository.allWarehouses.first().map { it.id }
-                queue.put(
+                queue = appendQueueEvent(
                     JSONObject()
                         .put("clientOperationId", UUID.randomUUID().toString())
                         .put("operationType", "MANAGE_UNITS_AND_CATEGORIES")
@@ -608,7 +610,6 @@ class SupabaseSyncEngine(
                         .put("details", "تم حذف التصنيفات ووحدات القياس الافتراضية نهائياً من مساحة العمل")
                         .put("createdAt", System.currentTimeMillis())
                 )
-                writeQueue(queue)
             }
         }
 
@@ -652,8 +653,7 @@ class SupabaseSyncEngine(
             if (!alreadyDeletedRemotely && !staleLocalOperation) retainedQueue.put(event)
         }
         if (retainedQueue.length() != queue.length()) {
-            queue = retainedQueue
-            writeQueue(queue)
+            queue = replaceQueuePreservingConcurrentEvents(queue, retainedQueue)
         }
 
         val pendingWarehouseDeletionIds = cloudDeletedWarehouseIds + queuedWarehouseDeletionIds
@@ -825,7 +825,7 @@ class SupabaseSyncEngine(
                 break
             }
         }
-        writeQueue(remaining)
+        val finalRemaining = replaceQueuePreservingConcurrentEvents(queue, remaining)
         if (acknowledgedLookupTombstones.isNotEmpty()) {
             repository.acknowledgePendingLookupDeletionTombstones(
                 acknowledgedLookupTombstones.toList()
@@ -835,7 +835,7 @@ class SupabaseSyncEngine(
         // Never merge a cloud snapshot over Room while any local outbox event is
         // still blocked. A rejected upload followed by a pull used to restore stale
         // serial rows over the user's successful offline/local edit or deletion.
-        if (remaining.length() > 0) {
+        if (finalRemaining.length() > 0) {
             val reason = firstUploadFailure?.localizedMessage
                 ?.takeIf { it.isNotBlank() }
                 ?: "تعذر اعتماد التغيير لدى الخادم"
@@ -852,29 +852,35 @@ class SupabaseSyncEngine(
         // rows here could roll back a newer voucher already received from the other device.
         val cloudRows = cloud.listCloudEntityRecords(workspaceId)
             .filterNot { it.entityType == "voucher" || it.entityType == "voucher_item" }
-        if (cloudRows.isNotEmpty()) {
-            val mergeRecords = cloudRows.map { row ->
-                CloudEntityRecord(
-                    id = row.documentId,
-                    workspaceId = row.workspaceId,
-                    entityType = row.entityType,
-                    localId = row.localId,
-                    payload = row.payload.mapValues { (_, value) ->
-                        when {
-                            value is JsonPrimitive && value.isString -> value.content
-                            value is JsonPrimitive -> value.booleanOrNull
-                                ?: value.longOrNull
-                                ?: value.doubleOrNull
-                                ?: value.content
-                            else -> value.toString()
-                        }
-                    },
-                    isDeleted = row.isDeleted
-                )
+        localSerialMutationMutex.withLock {
+            // A local serial edit is saved and its snapshot is queued under the same
+            // mutex. If it happened while this sync was uploading, do not apply the
+            // older cloud rows fetched by this sync over the newer Room values.
+            val localOutboxPending = outboxMutex.withLock { readQueue().length() > 0 }
+            if (!localOutboxPending && cloudRows.isNotEmpty()) {
+                val mergeRecords = cloudRows.map { row ->
+                    CloudEntityRecord(
+                        id = row.documentId,
+                        workspaceId = row.workspaceId,
+                        entityType = row.entityType,
+                        localId = row.localId,
+                        payload = row.payload.mapValues { (_, value) ->
+                            when {
+                                value is JsonPrimitive && value.isString -> value.content
+                                value is JsonPrimitive -> value.booleanOrNull
+                                    ?: value.longOrNull
+                                    ?: value.doubleOrNull
+                                    ?: value.content
+                                else -> value.toString()
+                            }
+                        },
+                        isDeleted = row.isDeleted
+                    )
+                }
+                val merged = repository.mergeDatabaseFromCloudEntities(mergeRecords)
+                // Room keeps local attachment URIs; merge failures are surfaced to retry the sync.
+                check(merged.warehouses >= 0) { "تعذر دمج بيانات المخزون السحابية" }
             }
-            val merged = repository.mergeDatabaseFromCloudEntities(mergeRecords)
-            // Room keeps local attachment URIs; merge failures are surfaced to retry the sync.
-            check(merged.warehouses >= 0) { "تعذر دمج بيانات المخزون السحابية" }
         }
 
         // Apply the full batch to Room before acknowledging it. One RPC replaces
@@ -1366,6 +1372,59 @@ class SupabaseSyncEngine(
                 )
             }
         }
+    }
+
+    /**
+     * Serialize local serial saves against cloud snapshot application without
+     * holding the network-sync lock. A save can therefore enter the durable outbox
+     * while another sync is waiting on Supabase, and that sync will skip stale pulls.
+     */
+    suspend fun <T> withLocalSerialMutation(block: suspend () -> T): T =
+        localSerialMutationMutex.withLock { block() }
+
+    private suspend fun appendQueueEvent(event: JSONObject): JSONArray = outboxMutex.withLock {
+        val current = readQueue()
+        current.put(event)
+        writeQueue(current)
+        JSONArray(current.toString())
+    }
+
+    /**
+     * Replace only events that were present in the supplied base snapshot. Any outbox
+     * events appended while network I/O was in progress are kept at the tail.
+     */
+    private suspend fun replaceQueuePreservingConcurrentEvents(
+        baseQueue: JSONArray,
+        replacementQueue: JSONArray
+    ): JSONArray = outboxMutex.withLock {
+        val baseIds = buildSet {
+            for (index in 0 until baseQueue.length()) {
+                baseQueue.optJSONObject(index)?.optString("clientOperationId")
+                    ?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+        val currentQueue = readQueue()
+        val concurrentEvents = (0 until currentQueue.length()).mapNotNull { index ->
+            currentQueue.optJSONObject(index)
+        }.filter { event ->
+            event.optString("clientOperationId").let { it.isBlank() || it !in baseIds }
+        }
+        val merged = JSONArray()
+        for (index in 0 until replacementQueue.length()) {
+            replacementQueue.optJSONObject(index)?.let(merged::put)
+        }
+        val retainedIds = buildSet {
+            for (index in 0 until merged.length()) {
+                merged.optJSONObject(index)?.optString("clientOperationId")
+                    ?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+        concurrentEvents.forEach { event ->
+            val id = event.optString("clientOperationId")
+            if (id.isBlank() || id !in retainedIds) merged.put(event)
+        }
+        writeQueue(merged)
+        JSONArray(merged.toString())
     }
 
     private fun readQueue(): JSONArray {
