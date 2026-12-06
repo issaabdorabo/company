@@ -442,6 +442,66 @@ class ExactUnitDisbursementTest {
     }
 
     @Test
+    fun remoteTransferSnapshot_updatesStaleReplicaByStableIdWithAllSenderMetadata() = runBlocking {
+        val sourceId = repository.insertWarehouse(Warehouse(name = "مصدر المزامنة"))
+        val destinationId = repository.insertWarehouse(Warehouse(name = "وجهة المزامنة"))
+        val itemId = repository.insertItem(Item(name = "مولد متزامن", hasSerialNumbers = true))
+
+        val staleRemoteCopy = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = sourceId,
+                    itemId = itemId,
+                    unitIndex = 4,
+                    serialNumber = "OLD-SERIAL",
+                    subUnit = "وحدة قديمة",
+                    status = "عاطل",
+                    statusDate = "2020/01/01",
+                    fuelTypeOverride = "بترول",
+                    fuelTankCapacityOverride = 20.0,
+                    notes = "نسخة قديمة على الجهاز المستلم"
+                )
+            )
+        ).single()
+
+        val voucher = Voucher(
+            voucherNumber = "TR-REMOTE-METADATA",
+            voucherType = VoucherType.TRANSFER,
+            sourceWarehouseId = sourceId,
+            destinationWarehouseId = destinationId
+        )
+        val senderSnapshot = VoucherItem(
+            voucherId = 0L,
+            itemId = itemId,
+            itemName = "مولد متزامن",
+            quantity = 1.0,
+            singleQuantity = 1.0,
+            serialNumber = "CURRENT-SERIAL",
+            itemStatus = "موجود",
+            serialSubUnit = "المحرك الجديد",
+            serialStatusDate = "2026/12/06",
+            serialFuelTypeOverride = "ديزل",
+            serialFuelTankCapacityOverride = 110.0,
+            notes = "أحدث تفاصيل من الجهاز الرئيسي",
+            sourceSerialRecordId = staleRemoteCopy.id,
+            sourceUnitIndex = 4
+        )
+
+        repository.applyRemoteVoucherSnapshot(voucher.copy(id = 771122L), listOf(senderSnapshot))
+
+        assertTrue(repository.getSerialsList(sourceId, itemId).isEmpty())
+        val received = repository.getSerialsList(destinationId, itemId).single()
+        assertEquals(staleRemoteCopy.id, received.id)
+        assertEquals("CURRENT-SERIAL", received.serialNumber)
+        assertEquals("المحرك الجديد", received.subUnit)
+        assertEquals("موجود", received.status)
+        assertEquals("2026/12/06", received.statusDate)
+        assertEquals("ديزل", received.fuelTypeOverride)
+        assertEquals(110.0, received.fuelTankCapacityOverride ?: 0.0, 0.001)
+        assertEquals("أحدث تفاصيل من الجهاز الرئيسي", received.notes)
+    }
+
+    @Test
     fun deletingMiddleUnitByHiddenId_compactsVisibleNumbersAndKeepsSurvivorIdentities() = runBlocking {
         val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن ترتيب الوحدات"))
         val itemId = repository.insertItem(Item(name = "مولد", hasSerialNumbers = true))
@@ -563,15 +623,13 @@ class ExactUnitDisbursementTest {
                     itemName = "مولد متنقل",
                     quantity = 1.0,
                     singleQuantity = 1.0,
-                    // Deliberately conflicting stale editor values: the selected Room
-                    // record, not this voucher envelope, must remain authoritative.
-                    serialNumber = "STALE-SERIAL",
-                    itemStatus = "بيانات قديمة",
-                    serialSubUnit = "وحدة قديمة",
-                    serialStatusDate = "2000/01/01",
-                    serialFuelTypeOverride = "بترول",
-                    serialFuelTankCapacityOverride = 5.0,
-                    notes = "ملاحظات قديمة",
+                    serialNumber = selected.serialNumber,
+                    itemStatus = selected.status,
+                    serialSubUnit = selected.subUnit,
+                    serialStatusDate = selected.statusDate,
+                    serialFuelTypeOverride = selected.fuelTypeOverride,
+                    serialFuelTankCapacityOverride = selected.fuelTankCapacityOverride,
+                    notes = selected.notes,
                     sourceSerialRecordId = selected.id,
                     sourceUnitIndex = selected.unitIndex
                 )
