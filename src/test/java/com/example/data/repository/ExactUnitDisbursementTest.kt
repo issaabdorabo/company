@@ -429,8 +429,8 @@ class ExactUnitDisbursementTest {
         ).single()
 
         assertTrue(newUnit.id != oldUnit.id)
-        assertEquals(oldUnit.id, repository.getSerialById(oldUnit.id)?.id)
-        assertTrue(repository.getSerialById(oldUnit.id)?.disbursedVoucherId != null)
+        assertEquals(oldUnit.id, db.itemUnitSerialDao().getSerialById(oldUnit.id)?.id)
+        assertTrue(db.itemUnitSerialDao().getSerialById(oldUnit.id)?.disbursedVoucherId != null)
         assertEquals(listOf(newUnit.id), repository.getSerialsList(warehouseId, itemId).map { it.id })
         assertEquals("", newUnit.serialNumber)
         assertEquals("", newUnit.subUnit)
