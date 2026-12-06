@@ -592,12 +592,12 @@ class ExactUnitDisbursementTest {
     }
 
     @Test
-    fun stockReconciliation_removesOrphanedUnitAndNewUnitGetsFreshBlankIdentity() = runBlocking {
+    fun stockReconciliationNeverDeletesExtraUnitsAndNewUnitGetsFreshBlankIdentity() = runBlocking {
         val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن الوحدات الجديدة"))
         val itemId = repository.insertItem(Item(name = "آلية", hasSerialNumbers = true))
         repository.addItemDirectlyToWarehouse(warehouseId, itemId, 2.0)
 
-        val oldRows = repository.saveSerialsAndReturn(
+        val originalRows = repository.saveSerialsAndReturn(
             listOf(
                 ItemUnitSerialRecord(
                     warehouseId = warehouseId, itemId = itemId, unitIndex = 1,
@@ -609,27 +609,41 @@ class ExactUnitDisbursementTest {
                 ),
                 ItemUnitSerialRecord(
                     warehouseId = warehouseId, itemId = itemId, unitIndex = 4,
-                    serialNumber = "OLD-DELETED-4", subUnit = "وحدة قديمة",
+                    serialNumber = "OLD-EXTRA-4", subUnit = "وحدة إضافية",
                     status = "عاطل", statusDate = "2026/11/01",
                     fuelTypeOverride = "ديزل", fuelTankCapacityOverride = 90.0,
-                    notes = "يجب ألا تعود هذه البيانات"
+                    notes = "لا تحذفها التسوية تلقائياً"
                 )
             )
         )
 
-        val afterCleanup = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 2)
-        assertEquals(listOf(1, 2), afterCleanup.records.map { it.unitIndex })
-        assertEquals(listOf(oldRows[0].id, oldRows[1].id), afterCleanup.records.map { it.id })
-        assertEquals(listOf(oldRows[2].id), afterCleanup.deletedRecords.map { it.id })
-        assertTrue(afterCleanup.changed)
+        // A transient stock mismatch must never cause the reconciliation routine to
+        // choose and physically delete the row with the greatest visible unitIndex.
+        val reconciled = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 2)
+        assertEquals(listOf(1, 2, 3), reconciled.records.map { it.unitIndex })
+        assertEquals(originalRows.map { it.id }, reconciled.records.map { it.id })
+        assertTrue(reconciled.deletedRecords.isEmpty())
+        assertTrue(reconciled.records.any { it.id == originalRows[2].id && it.notes == "لا تحذفها التسوية تلقائياً" })
 
-        repository.adjustWarehouseStock(warehouseId, itemId, 3.0, "إضافة وحدة جديدة")
-        val afterAdding = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 3)
-        assertEquals(listOf(1, 2, 3), afterAdding.records.map { it.unitIndex })
+        // A user-requested delete removes only the exact stable ID selected.
+        val (deleted, _) = repository.deleteSerialUnitsAndReduceStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            serialRecordIds = setOf(originalRows[2].id),
+            reasonNote = "حذف الوحدة المحددة"
+        )
+        assertEquals(listOf(originalRows[2].id), deleted.map { it.id })
+        val survivors = repository.getSerialsList(warehouseId, itemId)
+        assertEquals(listOf(originalRows[0].id, originalRows[1].id), survivors.map { it.id })
+        assertEquals(listOf("LIVE-1", "LIVE-3"), survivors.map { it.serialNumber })
 
+        // Adding stock after the explicit deletion creates a genuinely new blank row.
+        repository.adjustWarehouseStock(warehouseId, itemId, 2.0, "إضافة وحدة جديدة")
+        val afterAdding = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 2)
+        assertEquals(2, afterAdding.records.size)
         val newUnit = afterAdding.records.last()
         assertTrue(newUnit.id > 0L)
-        assertTrue(newUnit.id != oldRows[2].id)
+        assertTrue(newUnit.id != originalRows[2].id)
         assertEquals("", newUnit.serialNumber)
         assertEquals("", newUnit.subUnit)
         assertEquals("موجود", newUnit.status)
@@ -637,11 +651,50 @@ class ExactUnitDisbursementTest {
         assertEquals("", newUnit.fuelTypeOverride)
         assertNull(newUnit.fuelTankCapacityOverride)
         assertEquals("", newUnit.notes)
-
         assertEquals("LIVE-1", afterAdding.records[0].serialNumber)
-        assertEquals("يظل كما هو", afterAdding.records[0].notes)
-        assertEquals("LIVE-3", afterAdding.records[1].serialNumber)
-        assertEquals("يظل كما هو", afterAdding.records[1].notes)
+        assertEquals("LIVE-3", afterAdding.records[0].serialNumber.takeIf { afterAdding.records[0].id == originalRows[0].id })
+    }
+
+    @Test
+    fun deletingLegacyTransferWithoutStableSerialIdDoesNotResurrectOldUnitMetadata() = runBlocking {
+        val sourceId = repository.insertWarehouse(Warehouse(name = "مخزن التحويل القديم"))
+        val destinationId = repository.insertWarehouse(Warehouse(name = "مخزن الاستلام القديم"))
+        val itemId = repository.insertItem(Item(name = "مولد قديم", hasSerialNumbers = true))
+        repository.addItemDirectlyToWarehouse(sourceId, itemId, 1.0)
+
+        val voucher = Voucher(
+            id = repository.nextCloudSafeId(),
+            voucherNumber = "TR-LEGACY-NO-STABLE-ID",
+            voucherType = VoucherType.TRANSFER,
+            sourceWarehouseId = sourceId,
+            destinationWarehouseId = destinationId
+        )
+        db.voucherDao().insertVoucher(voucher)
+        db.voucherDao().insertVoucherItems(
+            listOf(
+                VoucherItem(
+                    id = repository.nextCloudSafeId(),
+                    voucherId = voucher.id,
+                    itemId = itemId,
+                    itemName = "مولد قديم",
+                    quantity = 1.0,
+                    singleQuantity = 1.0,
+                    serialNumber = "DELETED-OLD-SERIAL",
+                    itemStatus = "عاطل",
+                    notes = "بيانات قديمة لا يجوز إحياؤها",
+                    sourceSerialRecordId = null,
+                    sourceUnitIndex = 1
+                )
+            )
+        )
+
+        repository.deleteVoucher(voucher.id)
+
+        assertTrue(repository.getSerialsList(sourceId, itemId).isEmpty())
+        val newlyAdded = repository.ensureSerialUnitsForStock(sourceId, itemId, expectedCount = 1).records.single()
+        assertEquals("", newlyAdded.serialNumber)
+        assertEquals("موجود", newlyAdded.status)
+        assertEquals("", newlyAdded.notes)
     }
 
     @Test
