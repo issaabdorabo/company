@@ -2901,17 +2901,36 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     "الأصناف: $itemSummary • إجمالي الكمية: $totalQty"
                 }
                 runCatchingCancellable {
+                    val syncActorName = userName.value.ifBlank { "مستخدم التطبيق" }
+                    val syncDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+
+                    // A transfer moves the exact serial row in Room before the voucher
+                    // event is created. Queue the destination serial snapshot first so
+                    // linked devices have its ID and all metadata before they replay the
+                    // VOUCHER_UPSERT event. Otherwise they may move a stale local copy.
+                    if (voucher.voucherType == VoucherType.TRANSFER) {
+                        app.supabaseSyncEngine.enqueueEntitySnapshot(
+                            operationType = eventAction.name,
+                            warehouseIds = warehouseIds,
+                            targetItemIds = items.map { it.itemId }.toSet(),
+                            targetVoucherIds = emptySet(),
+                            title = notifTitle,
+                            details = notifDetails,
+                            actorName = syncActorName,
+                            deviceName = syncDeviceName
+                        )
+                    }
                     app.supabaseSyncEngine.enqueueVoucherUpsert(
                         voucherId = savedVoucherId,
                         operationType = eventAction.name,
                         title = notifTitle,
                         details = notifDetails,
-                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                        actorName = syncActorName,
+                        deviceName = syncDeviceName
                     )
                     SupabaseSyncWorker.requestImmediate(getApplication())
                 }.onFailure { syncError ->
-                    _lastSyncError.value = "حُفظت العملية محلياً، وتعذر إدراجها في طابور Supabase: ${syncError.localizedMessage}"
+                    _lastSyncError.value = "حُفظت العملية محلياً، وتعذر إدراج بياناتها وترتيب مزامنتها في Supabase: ${syncError.localizedMessage}"
                 }
                 _userMessage.emit("تم حفظ $actionName بنجاح")
                 notifyAndPropagate(
