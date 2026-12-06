@@ -721,4 +721,60 @@ class ExactUnitDisbursementTest {
         assertEquals("DST-1", destinationRestored.single().serialNumber)
     }
 
+    @Test
+    fun transferNeverSubstitutesAnotherUnitWhenTheSameStableIdIsSelectedTwice() = runBlocking {
+        val sourceId = repository.insertWarehouse(Warehouse(name = "المصدر"))
+        val destinationId = repository.insertWarehouse(Warehouse(name = "الوجهة"))
+        val itemId = repository.insertItem(Item(name = "مولد تسلسلي", hasSerialNumbers = true))
+        repository.addItemDirectlyToWarehouse(sourceId, itemId, 2.0)
+
+        val original = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = sourceId, itemId = itemId, unitIndex = 1,
+                    serialNumber = "UNIT-A", notes = "بيانات الوحدة الأولى"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = sourceId, itemId = itemId, unitIndex = 2,
+                    serialNumber = "UNIT-B", notes = "بيانات الوحدة الثانية"
+                )
+            )
+        )
+        val selected = original.first()
+        val line = VoucherItem(
+            voucherId = 0L,
+            itemId = itemId,
+            itemName = "مولد تسلسلي",
+            quantity = 1.0,
+            singleQuantity = 1.0,
+            serialNumber = selected.serialNumber,
+            notes = selected.notes,
+            sourceSerialRecordId = selected.id,
+            sourceUnitIndex = selected.unitIndex
+        )
+
+        var rejected = false
+        try {
+            repository.saveVoucherWithItems(
+                Voucher(
+                    voucherNumber = "TR-DUPLICATE-UNIT-ID",
+                    voucherType = VoucherType.TRANSFER,
+                    sourceWarehouseId = sourceId,
+                    destinationWarehouseId = destinationId
+                ),
+                listOf(line, line.copy(id = 0L))
+            )
+        } catch (error: IllegalStateException) {
+            rejected = error.message.orEmpty().contains("الوحدة التسلسلية نفسها")
+        }
+
+        assertTrue("Duplicate unit identity must be rejected, not replaced with another row", rejected)
+        val sourceAfter = repository.getSerialsList(sourceId, itemId)
+        assertEquals(original.map { it.id }, sourceAfter.map { it.id })
+        assertEquals(listOf("UNIT-A", "UNIT-B"), sourceAfter.map { it.serialNumber })
+        assertTrue(repository.getSerialsList(destinationId, itemId).isEmpty())
+        assertEquals(2.0, repository.getWarehouseItemStockQty(sourceId, itemId), 0.001)
+        assertEquals(0.0, repository.getWarehouseItemStockQty(destinationId, itemId), 0.001)
+    }
+
 }
