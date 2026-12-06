@@ -369,6 +369,79 @@ class ExactUnitDisbursementTest {
     }
  
     @Test
+    fun newlyAddedUnit_neverReusesDisbursedRecordByVisibleIndex() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن منع استرجاع البيانات"))
+        val itemId = repository.insertItem(Item(name = "جهاز تسلسلي", hasSerialNumbers = true))
+
+        val oldUnit = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 4,
+                    serialNumber = "OLD-UNIT-004",
+                    subUnit = "وحدة قديمة",
+                    status = "عاطل",
+                    statusDate = "2026/10/10",
+                    fuelTypeOverride = "ديزل",
+                    fuelTankCapacityOverride = 75.0,
+                    notes = "يجب ألا تنتقل هذه البيانات"
+                )
+            )
+        ).single()
+
+        repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "OUT-OLD-UNIT-004",
+                voucherType = VoucherType.DISBURSEMENT,
+                sourceWarehouseId = warehouseId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "جهاز تسلسلي",
+                    quantity = 1.0,
+                    singleQuantity = 1.0,
+                    sourceSerialRecordId = oldUnit.id,
+                    sourceUnitIndex = oldUnit.unitIndex
+                )
+            )
+        )
+
+        // A fresh Room row at the same visible ordinal must not match the disbursed
+        // historical row. This was the stale-data bug in the old index-based fallback.
+        val newUnit = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 4,
+                    serialNumber = "",
+                    subUnit = "",
+                    status = "موجود",
+                    statusDate = "",
+                    fuelTypeOverride = "",
+                    fuelTankCapacityOverride = null,
+                    notes = ""
+                )
+            )
+        ).single()
+
+        assertTrue(newUnit.id != oldUnit.id)
+        assertEquals(oldUnit.id, repository.getSerialById(oldUnit.id)?.id)
+        assertTrue(repository.getSerialById(oldUnit.id)?.disbursedVoucherId != null)
+        assertEquals(listOf(newUnit.id), repository.getSerialsList(warehouseId, itemId).map { it.id })
+        assertEquals("", newUnit.serialNumber)
+        assertEquals("", newUnit.subUnit)
+        assertEquals("موجود", newUnit.status)
+        assertEquals("", newUnit.statusDate)
+        assertEquals("", newUnit.fuelTypeOverride)
+        assertNull(newUnit.fuelTankCapacityOverride)
+        assertEquals("", newUnit.notes)
+    }
+
+    @Test
     fun deletingMiddleUnitByHiddenId_compactsVisibleNumbersAndKeepsSurvivorIdentities() = runBlocking {
         val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن ترتيب الوحدات"))
         val itemId = repository.insertItem(Item(name = "مولد", hasSerialNumbers = true))
