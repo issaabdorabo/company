@@ -532,9 +532,21 @@ class SupabaseOperationRepository {
     /** Reads only rows permitted by cloud_entity_records RLS for the current user. */
     suspend fun listCloudEntityRecords(workspaceId: String): List<SupabaseCloudEntityRow> {
         require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
-        return client.postgrest["cloud_entity_records"].select {
-            filter { eq("workspace_id", workspaceId) }
-        }.decodeList<SupabaseCloudEntityRow>()
+        val result = mutableListOf<SupabaseCloudEntityRow>()
+        val pageSize = 500L
+        var offset = 0L
+        while (true) {
+            val page = client.postgrest["cloud_entity_records"].select {
+                filter { eq("workspace_id", workspaceId) }
+                order("document_id", Order.ASCENDING)
+                order("warehouse_id", Order.ASCENDING)
+                range(offset, offset + pageSize - 1L)
+            }.decodeList<SupabaseCloudEntityRow>()
+            result += page
+            if (page.size.toLong() < pageSize) break
+            offset += page.size.toLong()
+        }
+        return result
     }
 
     /**
