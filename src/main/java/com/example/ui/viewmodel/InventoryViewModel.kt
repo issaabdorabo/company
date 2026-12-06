@@ -3679,13 +3679,33 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.getNextStartUnitIndex(warehouseId, itemId)
     }
 
+    suspend fun ensureSerialUnitsForStock(
+        warehouseId: Long,
+        itemId: Long,
+        expectedCount: Int
+    ): List<ItemUnitSerialRecord> {
+        val result = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount)
+        if (result.changed) {
+            val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+            notifyAndPropagate(
+                action = DeviceAction.EDIT_SERIALS,
+                notificationTitle = "تسوية ترقيم وحدات الصنف",
+                notificationDetails = "تم ترتيب أرقام وحدات $itemName ومطابقة سجلاتها مع الرصيد الحالي",
+                warehouseIds = setOf(warehouseId),
+                targetItemIds = setOf(itemId),
+                deletedSerialRecords = result.deletedRecords
+            )
+        }
+        return result.records
+    }
+
     fun deleteSerialUnits(
         warehouseId: Long,
         itemId: Long,
-        unitIndices: Set<Int>,
+        serialRecordIds: Set<Long>,
         onDone: (Int) -> Unit = {}
     ) {
-        if (unitIndices.isEmpty()) return
+        if (serialRecordIds.isEmpty()) return
         viewModelScope.launch {
             try {
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
@@ -3693,7 +3713,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val (deletedRecords, adjustmentVoucherId) = repository.deleteSerialUnitsAndReduceStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
-                    unitIndices = unitIndices,
+                    serialRecordIds = serialRecordIds,
                     reasonNote = "حذف الوحدات التسلسلية المحددة من $itemName",
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
@@ -3739,13 +3759,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
         return serials.filter { candidate ->
             val oldRows = existingByWarehouseItem[candidate.warehouseId to candidate.itemId].orEmpty()
-            val old = if (candidate.id > 0L) {
-                oldRows.firstOrNull { it.id == candidate.id }
-                    ?: oldRows.firstOrNull { it.unitIndex == candidate.unitIndex }
-            } else {
-                oldRows.firstOrNull { it.unitIndex == candidate.unitIndex }
-            }
+            // A unit's database ID is its identity. Never match a new row or a missing ID
+            // to another unit merely because the visible sequence number is the same.
+            val old = candidate.id.takeIf { it > 0L }
+                ?.let { id -> oldRows.firstOrNull { it.id == id } }
             old == null ||
+                old.unitIndex != candidate.unitIndex ||
                 old.serialNumber != candidate.serialNumber ||
                 old.subUnit != candidate.subUnit ||
                 old.status != candidate.status ||
@@ -3760,10 +3779,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val changed = findChangedSerialRecords(serials)
         repository.validateUniqueSerialNumbers(changed)
         val saved = repository.saveSerialsAndReturn(serials)
-        val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
-        val persistedChanges = saved.filter {
-            Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
-        }
+        val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
+        val persistedChanges = saved.filter { it.id in changedIds }
         if (persistedChanges.isNotEmpty()) {
             notifyAndPropagate(
                 action = DeviceAction.EDIT_SERIALS,
@@ -3783,10 +3800,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.validateUniqueSerialNumbers(changed)
                 val saved = repository.saveSerialsAndReturn(serials)
                 _userMessage.emit(if (changed.isEmpty()) "لا توجد تغييرات جديدة لحفظها" else "تم حفظ الأرقام المميزة والحالات بنجاح")
-                val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
-                val persistedChanges = saved.filter {
-                    Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
-                }
+                val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
+                val persistedChanges = saved.filter { it.id in changedIds }
                 if (persistedChanges.isNotEmpty()) {
                     notifyAndPropagate(
                         action = DeviceAction.EDIT_SERIALS,
