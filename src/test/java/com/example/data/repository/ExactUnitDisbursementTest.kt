@@ -502,6 +502,66 @@ class ExactUnitDisbursementTest {
     }
 
     @Test
+    fun remoteTransferSnapshot_replayIsIdempotentAndKeepsStableSerialIdentity() = runBlocking {
+        val sourceId = repository.insertWarehouse(Warehouse(name = "مصدر إعادة الإرسال"))
+        val destinationId = repository.insertWarehouse(Warehouse(name = "وجهة إعادة الإرسال"))
+        val itemId = repository.insertItem(Item(name = "وحدة اختبار إعادة الإرسال", hasSerialNumbers = true))
+        val original = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = sourceId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "REPLAY-UNIT-01",
+                    subUnit = "المحرك",
+                    status = "موجود",
+                    statusDate = "2026/12/06",
+                    fuelTypeOverride = "ديزل",
+                    fuelTankCapacityOverride = 95.0,
+                    notes = "بيانات المرسل المعتمدة"
+                )
+            )
+        ).single()
+        val voucher = Voucher(
+            id = 881177L,
+            voucherNumber = "TR-REMOTE-REPLAY",
+            voucherType = VoucherType.TRANSFER,
+            sourceWarehouseId = sourceId,
+            destinationWarehouseId = destinationId
+        )
+        val snapshot = VoucherItem(
+            id = 881178L,
+            voucherId = voucher.id,
+            itemId = itemId,
+            itemName = "وحدة اختبار إعادة الإرسال",
+            quantity = 1.0,
+            singleQuantity = 1.0,
+            serialNumber = "REPLAY-UNIT-01",
+            itemStatus = "موجود",
+            serialSubUnit = "المحرك",
+            serialStatusDate = "2026/12/06",
+            serialFuelTypeOverride = "ديزل",
+            serialFuelTankCapacityOverride = 95.0,
+            notes = "بيانات المرسل المعتمدة",
+            sourceSerialRecordId = original.id,
+            sourceUnitIndex = original.unitIndex
+        )
+
+        repository.applyRemoteVoucherSnapshot(voucher, listOf(snapshot))
+        repository.applyRemoteVoucherSnapshot(voucher, listOf(snapshot))
+
+        assertTrue(repository.getSerialsList(sourceId, itemId).isEmpty())
+        val received = repository.getSerialsList(destinationId, itemId)
+        assertEquals(1, received.size)
+        assertEquals(original.id, received.single().id)
+        assertEquals("REPLAY-UNIT-01", received.single().serialNumber)
+        assertEquals("المحرك", received.single().subUnit)
+        assertEquals("ديزل", received.single().fuelTypeOverride)
+        assertEquals(95.0, received.single().fuelTankCapacityOverride ?: 0.0, 0.001)
+        assertEquals("بيانات المرسل المعتمدة", received.single().notes)
+    }
+
+    @Test
     fun deletingMiddleUnitByHiddenId_compactsVisibleNumbersAndKeepsSurvivorIdentities() = runBlocking {
         val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن ترتيب الوحدات"))
         val itemId = repository.insertItem(Item(name = "مولد", hasSerialNumbers = true))
