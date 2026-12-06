@@ -1694,19 +1694,15 @@ class InventoryRepository(
             selectedRecords.forEachIndexed { index, record ->
                 val originalSourceIndex = record.unitIndex
                 val destinationIndex = nextIndex(destinationWarehouseId, line.itemId, destinationNextIndex)
-                // The stable record ID identifies the exact unit; the voucher line is
-                // the sender's metadata snapshot. It updates that same unit on a receiver
-                // whose local copy may be stale, without ever matching by display index.
+                // On the source device, the persisted selected Room row is authoritative.
+                // Voucher fields can be partial (older vouchers/editor paths may omit
+                // sub-unit, date, fuel, capacity or notes), so never replace its metadata
+                // with blank defaults during the local move. Remote replay is handled by
+                // the already-at-destination branch above, where the sender snapshot is
+                // intentionally applied to the same stable ID.
                 val destinationRecord = record.copy(
                     warehouseId = destinationWarehouseId,
                     unitIndex = destinationIndex,
-                    serialNumber = line.serialNumber,
-                    subUnit = line.serialSubUnit,
-                    status = line.itemStatus.ifBlank { "موجود" },
-                    statusDate = line.serialStatusDate,
-                    fuelTypeOverride = line.serialFuelTypeOverride,
-                    fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
-                    notes = line.notes,
                     disbursedVoucherId = null,
                     updatedAt = updatedAt
                 )
@@ -1717,13 +1713,13 @@ class InventoryRepository(
                     persistedDestination.warehouseId == destinationWarehouseId &&
                         persistedDestination.itemId == record.itemId &&
                         persistedDestination.unitIndex == destinationIndex &&
-                        persistedDestination.serialNumber == line.serialNumber &&
-                        persistedDestination.subUnit == line.serialSubUnit &&
-                        persistedDestination.status == line.itemStatus.ifBlank { "موجود" } &&
-                        persistedDestination.statusDate == line.serialStatusDate &&
-                        persistedDestination.fuelTypeOverride == line.serialFuelTypeOverride &&
-                        persistedDestination.fuelTankCapacityOverride == line.serialFuelTankCapacityOverride &&
-                        persistedDestination.notes == line.notes
+                        persistedDestination.serialNumber == record.serialNumber &&
+                        persistedDestination.subUnit == record.subUnit &&
+                        persistedDestination.status == record.status &&
+                        persistedDestination.statusDate == record.statusDate &&
+                        persistedDestination.fuelTypeOverride == record.fuelTypeOverride &&
+                        persistedDestination.fuelTankCapacityOverride == record.fuelTankCapacityOverride &&
+                        persistedDestination.notes == record.notes
                 ) {
                     "لم يتم حفظ جميع تفاصيل الوحدة رقم ${record.unitIndex} في المخزن المستلم"
                 }
