@@ -1764,14 +1764,6 @@ class InventoryRepository(
         val sourceWarehouseId = voucher.sourceWarehouseId ?: return
         val destinationWarehouseId = voucher.destinationWarehouseId
         val itemById = itemDao.getAllItemsList().associateBy { it.id }
-        val sourceNextIndex = mutableMapOf<Long, Int>()
-
-        suspend fun nextSourceIndex(itemId: Long): Int {
-            val next = sourceNextIndex[itemId]
-                ?: ((itemUnitSerialDao.getMaxUnitIndex(sourceWarehouseId, itemId) ?: 0) + 1)
-            sourceNextIndex[itemId] = next + 1
-            return next
-        }
 
         items.forEach { line ->
             val recordId = line.sourceSerialRecordId?.takeIf { it > 0L }
