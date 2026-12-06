@@ -638,7 +638,7 @@ class ExactUnitDisbursementTest {
         assertEquals(listOf("LIVE-1", "LIVE-3"), survivors.map { it.serialNumber })
 
         // Adding stock after the explicit deletion creates a genuinely new blank row.
-        repository.adjustWarehouseStock(warehouseId, itemId, 2.0, "إضافة وحدة جديدة")
+        repository.adjustWarehouseStock(warehouseId, itemId, 3.0, "إضافة وحدة جديدة")
         val afterAdding = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 2)
         assertEquals(2, afterAdding.records.size)
         val newUnit = afterAdding.records.last()
