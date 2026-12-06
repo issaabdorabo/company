@@ -877,11 +877,18 @@ class SupabaseSyncEngine(
             check(merged.warehouses >= 0) { "تعذر دمج بيانات المخزون السحابية" }
         }
 
-        // Apply only operations with a durable receipt addressed to this exact device.
+        // Apply the full batch to Room before acknowledging it. One RPC replaces
+        // one network round trip per event; a failure leaves the complete batch pending
+        // and safe to replay because every local application is idempotent.
         for (event in pendingAtStart) {
             applyIncomingEvent(event)
-            cloud.acknowledgeOperationReceived(event.operationId, deviceId)
             downloaded++
+        }
+        if (pendingAtStart.isNotEmpty()) {
+            cloud.acknowledgeOperationsReceived(
+                operationIds = pendingAtStart.map { it.operationId },
+                deviceId = deviceId
+            )
         }
 
         // A newly approved/re-linked secondary device must recover the historical
