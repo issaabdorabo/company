@@ -595,7 +595,7 @@ class ExactUnitDisbursementTest {
     fun stockReconciliationNeverDeletesExtraUnitsAndNewUnitGetsFreshBlankIdentity() = runBlocking {
         val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن الوحدات الجديدة"))
         val itemId = repository.insertItem(Item(name = "آلية", hasSerialNumbers = true))
-        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 2.0)
+        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 3.0)
 
         val originalRows = repository.saveSerialsAndReturn(
             listOf(
