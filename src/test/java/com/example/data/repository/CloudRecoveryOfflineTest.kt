@@ -725,7 +725,8 @@ class CloudRecoveryOfflineTest {
         assertEquals(0.0, repository.getWarehouseItemStockQty(destinationWarehouse, itemId), 0.001)
         val restoredSerial = repository.getSerialsList(sourceWarehouse, itemId).single()
         assertEquals(savedSerial.id, restoredSerial.id)
-        assertEquals(savedSerial.unitIndex, restoredSerial.unitIndex)
+        // The hidden identity is stable; the visible ordinal is compacted after return.
+        assertEquals(1, restoredSerial.unitIndex)
         assertEquals(savedSerial.statusDate, restoredSerial.statusDate)
         assertEquals(savedSerial.fuelTankCapacityOverride, restoredSerial.fuelTankCapacityOverride)
     }
