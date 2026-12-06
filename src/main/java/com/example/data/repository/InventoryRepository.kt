@@ -1619,15 +1619,17 @@ class InventoryRepository(
                         "الوحدة المحددة ذات المعرّف $explicitId لم تعد موجودة؛ ربما حُذفت نهائياً. حدّث القائمة قبل التحويل."
                     )
                 if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
+                    // The serial row is authoritative. Do not let stale voucher-line fields
+                    // overwrite blank or changed metadata on the exact selected unit.
                     normalized.add(line.copy(
                         sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex,
-                        serialNumber = line.serialNumber.ifBlank { record.serialNumber },
-                        itemStatus = line.itemStatus.ifBlank { record.status },
-                        serialSubUnit = line.serialSubUnit.ifBlank { record.subUnit },
-                        serialStatusDate = line.serialStatusDate.ifBlank { record.statusDate },
-                        serialFuelTypeOverride = line.serialFuelTypeOverride.ifBlank { record.fuelTypeOverride },
-                        serialFuelTankCapacityOverride = line.serialFuelTankCapacityOverride ?: record.fuelTankCapacityOverride,
-                        notes = line.notes.ifBlank { record.notes }
+                        serialNumber = record.serialNumber,
+                        itemStatus = record.status,
+                        serialSubUnit = record.subUnit,
+                        serialStatusDate = record.statusDate,
+                        serialFuelTypeOverride = record.fuelTypeOverride,
+                        serialFuelTankCapacityOverride = record.fuelTankCapacityOverride,
+                        notes = record.notes
                     ))
                     reservedForItem.add(record.id)
                     continue
@@ -1674,16 +1676,12 @@ class InventoryRepository(
             selectedRecords.forEachIndexed { index, record ->
                 val originalSourceIndex = record.unitIndex
                 val destinationIndex = nextIndex(destinationWarehouseId, line.itemId, destinationNextIndex)
+                // Preserve every field from this exact record. VoucherItem data is only
+                // a display/transport envelope and must never fill missing fields from an
+                // unrelated or previously selected unit.
                 val destinationRecord = record.copy(
                     warehouseId = destinationWarehouseId,
                     unitIndex = destinationIndex,
-                    serialNumber = record.serialNumber.ifBlank { line.serialNumber },
-                    subUnit = record.subUnit.ifBlank { line.serialSubUnit },
-                    status = record.status.ifBlank { line.itemStatus.ifBlank { "موجود" } },
-                    statusDate = record.statusDate.ifBlank { line.serialStatusDate },
-                    fuelTypeOverride = record.fuelTypeOverride.ifBlank { line.serialFuelTypeOverride },
-                    fuelTankCapacityOverride = record.fuelTankCapacityOverride ?: line.serialFuelTankCapacityOverride,
-                    notes = record.notes.ifBlank { line.notes },
                     disbursedVoucherId = null,
                     updatedAt = updatedAt
                 )
