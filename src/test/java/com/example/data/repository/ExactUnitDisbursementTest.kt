@@ -490,13 +490,15 @@ class ExactUnitDisbursementTest {
                     itemName = "مولد متنقل",
                     quantity = 1.0,
                     singleQuantity = 1.0,
-                    serialNumber = selected.serialNumber,
-                    itemStatus = selected.status,
-                    serialSubUnit = selected.subUnit,
-                    serialStatusDate = selected.statusDate,
-                    serialFuelTypeOverride = selected.fuelTypeOverride,
-                    serialFuelTankCapacityOverride = selected.fuelTankCapacityOverride,
-                    notes = selected.notes,
+                    // Deliberately conflicting stale editor values: the selected Room
+                    // record, not this voucher envelope, must remain authoritative.
+                    serialNumber = "STALE-SERIAL",
+                    itemStatus = "بيانات قديمة",
+                    serialSubUnit = "وحدة قديمة",
+                    serialStatusDate = "2000/01/01",
+                    serialFuelTypeOverride = "بترول",
+                    serialFuelTankCapacityOverride = 5.0,
+                    notes = "ملاحظات قديمة",
                     sourceSerialRecordId = selected.id,
                     sourceUnitIndex = selected.unitIndex
                 )
