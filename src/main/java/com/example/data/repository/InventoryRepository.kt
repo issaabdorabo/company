@@ -1694,18 +1694,31 @@ class InventoryRepository(
             selectedRecords.forEachIndexed { index, record ->
                 val originalSourceIndex = record.unitIndex
                 val destinationIndex = nextIndex(destinationWarehouseId, line.itemId, destinationNextIndex)
-                // On the source device, the persisted selected Room row is authoritative.
-                // Voucher fields can be partial (older vouchers/editor paths may omit
-                // sub-unit, date, fuel, capacity or notes), so never replace its metadata
-                // with blank defaults during the local move. Remote replay is handled by
-                // the already-at-destination branch above, where the sender snapshot is
-                // intentionally applied to the same stable ID.
-                val destinationRecord = record.copy(
-                    warehouseId = destinationWarehouseId,
-                    unitIndex = destinationIndex,
-                    disbursedVoucherId = null,
-                    updatedAt = updatedAt
-                )
+                // Keep the source device's selected Room record authoritative during
+                // a local move. During a remote replay, however, this Room row may be stale;
+                // apply the sender's full metadata snapshot to the SAME stable ID.
+                val destinationRecord = if (allowAlreadyAtDestination) {
+                    record.copy(
+                        warehouseId = destinationWarehouseId,
+                        unitIndex = destinationIndex,
+                        serialNumber = line.serialNumber,
+                        subUnit = line.serialSubUnit,
+                        status = line.itemStatus.ifBlank { "موجود" },
+                        statusDate = line.serialStatusDate,
+                        fuelTypeOverride = line.serialFuelTypeOverride,
+                        fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
+                        notes = line.notes,
+                        disbursedVoucherId = null,
+                        updatedAt = updatedAt
+                    )
+                } else {
+                    record.copy(
+                        warehouseId = destinationWarehouseId,
+                        unitIndex = destinationIndex,
+                        disbursedVoucherId = null,
+                        updatedAt = updatedAt
+                    )
+                }
                 itemUnitSerialDao.insertOrUpdateSerial(destinationRecord)
                 val persistedDestination = itemUnitSerialDao.getSerialById(record.id)
                     ?: throw IllegalStateException("تعذر العثور على الوحدة بعد نقلها إلى المخزن المستلم")
@@ -1713,13 +1726,13 @@ class InventoryRepository(
                     persistedDestination.warehouseId == destinationWarehouseId &&
                         persistedDestination.itemId == record.itemId &&
                         persistedDestination.unitIndex == destinationIndex &&
-                        persistedDestination.serialNumber == record.serialNumber &&
-                        persistedDestination.subUnit == record.subUnit &&
-                        persistedDestination.status == record.status &&
-                        persistedDestination.statusDate == record.statusDate &&
-                        persistedDestination.fuelTypeOverride == record.fuelTypeOverride &&
-                        persistedDestination.fuelTankCapacityOverride == record.fuelTankCapacityOverride &&
-                        persistedDestination.notes == record.notes
+                        persistedDestination.serialNumber == destinationRecord.serialNumber &&
+                        persistedDestination.subUnit == destinationRecord.subUnit &&
+                        persistedDestination.status == destinationRecord.status &&
+                        persistedDestination.statusDate == destinationRecord.statusDate &&
+                        persistedDestination.fuelTypeOverride == destinationRecord.fuelTypeOverride &&
+                        persistedDestination.fuelTankCapacityOverride == destinationRecord.fuelTankCapacityOverride &&
+                        persistedDestination.notes == destinationRecord.notes
                 ) {
                     "لم يتم حفظ جميع تفاصيل الوحدة رقم ${record.unitIndex} في المخزن المستلم"
                 }
