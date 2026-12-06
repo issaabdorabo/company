@@ -3794,53 +3794,107 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Save serial edits and persist their cloud outbox snapshot before releasing the
+     * same mutex used by cloud snapshot application. This prevents an in-flight sync
+     * from applying its older download after the local save but before the edit is queued.
+     */
     suspend fun saveSerialsAndGet(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> {
-        val changed = findChangedSerialRecords(serials)
-        repository.validateUniqueSerialNumbers(changed)
-        val saved = repository.saveSerialsAndReturn(serials)
-        val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
-        val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
-        val persistedChanges = saved.filter {
-            it.id in changedIds || Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
+        val (saved, hasPendingCloudChange) = app.supabaseSyncEngine.withLocalSerialMutation {
+            val changed = findChangedSerialRecords(serials)
+            repository.validateUniqueSerialNumbers(changed)
+            val persisted = repository.saveSerialsAndReturn(serials)
+            val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
+            val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
+            val persistedChanges = persisted.filter {
+                it.id in changedIds || Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
+            }
+            if (persistedChanges.isNotEmpty()) {
+                queueSerialChangesAndAudit(persistedChanges)
+            }
+            persisted to persistedChanges.isNotEmpty()
         }
-        if (persistedChanges.isNotEmpty()) {
-            notifyAndPropagate(
-                action = DeviceAction.EDIT_SERIALS,
-                notificationTitle = "تحديث الأرقام التسلسلية والحالات والملاحظات",
-                notificationDetails = buildSerialAuditDetails(persistedChanges, "تم تعديل ${persistedChanges.size} وحدة فقط"),
-                warehouseIds = persistedChanges.map { it.warehouseId }.toSet(),
-                targetItemIds = persistedChanges.map { it.itemId }.toSet()
-            )
+
+        if (hasPendingCloudChange) {
+            requestSerialCloudSync()
         }
         return saved
+    }
+
+    private suspend fun queueSerialChangesAndAudit(serials: List<ItemUnitSerialRecord>) {
+        if (serials.isEmpty()) return
+        val warehouseIds = serials.map { it.warehouseId }.toSet()
+        val itemIds = serials.map { it.itemId }.toSet()
+        val title = "تحديث الأرقام التسلسلية والحالات والملاحظات"
+        val details = buildSerialAuditDetails(serials, "تم تعديل ${serials.size} وحدة فقط")
+        val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
+        val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+
+        // Queue the inventory delta first. It is a durable local outbox write and does
+        // not wait for network availability or for the currently-running sync mutex.
+        app.supabaseSyncEngine.enqueueEntitySnapshot(
+            operationType = DeviceAction.EDIT_SERIALS.name,
+            warehouseIds = warehouseIds,
+            targetItemIds = itemIds,
+            targetVoucherIds = emptySet(),
+            title = title,
+            details = details,
+            actorName = actorName,
+            deviceName = actorDevice
+        )
+        app.supabaseSyncEngine.enqueueAuditOperation(
+            operationType = DeviceAction.EDIT_SERIALS.name,
+            warehouseIds = warehouseIds,
+            title = title,
+            details = details,
+            actorName = actorName,
+            deviceName = actorDevice
+        )
+        repository.recordOperation(
+            OperationAuditLog(
+                actorName = actorName,
+                deviceName = actorDevice,
+                operationType = DeviceAction.EDIT_SERIALS.name,
+                title = title,
+                details = details
+            )
+        )
+        notificationManager.notifyOperation(
+            title = title,
+            details = details,
+            isRemoteSubDeviceAlert = false
+        )
+    }
+
+    private fun requestSerialCloudSync() {
+        SupabaseSyncWorker.requestImmediate(getApplication())
+        viewModelScope.launch {
+            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                .onSuccess { _lastSyncError.value = null }
+                .onFailure { error ->
+                    val message = error.localizedMessage ?: "تعذر مزامنة بيانات الوحدات"
+                    _lastSyncError.value =
+                        "تم حفظ بيانات الوحدة على الجهاز، وستبقى محفوظة للمزامنة: ${ArabicErrorFormatter.translate(message)}"
+                }
+        }
     }
 
     fun saveSerials(serials: List<ItemUnitSerialRecord>, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             try {
-                val changed = findChangedSerialRecords(serials)
-                repository.validateUniqueSerialNumbers(changed)
-                val saved = repository.saveSerialsAndReturn(serials)
-                _userMessage.emit(if (changed.isEmpty()) "لا توجد تغييرات جديدة لحفظها" else "تم حفظ الأرقام المميزة والحالات بنجاح")
-                val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
-                val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
-                val persistedChanges = saved.filter {
-                    it.id in changedIds || Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
-                }
-                if (persistedChanges.isNotEmpty()) {
-                    notifyAndPropagate(
-                        action = DeviceAction.EDIT_SERIALS,
-                        notificationTitle = "تحديث الأرقام التسلسلية والحالات والملاحظات",
-                        notificationDetails = buildSerialAuditDetails(persistedChanges, "تم تعديل ${persistedChanges.size} وحدة فقط"),
-                        warehouseIds = persistedChanges.map { it.warehouseId }.toSet(),
-                        targetItemIds = persistedChanges.map { it.itemId }.toSet()
-                    )
-                }
+                val saved = saveSerialsAndGet(serials)
+                val changed = findChangedSerialRecords(saved)
+                _userMessage.emit(
+                    if (changed.isEmpty()) "تم حفظ الأرقام المميزة والحالات بنجاح"
+                    else "تم حفظ الأرقام المميزة والحالات بنجاح"
+                )
                 onDone()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _userMessage.emit(ArabicErrorFormatter.translate(error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ قد يكون مكرراً"))
+                _userMessage.emit(
+                    ArabicErrorFormatter.translate(error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ قد يكون مكرراً")
+                )
             }
         }
     }
