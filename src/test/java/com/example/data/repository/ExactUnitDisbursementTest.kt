@@ -241,7 +241,7 @@ class ExactUnitDisbursementTest {
         val (deletedRecords, _) = repository.deleteSerialUnitsAndReduceStock(
             warehouseId = whId,
             itemId = itemId,
-            unitIndices = setOf(deleted.unitIndex),
+            serialRecordIds = setOf(deleted.id),
             reasonNote = "حذف نهائي للوحدة"
         )
         assertEquals(listOf(deleted.id), deletedRecords.map { it.id })
@@ -359,13 +359,173 @@ class ExactUnitDisbursementTest {
         repository.deleteSerialUnitsAndReduceStock(
             warehouseId = destinationId,
             itemId = itemId,
-            unitIndices = setOf(moved.unitIndex),
+            serialRecordIds = setOf(moved.id),
             reasonNote = "حذف الوحدة المنقولة نهائياً"
         )
         repository.deleteVoucher(transferId)
 
         assertTrue(repository.getSerialsList(sourceId, itemId).isEmpty())
         assertTrue(repository.getSerialsList(destinationId, itemId).isEmpty())
+    }
+ 
+    @Test
+    fun deletingMiddleUnitByHiddenId_compactsVisibleNumbersAndKeepsSurvivorIdentities() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن ترتيب الوحدات"))
+        val itemId = repository.insertItem(Item(name = "مولد", hasSerialNumbers = true))
+        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 3.0)
+
+        val original = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(warehouseId = warehouseId, itemId = itemId, unitIndex = 1, serialNumber = "SER-1", notes = "الأولى"),
+                ItemUnitSerialRecord(warehouseId = warehouseId, itemId = itemId, unitIndex = 2, serialNumber = "SER-2", notes = "المحذوفة"),
+                ItemUnitSerialRecord(warehouseId = warehouseId, itemId = itemId, unitIndex = 3, serialNumber = "SER-3", notes = "الثالثة")
+            )
+        )
+
+        val (deleted, _) = repository.deleteSerialUnitsAndReduceStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            serialRecordIds = setOf(original[1].id),
+            reasonNote = "حذف الوحدة الوسطى"
+        )
+
+        assertEquals(listOf(original[1].id), deleted.map { it.id })
+        val remaining = repository.getSerialsList(warehouseId, itemId)
+        assertEquals(listOf(1, 2), remaining.map { it.unitIndex })
+        assertEquals(listOf(original[0].id, original[2].id), remaining.map { it.id })
+        assertEquals(listOf("SER-1", "SER-3"), remaining.map { it.serialNumber })
+        assertEquals(listOf("الأولى", "الثالثة"), remaining.map { it.notes })
+        assertEquals(2.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+    }
+
+    @Test
+    fun stockReconciliation_removesOrphanedUnitAndNewUnitGetsFreshBlankIdentity() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن الوحدات الجديدة"))
+        val itemId = repository.insertItem(Item(name = "آلية", hasSerialNumbers = true))
+        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 2.0)
+
+        val oldRows = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId, itemId = itemId, unitIndex = 1,
+                    serialNumber = "LIVE-1", subUnit = "المحرك", notes = "يظل كما هو"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId, itemId = itemId, unitIndex = 3,
+                    serialNumber = "LIVE-3", subUnit = "المولد", notes = "يظل كما هو"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId, itemId = itemId, unitIndex = 4,
+                    serialNumber = "OLD-DELETED-4", subUnit = "وحدة قديمة",
+                    status = "عاطل", statusDate = "2026/11/01",
+                    fuelTypeOverride = "ديزل", fuelTankCapacityOverride = 90.0,
+                    notes = "يجب ألا تعود هذه البيانات"
+                )
+            )
+        )
+
+        val afterCleanup = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 2)
+        assertEquals(listOf(1, 2), afterCleanup.records.map { it.unitIndex })
+        assertEquals(listOf(oldRows[0].id, oldRows[1].id), afterCleanup.records.map { it.id })
+        assertEquals(listOf(oldRows[2].id), afterCleanup.deletedRecords.map { it.id })
+        assertTrue(afterCleanup.changed)
+
+        repository.adjustWarehouseStock(warehouseId, itemId, 3.0, "إضافة وحدة جديدة")
+        val afterAdding = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount = 3)
+        assertEquals(listOf(1, 2, 3), afterAdding.records.map { it.unitIndex })
+
+        val newUnit = afterAdding.records.last()
+        assertTrue(newUnit.id > 0L)
+        assertTrue(newUnit.id != oldRows[2].id)
+        assertEquals("", newUnit.serialNumber)
+        assertEquals("", newUnit.subUnit)
+        assertEquals("موجود", newUnit.status)
+        assertEquals("", newUnit.statusDate)
+        assertEquals("", newUnit.fuelTypeOverride)
+        assertNull(newUnit.fuelTankCapacityOverride)
+        assertEquals("", newUnit.notes)
+
+        assertEquals("LIVE-1", afterAdding.records[0].serialNumber)
+        assertEquals("يظل كما هو", afterAdding.records[0].notes)
+        assertEquals("LIVE-3", afterAdding.records[1].serialNumber)
+        assertEquals("يظل كما هو", afterAdding.records[1].notes)
+    }
+
+    @Test
+    fun movingMiddleUnit_preservesItsHiddenIdAndAllDetailsAndCompactsBothWarehouses() = runBlocking {
+        val sourceId = repository.insertWarehouse(Warehouse(name = "مخزن المعدات المصدر"))
+        val destinationId = repository.insertWarehouse(Warehouse(name = "مخزن المعدات المستلم"))
+        val itemId = repository.insertItem(Item(name = "مولد متنقل", hasSerialNumbers = true))
+        repository.addItemDirectlyToWarehouse(sourceId, itemId, 3.0)
+        repository.addItemDirectlyToWarehouse(destinationId, itemId, 1.0)
+
+        val sourceRows = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(warehouseId = sourceId, itemId = itemId, unitIndex = 1, serialNumber = "SRC-1"),
+                ItemUnitSerialRecord(
+                    warehouseId = sourceId, itemId = itemId, unitIndex = 2,
+                    serialNumber = "SRC-2", subUnit = "المحرك", status = "عاطل",
+                    statusDate = "2026/12/01", fuelTypeOverride = "ديزل",
+                    fuelTankCapacityOverride = 88.0, notes = "تفاصيل الوحدة المنقولة"
+                ),
+                ItemUnitSerialRecord(warehouseId = sourceId, itemId = itemId, unitIndex = 3, serialNumber = "SRC-3")
+            )
+        )
+        repository.saveSerialsAndReturn(
+            listOf(ItemUnitSerialRecord(warehouseId = destinationId, itemId = itemId, unitIndex = 1, serialNumber = "DST-1"))
+        )
+        val selected = sourceRows[1]
+
+        val transferId = repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "TR-MIDDLE-UNIT",
+                voucherType = VoucherType.TRANSFER,
+                sourceWarehouseId = sourceId,
+                destinationWarehouseId = destinationId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "مولد متنقل",
+                    quantity = 1.0,
+                    singleQuantity = 1.0,
+                    serialNumber = selected.serialNumber,
+                    itemStatus = selected.status,
+                    serialSubUnit = selected.subUnit,
+                    serialStatusDate = selected.statusDate,
+                    serialFuelTypeOverride = selected.fuelTypeOverride,
+                    serialFuelTankCapacityOverride = selected.fuelTankCapacityOverride,
+                    notes = selected.notes,
+                    sourceSerialRecordId = selected.id,
+                    sourceUnitIndex = selected.unitIndex
+                )
+            )
+        )
+
+        val sourceAfter = repository.getSerialsList(sourceId, itemId)
+        assertEquals(listOf(1, 2), sourceAfter.map { it.unitIndex })
+        assertEquals(listOf(sourceRows[0].id, sourceRows[2].id), sourceAfter.map { it.id })
+
+        val destinationAfter = repository.getSerialsList(destinationId, itemId)
+        assertEquals(listOf(1, 2), destinationAfter.map { it.unitIndex })
+        val moved = destinationAfter.last()
+        assertEquals(selected.id, moved.id)
+        assertEquals(selected.serialNumber, moved.serialNumber)
+        assertEquals(selected.subUnit, moved.subUnit)
+        assertEquals(selected.status, moved.status)
+        assertEquals(selected.statusDate, moved.statusDate)
+        assertEquals(selected.fuelTypeOverride, moved.fuelTypeOverride)
+        assertEquals(selected.fuelTankCapacityOverride, moved.fuelTankCapacityOverride)
+        assertEquals(selected.notes, moved.notes)
+
+        repository.deleteVoucher(transferId)
+        val sourceRestored = repository.getSerialsList(sourceId, itemId)
+        assertEquals(listOf(1, 2, 3), sourceRestored.map { it.unitIndex })
+        assertTrue(sourceRestored.any { it.id == selected.id && it.notes == selected.notes })
+        val destinationRestored = repository.getSerialsList(destinationId, itemId)
+        assertEquals(listOf(1), destinationRestored.map { it.unitIndex })
+        assertEquals("DST-1", destinationRestored.single().serialNumber)
     }
 
 }
