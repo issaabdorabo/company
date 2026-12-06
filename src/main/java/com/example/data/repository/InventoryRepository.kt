@@ -1415,6 +1415,15 @@ class InventoryRepository(
      * Make active serial rows match the current warehouse quantity. The database
      * ID remains the permanent hidden identity; unitIndex is only the visible order.
      */
+    /**
+     * Reconcile the number of serial rows with stock without ever guessing which
+     * physical unit should be removed. A stock mismatch is not permission to delete
+     * rows by their visible unitIndex; only an explicit delete-by-ID action may do that.
+     *
+     * If more rows exist than the current balance, keep every row and let the screen
+     * surface the mismatch for an explicit user decision. If fewer rows exist, create
+     * fresh blank records with new identities.
+     */
     suspend fun ensureSerialUnitsForStock(
         warehouseId: Long,
         itemId: Long,
@@ -1425,13 +1434,10 @@ class InventoryRepository(
             val currentRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
                 .distinctBy { it.id }
                 .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
-            val keptRows = currentRows.take(expectedCount)
-            val deletedRows = currentRows.drop(expectedCount)
-            deletedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
 
             val now = System.currentTimeMillis()
-            var changed = deletedRows.isNotEmpty()
-            val renumberedRows = keptRows.mapIndexed { index, record ->
+            var changed = false
+            val orderedRows = currentRows.mapIndexed { index, record ->
                 val visibleIndex = index + 1
                 if (record.unitIndex == visibleIndex) record
                 else {
@@ -1439,14 +1445,16 @@ class InventoryRepository(
                     record.copy(unitIndex = visibleIndex, updatedAt = now)
                 }
             }
-            val changedRows = renumberedRows.filterIndexed { index, record ->
-                keptRows[index].unitIndex != record.unitIndex
+            val rowsToUpdate = orderedRows.filterIndexed { index, record ->
+                currentRows[index].unitIndex != record.unitIndex
             }
-            if (changedRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(changedRows)
+            if (rowsToUpdate.isNotEmpty()) {
+                itemUnitSerialDao.insertOrUpdateSerials(rowsToUpdate)
+            }
 
             val reservedIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
             val newRows = mutableListOf<ItemUnitSerialRecord>()
-            while (renumberedRows.size + newRows.size < expectedCount) {
+            while (orderedRows.size + newRows.size < expectedCount) {
                 var newId: Long
                 do {
                     newId = nextCloudSafeId()
@@ -1457,7 +1465,7 @@ class InventoryRepository(
                         id = newId,
                         warehouseId = warehouseId,
                         itemId = itemId,
-                        unitIndex = renumberedRows.size + newRows.size + 1,
+                        unitIndex = orderedRows.size + newRows.size + 1,
                         serialNumber = "",
                         subUnit = "",
                         status = "موجود",
@@ -1474,8 +1482,8 @@ class InventoryRepository(
             if (newRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(newRows)
 
             SerialUnitReconciliationResult(
-                records = renumberedRows + newRows,
-                deletedRecords = deletedRows,
+                records = orderedRows + newRows,
+                deletedRecords = emptyList(),
                 changed = changed
             )
         }
@@ -1786,22 +1794,9 @@ class InventoryRepository(
                     )
                 }
             } else if (itemById[line.itemId]?.hasSerialNumbers == true) {
-                val unitsToRestore = ceil(line.quantity.coerceAtLeast(1.0)).toInt().coerceAtLeast(1)
-                repeat(unitsToRestore) { index ->
-                    itemUnitSerialDao.insertOrUpdateSerial(
-                        ItemUnitSerialRecord(
-                            id = nextCloudSafeId(),
-                            warehouseId = sourceWarehouseId,
-                            itemId = line.itemId,
-                            unitIndex = nextSourceIndex(line.itemId),
-                            serialNumber = if (index == 0) line.serialNumber else "",
-                            status = line.itemStatus.ifBlank { "موجود" },
-                            notes = line.notes,
-                            disbursedVoucherId = null,
-                            updatedAt = updatedAt
-                        )
-                    )
-                }
+                // Legacy transfer lines without sourceSerialRecordId have no reliable
+                // physical-unit identity. Never resurrect a deleted unit from voucher
+                // text or sourceUnitIndex; preserving history is safer than guessing.
             }
         }
 
