@@ -639,7 +639,7 @@ class CloudRecoveryOfflineTest {
         val (deletedRecords, adjustmentId) = repository.deleteSerialUnitsAndReduceStock(
             warehouseId = warehouseId,
             itemId = itemId,
-            unitIndices = setOf(saved.first().unitIndex),
+            serialRecordIds = setOf(saved.first().id),
             reasonNote = "حذف وحدة محددة من اختبار",
             actorName = "اختبار",
             actorDeviceName = "جهاز الاختبار"
