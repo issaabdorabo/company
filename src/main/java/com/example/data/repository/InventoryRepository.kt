@@ -1618,6 +1618,9 @@ class InventoryRepository(
                     ?: throw IllegalStateException(
                         "الوحدة المحددة ذات المعرّف $explicitId لم تعد موجودة؛ ربما حُذفت نهائياً. حدّث القائمة قبل التحويل."
                     )
+                if (record.itemId != line.itemId) {
+                    throw IllegalStateException("معرّف الوحدة المحددة لا يطابق الصنف الموجود في سطر التحويل")
+                }
                 if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
                     // The serial row is authoritative. Do not let stale voucher-line fields
                     // overwrite blank or changed metadata on the exact selected unit.
