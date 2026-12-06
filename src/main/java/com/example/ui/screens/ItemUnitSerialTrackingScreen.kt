@@ -254,7 +254,7 @@ fun ItemUnitSerialTrackingScreen(
 
     // Load serial rows defensively. Legacy duplicate indices or a database-read error
     // must produce an on-screen error, not terminate the whole Activity.
-    LaunchedEffect(warehouse.id, itemStock.itemId, totalCount, serialReloadToken) {
+    LaunchedEffect(warehouse.id, itemStock.itemId, requestedSerialCount, isMainDevice, serialReloadToken) {
         isLoadingSerials = true
         serialLoadError = null
         try {
