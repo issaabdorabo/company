@@ -533,7 +533,7 @@ class SupabaseSyncEngine(
         // Read deletion receipts before mapping or uploading local warehouses. A remote hard
         // delete may already have removed the cloud mapping while this device still has an old
         // Room copy; recreating every missing mapping here would resurrect that warehouse.
-        val pendingAtStart = cloud.listPendingOperations(deviceId, limit = 500)
+        val pendingAtStart = cloud.listPendingOperations(deviceId)
         val cloudDeletedWarehouseIds = pendingAtStart
             .filter { (it.payload["kind"] as? JsonPrimitive)?.contentOrNull == "ENTITY_DELETIONS" }
             .flatMap { event ->
