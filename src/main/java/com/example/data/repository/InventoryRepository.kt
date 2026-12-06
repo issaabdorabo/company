@@ -1622,18 +1622,33 @@ class InventoryRepository(
                     throw IllegalStateException("معرّف الوحدة المحددة لا يطابق الصنف الموجود في سطر التحويل")
                 }
                 if (record.warehouseId == destinationWarehouseId && allowAlreadyAtDestination) {
-                    // The serial row is authoritative. Do not let stale voucher-line fields
-                    // overwrite blank or changed metadata on the exact selected unit.
-                    normalized.add(line.copy(
-                        sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex,
-                        serialNumber = record.serialNumber,
-                        itemStatus = record.status,
-                        serialSubUnit = record.subUnit,
-                        serialStatusDate = record.statusDate,
-                        serialFuelTypeOverride = record.fuelTypeOverride,
-                        serialFuelTankCapacityOverride = record.fuelTankCapacityOverride,
-                        notes = record.notes
-                    ))
+                    // A replayed voucher carries the selected unit's exact metadata. Apply
+                    // that snapshot to the same immutable ID so a stale remote Room copy
+                    // cannot replace the sender's current unit details.
+                    val replayedRecord = record.copy(
+                        serialNumber = line.serialNumber,
+                        subUnit = line.serialSubUnit,
+                        status = line.itemStatus.ifBlank { "موجود" },
+                        statusDate = line.serialStatusDate,
+                        fuelTypeOverride = line.serialFuelTypeOverride,
+                        fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
+                        notes = line.notes,
+                        updatedAt = updatedAt
+                    )
+                    itemUnitSerialDao.insertOrUpdateSerial(replayedRecord)
+                    val persistedReplay = itemUnitSerialDao.getSerialById(record.id)
+                        ?: throw IllegalStateException("تعذر التحقق من الوحدة المستلمة بعد إعادة تطبيق التحويل")
+                    check(
+                        persistedReplay.warehouseId == destinationWarehouseId &&
+                            persistedReplay.serialNumber == line.serialNumber &&
+                            persistedReplay.subUnit == line.serialSubUnit &&
+                            persistedReplay.status == line.itemStatus.ifBlank { "موجود" } &&
+                            persistedReplay.statusDate == line.serialStatusDate &&
+                            persistedReplay.fuelTypeOverride == line.serialFuelTypeOverride &&
+                            persistedReplay.fuelTankCapacityOverride == line.serialFuelTankCapacityOverride &&
+                            persistedReplay.notes == line.notes
+                    ) { "تعذر استعادة كل تفاصيل الوحدة من سند التحويل" }
+                    normalized.add(line.copy(sourceUnitIndex = line.sourceUnitIndex ?: record.unitIndex))
                     reservedForItem.add(record.id)
                     continue
                 }
@@ -1679,12 +1694,19 @@ class InventoryRepository(
             selectedRecords.forEachIndexed { index, record ->
                 val originalSourceIndex = record.unitIndex
                 val destinationIndex = nextIndex(destinationWarehouseId, line.itemId, destinationNextIndex)
-                // Preserve every field from this exact record. VoucherItem data is only
-                // a display/transport envelope and must never fill missing fields from an
-                // unrelated or previously selected unit.
+                // The stable record ID identifies the exact unit; the voucher line is
+                // the sender's metadata snapshot. It updates that same unit on a receiver
+                // whose local copy may be stale, without ever matching by display index.
                 val destinationRecord = record.copy(
                     warehouseId = destinationWarehouseId,
                     unitIndex = destinationIndex,
+                    serialNumber = line.serialNumber,
+                    subUnit = line.serialSubUnit,
+                    status = line.itemStatus.ifBlank { "موجود" },
+                    statusDate = line.serialStatusDate,
+                    fuelTypeOverride = line.serialFuelTypeOverride,
+                    fuelTankCapacityOverride = line.serialFuelTankCapacityOverride,
+                    notes = line.notes,
                     disbursedVoucherId = null,
                     updatedAt = updatedAt
                 )
@@ -1695,13 +1717,13 @@ class InventoryRepository(
                     persistedDestination.warehouseId == destinationWarehouseId &&
                         persistedDestination.itemId == record.itemId &&
                         persistedDestination.unitIndex == destinationIndex &&
-                        persistedDestination.serialNumber == record.serialNumber &&
-                        persistedDestination.subUnit == record.subUnit &&
-                        persistedDestination.status == record.status &&
-                        persistedDestination.statusDate == record.statusDate &&
-                        persistedDestination.fuelTypeOverride == record.fuelTypeOverride &&
-                        persistedDestination.fuelTankCapacityOverride == record.fuelTankCapacityOverride &&
-                        persistedDestination.notes == record.notes
+                        persistedDestination.serialNumber == line.serialNumber &&
+                        persistedDestination.subUnit == line.serialSubUnit &&
+                        persistedDestination.status == line.itemStatus.ifBlank { "موجود" } &&
+                        persistedDestination.statusDate == line.serialStatusDate &&
+                        persistedDestination.fuelTypeOverride == line.serialFuelTypeOverride &&
+                        persistedDestination.fuelTankCapacityOverride == line.serialFuelTankCapacityOverride &&
+                        persistedDestination.notes == line.notes
                 ) {
                     "لم يتم حفظ جميع تفاصيل الوحدة رقم ${record.unitIndex} في المخزن المستلم"
                 }
