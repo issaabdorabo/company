@@ -3780,7 +3780,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         repository.validateUniqueSerialNumbers(changed)
         val saved = repository.saveSerialsAndReturn(serials)
         val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
-        val persistedChanges = saved.filter { it.id in changedIds }
+        val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
+        val persistedChanges = saved.filter {
+            it.id in changedIds || Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
+        }
         if (persistedChanges.isNotEmpty()) {
             notifyAndPropagate(
                 action = DeviceAction.EDIT_SERIALS,
@@ -3801,7 +3804,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val saved = repository.saveSerialsAndReturn(serials)
                 _userMessage.emit(if (changed.isEmpty()) "لا توجد تغييرات جديدة لحفظها" else "تم حفظ الأرقام المميزة والحالات بنجاح")
                 val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
-                val persistedChanges = saved.filter { it.id in changedIds }
+                val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
+                val persistedChanges = saved.filter {
+                    it.id in changedIds || Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
+                }
                 if (persistedChanges.isNotEmpty()) {
                     notifyAndPropagate(
                         action = DeviceAction.EDIT_SERIALS,
