@@ -244,8 +244,12 @@ class SupabaseSyncEngine(
         details: String,
         actorName: String,
         deviceName: String
-    ) = mutex.withLock {
+    ) {
+        // Capture Room before waiting behind an in-flight cloud pull. Otherwise a
+        // sync that already owns the mutex can merge an older cloud snapshot first
+        // and the queued event would accidentally capture that rolled-back state.
         val allRecords = repository.exportAllEntitiesForCloud()
+        mutex.withLock {
         val vouchersById = allRecords.filter { it.entityType == "voucher" }.associateBy { it.localId }
         fun asLong(value: Any?): Long? = when (value) {
             is Number -> value.toLong()
@@ -464,6 +468,7 @@ class SupabaseSyncEngine(
                 .put("createdAt", System.currentTimeMillis())
         )
         writeQueue(queue)
+        }
     }
 
     private suspend fun enqueue(
@@ -528,7 +533,7 @@ class SupabaseSyncEngine(
         // Read deletion receipts before mapping or uploading local warehouses. A remote hard
         // delete may already have removed the cloud mapping while this device still has an old
         // Room copy; recreating every missing mapping here would resurrect that warehouse.
-        val pendingAtStart = cloud.listPendingOperations(deviceId)
+        val pendingAtStart = cloud.listPendingOperations(deviceId, limit = 500)
         val cloudDeletedWarehouseIds = pendingAtStart
             .filter { (it.payload["kind"] as? JsonPrimitive)?.contentOrNull == "ENTITY_DELETIONS" }
             .flatMap { event ->
@@ -701,6 +706,8 @@ class SupabaseSyncEngine(
         // Remove migration tombstones from the local pending table only after
         // their cloud snapshot has been accepted successfully.
         val acknowledgedLookupTombstones = linkedSetOf<Pair<String, Long>>()
+        var firstUploadFailure: Exception? = null
+        var firstBlockedOperationType = ""
 
         // Upload first. If any step fails, retain the stable idempotency key in the outbox.
         val remaining = JSONArray()
@@ -799,6 +806,10 @@ class SupabaseSyncEngine(
                 }
                 uploaded++
             } catch (error: Exception) {
+                if (firstUploadFailure == null) {
+                    firstUploadFailure = error
+                    firstBlockedOperationType = event.optString("operationType")
+                }
                 val failureText = (error.message ?: error.javaClass.simpleName).lowercase()
                 val accessRejected = listOf("401", "403", "permission denied", "not authorized", "row-level security")
                     .any(failureText::contains)
@@ -818,6 +829,21 @@ class SupabaseSyncEngine(
         if (acknowledgedLookupTombstones.isNotEmpty()) {
             repository.acknowledgePendingLookupDeletionTombstones(
                 acknowledgedLookupTombstones.toList()
+            )
+        }
+
+        // Never merge a cloud snapshot over Room while any local outbox event is
+        // still blocked. A rejected upload followed by a pull used to restore stale
+        // serial rows over the user's successful offline/local edit or deletion.
+        if (remaining.length() > 0) {
+            val reason = firstUploadFailure?.localizedMessage
+                ?.takeIf { it.isNotBlank() }
+                ?: "تعذر اعتماد التغيير لدى الخادم"
+            val operation = firstBlockedOperationType.ifBlank { "عملية مخزنية" }
+            throw IllegalStateException(
+                "تعذر رفع ($operation) إلى Supabase: $reason. احتُفظ بالتغيير في طابور المزامنة، " +
+                    "وأوقفنا تنزيل ودمج البيانات السحابية حتى لا تستبدل نسخة أقدم بيانات هذا الجهاز.",
+                firstUploadFailure
             )
         }
 
