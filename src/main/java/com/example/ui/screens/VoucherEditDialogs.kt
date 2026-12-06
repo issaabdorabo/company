@@ -977,11 +977,11 @@ private fun DualUnitLineItemEditor(
                 )
         }.distinctBy { it.id }.sortedBy { it.unitIndex }
     }
+    // Visible unitIndex is only a label. It must never be used to re-identify
+    // a physical unit in an edit/transfer form because it can change after moves.
     val selectedSerialRecord = item.sourceSerialRecordId?.let { selectedId ->
         serialChoices.firstOrNull { it.id == selectedId }
-    } ?: if (item.sourceSerialRecordId == null) {
-        serialChoices.firstOrNull { item.sourceUnitIndex != null && it.unitIndex == item.sourceUnitIndex }
-    } else null
+    }
     var serialMenuExpanded by remember(item.itemId) { mutableStateOf(false) }
     val packageUnit = selectedItemCatalog?.packageUnit ?: item.packageUnit.ifBlank { "صندوق" }
     val singleUnit = selectedItemCatalog?.unit ?: item.itemUnit.ifBlank { "حبة" }
@@ -1174,7 +1174,13 @@ private fun DualUnitLineItemEditor(
                 }
                 if (item.sourceSerialRecordId != null && selectedSerialRecord == null) {
                     Text(
-                        "تعذر العثور على الوحدة المحددة بمعرّفها الداخلي. أغلق السند وحدّث قائمة الوحدات قبل التحويل.",
+                        "تعذر العثور على الوحدة المحددة بمعرّفها الثابت. أعد اختيار الوحدة من القائمة قبل الحفظ.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else if (item.sourceSerialRecordId == null && item.sourceUnitIndex != null) {
+                    Text(
+                        "هذا السطر قديم ولا يحمل معرّف الوحدة الثابت. اختر الوحدة المطلوبة مجدداً من القائمة؛ لن يتم الاعتماد على رقمها الظاهر.",
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )
