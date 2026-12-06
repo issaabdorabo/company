@@ -271,10 +271,13 @@ fun ItemUnitSerialTrackingScreen(
             } else {
                 viewModel.getSerialsList(warehouse.id, itemStock.itemId)
             }
+            // Never hide an existing serial row just because the stock count is
+            // temporarily lower. The repository now creates missing rows only; deletion
+            // must be an explicit user action against the row's immutable ID.
             val uniqueExisting = existing
                 .distinctBy { it.id }
                 .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
-                .take(totalCount)
+                .take(MAX_SERIAL_ROWS_PER_SCREEN)
             var nextIdx = maxOf(
                 viewModel.getNextStartUnitIndex(warehouse.id, itemStock.itemId),
                 (uniqueExisting.maxOfOrNull { it.unitIndex } ?: 0) + 1
@@ -467,6 +470,20 @@ fun ItemUnitSerialTrackingScreen(
             if (requestedSerialCount > MAX_SERIAL_ROWS_PER_SCREEN) {
                 androidx.compose.material3.Text(
                     text = "تنبيه: رصيد الصنف كبير جداً لعرض جميع الوحدات دفعة واحدة. يتم عرض أول $MAX_SERIAL_ROWS_PER_SCREEN وحدة لتجنب إغلاق التطبيق.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                )
+            }
+            if (!isLoadingSerials && serialLoadError == null && serialsList.size != requestedSerialCount) {
+                val difference = serialsList.size - requestedSerialCount
+                val mismatchText = if (difference > 0) {
+                    "تنبيه مراجعة: توجد $difference سجلات وحدات أكثر من الرصيد الحالي. لم يتم حذف أي وحدة تلقائياً؛ راجع السجلات واحذف الوحدة الصحيحة يدوياً."
+                } else {
+                    "تنبيه مراجعة: الرصيد الحالي أكبر من سجلات الوحدات بمقدار ${-difference}. أضف الوحدات الناقصة أو أعد تحميل البيانات."
+                }
+                androidx.compose.material3.Text(
+                    text = mismatchText,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
