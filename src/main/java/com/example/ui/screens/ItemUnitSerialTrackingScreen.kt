@@ -162,8 +162,9 @@ fun ItemUnitSerialTrackingScreen(
     val serialsList = remember(warehouse.id, itemStock.itemId) {
         mutableStateListOf<ItemUnitSerialRecord>()
     }
-    val selectedUnitIndices = remember(warehouse.id, itemStock.itemId) {
-        mutableStateListOf<Int>()
+    // Selection follows each unit's immutable hidden DB ID, never its visible number.
+    val selectedSerialRecordIds = remember(warehouse.id, itemStock.itemId) {
+        mutableStateListOf<Long>()
     }
     var isLoadingSerials by remember(warehouse.id, itemStock.itemId) { mutableStateOf(true) }
     var serialLoadError by remember(warehouse.id, itemStock.itemId) { mutableStateOf<String?>(null) }
@@ -299,8 +300,8 @@ fun ItemUnitSerialTrackingScreen(
 
             serialsList.clear()
             serialsList.addAll(activeRecords)
-            val validUnitIndices = activeRecords.map { it.unitIndex }.toSet()
-            selectedUnitIndices.removeAll { it !in validUnitIndices }
+            val validSerialIds = activeRecords.map { it.id }.filter { it > 0L }.toSet()
+            selectedSerialRecordIds.removeAll { it !in validSerialIds }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -373,14 +374,14 @@ fun ItemUnitSerialTrackingScreen(
                         Icon(Icons.Default.Add, contentDescription = "إضافة وحدات للصنف", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(
-                        enabled = selectedUnitIndices.isNotEmpty(),
+                        enabled = selectedSerialRecordIds.isNotEmpty(),
                         onClick = { showDeleteSelectedConfirm = true },
                         modifier = Modifier.testTag("delete_selected_serial_units_btn")
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المحددة", tint = DangerRed)
                     }
                     IconButton(
-                        enabled = selectedUnitIndices.isNotEmpty(),
+                        enabled = selectedSerialRecordIds.isNotEmpty(),
                         onClick = {
                             viewModel.checkPermission(
                                 action = DeviceAction.DISBURSEMENT,
@@ -389,7 +390,7 @@ fun ItemUnitSerialTrackingScreen(
                             ) {
                                 coroutineScope.launch {
                                     val persisted = saveCurrentSerials() ?: return@launch
-                                    val selectedRecords = persisted.filter { selectedUnitIndices.contains(it.unitIndex) }
+                                    val selectedRecords = persisted.filter { it.id in selectedSerialRecordIds }
                                     if (selectedRecords.isNotEmpty()) {
                                         onDisburseSelected(selectedRecords)
                                     } else {
@@ -402,7 +403,7 @@ fun ItemUnitSerialTrackingScreen(
                         Icon(Icons.Default.ArrowUpward, contentDescription = "صرف الوحدات المحددة", tint = WarningOrange)
                     }
                     IconButton(
-                        enabled = selectedUnitIndices.isNotEmpty(),
+                        enabled = selectedSerialRecordIds.isNotEmpty(),
                         onClick = {
                             viewModel.checkPermission(
                                 action = DeviceAction.TRANSFER,
@@ -411,7 +412,7 @@ fun ItemUnitSerialTrackingScreen(
                             ) {
                                 coroutineScope.launch {
                                     val persisted = saveCurrentSerials() ?: return@launch
-                                    val selectedRecords = persisted.filter { selectedUnitIndices.contains(it.unitIndex) }
+                                    val selectedRecords = persisted.filter { it.id in selectedSerialRecordIds }
                                     if (selectedRecords.isNotEmpty()) {
                                         onTransferSelected(selectedRecords)
                                     } else {
@@ -480,18 +481,18 @@ fun ItemUnitSerialTrackingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "العناصر المحددة: ${selectedUnitIndices.size} من أصل $totalCount",
+                    text = "العناصر المحددة: ${selectedSerialRecordIds.size} من أصل $totalCount",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row {
                     TextButton(onClick = {
-                        selectedUnitIndices.clear()
-                        selectedUnitIndices.addAll(serialsList.map { it.unitIndex })
+                        selectedSerialRecordIds.clear()
+                        selectedSerialRecordIds.addAll(serialsList.map { it.id }.filter { it > 0L })
                     }) {
                         Text("تحديد الكل", fontSize = 11.sp)
                     }
-                    TextButton(onClick = { selectedUnitIndices.clear() }) {
+                    TextButton(onClick = { selectedSerialRecordIds.clear() }) {
                         Text("إلغاء التحديد", fontSize = 11.sp)
                     }
                 }
@@ -607,7 +608,8 @@ fun ItemUnitSerialTrackingScreen(
                         }
                     ) { _, serialRec ->
                         val unitKey = serialRec.unitIndex
-                        val isSelected = selectedUnitIndices.contains(unitKey)
+                        val serialKey = serialRec.id
+                        val isSelected = serialKey > 0L && selectedSerialRecordIds.contains(serialKey)
 
                         UnitSerialCard(
                             unitNumber = serialRec.unitIndex,
@@ -622,8 +624,10 @@ fun ItemUnitSerialTrackingScreen(
                             canManageStatuses = isMainDevice,
                             isSelected = isSelected,
                             onToggleSelect = {
-                                if (isSelected) selectedUnitIndices.remove(unitKey)
-                                else selectedUnitIndices.add(unitKey)
+                                if (serialKey > 0L) {
+                                    if (isSelected) selectedSerialRecordIds.remove(serialKey)
+                                    else selectedSerialRecordIds.add(serialKey)
+                                }
                             },
                             onUpdate = { updated ->
                                 val originalIndex = if (updated.id > 0L) {
@@ -843,7 +847,7 @@ fun ItemUnitSerialTrackingScreen(
             onDismissRequest = { showDeleteSelectedConfirm = false },
             title = { Text("حذف الوحدات المحددة") },
             text = {
-                Text("سيتم حذف ${selectedUnitIndices.size} وحدة من هذا المخزن وتخفيض رصيد الصنف بالمقدار نفسه. لا يمكن التراجع عن هذه العملية.")
+                Text("سيتم حذف ${selectedSerialRecordIds.size} وحدة من هذا المخزن وتخفيض رصيد الصنف بالمقدار نفسه. لا يمكن التراجع عن هذه العملية.")
             },
             confirmButton = {
                 Button(
@@ -856,24 +860,20 @@ fun ItemUnitSerialTrackingScreen(
                         ) {
                             coroutineScope.launch {
                                 val persisted = saveCurrentSerials() ?: return@launch
-                                val selectedIndices = selectedUnitIndices.toSet()
-                                val selectedIds = persisted
-                                    .filter { it.unitIndex in selectedIndices }
-                                    .map { it.id }
-                                    .filter { it > 0L }
-                                    .toSet()
-                                if (selectedIds.isEmpty()) {
-                                    selectedUnitIndices.clear()
+                                val selectedIds = selectedSerialRecordIds.toSet()
+                                val validSelectedIds = persisted.map { it.id }.toSet().intersect(selectedIds)
+                                if (validSelectedIds.isEmpty() || validSelectedIds.size != selectedIds.size) {
+                                    selectedSerialRecordIds.clear()
                                     Toast.makeText(context, "لم تعد الوحدات المحددة موجودة", Toast.LENGTH_SHORT).show()
                                     return@launch
                                 }
                                 viewModel.deleteSerialUnits(
                                     warehouseId = warehouse.id,
                                     itemId = itemStock.itemId,
-                                    serialRecordIds = selectedIds
+                                    serialRecordIds = validSelectedIds
                                 ) { deletedCount ->
                                     displayedStockQuantity = (displayedStockQuantity - deletedCount).coerceAtLeast(0.0)
-                                    selectedUnitIndices.clear()
+                                    selectedSerialRecordIds.clear()
                                     serialReloadToken += 1
                                 }
                             }
