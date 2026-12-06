@@ -258,12 +258,21 @@ fun ItemUnitSerialTrackingScreen(
         isLoadingSerials = true
         serialLoadError = null
         try {
-            val existing = viewModel.getSerialsList(warehouse.id, itemStock.itemId)
+            // On the primary device, reconcile the saved unit records against the actual
+            // stock: remove orphaned rows, compact visible numbers, and create fresh blank
+            // rows with their own permanent IDs. Read-only linked devices only display.
+            val existing = if (isMainDevice && requestedSerialCount <= MAX_SERIAL_ROWS_PER_SCREEN) {
+                viewModel.ensureSerialUnitsForStock(
+                    warehouseId = warehouse.id,
+                    itemId = itemStock.itemId,
+                    expectedCount = totalCount
+                )
+            } else {
+                viewModel.getSerialsList(warehouse.id, itemStock.itemId)
+            }
             val uniqueExisting = existing
-                .groupBy { it.unitIndex }
-                .values
-                .mapNotNull { rows -> rows.maxByOrNull { it.updatedAt } }
-                .sortedBy { it.unitIndex }
+                .distinctBy { it.id }
+                .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
                 .take(totalCount)
             var nextIdx = maxOf(
                 viewModel.getNextStartUnitIndex(warehouse.id, itemStock.itemId),
@@ -278,7 +287,11 @@ fun ItemUnitSerialTrackingScreen(
                         itemId = itemStock.itemId,
                         unitIndex = nextIdx++,
                         serialNumber = "",
+                        subUnit = "",
                         status = "موجود",
+                        statusDate = "",
+                        fuelTypeOverride = "",
+                        fuelTankCapacityOverride = null,
                         notes = ""
                     )
                 )
@@ -844,8 +857,12 @@ fun ItemUnitSerialTrackingScreen(
                             coroutineScope.launch {
                                 val persisted = saveCurrentSerials() ?: return@launch
                                 val selectedIndices = selectedUnitIndices.toSet()
-                                val count = persisted.count { it.unitIndex in selectedIndices }
-                                if (count == 0) {
+                                val selectedIds = persisted
+                                    .filter { it.unitIndex in selectedIndices }
+                                    .map { it.id }
+                                    .filter { it > 0L }
+                                    .toSet()
+                                if (selectedIds.isEmpty()) {
                                     selectedUnitIndices.clear()
                                     Toast.makeText(context, "لم تعد الوحدات المحددة موجودة", Toast.LENGTH_SHORT).show()
                                     return@launch
@@ -853,7 +870,7 @@ fun ItemUnitSerialTrackingScreen(
                                 viewModel.deleteSerialUnits(
                                     warehouseId = warehouse.id,
                                     itemId = itemStock.itemId,
-                                    unitIndices = selectedIndices
+                                    serialRecordIds = selectedIds
                                 ) { deletedCount ->
                                     displayedStockQuantity = (displayedStockQuantity - deletedCount).coerceAtLeast(0.0)
                                     selectedUnitIndices.clear()
