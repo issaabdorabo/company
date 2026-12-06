@@ -487,6 +487,25 @@ class SupabaseOperationRepository {
         client.postgrest.rpc("acknowledge_cloud_operation_received", args)
     }
 
+    /**
+     * Apply each event locally first, then acknowledge the whole durable batch in one
+     * authenticated round trip. The database function delegates to the single-event
+     * receipt function so warehouse-delete cleanup and delivery status remain identical.
+     */
+    suspend fun acknowledgeOperationsReceived(operationIds: List<String>, deviceId: String) {
+        require(deviceId.isNotBlank()) { "هوية الجهاز غير موجودة" }
+        val ids = operationIds.map(String::trim).filter(String::isNotBlank).distinct()
+        if (ids.isEmpty()) return
+        require(ids.size <= 500) { "دفعة تأكيد الاستلام تتجاوز الحد المسموح" }
+        val args = buildJsonObject {
+            put("p_operation_ids", buildJsonArray {
+                ids.forEach { add(JsonPrimitive(it)) }
+            })
+            put("p_device", JsonPrimitive(deviceId))
+        }
+        client.postgrest.rpc("acknowledge_cloud_operations_received", args)
+    }
+
 
 
     /**
