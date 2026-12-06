@@ -203,7 +203,13 @@ fun VoucherFormDialog(
     var attachmentType by remember { mutableStateOf(initialV?.attachmentType) }
 
     // Voucher Line Items state
-    val lineItems = remember {
+    val lineItems = remember(
+        preselectedLineItems,
+        initialV?.id,
+        initialVoucherWithItems?.voucher?.id,
+        initialVoucherWithItems?.items,
+        voucherType
+    ) {
         mutableStateListOf<VoucherItem>().apply {
             if (preselectedLineItems != null && preselectedLineItems.isNotEmpty()) {
                 addAll(preselectedLineItems)
@@ -971,8 +977,11 @@ private fun DualUnitLineItemEditor(
                 )
         }.distinctBy { it.id }.sortedBy { it.unitIndex }
     }
-    val selectedSerialRecord = serialChoices.firstOrNull { it.id == item.sourceSerialRecordId }
-        ?: serialChoices.firstOrNull { item.sourceUnitIndex != null && it.unitIndex == item.sourceUnitIndex }
+    val selectedSerialRecord = item.sourceSerialRecordId?.let { selectedId ->
+        serialChoices.firstOrNull { it.id == selectedId }
+    } ?: if (item.sourceSerialRecordId == null) {
+        serialChoices.firstOrNull { item.sourceUnitIndex != null && it.unitIndex == item.sourceUnitIndex }
+    } else null
     var serialMenuExpanded by remember(item.itemId) { mutableStateOf(false) }
     val packageUnit = selectedItemCatalog?.packageUnit ?: item.packageUnit.ifBlank { "صندوق" }
     val singleUnit = selectedItemCatalog?.unit ?: item.itemUnit.ifBlank { "حبة" }
@@ -1163,7 +1172,13 @@ private fun DualUnitLineItemEditor(
                         }
                     }
                 }
-                if (serialChoices.isEmpty()) {
+                if (item.sourceSerialRecordId != null && selectedSerialRecord == null) {
+                    Text(
+                        "تعذر العثور على الوحدة المحددة بمعرّفها الداخلي. أغلق السند وحدّث قائمة الوحدات قبل التحويل.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else if (serialChoices.isEmpty()) {
                     Text(
                         "لا توجد وحدات تسلسلية متاحة لهذا الصنف في مخزن المصدر",
                         color = MaterialTheme.colorScheme.error,
