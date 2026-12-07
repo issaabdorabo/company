@@ -58,6 +58,7 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     // The audit log is shared workspace history. Both owner and linked
     // secondary devices see operations from every active device.
     val logs by viewModel.operationAuditLogs.collectAsState()
+    val linkedDevices by viewModel.linkedSubDevices.collectAsState()
     var search by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("ALL") }
     var deviceFilter by remember { mutableStateOf<String?>(null) }
@@ -70,26 +71,23 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     val dateTimeFormat = remember { SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
     val types = remember(logs) { logs.map { it.operationType }.filter { it.isNotBlank() }.distinct().sorted() }
-    // Use the device label stored with each operation. The app user's display-name
-    // (actorName) and the current device roster must never rename historical filters.
-    val assignedDeviceNames = remember(logs) {
-        logs.map { it.deviceName.trim() }
-            .filter { it.isNotBlank() && !it.equals("الجهاز الرئيسي", true) }
+    // Use only the stable label saved in the linked-device slot when the account
+    // was paired. actorName is the app user's profile name and is never a device label.
+    val assignedDeviceNames = remember(linkedDevices) {
+        linkedDevices.map { it.deviceName.trim() }
+            .filter { it.isNotBlank() }
             .distinct()
-            .sorted()
     }
     fun displayDeviceName(rawName: String): String {
         val clean = rawName.trim()
         return when {
             clean.equals("الجهاز الرئيسي", true) -> "الجهاز الرئيسي"
-            clean.isNotBlank() -> clean
-            else -> "اسم الجهاز غير محفوظ"
+            clean.isNotBlank() && clean in assignedDeviceNames -> clean
+            else -> "جهاز قديم غير منسوب"
         }
     }
-    val hasUnnamedDeviceRows = remember(logs) { logs.any { it.deviceName.isBlank() } }
-    val deviceOptions = remember(assignedDeviceNames, hasUnnamedDeviceRows) {
-        (listOf("الجهاز الرئيسي") + assignedDeviceNames +
-            if (hasUnnamedDeviceRows) listOf("اسم الجهاز غير محفوظ") else emptyList()).distinct()
+    val deviceOptions = remember(assignedDeviceNames) {
+        (listOf("الجهاز الرئيسي") + assignedDeviceNames).distinct()
     }
 
     val filteredLogs = remember(logs, search, typeFilter, deviceFilter, fromDate, toDate, assignedDeviceNames) {

@@ -565,26 +565,6 @@ class SupabaseSyncEngine(
         }
         if (selected.isEmpty()) return@withLock
 
-        // Validate the full active serial set before queueing EDIT_SERIALS. The
-        // database constraint is deferred until COMMIT, so preflight prevents an
-        // entire snapshot from being rejected after its rows have been transmitted.
-        if (operationType == "EDIT_SERIALS" && targetItemIds.isNotEmpty()) {
-            val duplicateGroup = repository.findDuplicateSerialNumberGroups()
-                .firstOrNull { group -> group.entries.any { it.itemId in targetItemIds } }
-            if (duplicateGroup != null) {
-                val matchingEntries = duplicateGroup.entries.filter { it.itemId in targetItemIds }
-                val itemName = matchingEntries.firstOrNull()?.itemName ?: "الصنف المحدد"
-                val conflictingLocations = matchingEntries.take(2).joinToString(" و ") { entry ->
-                    "مخزن ${entry.warehouseName}، الوحدة رقم ${entry.unitIndex}"
-                }
-                throw IllegalArgumentException(
-                    "لا يمكن تجهيز مزامنة الصنف ($itemName): الرقم المميز " +
-                        "(${duplicateGroup.serialNumber}) مكرر في $conflictingLocations. " +
-                        "صحح التكرار من شاشة فحص الأرقام المميزة ثم أعد الحفظ."
-                )
-            }
-        }
-
         val permissionAnchor = if (
             role == DeviceRole.SUB &&
             (scopedIds.isEmpty() || isCatalogDelete || operationType == "MANAGE_UNITS_AND_CATEGORIES")
