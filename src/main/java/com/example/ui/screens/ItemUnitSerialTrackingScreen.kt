@@ -1253,7 +1253,17 @@ private fun UnitSerialCard(
                     )
                     FilterChip(
                         selected = serialRecord.fuelTypeOverride.isBlank(),
-                        onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "")) },
+                        onClick = {
+                            fuelCapacityText = defaultFuelTankCapacity
+                                .takeIf { it.isFinite() && it > 0.0 }
+                                ?.toString().orEmpty()
+                            onUpdate(
+                                serialRecord.copy(
+                                    fuelTypeOverride = "",
+                                    fuelTankCapacityOverride = null
+                                )
+                            )
+                        },
                         modifier = Modifier.height(28.dp),
                         label = { Text("حسب الصنف", fontSize = 10.sp) }
                     )
