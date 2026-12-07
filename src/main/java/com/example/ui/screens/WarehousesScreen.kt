@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +66,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Item
+import com.example.data.model.PersonnelRecord
+import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.Warehouse
 import com.example.data.repository.StockSnapshot
 import com.example.ui.components.DeviceRoleStatusChip
@@ -86,6 +89,10 @@ fun WarehousesScreen(
     val coroutineScope = rememberCoroutineScope()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val allPersonnelRecords by viewModel.personnelRecords.collectAsState()
+    LaunchedEffect(isMainDevice) {
+        if (isMainDevice) viewModel.ensurePersonnelWarehouse()
+    }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
     var searchQuery by remember { mutableStateOf("") }
@@ -117,12 +124,20 @@ fun WarehousesScreen(
 
     val currentWarehouseForDetails = selectedWarehouseForDetails
     if (currentWarehouseForDetails != null) {
-        WarehouseDetailsScreen(
-            warehouse = currentWarehouseForDetails,
-            viewModel = viewModel,
-            snapshot = snapshot,
-            onBack = { selectedWarehouseForDetails = null }
-        )
+        if (currentWarehouseForDetails.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)) {
+            PersonnelWarehouseScreen(
+                warehouse = currentWarehouseForDetails,
+                viewModel = viewModel,
+                onBack = { selectedWarehouseForDetails = null }
+            )
+        } else {
+            WarehouseDetailsScreen(
+                warehouse = currentWarehouseForDetails,
+                viewModel = viewModel,
+                snapshot = snapshot,
+                onBack = { selectedWarehouseForDetails = null }
+            )
+        }
         return
     }
 
@@ -225,12 +240,19 @@ fun WarehousesScreen(
                 ) {
                     items(filteredWarehouses, key = { it.id }) { warehouse ->
                         val summary = snapshot?.warehouseSummaries?.find { it.warehouseId == warehouse.id }
+                        val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+                        val warehousePersonnel = if (isPersonnelWarehouse) {
+                            allPersonnelRecords.filter { it.warehouseId == warehouse.id }
+                        } else emptyList()
                         WarehouseCard(
                             warehouse = warehouse,
-                            totalStock = summary?.totalQuantity ?: 0.0,
-                            itemsCount = summary?.totalItemsCount ?: 0,
+                            totalStock = if (isPersonnelWarehouse) warehousePersonnel.size.toDouble() else summary?.totalQuantity ?: 0.0,
+                            itemsCount = if (isPersonnelWarehouse) warehousePersonnel.count { it.personStatus == "موجود" } else summary?.totalItemsCount ?: 0,
                             lowStockCount = summary?.lowStockCount ?: 0,
                             outOfStockCount = summary?.outOfStockCount ?: 0,
+                            isPersonnelWarehouse = isPersonnelWarehouse,
+                            personnelCount = warehousePersonnel.size,
+                            presentPersonnelCount = warehousePersonnel.count { it.personStatus == "موجود" },
                             onClick = {
                                 selectedWarehouseForDetails = warehouse
                             },
@@ -333,6 +355,9 @@ private fun WarehouseCard(
     itemsCount: Int,
     lowStockCount: Int,
     outOfStockCount: Int,
+    isPersonnelWarehouse: Boolean = false,
+    personnelCount: Int = 0,
+    presentPersonnelCount: Int = 0,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -392,12 +417,14 @@ private fun WarehouseCard(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "حذف", tint = DangerRed)
+                if (!isPersonnelWarehouse) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onEdit) {
+                            Icon(Icons.Default.Edit, contentDescription = "تعديل", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = onDelete) {
+                            Icon(Icons.Default.Delete, contentDescription = "حذف", tint = DangerRed)
+                        }
                     }
                 }
             }
@@ -434,12 +461,29 @@ private fun WarehouseCard(
                 horizontalArrangement = Arrangement.SpaceAround
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("إجمالي الرصيد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${totalStock.toInt()} وحدة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (isPersonnelWarehouse) "إجمالي الأفراد" else "إجمالي الرصيد",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        if (isPersonnelWarehouse) "$personnelCount فرد" else "${totalStock.toInt()} وحدة",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("الأصناف المتوفرة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("$itemsCount صنف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (isPersonnelWarehouse) "الموجود الفعلي" else "الأصناف المتوفرة",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        if (isPersonnelWarehouse) "$presentPersonnelCount فرد" else "$itemsCount صنف",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("بحاجة إعادة طلب", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
