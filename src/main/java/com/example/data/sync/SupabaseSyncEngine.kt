@@ -526,10 +526,15 @@ class SupabaseSyncEngine(
         // installation or approved re-link after revocation). Existing active
         // devices must not replay old snapshots over newer local/offline work.
         val hasLocalWorkspaceData = repository.allWarehouses.first().isNotEmpty()
+        val hasImportedSnapshot = preferences.hasImportedWorkspaceSnapshot(deviceId)
+        val hasImportedHistory = preferences.hasImportedWorkspaceHistory(deviceId)
         var restoreWasRequested = role == DeviceRole.SUB && preferences.isWorkspaceRestorePending()
         ensureSubDeviceStillAuthorized(workspaceId, deviceId)
-        if (role == DeviceRole.SUB && !hasLocalWorkspaceData && !restoreWasRequested) {
-            // A fresh installation also needs an explicit retryable restore state.
+        if (role == DeviceRole.SUB && !hasLocalWorkspaceData && !restoreWasRequested &&
+            !hasImportedSnapshot && !hasImportedHistory
+        ) {
+            // A fresh installation has no local warehouses or successful restore markers.
+            // Do not mistake a legitimate deletion of the last warehouse for a new device.
             preferences.markWorkspaceRestorePending()
             restoreWasRequested = true
         }
@@ -558,7 +563,7 @@ class SupabaseSyncEngine(
         // queue or activity log; if the owner has not published a snapshot, keep local data
         // intact and retry rather than replacing it with an empty database.
         if (role == DeviceRole.SUB && shouldRestoreSubHistory &&
-            (!preferences.hasImportedWorkspaceSnapshot(deviceId) || !hasLocalWorkspaceData)
+            !preferences.hasImportedWorkspaceSnapshot(deviceId)
         ) {
             importInitialSubDeviceSnapshot(workspaceId, requireSnapshot = true)
             // Drop stale local pending edits/logs only after the owner baseline was
