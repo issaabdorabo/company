@@ -571,7 +571,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             .onFailure { error ->
                                 val message = error.localizedMessage.orEmpty()
                                 if (message.isNotBlank()) {
-                                    _lastSyncError.value = ArabicErrorFormatter.translate(message)
+                                    _lastSyncError.value = formatCloudSyncFailure(error)
                                 }
                             }
                     }
@@ -627,7 +627,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         .onFailure { error ->
                             val message = error.localizedMessage.orEmpty()
                             if (message.isNotBlank() && !isTransientCloudFailure(error)) {
-                                _lastSyncError.value = message
+                                _lastSyncError.value = formatCloudSyncFailure(error)
                             }
                         }
                 }
@@ -820,6 +820,33 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             "failed to connect", "no address associated", "connection refused",
             "network is unreachable", "could not connect"
         ).any { token -> message.contains(token) }
+    }
+
+    private fun formatCloudSyncFailure(error: Throwable): String {
+        val details = generateSequence(error) { it.cause }
+            .mapNotNull { it.message }
+            .joinToString(" | ")
+        val normalized = details.lowercase()
+        val uniqueViolation = normalized.contains("23505") ||
+            normalized.contains("duplicate key") ||
+            normalized.contains("unique constraint")
+        if (!uniqueViolation) {
+            return ArabicErrorFormatter.translate(error.localizedMessage ?: error.javaClass.simpleName)
+        }
+
+        val serialConflict = normalized.contains("serial") ||
+            normalized.contains("serial_number") ||
+            normalized.contains("الرقم المميز") ||
+            normalized.contains("active unit")
+        return if (serialConflict) {
+            "تعارض في الرقم المميز: الرقم مستخدم بالفعل لوحدة أخرى من الصنف نفسه. " +
+                "افتح تفاصيل الصنف ثم فحص الأرقام المميزة، وحدد الوحدة المتعارضة وغيّر رقمها قبل إعادة المزامنة. " +
+                "التعديلات المحلية محفوظة ولن تُحذف."
+        } else {
+            "رفضت قاعدة البيانات المزامنة لوجود قيمة مكررة في حقل يجب أن يكون فريداً " +
+                "(SQLSTATE 23505). راجع رقم الفرد أو الرقم المميز والسجل المقابل ثم أعد المحاولة. " +
+                "التعديلات المحلية محفوظة."
+        }
     }
 
     private fun runAuthorizedAction(
@@ -1723,7 +1750,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 throw cancelled
             } catch (error: Exception) {
                 _isCloudConnected.value = false
-                _lastSyncError.value = ArabicErrorFormatter.translate(error.localizedMessage ?: error.javaClass.simpleName)
+                _lastSyncError.value = formatCloudSyncFailure(error)
                 _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
             } finally {
                 endSyncIndicator(indicatorToken)
@@ -1760,7 +1787,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (message.contains("DEVICE_REVOKED") || message.contains("إيقاف ارتباط") || message.contains("غير معتمد")) {
                 handleSubDeviceKicked(message)
             } else {
-                val arabicMessage = ArabicErrorFormatter.translate(message)
+                val arabicMessage = formatCloudSyncFailure(error)
                 _lastSyncError.value = arabicMessage
                 if (!silent) _userMessage.emit("تعذرت المزامنة السحابية: $arabicMessage")
             }
@@ -4246,9 +4273,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                 .onSuccess { _lastSyncError.value = null }
                 .onFailure { error ->
-                    val message = error.localizedMessage ?: "تعذر مزامنة بيانات الوحدات"
                     _lastSyncError.value =
-                        "تم حفظ بيانات الوحدة على الجهاز، وستبقى محفوظة للمزامنة: ${ArabicErrorFormatter.translate(message)}"
+                        "تم حفظ بيانات الوحدة على الجهاز، وستبقى محفوظة للمزامنة: ${formatCloudSyncFailure(error)}"
                 }
         }
     }
