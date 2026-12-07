@@ -526,11 +526,14 @@ class SupabaseSyncEngine(
         // installation or approved re-link after revocation). Existing active
         // devices must not replay old snapshots over newer local/offline work.
         val hasLocalWorkspaceData = repository.allWarehouses.first().isNotEmpty()
-        val restoreWasRequested = role == DeviceRole.SUB && preferences.isWorkspaceRestorePending()
-        val shouldRestoreSubHistory = role == DeviceRole.SUB && (
-            restoreWasRequested || !hasLocalWorkspaceData
-        )
+        var restoreWasRequested = role == DeviceRole.SUB && preferences.isWorkspaceRestorePending()
         ensureSubDeviceStillAuthorized(workspaceId, deviceId)
+        if (role == DeviceRole.SUB && !hasLocalWorkspaceData && !restoreWasRequested) {
+            // A fresh installation also needs an explicit retryable restore state.
+            preferences.markWorkspaceRestorePending()
+            restoreWasRequested = true
+        }
+        val shouldRestoreSubHistory = role == DeviceRole.SUB && restoreWasRequested
         cloud.heartbeatDevice(deviceId, "FOREGROUND")
         if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
@@ -554,10 +557,15 @@ class SupabaseSyncEngine(
         // canonical baseline. Download and validate it before discarding any old local
         // queue or activity log; if the owner has not published a snapshot, keep local data
         // intact and retry rather than replacing it with an empty database.
-        if (role == DeviceRole.SUB && shouldRestoreSubHistory) {
+        if (role == DeviceRole.SUB && shouldRestoreSubHistory &&
+            (!preferences.hasImportedWorkspaceSnapshot(deviceId) || !hasLocalWorkspaceData)
+        ) {
             importInitialSubDeviceSnapshot(workspaceId, requireSnapshot = true)
+            // Drop stale local pending edits/logs only after the owner baseline was
+            // fetched and replaced successfully. Mark it last so a failed cleanup retries.
             outboxMutex.withLock { writeQueue(JSONArray()) }
             repository.clearOperationAuditLogs()
+            preferences.markWorkspaceSnapshotImported(deviceId)
         }
 
         var queue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
