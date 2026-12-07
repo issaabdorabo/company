@@ -506,6 +506,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var supabaseSyncJob: Job? = null
     private var presenceHeartbeatJob: Job? = null
     private var deviceRevocationJob: Job? = null
+    private var workspaceRealtimeJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
 
@@ -528,6 +529,46 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                 }
                 delay(10_000L)
+            }
+        }
+
+        workspaceRealtimeJob?.cancel()
+        workspaceRealtimeJob = viewModelScope.launch {
+            runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
+            while (isActive) {
+                if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
+                    preferences.getSupabaseWorkspaceId().isBlank() ||
+                    preferences.getSupabaseDeviceId().isBlank()
+                ) {
+                    delay(3_000L)
+                    continue
+                }
+                try {
+                    app.supabaseSyncEngine.observeWorkspaceOperations {
+                        // The Realtime insert is only a wake-up signal. syncOnce fetches
+                        // operations addressed to this exact device and applies them
+                        // idempotently before acknowledging delivery.
+                        runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                            .onSuccess {
+                                _lastSyncError.value = null
+                                _isCloudConnected.value = true
+                            }
+                            .onFailure { error ->
+                                val message = error.localizedMessage.orEmpty()
+                                if (message.isNotBlank()) {
+                                    _lastSyncError.value = ArabicErrorFormatter.translate(message)
+                                }
+                            }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val message = error.localizedMessage.orEmpty()
+                    if (message.isNotBlank() && !isTransientCloudFailure(error)) {
+                        _lastSyncError.value = message
+                    }
+                    delay(3_000L)
+                }
             }
         }
 
@@ -608,6 +649,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
+        workspaceRealtimeJob?.cancel()
         super.onCleared()
         subSyncJob?.cancel()
         supabaseSyncJob?.cancel()
