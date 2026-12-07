@@ -3823,6 +3823,8 @@ class InventoryRepository(
     suspend fun clearAllUserData(preserveAuditLogs: Boolean = false) = withContext(Dispatchers.IO) {
         database.withTransaction {
             itemUnitSerialDao.clearAll()
+            personnelRecordDao.clearAll()
+            personnelLookupOptionDao.clearAll()
             voucherDao.clearAllVoucherItems()
             voucherDao.clearAllVouchers()
             adjustmentDao.clearAll()
@@ -3875,6 +3877,8 @@ class InventoryRepository(
     suspend fun clearAllSyncedData() = withContext(Dispatchers.IO) {
         database.withTransaction {
             itemUnitSerialDao.clearAll()
+            personnelRecordDao.clearAll()
+            personnelLookupOptionDao.clearAll()
             voucherDao.clearAllVoucherItems()
             voucherDao.clearAllVouchers()
             adjustmentDao.clearAll()
@@ -4207,6 +4211,47 @@ class InventoryRepository(
             )
         }
 
+        personnelRecordDao.getAllList().forEach { person ->
+            result.add(
+                CloudEntityUpsert(
+                    docId = "personnel_${person.id}",
+                    entityType = "personnel",
+                    localId = person.id,
+                    payload = mapOf(
+                        "id" to person.id,
+                        "warehouseId" to person.warehouseId,
+                        "personNumber" to person.personNumber,
+                        "personName" to person.personName,
+                        "armedStatus" to person.armedStatus,
+                        "weaponNumber" to person.weaponNumber,
+                        "mainUnit" to person.mainUnit,
+                        "subUnit" to person.subUnit,
+                        "personStatus" to person.personStatus,
+                        "statusDate" to person.statusDate,
+                        "notes" to person.notes,
+                        "createdAt" to person.createdAt,
+                        "updatedAt" to person.updatedAt
+                    )
+                )
+            )
+        }
+        personnelLookupOptionDao.getAllList().forEach { option ->
+            result.add(
+                CloudEntityUpsert(
+                    docId = "personnel_option_${option.id}",
+                    entityType = "personnel_option",
+                    localId = option.id,
+                    payload = mapOf(
+                        "id" to option.id,
+                        "warehouseId" to option.warehouseId,
+                        "optionType" to option.optionType,
+                        "name" to option.name,
+                        "createdAt" to option.createdAt
+                    )
+                )
+            )
+        }
+
         return@withContext result
     }
 
@@ -4320,6 +4365,8 @@ class InventoryRepository(
         val voucherItems = mutableListOf<VoucherItem>()
         val serials = mutableListOf<ItemUnitSerialRecord>()
         val serialSubUnits = mutableListOf<SerialSubUnit>()
+        val personnelRecords = mutableListOf<PersonnelRecord>()
+        val personnelOptions = mutableListOf<PersonnelLookupOption>()
 
         active.forEach { rec ->
             val p = rec.payload
@@ -4601,6 +4648,49 @@ class InventoryRepository(
                         serialSubUnits.add(SerialSubUnit(id = id, name = name))
                     }
                 }
+                "personnel" -> {
+                    val id = asLong(p, "id", rec.localId)
+                    val warehouseId = asLong(p, "warehouseId")
+                    val personNumber = asStr(p, "personNumber").trim()
+                    if (id > 0L && warehouseId > 0L && personNumber.isNotBlank()) {
+                        personnelRecords.add(
+                            PersonnelRecord(
+                                id = id,
+                                warehouseId = warehouseId,
+                                personNumber = personNumber,
+                                personName = asStr(p, "personName"),
+                                armedStatus = asStr(p, "armedStatus", "غير مسلح"),
+                                weaponNumber = asStr(p, "weaponNumber"),
+                                mainUnit = asStr(p, "mainUnit"),
+                                subUnit = asStr(p, "subUnit"),
+                                personStatus = asStr(p, "personStatus", "موجود"),
+                                statusDate = asStr(p, "statusDate"),
+                                notes = asStr(p, "notes"),
+                                createdAt = asLong(p, "createdAt", System.currentTimeMillis()),
+                                updatedAt = asLong(p, "updatedAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+                "personnel_option" -> {
+                    val id = asLong(p, "id", rec.localId)
+                    val warehouseId = asLong(p, "warehouseId")
+                    val optionType = asStr(p, "optionType")
+                    val name = asStr(p, "name").trim()
+                    if (id > 0L && warehouseId > 0L &&
+                        optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS") && name.isNotBlank()
+                    ) {
+                        personnelOptions.add(
+                            PersonnelLookupOption(
+                                id = id,
+                                warehouseId = warehouseId,
+                                optionType = optionType,
+                                name = name,
+                                createdAt = asLong(p, "createdAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -4642,6 +4732,8 @@ class InventoryRepository(
                         )
                         "serial" -> itemUnitSerialDao.deleteSerialById(deleted.localId)
                         "serial_sub_unit" -> serialSubUnitDao.deleteById(deleted.localId)
+                        "personnel" -> personnelRecordDao.deleteById(deleted.localId)
+                        "personnel_option" -> personnelLookupOptionDao.deleteById(deleted.localId)
                         "item_status" -> itemStatusDao.deleteStatus(ItemStatus(id = deleted.localId, name = ""))
                         "adjustment" -> adjustmentDao.deleteLogById(deleted.localId)
                         "voucher" -> voucherDao.deleteVoucherById(deleted.localId)
@@ -4668,6 +4760,8 @@ class InventoryRepository(
                 itemUnitSerialDao.insertOrUpdateSerials(serials)
             }
             serialSubUnits.forEach { serialSubUnitDao.insert(it) }
+            if (personnelRecords.isNotEmpty()) personnelRecordDao.insertAll(personnelRecords)
+            if (personnelOptions.isNotEmpty()) personnelOptions.forEach { personnelLookupOptionDao.insert(it) }
         }
 
         return@withContext CloudRecoverySummary(
