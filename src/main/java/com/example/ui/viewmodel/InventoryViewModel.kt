@@ -1226,11 +1226,40 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 check(preferences.deviceRoleFlow.first() == DeviceRole.MAIN) {
                     "رفض طلبات الانضمام متاح من الجهاز الرئيسي فقط"
                 }
-                cloudOperationRepository.rejectDeviceJoinRequest(request.requestId)
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                val rejectionMessage = try {
+                    cloudOperationRepository.rejectDeviceJoinRequest(request.requestId)
+                    "تم رفض طلب انضمام ${request.email} بنجاح"
+                } catch (rejectError: Exception) {
+                    val reason = rejectError.localizedMessage.orEmpty()
+                    val alreadyReviewed = reason.contains("JOIN_REQUEST_ALREADY_REVIEWED", ignoreCase = true) ||
+                        reason.contains("already reviewed", ignoreCase = true)
+                    if (!alreadyReviewed) throw rejectError
+
+                    check(workspaceId.isNotBlank()) {
+                        "هوية مساحة العمل في Supabase غير موجودة لإلغاء الاعتماد السابق"
+                    }
+                    // The request list also returns APPROVED accounts whose permission
+                    // save was interrupted. For those, cancel the existing approval rather
+                    // than trying to reject an already-reviewed request.
+                    cloudOperationRepository.revokeWorkspaceMember(workspaceId, request.uid)
+                    val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+                    val slotIndex = current.indexOfFirst { it.id == request.uid }
+                    if (slotIndex >= 0) {
+                        current[slotIndex] = current[slotIndex].copy(
+                            isKicked = true,
+                            sessionToken = UUID.randomUUID().toString(),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        preferences.saveLinkedSubDevices(current)
+                        preferences.incrementSyncRevision()
+                    }
+                    "تم إلغاء الموافقة السابقة على حساب ${request.email} وإيقاف عضويته"
+                }
                 _pendingAccountJoinRequests.value =
                     _pendingAccountJoinRequests.value.filterNot { it.requestId == request.requestId }
                 _lastSyncError.value = null
-                _userMessage.emit("تم رفض طلب انضمام ${request.email} بنجاح")
+                _userMessage.emit(rejectionMessage)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
