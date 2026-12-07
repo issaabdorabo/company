@@ -219,8 +219,12 @@ class SupabaseSyncEngine(
             coroutineScope {
                 val operationEvents = async(start = CoroutineStart.UNDISPATCHED) {
                     changes.collect { change ->
+                        val sourceWorkspace = (change.record["workspace_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                         val sourceDevice = (change.record["device_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                        if (sourceDevice.isNotBlank() && sourceDevice != deviceId) {
+                        if (sourceWorkspace == workspaceId &&
+                            sourceDevice.isNotBlank() &&
+                            sourceDevice != deviceId
+                        ) {
                             onRemoteChange(sourceDevice)
                         }
                     }
