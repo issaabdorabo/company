@@ -953,7 +953,12 @@ class SupabaseSyncEngine(
         val operations = cloud.listOperations(workspaceId)
         for (operation in operations) {
             val kind = (operation.payload["kind"] as? JsonPrimitive)?.contentOrNull
-            if (kind !in setOf("VOUCHER_UPSERT", "VOUCHER_DELETE", "AUDIT_LOG")) continue
+            // The owner snapshot already contains the latest live voucher and voucher-item
+            // state, including final serial-unit locations. Replaying historical upserts on
+            // top of that final state can try to move a serial unit through an obsolete
+            // intermediate warehouse. Replay only deletion events; the full audit table
+            // below restores the historical operation log independently.
+            if (kind !in setOf("VOUCHER_DELETE", "AUDIT_LOG")) continue
 
             applyIncomingEvent(
                 com.example.data.cloud.SupabasePendingStockOperation(
