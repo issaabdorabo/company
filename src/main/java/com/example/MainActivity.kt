@@ -422,17 +422,17 @@ fun MainApp(viewModel: InventoryViewModel) {
                             )
                             val linkLabel = when {
                                 isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank() ->
-                                    "🌐 اتصال Firebase مؤكد"
+                                    "🌐 اتصال Supabase مؤكد"
                                 isMainDevice && !lastSyncError.isNullOrBlank() ->
-                                    "⚠️ تعذر اتصال Firebase"
+                                    "⚠️ تعذر اتصال Supabase"
                                 isMainDevice && FirebaseAuth.getInstance().currentUser != null ->
-                                    "⏳ لم يتم التحقق من اتصال Firebase"
+                                    "⏳ لم يتم التحقق من اتصال Supabase"
                                 isMainDevice ->
-                                    "⚠️ سجّل الدخول إلى Firebase"
+                                    "⚠️ سجّل الدخول بحساب Google"
                                 isSubConnected ->
-                                    "🔗 مرتبط عبر Firebase"
+                                    "🔗 مرتبط عبر Supabase"
                                 else ->
-                                    "⚠️ بانتظار ربط الجهاز الفرعي عبر Firebase"
+                                    "⚠️ بانتظار موافقة الربط عبر Supabase"
                             }
                             Text(
                                 text = linkLabel,

@@ -261,7 +261,7 @@ fun MultiDeviceControlSection(
             if (isMainDevice) {
                 // MAIN DEVICE CONTROLS
                 val displayCode = workspaceCode
-                val primaryAddr = "Firebase Firestore"
+                val primaryAddr = "Supabase"
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
