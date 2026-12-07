@@ -196,8 +196,10 @@ class InventoryRepository(
             personnelRecordDao.update(safeRecord)
             safeRecord
         } else {
-            val id = personnelRecordDao.insert(safeRecord)
-            safeRecord.copy(id = id)
+            // IDs must be globally unique across independently working linked devices.
+            val identified = safeRecord.copy(id = nextCloudSafeId())
+            personnelRecordDao.insert(identified)
+            identified
         }
     }
 
@@ -244,7 +246,7 @@ class InventoryRepository(
                     updated++
                 } else {
                     val newRow = incoming.copy(
-                        id = existing?.id ?: 0L,
+                        id = existing?.id ?: nextCloudSafeId(),
                         warehouseId = warehouseId,
                         personNumber = personNumber,
                         personName = incoming.personName.trim(),
@@ -271,7 +273,12 @@ class InventoryRepository(
             .firstOrNull { it.optionType == optionType && it.name.equals(clean, ignoreCase = true) }
         if (existing != null) existing.id
         else personnelLookupOptionDao.insert(
-            PersonnelLookupOption(warehouseId = warehouseId, optionType = optionType, name = clean)
+            PersonnelLookupOption(
+                id = nextCloudSafeId(),
+                warehouseId = warehouseId,
+                optionType = optionType,
+                name = clean
+            )
         )
     }
 
