@@ -1,0 +1,659 @@
+package com.example.ui.screens
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.PersonnelLookupOption
+import com.example.data.model.PersonnelRecord
+import com.example.data.model.Warehouse
+import com.example.ui.viewmodel.InventoryViewModel
+import com.example.util.PersonnelXlsxImporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val personnelExcelColumns = linkedMapOf(
+    "رقم الفرد" to "personNumber",
+    "اسم الفرد" to "personName",
+    "حالة التسليح" to "armedStatus",
+    "رقم السلاح" to "weaponNumber",
+    "الوحدة الرئيسية" to "mainUnit",
+    "الوحدة الفرعية" to "subUnit",
+    "حالة الفرد" to "personStatus",
+    "تاريخ الحالة" to "statusDate",
+    "ملاحظة" to "notes"
+)
+
+private data class PendingPersonnelExcelCorrection(
+    val rows: List<PersonnelRecord>,
+    val availableFields: List<String>
+)
+
+@Composable
+fun PersonnelWarehouseScreen(
+    warehouse: Warehouse,
+    viewModel: InventoryViewModel,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isMainDevice by viewModel.isMainDevice.collectAsState()
+    val allRecords by viewModel.personnelRecords.collectAsState()
+    val allOptions by viewModel.personnelLookupOptions.collectAsState()
+    val records = remember(allRecords, warehouse.id) {
+        allRecords.filter { it.warehouseId == warehouse.id }.sortedBy { it.personNumber.lowercase() }
+    }
+    val options = remember(allOptions, warehouse.id) {
+        allOptions.filter { it.warehouseId == warehouse.id }
+    }
+    val mainUnits = options.filter { it.optionType == "MAIN_UNIT" }.map { it.name }.distinct()
+    val subUnits = options.filter { it.optionType == "SUB_UNIT" }.map { it.name }.distinct()
+    val personStatuses = options.filter { it.optionType == "PERSON_STATUS" }.map { it.name }.distinct()
+        .ifEmpty { listOf("موجود", "مفقود", "عاطل") }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedStatus by remember { mutableStateOf<String?>(null) }
+    var selectedSubUnit by remember { mutableStateOf<String?>(null) }
+    var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
+    var editorRecord by remember { mutableStateOf<PersonnelRecord?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var recordToDelete by remember { mutableStateOf<PersonnelRecord?>(null) }
+    var showLookupDialog by remember { mutableStateOf(false) }
+    var excelMode by remember { mutableStateOf("IMPORT") }
+    var pendingCorrection by remember { mutableStateOf<PendingPersonnelExcelCorrection?>(null) }
+    val selectedCorrectionFields = remember { mutableStateListOf<String>() }
+    var excelError by remember { mutableStateOf<String?>(null) }
+
+    val filtered = remember(records, searchQuery, selectedStatus, selectedSubUnit, selectedArmedStatus) {
+        val query = searchQuery.trim()
+        records.filter { person ->
+            (query.isBlank() ||
+                person.personNumber.contains(query, ignoreCase = true) ||
+                person.weaponNumber.contains(query, ignoreCase = true) ||
+                person.personName.contains(query, ignoreCase = true) ||
+                person.notes.contains(query, ignoreCase = true)) &&
+                (selectedStatus == null || person.personStatus == selectedStatus) &&
+                (selectedSubUnit == null || person.subUnit == selectedSubUnit) &&
+                (selectedArmedStatus == null || person.armedStatus == selectedArmedStatus)
+        }
+    }
+
+    val excelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    excelError = null
+                    val sheet = withContext(Dispatchers.IO) {
+                        PersonnelXlsxImporter.read(context, uri)
+                    }
+                    val unknownHeaders = sheet.headers.filter { it.isNotBlank() && it !in personnelExcelColumns.keys }
+                    if (unknownHeaders.isNotEmpty()) {
+                        throw IllegalArgumentException(
+                            "أسماء أعمدة غير معتمدة: ${unknownHeaders.joinToString("، ")}. استخدم الأسماء العربية الظاهرة في شاشة البشرية."
+                        )
+                    }
+                    val personNumberHeader = "رقم الفرد"
+                    if (personNumberHeader !in sheet.headers) {
+                        throw IllegalArgumentException("عمود «رقم الفرد» إلزامي، خصوصاً عند تصحيح البيانات.")
+                    }
+                    if (excelMode == "IMPORT") {
+                        val missing = personnelExcelColumns.keys.filter { it !in sheet.headers }
+                        if (missing.isNotEmpty()) {
+                            throw IllegalArgumentException(
+                                "لا يمكن الاستيراد لأن الأعمدة التالية غير موجودة أو لا تطابق الاسم المطلوب: ${missing.joinToString("، ")}"
+                            )
+                        }
+                    }
+                    val rows = sheet.rows.mapNotNull { row ->
+                        val number = row[personNumberHeader].orEmpty().trim()
+                        if (number.isBlank()) return@mapNotNull null
+                        PersonnelRecord(
+                            warehouseId = warehouse.id,
+                            personNumber = number,
+                            personName = row["اسم الفرد"].orEmpty(),
+                            armedStatus = row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" },
+                            weaponNumber = row["رقم السلاح"].orEmpty(),
+                            mainUnit = row["الوحدة الرئيسية"].orEmpty(),
+                            subUnit = row["الوحدة الفرعية"].orEmpty(),
+                            personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
+                            statusDate = row["تاريخ الحالة"].orEmpty(),
+                            notes = row["ملاحظة"].orEmpty()
+                        )
+                    }
+                    if (rows.isEmpty()) throw IllegalArgumentException("لم يتم العثور على صفوف تحتوي على أرقام أفراد")
+                    if (excelMode == "IMPORT") {
+                        viewModel.importPersonnelRows(warehouse.id, rows)
+                        Toast.makeText(context, "تم إرسال ${rows.size} سجل للاستيراد", Toast.LENGTH_LONG).show()
+                    } else {
+                        val available = personnelExcelColumns
+                            .filter { (header, property) -> header in sheet.headers && property != "personNumber" }
+                            .values.toList()
+                        if (available.isEmpty()) {
+                            throw IllegalArgumentException("يجب أن يحتوي ملف التصحيح على عمود واحد على الأقل بجانب رقم الفرد")
+                        }
+                        selectedCorrectionFields.clear()
+                        selectedCorrectionFields.addAll(available)
+                        pendingCorrection = PendingPersonnelExcelCorrection(rows, available)
+                    }
+                } catch (error: Exception) {
+                    excelError = error.localizedMessage ?: "تعذر قراءة ملف Excel"
+                }
+            }
+        }
+    }
+
+    BackHandler { onBack() }
+
+    Scaffold { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("مخزن البشرية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("إدارة سجلات الأفراد وحالاتهم", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("${filtered.size} / ${records.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        editorRecord = null
+                        showEditor = true
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("إضافة فرد")
+                }
+                OutlinedButton(
+                    onClick = {
+                        excelMode = "IMPORT"
+                        excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("استيراد Excel")
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        excelMode = "CORRECT"
+                        excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("تصحيح من Excel") }
+                if (isMainDevice) {
+                    OutlinedButton(
+                        onClick = { showLookupDialog = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.ManageAccounts, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("إدارة القوائم")
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("بحث برقم الفرد أو رقم السلاح أو الاسم أو الملاحظة") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+            )
+
+            Text("فلترة حسب حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = selectedStatus == null, onClick = { selectedStatus = null }, label = { Text("الكل") })
+                personStatuses.forEach { status ->
+                    FilterChip(
+                        selected = selectedStatus == status,
+                        onClick = { selectedStatus = if (selectedStatus == status) null else status },
+                        label = { Text("$status (${records.count { it.personStatus == status }})") }
+                    )
+                }
+            }
+
+            Text("فلترة حسب الوحدة الفرعية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = selectedSubUnit == null, onClick = { selectedSubUnit = null }, label = { Text("الكل") })
+                (records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() + subUnits).distinct().forEach { unit ->
+                    FilterChip(
+                        selected = selectedSubUnit == unit,
+                        onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit },
+                        label = { Text("$unit (${records.count { it.subUnit == unit }})") }
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = selectedArmedStatus == null, onClick = { selectedArmedStatus = null }, label = { Text("التسليح: الكل") })
+                listOf("مسلح", "غير مسلح").forEach { armed ->
+                    FilterChip(
+                        selected = selectedArmedStatus == armed,
+                        onClick = { selectedArmedStatus = if (selectedArmedStatus == armed) null else armed },
+                        label = { Text(armed) }
+                    )
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("لا توجد سجلات أفراد مطابقة للبحث أو الفلاتر", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.id }) { person ->
+                        PersonnelRecordCard(
+                            person = person,
+                            onEdit = {
+                                editorRecord = person
+                                showEditor = true
+                            },
+                            onDelete = { recordToDelete = person }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditor) {
+        PersonnelEditorDialog(
+            initial = editorRecord,
+            mainUnits = mainUnits,
+            subUnits = subUnits,
+            statuses = personStatuses,
+            onDismiss = { showEditor = false },
+            onSave = { record ->
+                viewModel.savePersonnelRecord(record) { showEditor = false }
+            }
+        )
+    }
+
+    if (recordToDelete != null) {
+        val target = recordToDelete!!
+        AlertDialog(
+            onDismissRequest = { recordToDelete = null },
+            title = { Text("حذف سجل الفرد") },
+            text = { Text("هل تريد حذف سجل الفرد ${target.personName} ورقمه ${target.personNumber}؟") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deletePersonnelRecord(target)
+                    recordToDelete = null
+                }) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { recordToDelete = null }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showLookupDialog && isMainDevice) {
+        PersonnelLookupDialog(
+            warehouseId = warehouse.id,
+            options = options,
+            onDismiss = { showLookupDialog = false },
+            onAdd = viewModel::savePersonnelLookupOption,
+            onDelete = viewModel::deletePersonnelLookupOption
+        )
+    }
+
+    if (pendingCorrection != null) {
+        val pending = pendingCorrection!!
+        AlertDialog(
+            onDismissRequest = { pendingCorrection = null },
+            title = { Text("تحديد أعمدة التصحيح") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("سيتم البحث عن كل سجل بواسطة رقم الفرد الإلزامي، ولن تتغير إلا الحقول التي تحددها أدناه.")
+                    pending.availableFields.forEach { property ->
+                        val header = personnelExcelColumns.entries.firstOrNull { it.value == property }?.key ?: property
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = property in selectedCorrectionFields,
+                                onCheckedChange = { checked ->
+                                    if (checked) selectedCorrectionFields.add(property)
+                                    else selectedCorrectionFields.remove(property)
+                                }
+                            )
+                            Text(header)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = selectedCorrectionFields.isNotEmpty(),
+                    onClick = {
+                        viewModel.importPersonnelRows(
+                            warehouseId = warehouse.id,
+                            rows = pending.rows,
+                            fieldsToCorrect = selectedCorrectionFields.toSet()
+                        )
+                        pendingCorrection = null
+                    }
+                ) { Text("تنفيذ التصحيح") }
+            },
+            dismissButton = { TextButton(onClick = { pendingCorrection = null }) { Text("إلغاء") } }
+        )
+    }
+
+    excelError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { excelError = null },
+            title = { Text("تعذر استيراد ملف Excel") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { excelError = null }) { Text("إغلاق") } }
+        )
+    }
+}
+
+@Composable
+private fun PersonnelRecordCard(
+    person: PersonnelRecord,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("رقم الفرد: ${person.personNumber}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(person.personName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Row {
+                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
+                }
+            }
+            Text(
+                "التسليح: ${person.armedStatus} • رقم السلاح: ${person.weaponNumber.ifBlank { "غير مسجل" }}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "حالة الفرد: ${person.personStatus} • تاريخ الحالة: ${person.statusDate.ifBlank { "غير محدد" }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            if (person.notes.isNotBlank()) Text("ملاحظة: ${person.notes}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun PersonnelEditorDialog(
+    initial: PersonnelRecord?,
+    mainUnits: List<String>,
+    subUnits: List<String>,
+    statuses: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (PersonnelRecord) -> Unit
+) {
+    var number by remember(initial?.id) { mutableStateOf(initial?.personNumber.orEmpty()) }
+    var name by remember(initial?.id) { mutableStateOf(initial?.personName.orEmpty()) }
+    var armedStatus by remember(initial?.id) { mutableStateOf(initial?.armedStatus ?: "غير مسلح") }
+    var weaponNumber by remember(initial?.id) { mutableStateOf(initial?.weaponNumber.orEmpty()) }
+    var mainUnit by remember(initial?.id) { mutableStateOf(initial?.mainUnit.orEmpty()) }
+    var subUnit by remember(initial?.id) { mutableStateOf(initial?.subUnit.orEmpty()) }
+    var personStatus by remember(initial?.id) { mutableStateOf(initial?.personStatus ?: "موجود") }
+    var statusDate by remember(initial?.id) { mutableStateOf(initial?.statusDate.orEmpty()) }
+    var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
+    var validationError by remember(initial?.id) { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "إضافة فرد" else "تعديل بيانات الفرد") },
+        text = {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().height(520.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                item {
+                    OutlinedTextField(
+                        value = number,
+                        onValueChange = { number = it.trimStart(); validationError = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("رقم الفرد *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it; validationError = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("اسم الفرد *") }
+                    )
+                }
+                item {
+                    PersonnelChoiceField("حالة التسليح", armedStatus, listOf("مسلح", "غير مسلح")) { armedStatus = it }
+                }
+                item {
+                    OutlinedTextField(
+                        value = weaponNumber,
+                        onValueChange = { weaponNumber = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = armedStatus == "مسلح",
+                        singleLine = true,
+                        label = { Text("رقم السلاح") }
+                    )
+                }
+                item { PersonnelChoiceField("الوحدة الرئيسية", mainUnit, mainUnits) { mainUnit = it } }
+                item { PersonnelChoiceField("الوحدة الفرعية", subUnit, subUnits) { subUnit = it } }
+                item { PersonnelChoiceField("حالة الفرد", personStatus, statuses) { personStatus = it } }
+                item {
+                    OutlinedTextField(
+                        value = statusDate,
+                        onValueChange = { statusDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("تاريخ الحالة") },
+                        placeholder = { Text("مثال: 2026/12/08") }
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        label = { Text("ملاحظة") }
+                    )
+                }
+                if (validationError.isNotBlank()) item {
+                    Text(validationError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                when {
+                    number.isBlank() -> validationError = "رقم الفرد إلزامي"
+                    name.isBlank() -> validationError = "اسم الفرد إلزامي"
+                    else -> onSave(
+                        (initial ?: PersonnelRecord(
+                            warehouseId = 0L,
+                            personNumber = number,
+                            personName = name
+                        )).copy(
+                            personNumber = number.trim(),
+                            personName = name.trim(),
+                            armedStatus = armedStatus,
+                            weaponNumber = if (armedStatus == "مسلح") weaponNumber.trim() else "",
+                            mainUnit = mainUnit,
+                            subUnit = subUnit,
+                            personStatus = personStatus,
+                            statusDate = statusDate,
+                            notes = notes,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun PersonnelChoiceField(
+    label: String,
+    value: String,
+    options: List<String>,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember(label, value, options) { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value.ifBlank { "اختر $label" }, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("بدون تحديد") },
+                onClick = { onSelect(""); expanded = false }
+            )
+            options.distinct().forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonnelLookupDialog(
+    warehouseId: Long,
+    options: List<PersonnelLookupOption>,
+    onDismiss: () -> Unit,
+    onAdd: (Long, String, String) -> Unit,
+    onDelete: (PersonnelLookupOption) -> Unit
+) {
+    var selectedType by remember { mutableStateOf("MAIN_UNIT") }
+    var newName by remember { mutableStateOf("") }
+    val typeOptions = listOf(
+        "MAIN_UNIT" to "الوحدة الرئيسية",
+        "SUB_UNIT" to "الوحدة الفرعية",
+        "PERSON_STATUS" to "حالة الفرد"
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إدارة قوائم مخزن البشرية") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                PersonnelChoiceField("نوع القائمة", typeOptions.first { it.first == selectedType }.second, typeOptions.map { it.second }) { label ->
+                    selectedType = typeOptions.firstOrNull { it.second == label }?.first ?: selectedType
+                }
+                OutlinedTextField(value = newName, onValueChange = { newName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("اسم الخيار الجديد") })
+                Text("الخيارات المسجلة", fontWeight = FontWeight.Bold)
+                LazyColumn(modifier = Modifier.height(220.dp)) {
+                    items(options.filter { it.optionType == selectedType }, key = { it.id }) { option ->
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(option.name, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { onDelete(option) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "حذف ${option.name}", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = newName.isNotBlank(),
+                onClick = {
+                    onAdd(warehouseId, selectedType, newName.trim())
+                    newName = ""
+                }
+            ) { Text("إضافة خيار") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+    )
+}
