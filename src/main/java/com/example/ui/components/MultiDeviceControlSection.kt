@@ -381,6 +381,10 @@ fun MultiDeviceControlSection(
                 } else {
                     pendingAccountJoinRequests.forEach { request ->
                         val previousSlot = linkedSubDevices.firstOrNull { it.id == request.uid }
+                        val previousSlotHasPermissionProfile = previousSlot != null && (
+                            previousSlot.canViewAllWarehouses ||
+                                previousSlot.warehousePermissions.any { it.canView }
+                            )
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
@@ -392,17 +396,23 @@ fun MultiDeviceControlSection(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(request.email, style = MaterialTheme.typography.bodySmall)
-                                if (previousSlot != null) {
+                                if (previousSlot != null && previousSlotHasPermissionProfile) {
                                     Text(
                                         "حساب سبق اعتماده. ستُستعاد صلاحياته واسمه وسجلاته السابقة بعد موافقتك.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = SuccessGreen
                                     )
+                                } else if (previousSlot != null) {
+                                    Text(
+                                        "العضوية موجودة لكن صلاحيات المخازن لم تكتمل. حدد صلاحيات هذا المستخدم لإتمام الربط.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = WarningOrange
+                                    )
                                 }
                                 Button(
                                     enabled = !isApprovingAccountJoinRequest,
                                     onClick = {
-                                        if (previousSlot != null) {
+                                        if (previousSlot != null && previousSlotHasPermissionProfile) {
                                             viewModel.approveAccountJoinRequest(
                                                 request.copy(deviceName = previousSlot.deviceName),
                                                 previousSlot.canAddItems,
@@ -429,6 +439,7 @@ fun MultiDeviceControlSection(
                                     Text(
                                         when {
                                             isApprovingAccountJoinRequest -> "جارٍ اعتماد الحساب وحفظ الصلاحيات..."
+                                            previousSlot != null && !previousSlotHasPermissionProfile -> "استكمال صلاحيات الجهاز والموافقة"
                                             previousSlot != null -> "إعادة اعتماد واستعادة الجهاز السابق"
                                             else -> "تحديد الصلاحيات والموافقة"
                                         }
