@@ -33,6 +33,9 @@ import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
+import com.example.data.model.PersonnelRecord
+import com.example.data.model.PersonnelLookupOption
+import com.example.data.repository.PersonnelImportResult
 import com.example.data.model.ItemStockInfo
 import com.example.data.model.SmallerUnit
 import com.example.data.model.Supplier
@@ -501,6 +504,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val serialRecords: StateFlow<List<ItemUnitSerialRecord>> = repository.allSerialRecords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val personnelRecords: StateFlow<List<PersonnelRecord>> = repository.allPersonnelRecords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val personnelLookupOptions: StateFlow<List<PersonnelLookupOption>> = repository.allPersonnelLookupOptions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // UI Feedback Messages
@@ -1842,6 +1851,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
+        deletedPersonnelIds: Set<Long> = emptySet(),
+        deletedPersonnelOptionIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedCategoryIds: Set<Long> = emptySet(),
         deletedUnitIds: Set<Long> = emptySet(),
@@ -1900,6 +1911,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         includeSerialSubUnits = includeSerialSubUnits,
                         deletedSerialSubUnitIds = deletedSerialSubUnitIds,
                         deletedSerialRecords = deletedSerialRecords,
+                        deletedPersonnelIds = deletedPersonnelIds,
+                        deletedPersonnelOptionIds = deletedPersonnelOptionIds,
                         deletedItemStatusIds = deletedItemStatusIds,
                         deletedCategoryIds = deletedCategoryIds,
                         deletedUnitIds = deletedUnitIds,
@@ -3839,6 +3852,149 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setOrgName(name: String) {
         viewModelScope.launch { preferences.setOrgName(name) }
+    }
+
+    fun savePersonnelRecord(record: PersonnelRecord, onDone: () -> Unit = {}) {
+        checkPermission(
+            action = DeviceAction.EDIT_INVENTORY,
+            warehouseIds = setOf(record.warehouseId),
+            onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك صلاحية تعديل بيانات الأفراد في هذا المخزن") } }
+        ) {
+            viewModelScope.launch {
+                try {
+                    val isNew = record.id == 0L
+                    val saved = repository.savePersonnelRecord(record)
+                    val title = if (isNew) "إضافة فرد: ${saved.personName}" else "تعديل بيانات الفرد: ${saved.personName}"
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_INVENTORY,
+                        notificationTitle = title,
+                        notificationDetails = "رقم الفرد: ${saved.personNumber} | الاسم: ${saved.personName} | الوحدة: ${saved.mainUnit} / ${saved.subUnit}",
+                        warehouseIds = setOf(saved.warehouseId)
+                    )
+                    _userMessage.emit(if (isNew) "تمت إضافة الفرد ${saved.personName}" else "تم تحديث بيانات الفرد ${saved.personName}")
+                    onDone()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _userMessage.emit(error.localizedMessage ?: "تعذر حفظ بيانات الفرد")
+                }
+            }
+        }
+    }
+
+    fun deletePersonnelRecord(record: PersonnelRecord) {
+        checkPermission(
+            action = DeviceAction.EDIT_INVENTORY,
+            warehouseIds = setOf(record.warehouseId),
+            onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك صلاحية حذف بيانات الأفراد في هذا المخزن") } }
+        ) {
+            viewModelScope.launch {
+                try {
+                    repository.deletePersonnelRecord(record.id)
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_INVENTORY,
+                        notificationTitle = "حذف الفرد: ${record.personName}",
+                        notificationDetails = "تم حذف سجل الفرد رقم ${record.personNumber} من مخزن البشرية",
+                        warehouseIds = setOf(record.warehouseId),
+                        deletedPersonnelIds = setOf(record.id)
+                    )
+                    _userMessage.emit("تم حذف سجل الفرد ${record.personName}")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _userMessage.emit(error.localizedMessage ?: "تعذر حذف سجل الفرد")
+                }
+            }
+        }
+    }
+
+    fun importPersonnelRows(
+        warehouseId: Long,
+        rows: List<PersonnelRecord>,
+        fieldsToCorrect: Set<String>? = null,
+        onDone: (PersonnelImportResult) -> Unit = {}
+    ) {
+        checkPermission(
+            action = DeviceAction.EDIT_INVENTORY,
+            warehouseIds = setOf(warehouseId),
+            onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك صلاحية استيراد أو تصحيح بيانات الأفراد") } }
+        ) {
+            viewModelScope.launch {
+                try {
+                    val result = repository.importPersonnelRecords(warehouseId, rows, fieldsToCorrect)
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_INVENTORY,
+                        notificationTitle = if (fieldsToCorrect == null) "استيراد بيانات الأفراد" else "تصحيح بيانات الأفراد",
+                        notificationDetails = "تمت إضافة ${result.inserted} وتحديث ${result.updated} ولم يُعثر على ${result.notFound} رقم فرد",
+                        warehouseIds = setOf(warehouseId)
+                    )
+                    _userMessage.emit("اكتمل الاستيراد: إضافة ${result.inserted}، تحديث ${result.updated}، أرقام غير موجودة ${result.notFound}")
+                    onDone(result)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _userMessage.emit(error.localizedMessage ?: "تعذر استيراد بيانات الأفراد")
+                }
+            }
+        }
+    }
+
+    fun savePersonnelLookupOption(
+        warehouseId: Long,
+        optionType: String,
+        name: String
+    ) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("إدارة قوائم البشرية متاحة للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.savePersonnelLookupOption(warehouseId, optionType, name)
+                notifyAndPropagate(
+                    action = DeviceAction.EDIT_INVENTORY,
+                    notificationTitle = "تحديث قائمة البشرية",
+                    notificationDetails = "تمت إضافة خيار $name إلى قائمة ${optionTypeLabelForPersonnel(optionType)}",
+                    warehouseIds = setOf(warehouseId)
+                )
+                _userMessage.emit("تم حفظ الخيار $name")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر إضافة الخيار")
+            }
+        }
+    }
+
+    fun deletePersonnelLookupOption(option: PersonnelLookupOption) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("إدارة قوائم البشرية متاحة للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.deletePersonnelLookupOption(option.id)
+                notifyAndPropagate(
+                    action = DeviceAction.EDIT_INVENTORY,
+                    notificationTitle = "حذف خيار من قوائم البشرية",
+                    notificationDetails = "تم حذف الخيار ${option.name}",
+                    warehouseIds = setOf(option.warehouseId),
+                    deletedPersonnelOptionIds = setOf(option.id)
+                )
+                _userMessage.emit("تم حذف الخيار ${option.name}")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر حذف الخيار")
+            }
+        }
+    }
+
+    private fun optionTypeLabelForPersonnel(type: String): String = when (type) {
+        "MAIN_UNIT" -> "الوحدة الرئيسية"
+        "SUB_UNIT" -> "الوحدة الفرعية"
+        "PERSON_STATUS" -> "حالة الفرد"
+        else -> type
     }
 
     // Item Unit Serial Tracking
