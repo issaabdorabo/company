@@ -2465,6 +2465,7 @@ class InventoryRepository(
             listOf(
                 "items", "beneficiaries", "suppliers", "parties", "categories",
                 "units", "smallerUnits", "itemStatuses", "serialSubUnits",
+                "personnelRecords", "personnelLookupOptions",
                 "vouchers", "voucherItems", "operationAuditLogs"
             ).forEach { key ->
                 if (source.has(key)) put(key, source.get(key))
@@ -2940,6 +2941,8 @@ class InventoryRepository(
                 // If parsing or inserting any row fails, Room rolls the complete operation back.
                 if (replaceExisting) {
                     itemUnitSerialDao.clearAll()
+                    personnelRecordDao.clearAll()
+                    personnelLookupOptionDao.clearAll()
                     voucherDao.clearAllVoucherItems()
                     voucherDao.clearAllVouchers()
                     adjustmentDao.clearAll()
@@ -3161,6 +3164,30 @@ class InventoryRepository(
                     }
                 }
 
+                // Parse personnel dropdown options. Older backups may not contain these lists.
+                val personnelOptionsArr = json.optJSONArray("personnelLookupOptions")
+                if (personnelOptionsArr != null) {
+                    for (i in 0 until personnelOptionsArr.length()) {
+                        val row = personnelOptionsArr.optJSONObject(i) ?: continue
+                        val warehouseId = row.optLong("warehouseId", 0L)
+                        val optionType = row.optString("optionType")
+                        val name = row.optString("name").trim()
+                        if (warehouseId > 0L && name.isNotBlank() &&
+                            optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS")
+                        ) {
+                            personnelLookupOptionDao.insert(
+                                PersonnelLookupOption(
+                                    id = row.optLong("id", 0L),
+                                    warehouseId = warehouseId,
+                                    optionType = optionType,
+                                    name = name,
+                                    createdAt = row.optLong("createdAt", System.currentTimeMillis())
+                                )
+                            )
+                        }
+                    }
+                }
+
                 // Parse serial sub-unit lookup options. Older backups may not have this array.
                 val serialSubUnitArr = json.optJSONArray("serialSubUnits")
                 if (serialSubUnitArr != null) {
@@ -3324,6 +3351,34 @@ class InventoryRepository(
                     }
                     if (serList.isNotEmpty()) {
                         itemUnitSerialDao.insertOrUpdateSerials(serList)
+                    }
+                }
+
+                // Restore personnel records independently from the stock ledger.
+                val personnelArray = json.optJSONArray("personnelRecords")
+                if (personnelArray != null) {
+                    for (i in 0 until personnelArray.length()) {
+                        val row = personnelArray.optJSONObject(i) ?: continue
+                        val warehouseId = row.optLong("warehouseId", 0L)
+                        val personNumber = row.optString("personNumber").trim()
+                        if (warehouseId <= 0L || personNumber.isBlank()) continue
+                        personnelRecordDao.insert(
+                            PersonnelRecord(
+                                id = row.optLong("id", 0L),
+                                warehouseId = warehouseId,
+                                personNumber = personNumber,
+                                personName = row.optString("personName", ""),
+                                armedStatus = row.optString("armedStatus", "غير مسلح"),
+                                weaponNumber = row.optString("weaponNumber", ""),
+                                mainUnit = row.optString("mainUnit", ""),
+                                subUnit = row.optString("subUnit", ""),
+                                personStatus = row.optString("personStatus", "موجود"),
+                                statusDate = row.optString("statusDate", ""),
+                                notes = row.optString("notes", ""),
+                                createdAt = row.optLong("createdAt", System.currentTimeMillis()),
+                                updatedAt = row.optLong("updatedAt", System.currentTimeMillis())
+                            )
+                        )
                     }
                 }
 
