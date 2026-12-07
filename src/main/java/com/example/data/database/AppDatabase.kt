@@ -17,6 +17,8 @@ import com.example.data.dao.ItemUnitDao
 import com.example.data.dao.ItemUnitSerialDao
 import com.example.data.dao.SerialSubUnitDao
 import com.example.data.dao.OperationAuditLogDao
+import com.example.data.dao.PersonnelRecordDao
+import com.example.data.dao.PersonnelLookupOptionDao
 import com.example.data.dao.SmallerUnitDao
 import com.example.data.dao.StockAdjustmentDao
 import com.example.data.dao.SupplierDao
@@ -33,6 +35,8 @@ import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
+import com.example.data.model.PersonnelRecord
+import com.example.data.model.PersonnelLookupOption
 import com.example.data.model.SmallerUnit
 import com.example.data.model.StockAdjustmentLog
 import com.example.data.model.Supplier
@@ -77,9 +81,11 @@ class DatabaseConverters {
         WarehouseItemAssociation::class,
         ItemUnitSerialRecord::class,
         SerialSubUnit::class,
-        OperationAuditLog::class
+        OperationAuditLog::class,
+        PersonnelRecord::class,
+        PersonnelLookupOption::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -100,6 +106,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun itemUnitSerialDao(): ItemUnitSerialDao
     abstract fun serialSubUnitDao(): SerialSubUnitDao
     abstract fun operationAuditLogDao(): OperationAuditLogDao
+    abstract fun personnelRecordDao(): PersonnelRecordDao
+    abstract fun personnelLookupOptionDao(): PersonnelLookupOptionDao
 
     companion object {
         @Volatile
@@ -404,6 +412,39 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `personnel_records` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`warehouseId` INTEGER NOT NULL, " +
+                        "`personNumber` TEXT NOT NULL, " +
+                        "`personName` TEXT NOT NULL, " +
+                        "`armedStatus` TEXT NOT NULL, " +
+                        "`weaponNumber` TEXT NOT NULL, " +
+                        "`mainUnit` TEXT NOT NULL, " +
+                        "`subUnit` TEXT NOT NULL, " +
+                        "`personStatus` TEXT NOT NULL, " +
+                        "`statusDate` TEXT NOT NULL, " +
+                        "`notes` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_personnel_records_warehouseId_personNumber` ON `personnel_records` (`warehouseId`, `personNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personnel_records_warehouseId_weaponNumber` ON `personnel_records` (`warehouseId`, `weaponNumber`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personnel_records_warehouseId_mainUnit_subUnit_personStatus_armedStatus` ON `personnel_records` (`warehouseId`, `mainUnit`, `subUnit`, `personStatus`, `armedStatus`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `personnel_lookup_options` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`warehouseId` INTEGER NOT NULL, " +
+                        "`optionType` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_personnel_lookup_options_warehouseId_optionType_name` ON `personnel_lookup_options` (`warehouseId`, `optionType`, `name`)")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -426,7 +467,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_12_13,
                         MIGRATION_13_14,
                         MIGRATION_14_15,
-                        MIGRATION_15_16
+                        MIGRATION_15_16,
+                        MIGRATION_16_17
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
