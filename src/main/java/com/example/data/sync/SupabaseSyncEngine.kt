@@ -702,20 +702,13 @@ class SupabaseSyncEngine(
             // holding the same mutation mutex used by the editor, and keep tombstones,
             // other operation types and their audit entries unchanged.
             localSerialMutationMutex.withLock {
+                val baseQueue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
                 val latestSerialRows = repository.exportAllEntitiesForCloud()
                     .asSequence()
                     .filter { it.entityType == "serial" && !it.isDeleted }
                     .associateBy { it.localId }
-                val refreshed = refreshStaleSerialSnapshotEvents(queue, latestSerialRows)
-                queue = outboxMutex.withLock {
-                    val latestQueue = readQueue()
-                    val merged = replaceQueuePreservingConcurrentEvents(queue, refreshed)
-                    val mergedWithNewEvents = if (latestQueue.length() > queue.length()) {
-                        replaceQueuePreservingConcurrentEvents(queue, merged)
-                    } else merged
-                    writeQueue(mergedWithNewEvents)
-                    JSONArray(mergedWithNewEvents.toString())
-                }
+                val refreshed = refreshStaleSerialSnapshotEvents(baseQueue, latestSerialRows)
+                queue = replaceQueuePreservingConcurrentEvents(baseQueue, refreshed)
             }
         }
 
