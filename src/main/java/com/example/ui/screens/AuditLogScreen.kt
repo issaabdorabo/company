@@ -88,7 +88,7 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
         (listOf("الجهاز الرئيسي") + assignedDeviceNames).distinct()
     }
 
-    val filteredLogs = remember(logs, search, typeFilter, deviceFilter, fromDate, toDate, activeLinkedDeviceNames) {
+    val filteredLogs = remember(logs, search, typeFilter, deviceFilter, fromDate, toDate, assignedDeviceNames) {
         logs.filter { log ->
             val queryMatch = search.isBlank() || listOf(log.title, log.details, log.actorName, log.deviceName, log.operationType).any { it.contains(search.trim(), true) }
             val typeMatch = typeFilter == "ALL" || log.operationType == typeFilter
