@@ -524,6 +524,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var workspaceRealtimeJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
+    private val personnelWarehouseMutex = Mutex()
 
     init {
         runCatching { connectivityManager?.registerDefaultNetworkCallback(connectivityCallback) }
@@ -2011,23 +2012,26 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun ensurePersonnelWarehouse() {
         if (!isMainDevice.value) return
         viewModelScope.launch {
-            try {
-                val alreadyExists = repository.allWarehouses.first().any {
-                    it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+            personnelWarehouseMutex.withLock {
+                try {
+                    if (!isMainDevice.value) return@withLock
+                    val alreadyExists = repository.allWarehouses.first().any {
+                        it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+                    }
+                    val warehouseId = repository.ensurePersonnelWarehouse()
+                    if (!alreadyExists) {
+                        notifyAndPropagate(
+                            action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                            notificationTitle = "إنشاء مخزن البشرية",
+                            notificationDetails = "تم إنشاء مخزن البشرية المخصص لإدارة سجلات الأفراد",
+                            warehouseIds = setOf(warehouseId)
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _userMessage.emit(error.localizedMessage ?: "تعذر إنشاء مخزن البشرية")
                 }
-                val warehouseId = repository.ensurePersonnelWarehouse()
-                if (!alreadyExists) {
-                    notifyAndPropagate(
-                        action = DeviceAction.ADD_OR_MANAGE_CATALOG,
-                        notificationTitle = "إنشاء مخزن البشرية",
-                        notificationDetails = "تم إنشاء مخزن البشرية المخصص لإدارة سجلات الأفراد",
-                        warehouseIds = setOf(warehouseId)
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                _userMessage.emit(error.localizedMessage ?: "تعذر إنشاء مخزن البشرية")
             }
         }
     }
