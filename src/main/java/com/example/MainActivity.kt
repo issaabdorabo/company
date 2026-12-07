@@ -220,6 +220,7 @@ fun MainApp(viewModel: InventoryViewModel) {
     val autoBackupNeedsConsent by viewModel.autoBackupNeedsConsent.collectAsState()
     val kickedAlertMessage by viewModel.kickedAlertMessage.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
+    val personnelRecords by viewModel.personnelRecords.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
     val currentDeviceName by viewModel.deviceName.collectAsState()
     var showOperationLoading by remember { mutableStateOf(false) }
@@ -533,6 +534,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 AppNavDestination.DASHBOARD -> DashboardScreen(
                                     snapshot = stockSnapshot,
                                     operationAuditLogs = operationAuditLogs,
+                                    personnelRecords = personnelRecords,
                                     linkedSubDevices = linkedSubDevices,
                                     isMainDevice = isMainDevice,
                                     currentDeviceName = currentDeviceName,
