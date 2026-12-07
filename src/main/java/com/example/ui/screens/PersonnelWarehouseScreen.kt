@@ -64,9 +64,28 @@ import com.example.data.model.PersonnelRecord
 import com.example.data.model.Warehouse
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelXlsxImporter
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private fun normalizePersonnelExcelDate(rawValue: String): String {
+    val value = rawValue.trim()
+    val excelSerial = value.toDoubleOrNull() ?: return value
+    if (!excelSerial.isFinite() || excelSerial < 1.0 || excelSerial > 2_958_465.0) return value
+    val utc = TimeZone.getTimeZone("UTC")
+    val calendar = Calendar.getInstance(utc, Locale.US).apply {
+        clear()
+        set(1899, Calendar.DECEMBER, 30, 0, 0, 0)
+        add(Calendar.DAY_OF_YEAR, excelSerial.toInt())
+    }
+    return SimpleDateFormat("yyyy/MM/dd", Locale.US).apply {
+        timeZone = utc
+    }.format(calendar.time)
+}
 
 private val personnelExcelColumns = linkedMapOf(
     "رقم الفرد" to "personNumber",
@@ -182,7 +201,7 @@ fun PersonnelWarehouseScreen(
                             mainUnit = row["الوحدة الرئيسية"].orEmpty(),
                             subUnit = row["الوحدة الفرعية"].orEmpty(),
                             personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
-                            statusDate = row["تاريخ الحالة"].orEmpty(),
+                            statusDate = normalizePersonnelExcelDate(row["تاريخ الحالة"].orEmpty()),
                             notes = row["ملاحظة"].orEmpty()
                         )
                     }
