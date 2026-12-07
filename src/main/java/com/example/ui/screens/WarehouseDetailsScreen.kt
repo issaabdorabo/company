@@ -169,11 +169,24 @@ fun WarehouseDetailsScreen(
     val categoryCounts = remember(rawItemsInWarehouse, categoryByItemId) {
         rawItemsInWarehouse.groupingBy { categoryByItemId[it.itemId] ?: "عام" }.eachCount().toSortedMap()
     }
-    val filteredItems = remember(rawItemsInWarehouse, searchQuery, sortByStock, selectedCategoryFilter, categoryByItemId) {
+    val filteredItems = remember(
+        rawItemsInWarehouse, searchQuery, sortByStock, selectedCategoryFilter,
+        categoryByItemId, serialRecords, warehouse.id
+    ) {
         val byCategory = if (selectedCategoryFilter == null) rawItemsInWarehouse
             else rawItemsInWarehouse.filter { (categoryByItemId[it.itemId] ?: "عام") == selectedCategoryFilter }
-        val list = if (searchQuery.isBlank()) byCategory
-        else byCategory.filter { it.itemName.contains(searchQuery, ignoreCase = true) }
+        val query = searchQuery.trim()
+        val list = if (query.isBlank()) byCategory
+        else byCategory.filter { itemStock ->
+            itemStock.itemName.contains(query, ignoreCase = true) ||
+                serialRecords.any { unit ->
+                    unit.warehouseId == warehouse.id &&
+                        unit.itemId == itemStock.itemId &&
+                        unit.disbursedVoucherId == null &&
+                        (unit.serialNumber.contains(query, ignoreCase = true) ||
+                            unit.notes.contains(query, ignoreCase = true))
+                }
+        }
 
         if (sortByStock) {
             list.sortedByDescending { it.currentStock }
@@ -423,7 +436,7 @@ fun WarehouseDetailsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("بحث عن صنف داخل هذا المخزن...") },
+                    placeholder = { Text("بحث ذكي: اسم الصنف أو الرقم المميز أو ملاحظة الوحدة...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     modifier = Modifier
                         .weight(1f)
