@@ -24,6 +24,8 @@ import com.example.data.model.WarehouseParty
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
+import com.example.data.model.PersonnelRecord
+import com.example.data.model.PersonnelLookupOption
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -548,6 +550,70 @@ interface SerialSubUnitDao {
     suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM serial_sub_units")
+    suspend fun clearAll()
+}
+
+
+@Dao
+interface PersonnelRecordDao {
+    @Query("SELECT * FROM personnel_records WHERE warehouseId = :warehouseId ORDER BY personNumber COLLATE NOCASE ASC")
+    fun getForWarehouse(warehouseId: Long): Flow<List<PersonnelRecord>>
+
+    @Query("SELECT * FROM personnel_records WHERE warehouseId = :warehouseId ORDER BY personNumber COLLATE NOCASE ASC")
+    suspend fun getForWarehouseList(warehouseId: Long): List<PersonnelRecord>
+
+    @Query("SELECT * FROM personnel_records ORDER BY warehouseId, personNumber COLLATE NOCASE ASC")
+    fun getAll(): Flow<List<PersonnelRecord>>
+
+    @Query("SELECT * FROM personnel_records ORDER BY warehouseId, personNumber COLLATE NOCASE ASC")
+    suspend fun getAllList(): List<PersonnelRecord>
+
+    @Query("SELECT * FROM personnel_records WHERE warehouseId = :warehouseId AND personNumber = :personNumber COLLATE NOCASE LIMIT 1")
+    suspend fun getByPersonNumber(warehouseId: Long, personNumber: String): PersonnelRecord?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(record: PersonnelRecord): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(records: List<PersonnelRecord>)
+
+    @Update
+    suspend fun update(record: PersonnelRecord)
+
+    @Query("DELETE FROM personnel_records WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM personnel_records WHERE warehouseId = :warehouseId")
+    suspend fun deleteForWarehouse(warehouseId: Long)
+
+    @Query("DELETE FROM personnel_records")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PersonnelLookupOptionDao {
+    @Query("SELECT * FROM personnel_lookup_options WHERE warehouseId = :warehouseId ORDER BY optionType, name COLLATE NOCASE")
+    fun getForWarehouse(warehouseId: Long): Flow<List<PersonnelLookupOption>>
+
+    @Query("SELECT * FROM personnel_lookup_options WHERE warehouseId = :warehouseId ORDER BY optionType, name COLLATE NOCASE")
+    suspend fun getForWarehouseList(warehouseId: Long): List<PersonnelLookupOption>
+
+    @Query("SELECT * FROM personnel_lookup_options")
+    suspend fun getAllList(): List<PersonnelLookupOption>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(option: PersonnelLookupOption): Long
+
+    @Update
+    suspend fun update(option: PersonnelLookupOption)
+
+    @Query("DELETE FROM personnel_lookup_options WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM personnel_lookup_options WHERE warehouseId = :warehouseId")
+    suspend fun deleteForWarehouse(warehouseId: Long)
+
+    @Query("DELETE FROM personnel_lookup_options")
     suspend fun clearAll()
 }
 
