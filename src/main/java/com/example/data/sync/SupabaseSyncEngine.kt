@@ -351,6 +351,8 @@ class SupabaseSyncEngine(
         includeSerialSubUnits: Boolean = false,
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
+        deletedPersonnelIds: Set<Long> = emptySet(),
+        deletedPersonnelOptionIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedCategoryIds: Set<Long> = emptySet(),
         deletedUnitIds: Set<Long> = emptySet(),
@@ -376,7 +378,7 @@ class SupabaseSyncEngine(
         }
         fun scopeIds(record: CloudEntityUpsert): Set<Long> = when (record.entityType) {
             "warehouse" -> setOf(record.localId)
-            "association", "adjustment", "serial" ->
+            "association", "adjustment", "serial", "personnel", "personnel_option" ->
                 setOfNotNull(asLong(record.payload["warehouseId"]))
             "voucher" -> setOfNotNull(
                 asLong(record.payload["sourceWarehouseId"]),
@@ -417,6 +419,8 @@ class SupabaseSyncEngine(
                     operationType != "DELETE_WAREHOUSE" && !isCatalogDelete &&
                         rowScopes.any { it in scopedIds } &&
                         (targetItemIds.isEmpty() || itemId in targetItemIds)
+                "personnel", "personnel_option" ->
+                    operationType == "EDIT_INVENTORY" && rowScopes.any { it in scopedIds }
                 else -> false
             }
         }.toMutableList()
@@ -492,6 +496,26 @@ class SupabaseSyncEngine(
                     "warehouseId" to deleted.warehouseId,
                     "itemId" to deleted.itemId
                 ),
+                isDeleted = true
+            )
+        }
+        deletedPersonnelIds.forEach { id ->
+            selected.removeAll { it.entityType == "personnel" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "personnel_$id",
+                entityType = "personnel",
+                localId = id,
+                payload = mapOf("id" to id, "warehouseId" to warehouseIds.firstOrNull()),
+                isDeleted = true
+            )
+        }
+        deletedPersonnelOptionIds.forEach { id ->
+            selected.removeAll { it.entityType == "personnel_option" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "personnel_option_$id",
+                entityType = "personnel_option",
+                localId = id,
+                payload = mapOf("id" to id, "warehouseId" to warehouseIds.firstOrNull()),
                 isDeleted = true
             )
         }
@@ -1293,7 +1317,7 @@ class SupabaseSyncEngine(
         exported.forEach { record ->
             val localScopeIds: List<Long> = when (record.entityType) {
                 "warehouse" -> listOf(record.localId)
-                "association", "adjustment", "serial" ->
+                "association", "adjustment", "serial", "personnel", "personnel_option" ->
                     listOfNotNull(localWarehouseId(record.payload["warehouseId"]))
                 "voucher" -> listOfNotNull(
                     localWarehouseId(record.payload["sourceWarehouseId"]),
