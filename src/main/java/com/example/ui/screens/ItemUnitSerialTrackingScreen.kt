@@ -959,8 +959,9 @@ fun ItemUnitSerialTrackingScreen(
                                 ) { result ->
                                     displayedStockQuantity =
                                         (displayedStockQuantity - result.balanceReduced).coerceAtLeast(0.0)
-                                    // Keep selected rows that remain because they still
-                                    // represent the physical stock balance.
+                                    // Clear all selections after cleanup. Any remaining real
+                                    // stock must be selected again deliberately before deletion.
+                                    selectedSerialRecordIds.clear()
                                     serialReloadToken += 1
                                 }
                             }
