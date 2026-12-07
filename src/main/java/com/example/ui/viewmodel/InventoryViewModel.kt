@@ -78,6 +78,11 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+private data class SerialRecordChange(
+    val before: ItemUnitSerialRecord?,
+    val after: ItemUnitSerialRecord
+)
+
 class InventoryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as InventoryApp
     private val repository = app.repository
@@ -3938,18 +3943,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.findDuplicateSerialNumberGroups(allowed)
     }
 
-    private suspend fun findChangedSerialRecords(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> {
+    private suspend fun findChangedSerialRecords(serials: List<ItemUnitSerialRecord>): List<SerialRecordChange> {
         if (serials.isEmpty()) return emptyList()
         val existingByWarehouseItem = serials.map { it.warehouseId to it.itemId }.distinct().associateWith { key ->
             repository.getSerialsList(key.first, key.second)
         }
-        return serials.filter { candidate ->
+        return serials.mapNotNull { candidate ->
             val oldRows = existingByWarehouseItem[candidate.warehouseId to candidate.itemId].orEmpty()
             // A unit's database ID is its identity. Never match a new row or a missing ID
             // to another unit merely because the visible sequence number is the same.
             val old = candidate.id.takeIf { it > 0L }
                 ?.let { id -> oldRows.firstOrNull { it.id == id } }
-            old == null ||
+            val changed = old == null ||
                 old.unitIndex != candidate.unitIndex ||
                 old.serialNumber != candidate.serialNumber ||
                 old.subUnit != candidate.subUnit ||
@@ -3958,6 +3963,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 old.fuelTypeOverride != candidate.fuelTypeOverride ||
                 old.fuelTankCapacityOverride != candidate.fuelTankCapacityOverride ||
                 old.notes != candidate.notes
+            if (changed) SerialRecordChange(before = old, after = candidate) else null
         }
     }
 
@@ -3969,12 +3975,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     suspend fun saveSerialsAndGet(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> {
         val (saved, hasPendingCloudChange) = app.supabaseSyncEngine.withLocalSerialMutation {
             val changed = findChangedSerialRecords(serials)
-            repository.validateUniqueSerialNumbers(changed)
+            repository.validateUniqueSerialNumbers(changed.map { it.after })
             val persisted = repository.saveSerialsAndReturn(serials)
-            val changedIds = changed.map { it.id }.filter { it > 0L }.toSet()
-            val changedKeys = changed.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }.toSet()
-            val persistedChanges = persisted.filter {
-                it.id in changedIds || Triple(it.warehouseId, it.itemId, it.unitIndex) in changedKeys
+            val changedIds = changed.map { it.after.id }.filter { it > 0L }.toSet()
+            val changedKeys = changed.map { Triple(it.after.warehouseId, it.after.itemId, it.after.unitIndex) }.toSet()
+            val persistedChanges = persisted.mapNotNull { row ->
+                val tracked = changed.firstOrNull { change ->
+                    (row.id > 0L && change.after.id == row.id) ||
+                        Triple(change.after.warehouseId, change.after.itemId, change.after.unitIndex) ==
+                        Triple(row.warehouseId, row.itemId, row.unitIndex)
+                } ?: return@mapNotNull null
+                SerialRecordChange(before = tracked.before, after = row)
+            }.filter { change ->
+                change.after.id in changedIds ||
+                    Triple(change.after.warehouseId, change.after.itemId, change.after.unitIndex) in changedKeys
             }
             if (persistedChanges.isNotEmpty()) {
                 queueSerialChangesAndAudit(persistedChanges)
@@ -3988,19 +4002,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return saved
     }
 
-    private suspend fun queueSerialChangesAndAudit(serials: List<ItemUnitSerialRecord>) {
-        if (serials.isEmpty()) return
+    private suspend fun queueSerialChangesAndAudit(changes: List<SerialRecordChange>) {
+        if (changes.isEmpty()) return
+        val serials = changes.map { it.after }
         val warehouseIds = serials.map { it.warehouseId }.toSet()
         val itemIds = serials.map { it.itemId }.toSet()
         val changedItemNames = itemIds.mapNotNull { itemId ->
             items.value.firstOrNull { it.id == itemId }?.name
         }.distinct()
-        val title = when (changedItemNames.size) {
-            0 -> "تعديل ترقيم الأرقام التسلسلية"
-            1 -> "تعديل ترقيم الصنف: ${changedItemNames.first()}"
-            else -> "تعديل ترقيم الأصناف: ${changedItemNames.joinToString("، ")}"
+        val title = when {
+            changedItemNames.size == 1 && changes.size == 1 ->
+                "تعديل بيانات وحدة للصنف: ${changedItemNames.first()}"
+            changedItemNames.size == 1 ->
+                "تعديل بيانات وحدات للصنف: ${changedItemNames.first()}"
+            changedItemNames.isEmpty() -> "تعديل بيانات وحدة تسلسلية"
+            else -> "تعديل بيانات وحدات للأصناف: ${changedItemNames.joinToString("، ")}"
         }
-        val details = buildSerialAuditDetails(serials, "تم تعديل ${serials.size} وحدة فقط")
+        val details = buildSerialAuditDetails(changes, "تم تعديل بيانات ${changes.size} وحدة")
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
 
@@ -4073,15 +4091,39 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun buildSerialAuditDetails(serials: List<ItemUnitSerialRecord>, prefix: String): String {
-        val grouped = serials.groupBy { it.itemId to it.warehouseId }
+    private fun buildSerialAuditDetails(changes: List<SerialRecordChange>, prefix: String): String {
+        val grouped = changes.groupBy { it.after.itemId to it.after.warehouseId }
         val sections = grouped.map { (key, rows) ->
-            val itemName = items.value.firstOrNull { it.id == key.first }?.name ?: "صنف رقم ${key.first}"
-            val warehouseName = warehouses.value.firstOrNull { it.id == key.second }?.name ?: "مخزن رقم ${key.second}"
-            val entries = rows.joinToString("، ") { row ->
-                "${row.serialNumber.ifBlank { "وحدة ${row.unitIndex}" }} [${row.status}]" + if (row.notes.isBlank()) "" else " (${row.notes})"
+            val itemName = items.value.firstOrNull { it.id == key.first }?.name ?: "صنف غير معروف"
+            val warehouseName = warehouses.value.firstOrNull { it.id == key.second }?.name ?: "مخزن غير معروف"
+            val entries = rows.sortedBy { it.after.unitIndex }.joinToString("\n") { change ->
+                val before = change.before
+                val after = change.after
+                val changedFields = buildList {
+                    if (before == null) add("إضافة سجل الوحدة")
+                    else {
+                        if (before.serialNumber != after.serialNumber) {
+                            add("الرقم المميز: ${before.serialNumber.ifBlank { "فارغ" }} ← ${after.serialNumber.ifBlank { "فارغ" }}")
+                        }
+                        if (before.subUnit != after.subUnit) {
+                            add("الوحدة الفرعية: ${before.subUnit.ifBlank { "بدون وحدة" }} ← ${after.subUnit.ifBlank { "بدون وحدة" }}")
+                        }
+                        if (before.status != after.status) add("الحالة: ${before.status} ← ${after.status}")
+                        if (before.statusDate != after.statusDate) add("تاريخ الحالة: ${before.statusDate.ifBlank { "غير محدد" }} ← ${after.statusDate.ifBlank { "غير محدد" }}")
+                        if (before.fuelTypeOverride != after.fuelTypeOverride) {
+                            add("نوع الوقود: ${before.fuelTypeOverride.ifBlank { "حسب الصنف" }} ← ${after.fuelTypeOverride.ifBlank { "حسب الصنف" }}")
+                        }
+                        if (before.fuelTankCapacityOverride != after.fuelTankCapacityOverride) {
+                            add("سعة الخزان: ${before.fuelTankCapacityOverride?.toString() ?: "حسب الصنف"} ← ${after.fuelTankCapacityOverride?.toString() ?: "حسب الصنف"}")
+                        }
+                        if (before.notes != after.notes) {
+                            add("الملاحظة: ${before.notes.ifBlank { "فارغة" }} ← ${after.notes.ifBlank { "فارغة" }}")
+                        }
+                    }
+                }
+                "الوحدة رقم ${after.unitIndex}: ${changedFields.joinToString("؛ ").ifBlank { "تم تحديث بيانات الوحدة" }}"
             }
-            "رقم الصنف: ${key.first} | الصنف: $itemName | المخزن: $warehouseName | الأرقام/الحالات: $entries"
+            "الصنف: $itemName | المخزن: $warehouseName\n$entries"
         }
         return (listOf(prefix) + sections).joinToString("\n")
     }
