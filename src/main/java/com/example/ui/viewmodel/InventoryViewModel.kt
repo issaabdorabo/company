@@ -905,7 +905,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 val workspaceId = result["workspace_id"]?.toString()?.trim('"').orEmpty()
                 val owner = result["owner_email"]?.toString()?.trim('"').orEmpty()
-                preferences.markWorkspaceRestorePending()
                 _joinRequestWorkspaceId.value = workspaceId
                 _accountJoinStatus.value = "PENDING"
                 _userMessage.emit("تم إرسال طلب الانضمام إلى $owner. انتظر موافقة المستخدم الرئيسي.")
@@ -998,6 +997,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             permissions = restoredPermissions,
                             appliedRevision = 1L
                         )
+                        // Set the one-time restore request only after Supabase confirms
+                        // this device is approved and its exact warehouse grants are saved.
+                        if (!preferences.isWorkspaceRestorePending() &&
+                            !preferences.hasImportedWorkspaceHistory(deviceId)
+                        ) {
+                            preferences.markWorkspaceRestorePending()
+                        }
                         SupabaseSyncWorker.requestImmediate(getApplication())
                         _accountJoinStatus.value = "APPROVED"
                         _isCloudConnected.value = true
