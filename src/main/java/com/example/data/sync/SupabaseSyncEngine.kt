@@ -853,15 +853,10 @@ class SupabaseSyncEngine(
             )
         }
 
-        // The owner periodically publishes a content-hashed, full authoritative snapshot.
-        // It runs after the outbox so queued delete events are finalized first; this repairs
-        // missed deltas and prevents deleted catalogue rows from surviving for new devices.
-        if (role == DeviceRole.MAIN) {
-            remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
-            uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap, force = false)
-        }
-
-        // Merge the latest authorized cloud inventory rows on every device and every sync.
+        // Merge remote catalog deltas before publishing an owner snapshot. This is important
+        // for granted sub-device catalogue edits: Room on the owner must first absorb their
+        // committed cloud changes so an owner snapshot cannot overwrite those newer values.
+        // Voucher headers/lines remain receipt-driven events and are applied below.
         // Voucher headers/lines remain receipt-driven events; merging their older bootstrap
         // rows here could roll back a newer voucher already received from the other device.
         val cloudRows = cloud.listCloudEntityRecords(workspaceId)
@@ -909,6 +904,14 @@ class SupabaseSyncEngine(
                 operationIds = pendingAtStart.map { it.operationId },
                 deviceId = deviceId
             )
+        }
+
+        if (role == DeviceRole.MAIN) {
+            val ownerOutboxPending = outboxMutex.withLock { readQueue().length() > 0 }
+            if (!ownerOutboxPending) {
+                remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+                uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap, force = false)
+            }
         }
 
         // A newly approved/re-linked secondary device must recover the historical
@@ -1109,9 +1112,8 @@ class SupabaseSyncEngine(
         force: Boolean = false
     ) {
         val exported = repository.exportAllEntitiesForCloud()
-            .filterNot { it.entityType == "association" && it.payload["isRemoved"] == true }
             .sortedWith(compareBy({ it.entityType }, { it.docId }))
-        val existingCloudRows = cloud.listCloudEntityRecords(workspaceId)
+        if (exported.isEmpty()) return
 
         fun localWarehouseId(value: Any?): Long? = when (value) {
             is Number -> value.toLong()
@@ -1120,10 +1122,6 @@ class SupabaseSyncEngine(
         }
 
         val recordsJson = JSONArray()
-        val currentCloudKeys = linkedSetOf<String>()
-        fun scopeKey(documentId: String, warehouseId: String?): String =
-            documentId + "|" + (warehouseId ?: "")
-
         exported.forEach { record ->
             val localScopeIds: List<Long> = when (record.entityType) {
                 "warehouse" -> listOf(record.localId)
@@ -1145,7 +1143,8 @@ class SupabaseSyncEngine(
             }
 
             // Ignore orphaned local records that still point to a warehouse no longer
-            // registered in this workspace. Such rows must not block the owner's snapshot.
+            // registered in this workspace. They are cleaned by the dedicated warehouse
+            // deletion path and must not block publishing the remaining owner snapshot.
             if (localScopeIds.any { it !in remoteWarehouseMap }) return@forEach
 
             val scopeIds: List<String?> = if (localScopeIds.isEmpty()) listOf(null)
@@ -1155,7 +1154,6 @@ class SupabaseSyncEngine(
                 }
 
             scopeIds.distinct().forEach { scopeId ->
-                currentCloudKeys += scopeKey(record.docId, scopeId)
                 recordsJson.put(
                     JSONObject()
                         .put("document_id", record.docId)
@@ -1168,34 +1166,6 @@ class SupabaseSyncEngine(
             }
         }
 
-        // Warehouse deletion has a dedicated RPC because it cascades grants and
-        // warehouse-scoped rows. All other missing rows become explicit tombstones.
-        val staleRows = existingCloudRows
-            .filter { row ->
-                !row.isDeleted &&
-                    row.entityType != "warehouse" &&
-                    scopeKey(row.documentId, row.warehouseId) !in currentCloudKeys
-            }
-            .distinctBy { row ->
-                when (row.entityType) {
-                    "item", "category", "unit", "smaller_unit", "voucher", "voucher_item" ->
-                        row.entityType + "|" + row.localId
-                    else -> scopeKey(row.documentId, row.warehouseId)
-                }
-            }
-
-        staleRows.forEach { row ->
-            recordsJson.put(
-                JSONObject()
-                    .put("document_id", row.documentId)
-                    .put("entity_type", row.entityType)
-                    .put("local_id", row.localId)
-                    .put("warehouse_id", row.warehouseId ?: JSONObject.NULL)
-                    .put("payload", JSONObject(row.payload.toString()))
-                    .put("is_deleted", true)
-            )
-        }
-
         if (recordsJson.length() == 0) return
 
         val snapshotText = recordsJson.toString()
@@ -1205,10 +1175,7 @@ class SupabaseSyncEngine(
         val hashFile = File(appContext.noBackupFilesDir, "supabase-bootstrap-$workspaceId.sha256")
         if (!force && hashFile.exists() && hashFile.readText().trim() == hash) return
 
-        val warehouseIds = (
-            remoteWarehouseMap.values.map { it.warehouseId } +
-                staleRows.mapNotNull { it.warehouseId }
-            ).distinct()
+        val warehouseIds = remoteWarehouseMap.values.map { it.warehouseId }.distinct()
         val jsonRecords = Json.parseToJsonElement(snapshotText).jsonArray
         cloud.pushCloudEntitySnapshot(
             workspaceId = workspaceId,
