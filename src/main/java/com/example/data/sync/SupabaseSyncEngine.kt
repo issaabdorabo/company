@@ -52,6 +52,16 @@ data class SupabaseSyncResult(
     val serverTimestamp: Long
 )
 
+internal fun resolveOwnerGlobalDeleteWarehouseIds(
+    localWarehouseIds: List<Long>,
+    remoteWarehouseIdsByLocalId: Map<Long, String>
+): List<String> {
+    val mappedIds = localWarehouseIds.mapNotNull(remoteWarehouseIdsByLocalId::get).distinct()
+    return mappedIds.ifEmpty {
+        remoteWarehouseIdsByLocalId.values.firstOrNull()?.let(::listOf).orEmpty()
+    }
+}
+
 /**
  * Local-first operation transport. Room remains the inventory source of truth.
  * The owner publishes a scoped bootstrap snapshot; later changes travel as operation events.
@@ -447,7 +457,8 @@ class SupabaseSyncEngine(
         }
         val operationScopes = when {
             isCatalogDelete && role == DeviceRole.SUB -> setOfNotNull(permissionAnchor)
-            isCatalogDelete && role == DeviceRole.MAIN -> emptySet()
+            isCatalogDelete && role == DeviceRole.MAIN ->
+                (scopedIds + selected.flatMap(::scopeIds)).toSet()
             else -> (scopedIds + setOfNotNull(permissionAnchor) + selected.flatMap(::scopeIds)).toSet()
         }
         val queue = readQueue()
@@ -747,7 +758,13 @@ class SupabaseSyncEngine(
                 val ownerGlobalCatalogDelete =
                     role == DeviceRole.MAIN && event.optString("operationType").equals("DELETE_ITEM", ignoreCase = true)
                 val remoteIds = linkedSetOf<String>()
-                if (!ownerGlobalCatalogDelete) {
+                if (ownerGlobalCatalogDelete) {
+                    val localDeleteScopes = (0 until localIds.length()).map { localIds.getLong(it) }
+                    remoteIds += resolveOwnerGlobalDeleteWarehouseIds(
+                        localDeleteScopes,
+                        remoteWarehouseMap.mapValues { (_, row) -> row.warehouseId }
+                    )
+                } else {
                     for (i in 0 until localIds.length()) {
                         remoteIds += resolveRemoteWarehouseId(localIds.getLong(i))
                     }
