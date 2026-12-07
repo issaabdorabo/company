@@ -33,6 +33,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_SUPABASE_WORKSPACE_ID = stringPreferencesKey("supabase_workspace_id")
         val KEY_SUPABASE_DEVICE_ID = stringPreferencesKey("supabase_device_id")
         val KEY_IMPORTED_HISTORY_DEVICE_ID = stringPreferencesKey("imported_history_device_id")
+        val KEY_IMPORTED_SNAPSHOT_DEVICE_ID = stringPreferencesKey("imported_snapshot_device_id")
         val KEY_PENDING_WORKSPACE_RESTORE = booleanPreferencesKey("pending_workspace_restore")
 
         // Direct Multi-Device Sync & Pairing Keys (No Google Auth / No Fingerprint)
@@ -356,6 +357,18 @@ class UserPreferencesManager(private val context: Context) {
         }
     }
 
+    suspend fun hasImportedWorkspaceSnapshot(deviceId: String): Boolean {
+        if (deviceId.isBlank()) return false
+        return context.dataStore.data.first()[KEY_IMPORTED_SNAPSHOT_DEVICE_ID] == deviceId
+    }
+
+    suspend fun markWorkspaceSnapshotImported(deviceId: String) {
+        if (deviceId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            prefs[KEY_IMPORTED_SNAPSHOT_DEVICE_ID] = deviceId
+        }
+    }
+
     suspend fun isWorkspaceRestorePending(): Boolean =
         context.dataStore.data.first()[KEY_PENDING_WORKSPACE_RESTORE] == true
 
@@ -364,6 +377,7 @@ class UserPreferencesManager(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_PENDING_WORKSPACE_RESTORE] = true
             prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
+            prefs.remove(KEY_IMPORTED_SNAPSHOT_DEVICE_ID)
         }
     }
 
@@ -372,7 +386,10 @@ class UserPreferencesManager(private val context: Context) {
     }
 
     suspend fun clearImportedWorkspaceHistoryMarker() {
-        context.dataStore.edit { prefs -> prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID) }
+        context.dataStore.edit { prefs ->
+            prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
+            prefs.remove(KEY_IMPORTED_SNAPSHOT_DEVICE_ID)
+        }
     }
 
     suspend fun clearSupabaseIdentity() {
@@ -380,6 +397,9 @@ class UserPreferencesManager(private val context: Context) {
             prefs.remove(KEY_SUPABASE_USER_ID)
             prefs.remove(KEY_SUPABASE_WORKSPACE_ID)
             prefs.remove(KEY_SUPABASE_DEVICE_ID)
+            prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
+            prefs.remove(KEY_IMPORTED_SNAPSHOT_DEVICE_ID)
+            prefs[KEY_PENDING_WORKSPACE_RESTORE] = false
         }
     }
 
@@ -493,6 +513,8 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun markSubDeviceKicked() {
         context.dataStore.edit { prefs ->
             prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
+            prefs.remove(KEY_IMPORTED_SNAPSHOT_DEVICE_ID)
+            prefs[KEY_PENDING_WORKSPACE_RESTORE] = false
             prefs[KEY_IS_KICKED] = true
             prefs[KEY_SUB_SESSION_TOKEN] = ""
             prefs[KEY_PERM_ADD_ITEMS] = false
@@ -517,6 +539,8 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun markSubDeviceUnlinked() {
         context.dataStore.edit { prefs ->
             prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
+            prefs.remove(KEY_IMPORTED_SNAPSHOT_DEVICE_ID)
+            prefs[KEY_PENDING_WORKSPACE_RESTORE] = false
             // Keep this Firebase account in SUB mode after an unlink. The owner UID
             // is the only account allowed to become MAIN; retain workspace/slot identity
             // so this same account can submit a fresh join request later.
