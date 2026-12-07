@@ -255,6 +255,14 @@ fun MainApp(viewModel: InventoryViewModel) {
         }
     }
 
+    LaunchedEffect(showSplash, isMainDevice) {
+        if (!showSplash && isMainDevice) {
+            // The reserved personnel warehouse is part of the owner's workspace,
+            // so create it during normal startup even before the user opens Warehouses.
+            viewModel.ensurePersonnelWarehouse()
+        }
+    }
+
     LaunchedEffect(currentDestination, isMainDevice, showSplash) {
         if (!showSplash && currentDestination == AppNavDestination.DASHBOARD && isMainDevice) {
             viewModel.refreshSecurityDashboard()
