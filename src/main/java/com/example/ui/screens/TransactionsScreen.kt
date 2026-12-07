@@ -97,6 +97,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private fun compactVoucherNumber(voucherNumber: String): String =
+    voucherNumber.substringAfterLast('-').ifBlank { voucherNumber }
+
 @Composable
 fun TransactionsScreen(
     viewModel: InventoryViewModel,
@@ -652,7 +655,7 @@ private fun ExpandableVoucherCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = v.voucherNumber,
+                                text = compactVoucherNumber(v.voucherNumber),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -996,7 +999,7 @@ private fun SingleVoucherExportDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "معاينة وتصدير السند: ${v.voucherNumber}",
+                text = "معاينة وتصدير السند رقم: ${compactVoucherNumber(v.voucherNumber)}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -1095,7 +1098,7 @@ private fun SingleVoucherExportDialog(
                         voucherWithItems.items.forEachIndexed { idx, itm ->
                             Row(modifier = Modifier.padding(6.dp)) {
                                 Text("${idx + 1}", modifier = Modifier.width(36.dp), fontSize = 11.sp)
-                                if (showVoucherNum.value) Text(v.voucherNumber, modifier = Modifier.width(90.dp), fontSize = 11.sp)
+                                if (showVoucherNum.value) Text(compactVoucherNumber(v.voucherNumber), modifier = Modifier.width(90.dp), fontSize = 11.sp)
                                 if (showItemName.value) Text(itm.itemName, modifier = Modifier.width(130.dp), fontSize = 11.sp)
                                 if (showUnit.value) Text(itm.itemUnit, modifier = Modifier.width(60.dp), fontSize = 11.sp)
                                 if (showWarehouse.value) Text(warehouseName, modifier = Modifier.width(110.dp), fontSize = 11.sp)
@@ -1123,7 +1126,7 @@ private fun SingleVoucherExportDialog(
             }
             val reportRows = voucherWithItems.items.map { vi ->
                 ReportGenerator.ReportRowData(
-                    voucherNumber = v.voucherNumber,
+                    voucherNumber = compactVoucherNumber(v.voucherNumber),
                     warehouseName = warehouseName,
                     itemName = vi.itemName,
                     itemUnit = vi.itemUnit,
