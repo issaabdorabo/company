@@ -1058,24 +1058,30 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val existingIndex = current.indexOfFirst { it.id == request.uid }
                 val previousSlot = current.getOrNull(existingIndex)
 
-                // Preserve the same logical sub-device record when an approved account
-                // requests approval for a replacement installation.
-                val restoredCanAddItems = previousSlot?.canAddItems ?: canAddItems
-                val restoredCanInward = previousSlot?.canInward ?: canInward
-                val restoredCanDisburse = previousSlot?.canDisburse ?: canDisburse
-                val restoredCanEditDelete = previousSlot?.canEditDelete ?: canEditDelete
-                val restoredCanEditInventory = previousSlot?.canEditInventory ?: false
-                val restoredCanDeleteItem = previousSlot?.canDeleteItem ?: canDeleteItem
-                val restoredCanEditIssue = previousSlot?.canEditIssueVoucher ?: canEditIssueVoucher
-                val restoredCanDeleteIssue = previousSlot?.canDeleteIssueVoucher ?: canDeleteIssueVoucher
-                val restoredCanEditSupply = previousSlot?.canEditSupplyVoucher ?: canEditSupplyVoucher
-                val restoredCanDeleteSupply = previousSlot?.canDeleteSupplyVoucher ?: canDeleteSupplyVoucher
-                val restoredCanEditCatalog = previousSlot?.canEditCatalogItems ?: canEditCatalogItems
+                // Preserve a previous permission profile only when it was actually complete.
+                // A previously-approved account can exist locally even though its cloud
+                // permission save failed; in that case the owner has just selected new
+                // grants in the dialog, and those new choices must take precedence.
+                val previousPermissionProfile = previousSlot?.takeIf { slot ->
+                    slot.canViewAllWarehouses || slot.warehousePermissions.any { it.canView }
+                }
+                val restoredCanAddItems = previousPermissionProfile?.canAddItems ?: canAddItems
+                val restoredCanInward = previousPermissionProfile?.canInward ?: canInward
+                val restoredCanDisburse = previousPermissionProfile?.canDisburse ?: canDisburse
+                val restoredCanEditDelete = previousPermissionProfile?.canEditDelete ?: canEditDelete
+                val restoredCanEditInventory = previousPermissionProfile?.canEditInventory ?: false
+                val restoredCanDeleteItem = previousPermissionProfile?.canDeleteItem ?: canDeleteItem
+                val restoredCanEditIssue = previousPermissionProfile?.canEditIssueVoucher ?: canEditIssueVoucher
+                val restoredCanDeleteIssue = previousPermissionProfile?.canDeleteIssueVoucher ?: canDeleteIssueVoucher
+                val restoredCanEditSupply = previousPermissionProfile?.canEditSupplyVoucher ?: canEditSupplyVoucher
+                val restoredCanDeleteSupply = previousPermissionProfile?.canDeleteSupplyVoucher ?: canDeleteSupplyVoucher
+                val restoredCanEditCatalog = previousPermissionProfile?.canEditCatalogItems ?: canEditCatalogItems
                 val restoredCanManageUnitsAndCategories =
-                    previousSlot?.canManageUnitsAndCategories ?: canManageUnitsAndCategories
-                val restoredCanBackup = previousSlot?.canBackup ?: canBackup
-                val restoredCanViewAll = previousSlot?.canViewAllWarehouses ?: canViewAllWarehouses
-                val restoredWarehousePermissions = previousSlot?.warehousePermissions ?: warehousePermissions
+                    previousPermissionProfile?.canManageUnitsAndCategories ?: canManageUnitsAndCategories
+                val restoredCanBackup = previousPermissionProfile?.canBackup ?: canBackup
+                val restoredCanViewAll = previousPermissionProfile?.canViewAllWarehouses ?: canViewAllWarehouses
+                val restoredWarehousePermissions =
+                    previousPermissionProfile?.warehousePermissions ?: warehousePermissions
 
                 // Resolve every local warehouse to its stable cloud UUID before approving.
                 // This means a mapping failure leaves the request PENDING, not half-approved.
