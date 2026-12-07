@@ -49,6 +49,56 @@ data class SerialUnitReconciliationResult(
     val changed: Boolean
 )
 
+internal data class SerialUnitDeletionPlan(
+    val recordsToDelete: List<ItemUnitSerialRecord>,
+    val excessRecordsToDelete: Int,
+    val balanceReduction: Double,
+    val retainedSelectedRecordIds: Set<Long>
+)
+
+internal fun planSerialUnitDeletion(
+    activeRows: List<ItemUnitSerialRecord>,
+    selectedRecordIds: Set<Long>,
+    currentQuantity: Double
+): SerialUnitDeletionPlan {
+    val selectedRows = activeRows.filter { it.id in selectedRecordIds }
+    val availableQuantity = currentQuantity.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    val expectedSerialCount = availableQuantity.toInt()
+    val excessRowCount = (activeRows.size - expectedSerialCount).coerceAtLeast(0)
+
+    if (excessRowCount > 0) {
+        // Stale rows are removed from the highest visible sequence down. This keeps
+        // the first current unit numbers associated with the physical stock balance.
+        val rowsToDelete = selectedRows
+            .sortedWith(compareByDescending<ItemUnitSerialRecord> { it.unitIndex }.thenByDescending { it.id })
+            .take(minOf(excessRowCount, selectedRows.size))
+        val deletedIds = rowsToDelete.mapTo(mutableSetOf()) { it.id }
+        return SerialUnitDeletionPlan(
+            recordsToDelete = rowsToDelete,
+            excessRecordsToDelete = rowsToDelete.size,
+            balanceReduction = 0.0,
+            retainedSelectedRecordIds = selectedRecordIds - deletedIds
+        )
+    }
+
+    val rowsToDelete = selectedRows
+    val deletedIds = rowsToDelete.mapTo(mutableSetOf()) { it.id }
+    return SerialUnitDeletionPlan(
+        recordsToDelete = rowsToDelete,
+        excessRecordsToDelete = 0,
+        balanceReduction = minOf(availableQuantity, rowsToDelete.size.toDouble()),
+        retainedSelectedRecordIds = selectedRecordIds - deletedIds
+    )
+}
+
+data class SerialUnitDeletionResult(
+    val deletedRecords: List<ItemUnitSerialRecord>,
+    val adjustmentVoucherId: Long?,
+    val excessRecordsDeleted: Int,
+    val balanceReduced: Double,
+    val retainedSelectedRecordIds: Set<Long>
+)
+
 class InventoryRepository(
     private val database: AppDatabase,
     private val context: Context
@@ -1519,33 +1569,44 @@ class InventoryRepository(
         reasonNote: String,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي"
-    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
+    ): SerialUnitDeletionResult = withContext(Dispatchers.IO) {
         require(serialRecordIds.isNotEmpty()) { "حدد وحدة واحدة على الأقل للحذف" }
         database.withTransaction {
             val activeRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+                .distinctBy { it.id }
             val selectedRows = activeRows.filter { it.id in serialRecordIds }
             require(selectedRows.isNotEmpty()) { "الوحدات المحددة لم تعد موجودة في هذا المخزن" }
             require(selectedRows.size == serialRecordIds.size) {
                 "تغيرت بعض الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة"
             }
+
             val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
-            require(currentQuantity + 0.0001 >= selectedRows.size.toDouble()) {
-                "لا يمكن حذف وحدات أكثر من الرصيد الفعلي المتاح"
+            val deletionPlan = planSerialUnitDeletion(activeRows, serialRecordIds, currentQuantity)
+            require(deletionPlan.recordsToDelete.isNotEmpty()) {
+                "لم يتم العثور على سجلات زائدة أو وحدات صالحة للحذف ضمن التحديد الحالي"
             }
 
-            selectedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+            deletionPlan.recordsToDelete.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
             reindexActiveSerialUnits(warehouseId, itemId, System.currentTimeMillis())
 
-            val newQuantity = (currentQuantity - selectedRows.size).coerceAtLeast(0.0)
-            val adjustmentId = adjustWarehouseStock(
-                warehouseId = warehouseId,
-                itemId = itemId,
-                newQuantity = newQuantity,
-                reasonNote = reasonNote,
-                actorName = actorName,
-                actorDeviceName = actorDeviceName
+            val adjustmentId = if (deletionPlan.balanceReduction > 0.0001) {
+                adjustWarehouseStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    newQuantity = (currentQuantity - deletionPlan.balanceReduction).coerceAtLeast(0.0),
+                    reasonNote = reasonNote,
+                    actorName = actorName,
+                    actorDeviceName = actorDeviceName
+                )
+            } else null
+
+            SerialUnitDeletionResult(
+                deletedRecords = deletionPlan.recordsToDelete,
+                adjustmentVoucherId = adjustmentId,
+                excessRecordsDeleted = deletionPlan.excessRecordsToDelete,
+                balanceReduced = deletionPlan.balanceReduction,
+                retainedSelectedRecordIds = deletionPlan.retainedSelectedRecordIds
             )
-            selectedRows to adjustmentId
         }
     }
 
