@@ -317,6 +317,32 @@ class SupabaseOperationRepository {
         return client.postgrest.rpc("approve_device_join_request", args).decodeAs<JsonObject>()
     }
 
+    /**
+     * Atomically approve a join request and persist its warehouse grants.
+     * The server rolls back the approval if any grant is invalid or cannot be saved.
+     * Repeating the same call for an already-approved active request safely repairs
+     * a previous client interruption instead of failing with JOIN_REQUEST_ALREADY_REVIEWED.
+     */
+    suspend fun approveDeviceJoinRequestWithPermissions(
+        requestId: String,
+        grants: Map<String, JsonObject>
+    ): JsonObject {
+        require(requestId.isNotBlank()) { "رقم طلب الانضمام غير موجود" }
+        val args = buildJsonObject {
+            put("p_request_id", JsonPrimitive(requestId))
+            putJsonArray("p_grants") {
+                grants.toSortedMap().forEach { (warehouseId, permissions) ->
+                    add(buildJsonObject {
+                        put("warehouse_id", JsonPrimitive(warehouseId))
+                        put("permissions", permissions)
+                    })
+                }
+            }
+        }
+        return client.postgrest.rpc("approve_device_join_request_with_permissions", args)
+            .decodeAs<JsonObject>()
+    }
+
     suspend fun rejectDeviceJoinRequest(requestId: String): JsonObject {
         require(requestId.isNotBlank()) { "رقم طلب الانضمام غير موجود" }
         val args = buildJsonObject { put("p_request_id", JsonPrimitive(requestId)) }

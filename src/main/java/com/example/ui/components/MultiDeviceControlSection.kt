@@ -106,6 +106,7 @@ fun MultiDeviceControlSection(
     val pairingLockedUntil by viewModel.pairingLockedUntil.collectAsState()
     val pendingAccountJoinRequests by viewModel.pendingAccountJoinRequests.collectAsState()
     val accountJoinStatus by viewModel.accountJoinStatus.collectAsState()
+    val isApprovingAccountJoinRequest by viewModel.isApprovingAccountJoinRequest.collectAsState()
 
     var showCreateSubDialog by remember { mutableStateOf(false) }
     var hostInput by remember { mutableStateOf("") }
@@ -140,6 +141,17 @@ fun MultiDeviceControlSection(
         nowMillis = System.currentTimeMillis()
     }
     val remainingLockSeconds = ((pairingLockedUntil - nowMillis) / 1000L).coerceAtLeast(0L)
+
+    LaunchedEffect(pendingAccountJoinRequests, requestToApprove, isApprovingAccountJoinRequest) {
+        val selectedRequest = requestToApprove
+        if (
+            selectedRequest != null &&
+            !isApprovingAccountJoinRequest &&
+            pendingAccountJoinRequests.none { it.requestId == selectedRequest.requestId }
+        ) {
+            requestToApprove = null
+        }
+    }
 
     Card(
         modifier = Modifier
@@ -388,6 +400,7 @@ fun MultiDeviceControlSection(
                                     )
                                 }
                                 Button(
+                                    enabled = !isApprovingAccountJoinRequest,
                                     onClick = {
                                         if (previousSlot != null) {
                                             viewModel.approveAccountJoinRequest(
@@ -414,8 +427,11 @@ fun MultiDeviceControlSection(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        if (previousSlot != null) "إعادة اعتماد واستعادة الجهاز السابق"
-                                        else "تحديد الصلاحيات والموافقة"
+                                        when {
+                                            isApprovingAccountJoinRequest -> "جارٍ اعتماد الحساب وحفظ الصلاحيات..."
+                                            previousSlot != null -> "إعادة اعتماد واستعادة الجهاز السابق"
+                                            else -> "تحديد الصلاحيات والموافقة"
+                                        }
                                     )
                                 }
                             }
@@ -732,7 +748,8 @@ fun MultiDeviceControlSection(
             existingDeviceNames = linkedSubDevices.map { it.deviceName },
             initialName = linkedSubDevices.firstOrNull { it.id == request.uid }?.deviceName
                 ?.takeIf { it.isNotBlank() } ?: request.deviceName.ifBlank { request.displayName },
-            onDismiss = { requestToApprove = null },
+            isSaving = isApprovingAccountJoinRequest,
+            onDismiss = { if (!isApprovingAccountJoinRequest) requestToApprove = null },
             onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
                 val approvedRequest = request.copy(deviceName = name)
                 viewModel.approveAccountJoinRequest(
@@ -740,7 +757,6 @@ fun MultiDeviceControlSection(
                     allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
                     canManageUnitsAndCategories = manageUnitsAndCategories
                 )
-                requestToApprove = null
             }
         )
     }
@@ -985,6 +1001,7 @@ private fun CreateSubDeviceDialog(
     warehouses: List<Warehouse>,
     existingDeviceNames: List<String>,
     initialName: String = "",
+    isSaving: Boolean = false,
     onDismiss: () -> Unit,
     onCreate: (String, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit
 ) {
@@ -1029,8 +1046,21 @@ private fun CreateSubDeviceDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, canEditIssue, canDeleteIssue, canEditSupply, canDeleteSupply, canEditCatalogItems, canManageUnitsAndCategories) }, enabled = name.trim().isNotBlank() && !existingDeviceNames.any { it.trim().equals(name.trim(), ignoreCase = true) }, modifier = Modifier.testTag("confirm_create_sub_device_btn")) {
-                Text("اعتماد الحساب وحفظ الصلاحيات")
+            Button(
+                onClick = {
+                    onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, canEditIssue, canDeleteIssue, canEditSupply, canDeleteSupply, canEditCatalogItems, canManageUnitsAndCategories)
+                },
+                enabled = !isSaving && name.trim().isNotBlank() &&
+                    !existingDeviceNames.any { it.trim().equals(name.trim(), ignoreCase = true) },
+                modifier = Modifier.testTag("confirm_create_sub_device_btn")
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("جارٍ اعتماد الحساب وحفظ الصلاحيات...")
+                } else {
+                    Text("اعتماد الحساب وحفظ الصلاحيات")
+                }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }

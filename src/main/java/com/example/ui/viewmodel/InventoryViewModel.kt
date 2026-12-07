@@ -187,6 +187,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _pendingAccountJoinRequests = MutableStateFlow<List<CloudJoinRequest>>(emptyList())
     val pendingAccountJoinRequests: StateFlow<List<CloudJoinRequest>> = _pendingAccountJoinRequests.asStateFlow()
 
+    private val _isApprovingAccountJoinRequest = MutableStateFlow(false)
+    val isApprovingAccountJoinRequest: StateFlow<Boolean> = _isApprovingAccountJoinRequest.asStateFlow()
+
     private val _accountJoinStatus = MutableStateFlow<String?>(null)
     val accountJoinStatus: StateFlow<String?> = _accountJoinStatus.asStateFlow()
 
@@ -1036,74 +1039,78 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canEditCatalogItems: Boolean,
         canManageUnitsAndCategories: Boolean = false
     ) {
+        // Prevent rapid repeated taps from submitting duplicate approvals.
+        if (_isApprovingAccountJoinRequest.value) return
+        _isApprovingAccountJoinRequest.value = true
+        _lastSyncError.value = null
+
         app.applicationScope.launch(Dispatchers.IO) {
-            val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
-            val existingIndex = current.indexOfFirst { it.id == request.uid }
-            val previousSlot = current.getOrNull(existingIndex)
-
-            // Preserve the same logical sub-device record when an already approved account
-            // requests approval for a new app installation.
-            val restoredCanAddItems = previousSlot?.canAddItems ?: canAddItems
-            val restoredCanInward = previousSlot?.canInward ?: canInward
-            val restoredCanDisburse = previousSlot?.canDisburse ?: canDisburse
-            val restoredCanEditDelete = previousSlot?.canEditDelete ?: canEditDelete
-            val restoredCanEditInventory = previousSlot?.canEditInventory ?: false
-            val restoredCanDeleteItem = previousSlot?.canDeleteItem ?: canDeleteItem
-            val restoredCanEditIssue = previousSlot?.canEditIssueVoucher ?: canEditIssueVoucher
-            val restoredCanDeleteIssue = previousSlot?.canDeleteIssueVoucher ?: canDeleteIssueVoucher
-            val restoredCanEditSupply = previousSlot?.canEditSupplyVoucher ?: canEditSupplyVoucher
-            val restoredCanDeleteSupply = previousSlot?.canDeleteSupplyVoucher ?: canDeleteSupplyVoucher
-            val restoredCanEditCatalog = previousSlot?.canEditCatalogItems ?: canEditCatalogItems
-            val restoredCanManageUnitsAndCategories = previousSlot?.canManageUnitsAndCategories ?: canManageUnitsAndCategories
-            val restoredCanBackup = previousSlot?.canBackup ?: canBackup
-            val restoredCanViewAll = previousSlot?.canViewAllWarehouses ?: canViewAllWarehouses
-            val restoredWarehousePermissions = previousSlot?.warehousePermissions ?: warehousePermissions
-
-            val slot = LinkedSubDevice(
-                id = request.uid,
-                deviceName = previousSlot?.deviceName?.takeIf { it.isNotBlank() }
-                    ?: request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
-                passwordSalt = previousSlot?.passwordSalt.orEmpty(),
-                passwordHash = previousSlot?.passwordHash.orEmpty(),
-                sessionToken = "SUPABASE_ACCOUNT",
-                boundInstallationId = request.installationId,
-                isClaimed = true,
-                isKicked = false,
-                wasUnlinked = false,
-                canAddItems = restoredCanAddItems,
-                canInward = restoredCanInward,
-                canDisburse = restoredCanDisburse,
-                canEditDelete = restoredCanEditDelete,
-                canEditInventory = restoredCanEditInventory,
-                canDeleteItem = restoredCanDeleteItem,
-                canEditIssueVoucher = restoredCanEditIssue,
-                canDeleteIssueVoucher = restoredCanDeleteIssue,
-                canEditSupplyVoucher = restoredCanEditSupply,
-                canDeleteSupplyVoucher = restoredCanDeleteSupply,
-                canEditCatalogItems = restoredCanEditCatalog,
-                canManageUnitsAndCategories = restoredCanManageUnitsAndCategories,
-                canBackup = restoredCanBackup,
-                canViewAllWarehouses = restoredCanViewAll,
-                warehousePermissions = restoredWarehousePermissions,
-                createdAt = previousSlot?.createdAt ?: System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
-            )
             try {
-                val approval = cloudOperationRepository.approveDeviceJoinRequest(request.requestId)
-                val approvedDeviceId = approval["device_id"]?.toString()?.trim('"').orEmpty()
-                val workspaceId = approval["workspace_id"]?.toString()?.trim('"').orEmpty()
-                check(approvedDeviceId.isNotBlank() && workspaceId.isNotBlank()) {
-                    "لم يُرجع Supabase هوية الجهاز أو مساحة العمل"
-                }
+                val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+                val existingIndex = current.indexOfFirst { it.id == request.uid }
+                val previousSlot = current.getOrNull(existingIndex)
 
-                // Translate the UI's local warehouse IDs into stable Supabase warehouse UUIDs.
-                // The cloud stores permissions only; inventory rows remain in Room.
+                // Preserve the same logical sub-device record when an approved account
+                // requests approval for a replacement installation.
+                val restoredCanAddItems = previousSlot?.canAddItems ?: canAddItems
+                val restoredCanInward = previousSlot?.canInward ?: canInward
+                val restoredCanDisburse = previousSlot?.canDisburse ?: canDisburse
+                val restoredCanEditDelete = previousSlot?.canEditDelete ?: canEditDelete
+                val restoredCanEditInventory = previousSlot?.canEditInventory ?: false
+                val restoredCanDeleteItem = previousSlot?.canDeleteItem ?: canDeleteItem
+                val restoredCanEditIssue = previousSlot?.canEditIssueVoucher ?: canEditIssueVoucher
+                val restoredCanDeleteIssue = previousSlot?.canDeleteIssueVoucher ?: canDeleteIssueVoucher
+                val restoredCanEditSupply = previousSlot?.canEditSupplyVoucher ?: canEditSupplyVoucher
+                val restoredCanDeleteSupply = previousSlot?.canDeleteSupplyVoucher ?: canDeleteSupplyVoucher
+                val restoredCanEditCatalog = previousSlot?.canEditCatalogItems ?: canEditCatalogItems
+                val restoredCanManageUnitsAndCategories =
+                    previousSlot?.canManageUnitsAndCategories ?: canManageUnitsAndCategories
+                val restoredCanBackup = previousSlot?.canBackup ?: canBackup
+                val restoredCanViewAll = previousSlot?.canViewAllWarehouses ?: canViewAllWarehouses
+                val restoredWarehousePermissions = previousSlot?.warehousePermissions ?: warehousePermissions
+
+                // Resolve every local warehouse to its stable cloud UUID before approving.
+                // This means a mapping failure leaves the request PENDING, not half-approved.
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                check(workspaceId.isNotBlank()) { "هوية مساحة العمل السحابية غير موجودة على الجهاز الرئيسي" }
+
+                val slot = LinkedSubDevice(
+                    id = request.uid,
+                    deviceName = previousSlot?.deviceName?.takeIf { it.isNotBlank() }
+                        ?: request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
+                    passwordSalt = previousSlot?.passwordSalt.orEmpty(),
+                    passwordHash = previousSlot?.passwordHash.orEmpty(),
+                    sessionToken = "SUPABASE_ACCOUNT",
+                    boundInstallationId = request.installationId,
+                    isClaimed = true,
+                    isKicked = false,
+                    wasUnlinked = false,
+                    canAddItems = restoredCanAddItems,
+                    canInward = restoredCanInward,
+                    canDisburse = restoredCanDisburse,
+                    canEditDelete = restoredCanEditDelete,
+                    canEditInventory = restoredCanEditInventory,
+                    canDeleteItem = restoredCanDeleteItem,
+                    canEditIssueVoucher = restoredCanEditIssue,
+                    canDeleteIssueVoucher = restoredCanDeleteIssue,
+                    canEditSupplyVoucher = restoredCanEditSupply,
+                    canDeleteSupplyVoucher = restoredCanDeleteSupply,
+                    canEditCatalogItems = restoredCanEditCatalog,
+                    canManageUnitsAndCategories = restoredCanManageUnitsAndCategories,
+                    canBackup = restoredCanBackup,
+                    canViewAllWarehouses = restoredCanViewAll,
+                    warehousePermissions = restoredWarehousePermissions,
+                    createdAt = previousSlot?.createdAt ?: System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+
                 val allWarehouses = repository.allWarehouses.first()
                 val selectedGrants = if (restoredCanViewAll) {
                     allWarehouses.map { warehouse ->
                         val configured = restoredWarehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
                         WarehousePermission(
-                            warehouseId = warehouse.id, canView = true,
+                            warehouseId = warehouse.id,
+                            canView = true,
                             canInward = configured?.canInward ?: restoredCanInward,
                             canDisburse = configured?.canDisburse ?: restoredCanDisburse,
                             canTransfer = configured?.canTransfer ?: restoredCanDisburse,
@@ -1119,6 +1126,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } else restoredWarehousePermissions.filter { grant ->
                     allWarehouses.any { it.id == grant.warehouseId }
                 }
+
                 val cloudGrants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
                 selectedGrants.forEach { grant ->
                     val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
@@ -1148,19 +1156,41 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canBackup", kotlinx.serialization.json.JsonPrimitive(restoredCanBackup))
                     }
                 }
-                cloudOperationRepository.saveWarehousePermissions(workspaceId, request.uid, cloudGrants)
+
+                // Approval and grant persistence now commit or roll back together.
+                val approval = cloudOperationRepository.approveDeviceJoinRequestWithPermissions(
+                    request.requestId,
+                    cloudGrants
+                )
+                val approvedDeviceId = approval["device_id"]?.toString()?.trim('"').orEmpty()
+                val approvedWorkspaceId = approval["workspace_id"]?.toString()?.trim('"').orEmpty()
+                check(approvedDeviceId.isNotBlank()) { "لم يُرجع Supabase هوية الجهاز بعد الموافقة" }
+                check(approvedWorkspaceId == workspaceId) {
+                    "تمت الموافقة في مساحة عمل مختلفة عن المساحة الحالية"
+                }
+
                 val storedSlot = slot.copy(warehousePermissions = selectedGrants)
                 if (existingIndex >= 0) current[existingIndex] = storedSlot else current.add(0, storedSlot)
                 preferences.saveLinkedSubDevices(current)
-                _pendingAccountJoinRequests.value = _pendingAccountJoinRequests.value.filterNot { it.uid == request.uid }
+                _pendingAccountJoinRequests.value =
+                    _pendingAccountJoinRequests.value.filterNot { it.uid == request.uid }
+                _lastSyncError.value = null
                 _userMessage.emit(
-                    if (previousSlot != null) "تم إعادة ربط حساب ${request.email} واستعادة سجل جهازه"
-                    else "تم اعتماد حساب ${request.email} وتفعيل صلاحياته"
+                    if (previousSlot != null) {
+                        "تم إعادة ربط حساب ${request.email} واستعادة سجل جهازه وصلاحياته"
+                    } else {
+                        "تم اعتماد حساب ${request.email} وحفظ صلاحياته بنجاح"
+                    }
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _userMessage.emit(error.localizedMessage ?: "تعذر اعتماد الحساب")
+                val details = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: error.javaClass.simpleName
+                _lastSyncError.value = "تعذر اعتماد ${request.email}: $details"
+                _userMessage.emit(_lastSyncError.value ?: "تعذر اعتماد الحساب")
+            } finally {
+                _isApprovingAccountJoinRequest.value = false
             }
         }
     }
