@@ -458,7 +458,7 @@ class SupabaseSyncEngine(
         val operationScopes = when {
             isCatalogDelete && role == DeviceRole.SUB -> setOfNotNull(permissionAnchor)
             isCatalogDelete && role == DeviceRole.MAIN ->
-                (scopedIds + selected.flatMap(::scopeIds)).toSet()
+                scopedIds.firstOrNull()?.let(::setOf).orEmpty()
             else -> (scopedIds + setOfNotNull(permissionAnchor) + selected.flatMap(::scopeIds)).toSet()
         }
         val queue = readQueue()
