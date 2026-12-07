@@ -62,6 +62,75 @@ internal fun resolveOwnerGlobalDeleteWarehouseIds(
     }
 }
 
+internal fun refreshStaleSerialSnapshotEvents(
+    queuedEvents: JSONArray,
+    latestSerialRows: Map<Long, CloudEntityUpsert>
+): JSONArray {
+    val refreshed = JSONArray()
+    for (eventIndex in 0 until queuedEvents.length()) {
+        val event = queuedEvents.optJSONObject(eventIndex) ?: continue
+        val payload = event.optJSONObject("payload")
+        if (event.optString("operationType") != "EDIT_SERIALS" ||
+            payload?.optString("kind") != "ENTITY_SNAPSHOT"
+        ) {
+            refreshed.put(JSONObject(event.toString()))
+            continue
+        }
+
+        val inputRecords = payload.optJSONArray("records") ?: JSONArray()
+        val records = JSONArray()
+        val warehouseScopes = linkedSetOf<Long>()
+        for (recordIndex in 0 until inputRecords.length()) {
+            val row = inputRecords.optJSONObject(recordIndex) ?: continue
+            if (row.optString("entity_type") != "serial") {
+                records.put(JSONObject(row.toString()))
+                val oldScopes = row.optJSONArray("warehouseLocalIds") ?: JSONArray()
+                for (scopeIndex in 0 until oldScopes.length()) {
+                    val scopeId = oldScopes.optLong(scopeIndex)
+                    if (scopeId > 0L) warehouseScopes += scopeId
+                }
+                continue
+            }
+
+            val localId = row.optLong("local_id", 0L)
+            val latest = latestSerialRows[localId] ?: continue
+            val latestWarehouseId = when (val value = latest.payload["warehouseId"]) {
+                is Number -> value.toLong()
+                is String -> value.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            val scopes = JSONArray()
+            if (latestWarehouseId > 0L) {
+                scopes.put(latestWarehouseId)
+                warehouseScopes += latestWarehouseId
+            }
+            records.put(
+                JSONObject()
+                    .put("document_id", latest.docId)
+                    .put("entity_type", latest.entityType)
+                    .put("local_id", latest.localId)
+                    .put("payload", JSONObject(latest.payload))
+                    .put("is_deleted", latest.isDeleted)
+                    .put("warehouseLocalIds", scopes)
+            )
+        }
+
+        // A row deleted locally is omitted here; its dedicated serial tombstone
+        // event is preserved elsewhere in the outbox and remains authoritative.
+        // If no serial state remains, an empty old edit must not block newer events.
+        if (records.length() == 0) continue
+
+        val updatedEvent = JSONObject(event.toString())
+        updatedEvent.put(
+            "warehouseLocalIds",
+            JSONArray().also { scopes -> warehouseScopes.sorted().forEach(scopes::put) }
+        )
+        updatedEvent.getJSONObject("payload").put("records", records)
+        refreshed.put(updatedEvent)
+    }
+    return refreshed
+}
+
 /**
  * Local-first operation transport. Room remains the inventory source of truth.
  * The owner publishes a scoped bootstrap snapshot; later changes travel as operation events.
@@ -120,6 +189,43 @@ class SupabaseSyncEngine(
                 revokedEvent.await()
                 clearRevokedSubDeviceLocally()
                 onRevoked()
+            }
+        } finally {
+            runCatching { client.realtime.removeChannel(channel) }
+        }
+    }
+
+    /**
+     * Wait for workspace operations committed by another device. The caller performs
+     * a normal authenticated sync, which reads only events addressed to this device.
+     * WorkManager remains the offline/background fallback if Android suspends this flow.
+     */
+    suspend fun observeWorkspaceOperations(onRemoteChange: suspend (sourceDeviceId: String) -> Unit) {
+        com.example.data.cloud.SupabaseAuthClient.awaitInitialization()
+        if (com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return
+        val workspaceId = preferences.getSupabaseWorkspaceId()
+        val deviceId = preferences.getSupabaseDeviceId()
+        if (workspaceId.isBlank() || deviceId.isBlank()) return
+
+        val client = com.example.data.cloud.SupabaseAuthClient.client
+        val channel = client.realtime.channel("workspace-stock-operations-$deviceId")
+        val changes = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "stock_operations"
+            filter = "workspace_id=eq.$workspaceId"
+        }
+        try {
+            coroutineScope {
+                val operationEvents = async(start = CoroutineStart.UNDISPATCHED) {
+                    changes.collect { change ->
+                        val sourceDevice = (change.record["device_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                        if (sourceDevice.isNotBlank() && sourceDevice != deviceId) {
+                            onRemoteChange(sourceDevice)
+                        }
+                    }
+                }
+                client.realtime.connect()
+                channel.subscribe(blockUntilSubscribed = true)
+                operationEvents.await()
             }
         } finally {
             runCatching { client.realtime.removeChannel(channel) }
@@ -585,6 +691,33 @@ class SupabaseSyncEngine(
         }
 
         var queue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
+        val hasSerialEditsWaiting = (0 until queue.length()).any { index ->
+            val queued = queue.optJSONObject(index) ?: return@any false
+            queued.optString("operationType") == "EDIT_SERIALS" &&
+                queued.optJSONObject("payload")?.optString("kind") == "ENTITY_SNAPSHOT"
+        }
+        if (hasSerialEditsWaiting) {
+            // Old queued EDIT_SERIALS snapshots may contain a previous number that the
+            // user has since corrected. Refresh only their serial rows from Room while
+            // holding the same mutation mutex used by the editor, and keep tombstones,
+            // other operation types and their audit entries unchanged.
+            localSerialMutationMutex.withLock {
+                val latestSerialRows = repository.exportAllEntitiesForCloud()
+                    .asSequence()
+                    .filter { it.entityType == "serial" && !it.isDeleted }
+                    .associateBy { it.localId }
+                val refreshed = refreshStaleSerialSnapshotEvents(queue, latestSerialRows)
+                queue = outboxMutex.withLock {
+                    val latestQueue = readQueue()
+                    val merged = replaceQueuePreservingConcurrentEvents(queue, refreshed)
+                    val mergedWithNewEvents = if (latestQueue.length() > queue.length()) {
+                        replaceQueuePreservingConcurrentEvents(queue, merged)
+                    } else merged
+                    writeQueue(mergedWithNewEvents)
+                    JSONArray(mergedWithNewEvents.toString())
+                }
+            }
+        }
 
         // The 11->12 database migration stores the IDs it removed locally.
         // The owner must publish those tombstones once so older Supabase catalog
