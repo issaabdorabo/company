@@ -209,9 +209,11 @@ class SupabaseSyncEngine(
 
         val client = com.example.data.cloud.SupabaseAuthClient.client
         val channel = client.realtime.channel("workspace-stock-operations-$deviceId")
+        // This supabase-kt version does not expose the Realtime filter setter.
+        // RLS limits rows sent to the authenticated member; verify workspace and
+        // source device again before using an insert as a sync wake-up signal.
         val changes = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
             table = "stock_operations"
-            filter = "workspace_id=eq.$workspaceId"
         }
         try {
             coroutineScope {
