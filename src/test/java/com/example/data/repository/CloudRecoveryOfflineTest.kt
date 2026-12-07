@@ -76,6 +76,36 @@ class CloudRecoveryOfflineTest {
     }
 
     @Test
+    fun cloudItemDeletionTombstoneWinsOverStaleScopedItemCopies() = runBlocking {
+        repository.insertWarehouse(Warehouse(id = 1L, name = "مخزن الرئيسي"))
+        repository.insertItem(Item(id = 10L, name = "صنف محذوف سابقاً"))
+
+        repository.mergeDatabaseFromCloudEntities(
+            listOf(
+                // Older snapshots may contain one live copy for each warehouse.
+                CloudEntityRecord(
+                    id = "item_10",
+                    workspaceId = "ws_1",
+                    entityType = "item",
+                    localId = 10L,
+                    payload = mapOf("id" to 10L, "name" to "نسخة قديمة")
+                ),
+                CloudEntityRecord(
+                    id = "item_10",
+                    workspaceId = "ws_1",
+                    entityType = "item",
+                    localId = 10L,
+                    payload = mapOf("id" to 10L),
+                    isDeleted = true
+                )
+            )
+        )
+
+        // A single global tombstone must suppress every stale scoped copy.
+        assertTrue(repository.allItems.first().none { it.id == 10L })
+    }
+
+    @Test
     fun replaceDatabaseFromCloudEntitiesSafely_restoresFullWorkspaceAndSerialStatesWithoutErrors() = runBlocking {
         val cloudRecords = listOf(
             CloudEntityRecord(
