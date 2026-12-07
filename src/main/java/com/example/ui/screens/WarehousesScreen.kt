@@ -494,14 +494,16 @@ private fun WarehouseCard(
                         color = if (lowStockCount > 0) WarningOrange else SuccessGreen
                     )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("أصناف نفدت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        "$outOfStockCount صنف",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (outOfStockCount > 0) DangerRed else SuccessGreen
-                    )
+                if (!isPersonnelWarehouse) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("أصناف نفدت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "$outOfStockCount صنف",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (outOfStockCount > 0) DangerRed else SuccessGreen
+                        )
+                    }
                 }
             }
         }
