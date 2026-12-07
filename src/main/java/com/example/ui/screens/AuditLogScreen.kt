@@ -75,21 +75,18 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
         linkedDevices.filter { it.isClaimed && !it.isKicked }
             .map { it.deviceName.trim() }.filter { it.isNotBlank() }.distinct()
     }
-    val legacyDeviceLabel = if (activeLinkedDeviceNames.size == 1) activeLinkedDeviceNames.single() else "جهاز قديم غير منسوب"
     fun displayDeviceName(rawName: String): String {
         val clean = rawName.trim()
         return when {
-            clean.isBlank() -> "اسم جهاز غير محفوظ"
-            clean.equals("جهاز فرعي", true) ||
-                clean.equals("جهاز فرعي مجهول", true) ||
-                clean.equals("جهاز Android فرعي", true) ||
-                clean.equals("جهاز Android", true) -> legacyDeviceLabel
-            else -> clean
+            clean.equals("الجهاز الرئيسي", true) -> "الجهاز الرئيسي"
+            clean.isNotBlank() && clean in activeLinkedDeviceNames -> clean
+            else -> "جهاز قديم غير منسوب"
         }
     }
-    val deviceOptions = remember(logs, activeLinkedDeviceNames) {
-        (listOf("الجهاز الرئيسي") + activeLinkedDeviceNames + logs.map { displayDeviceName(it.deviceName) })
-            .filter { it.isNotBlank() }.distinct().sorted()
+    // Filter chips are driven only by the assigned device labels retained by the owner.
+    // App user-name changes and arbitrary historical actor names never create devices.
+    val deviceOptions = remember(activeLinkedDeviceNames) {
+        (listOf("الجهاز الرئيسي") + activeLinkedDeviceNames).distinct()
     }
 
     val filteredLogs = remember(logs, search, typeFilter, deviceFilter, fromDate, toDate, activeLinkedDeviceNames) {
