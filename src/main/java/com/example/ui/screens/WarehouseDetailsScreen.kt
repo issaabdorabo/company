@@ -117,6 +117,22 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal fun normalizeWarehouseSmartSearch(value: String): String = buildString {
+    value.lowercase(Locale.ROOT).forEach { char ->
+        when (char) {
+            'أ', 'إ', 'آ' -> append('ا')
+            'ى' -> append('ي')
+            'ة' -> append('ه')
+            'ـ' -> Unit
+            in '٠'..'٩' -> append(('0'.code + char.code - '٠'.code).toChar())
+            in '۰'..'۹' -> append(('0'.code + char.code - '۰'.code).toChar())
+            in '\u064B'..'\u065F' -> Unit
+            '\u0670' -> Unit
+            else -> append(char)
+        }
+    }
+}.trim()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WarehouseDetailsScreen(
@@ -175,16 +191,25 @@ fun WarehouseDetailsScreen(
     ) {
         val byCategory = if (selectedCategoryFilter == null) rawItemsInWarehouse
             else rawItemsInWarehouse.filter { (categoryByItemId[it.itemId] ?: "عام") == selectedCategoryFilter }
-        val query = searchQuery.trim()
+        val query = normalizeWarehouseSmartSearch(searchQuery)
+        fun matchesSearch(value: String): Boolean =
+            normalizeWarehouseSmartSearch(value).contains(query)
+
         val list = if (query.isBlank()) byCategory
         else byCategory.filter { itemStock ->
-            itemStock.itemName.contains(query, ignoreCase = true) ||
+            matchesSearch(itemStock.itemName) ||
                 serialRecords.any { unit ->
                     unit.warehouseId == warehouse.id &&
                         unit.itemId == itemStock.itemId &&
                         unit.disbursedVoucherId == null &&
-                        (unit.serialNumber.contains(query, ignoreCase = true) ||
-                            unit.notes.contains(query, ignoreCase = true))
+                        listOf(
+                            unit.serialNumber,
+                            unit.unitIndex.toString(),
+                            unit.notes,
+                            unit.subUnit,
+                            unit.status,
+                            unit.statusDate
+                        ).any(::matchesSearch)
                 }
         }
 
@@ -436,7 +461,7 @@ fun WarehouseDetailsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("بحث ذكي: اسم الصنف أو الرقم المميز أو ملاحظة الوحدة...") },
+                    placeholder = { Text("بحث ذكي: اسم الصنف أو رقم الوحدة أو الرقم المميز أو أي كلمة في الملاحظة...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     modifier = Modifier
                         .weight(1f)

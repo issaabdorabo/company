@@ -14,6 +14,24 @@ object ArabicErrorFormatter {
 
         val lower = raw.lowercase(Locale.ROOT)
 
+        if (lower.contains("23505") ||
+            lower.contains("unique_violation") ||
+            lower.contains("duplicate key") ||
+            lower.contains("unique constraint")
+        ) {
+            val serialNumber = Regex("""الرقم المميز\s*\(([^)]+)\)""")
+                .find(raw)?.groupValues?.getOrNull(1)
+            val serialConflict = lower.contains("serial") || lower.contains("الرقم المميز")
+            return if (serialConflict) {
+                val numberLabel = serialNumber?.let { " ($it)" }.orEmpty()
+                "تعارض في الرقم المميز$numberLabel: هذا الرقم مستخدم لوحدة أخرى للصنف نفسه. " +
+                    "راجع شاشة فحص الأرقام المميزة، وافحص الوحدات في جميع المخازن قبل إعادة المزامنة."
+            } else {
+                "تعذر حفظ البيانات لوجود قيمة مكررة في حقل يجب أن يكون فريداً. " +
+                    "راجع رقم الفرد أو الرقم المميز والسجل الذي يستخدم القيمة نفسها."
+            }
+        }
+
         if (listOf(
                 "cancellationexception",
                 "cancellation exception",

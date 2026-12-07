@@ -581,7 +581,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } catch (error: Exception) {
                     val message = error.localizedMessage.orEmpty()
                     if (message.isNotBlank() && !isTransientCloudFailure(error)) {
-                        _lastSyncError.value = message
+                        _lastSyncError.value = formatCloudSyncFailure(error)
                     }
                     delay(3_000L)
                 }
@@ -839,10 +839,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             normalized.contains("serial_number") ||
             normalized.contains("الرقم المميز") ||
             normalized.contains("active unit")
+        val conflictingNumber = Regex("""الرقم المميز\s*\(([^)]+)\)""")
+            .find(details)?.groupValues?.getOrNull(1)
         return if (serialConflict) {
-            "تعارض في الرقم المميز: الرقم مستخدم بالفعل لوحدة أخرى من الصنف نفسه. " +
-                "افتح تفاصيل الصنف ثم فحص الأرقام المميزة، وحدد الوحدة المتعارضة وغيّر رقمها قبل إعادة المزامنة. " +
-                "التعديلات المحلية محفوظة ولن تُحذف."
+            val numberLabel = conflictingNumber?.let { " ($it)" }.orEmpty()
+            "تعارض في الرقم المميز$numberLabel: الرقم مستخدم بالفعل لوحدة نشطة أخرى للصنف نفسه. " +
+                "افتح فحص الأرقام المميزة وراجع المخازن والوحدات المعنية، ثم غيّر الرقم في إحدى الوحدتين. " +
+                "حُفظ التعديل محلياً وبقي في طابور المزامنة؛ لن تُدمج نسخة سحابية أقدم فوق بياناتك."
         } else {
             "رفضت قاعدة البيانات المزامنة لوجود قيمة مكررة في حقل يجب أن يكون فريداً " +
                 "(SQLSTATE 23505). راجع رقم الفرد أو الرقم المميز والسجل المقابل ثم أعد المحاولة. " +
@@ -2003,7 +2006,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                 .onSuccess { _lastSyncError.value = null }
                 .onFailure { error ->
-                    _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                    _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase عند عودة الإنترنت: ${formatCloudSyncFailure(error)}"
                 }
         }
     }
@@ -4236,7 +4239,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 "تعديل بيانات وحدة للصنف: ${changedItemNames.first()}"
             changedItemNames.size == 1 ->
                 "تعديل بيانات وحدات للصنف: ${changedItemNames.first()}"
-            changedItemNames.isEmpty() -> "تعديل بيانات وحدة تسلسلية"
+            changedItemNames.isEmpty() -> "تعديل بيانات وحدة"
             else -> "تعديل بيانات وحدات للأصناف: ${changedItemNames.joinToString("، ")}"
         }
         val details = buildSerialAuditDetails(changes, "تم تعديل بيانات ${changes.size} وحدة")
@@ -4341,7 +4344,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                 }
-                "الوحدة رقم ${after.unitIndex}: ${changedFields.joinToString("؛ ").ifBlank { "تم تحديث بيانات الوحدة" }}"
+                val unitLabel = when {
+                    before == null -> "الوحدة رقم ${after.unitIndex}"
+                    before.unitIndex != after.unitIndex -> "رقم الوحدة ${before.unitIndex} ← ${after.unitIndex}"
+                    else -> "الوحدة رقم ${after.unitIndex}"
+                }
+                "${unitLabel}: ${changedFields.joinToString("؛ ").ifBlank { "تم تحديث بيانات الوحدة" }}"
             }
             "الصنف: $itemName | المخزن: $warehouseName\n$entries"
         }

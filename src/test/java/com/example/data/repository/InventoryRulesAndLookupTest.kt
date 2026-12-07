@@ -14,6 +14,7 @@ import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
+import com.example.ui.screens.normalizeWarehouseSmartSearch
 import com.example.data.sync.LocalSyncJson
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -53,6 +54,14 @@ class InventoryRulesAndLookupTest {
     fun tearDown() {
         db.close()
         targetDb.close()
+    }
+
+    @Test
+    fun warehouseSmartSearch_normalizesArabicDiacriticsAndArabicIndicDigits() {
+        val note = normalizeWarehouseSmartSearch("مُلَاحَظَةُ في الوَحْدَة ٢")
+        val query = normalizeWarehouseSmartSearch("وحده 2")
+        assertTrue(note.contains(query))
+        assertEquals("الرقم المميز 2", normalizeWarehouseSmartSearch("الرقم المميّز ٢"))
     }
 
     @Test
