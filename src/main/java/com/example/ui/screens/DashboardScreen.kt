@@ -71,6 +71,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +106,8 @@ import com.example.data.cloud.SecurityDashboardSnapshot
 import com.example.data.model.VoucherType
 import com.example.data.model.Item
 import com.example.data.model.Warehouse
+import com.example.data.model.PersonnelRecord
+import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.WarehouseStockSummary
 import com.example.data.repository.StockSnapshot
@@ -123,6 +127,7 @@ import kotlinx.coroutines.withContext
 fun DashboardScreen(
     snapshot: StockSnapshot?,
     operationAuditLogs: List<OperationAuditLog> = emptyList(),
+    personnelRecords: List<PersonnelRecord> = emptyList(),
     linkedSubDevices: List<LinkedSubDevice> = emptyList(),
     isMainDevice: Boolean = true,
     currentDeviceName: String = "",
@@ -159,6 +164,7 @@ fun DashboardScreen(
     var selectedWarehouseFilterId by remember(snapshot.warehouses) {
         mutableLongStateOf(snapshot.warehouses.firstOrNull()?.id ?: 0L)
     }
+    var selectedComparisonTab by remember { mutableStateOf(0) }
 
     val entryAnim = remember { Animatable(0f) }
     LaunchedEffect(
@@ -265,13 +271,35 @@ fun DashboardScreen(
             )
         }
 
-        // 5. Animated Warehouse Comparison Capsule Bar Chart (رسم بياني متحرك للمخازن)
+        // 5. Separate comparison tabs: normal stock warehouses and personnel.
         item {
-            AnimatedWarehouseBarChartCard(
-                snapshot = snapshot,
-                animProgress = animProgress,
-                onNavigateToWarehouses = onNavigateToWarehouses
-            )
+            Column {
+                TabRow(selectedTabIndex = selectedComparisonTab) {
+                    Tab(
+                        selected = selectedComparisonTab == 0,
+                        onClick = { selectedComparisonTab = 0 },
+                        text = { Text("مقارنة المخازن") }
+                    )
+                    Tab(
+                        selected = selectedComparisonTab == 1,
+                        onClick = { selectedComparisonTab = 1 },
+                        text = { Text("البشرية") }
+                    )
+                }
+                if (selectedComparisonTab == 0) {
+                    AnimatedWarehouseBarChartCard(
+                        snapshot = snapshot,
+                        animProgress = animProgress,
+                        onNavigateToWarehouses = onNavigateToWarehouses
+                    )
+                } else {
+                    PersonnelComparisonCard(
+                        snapshot = snapshot,
+                        personnelRecords = personnelRecords,
+                        onNavigateToWarehouses = onNavigateToWarehouses
+                    )
+                }
+            }
         }
 
 
@@ -1846,6 +1874,147 @@ private fun HealthStatPill(label: String, color: Color) {
             fontWeight = FontWeight.Bold,
             color = color
         )
+    }
+}
+
+@Composable
+private fun PersonnelComparisonCard(
+    snapshot: StockSnapshot,
+    personnelRecords: List<PersonnelRecord>,
+    onNavigateToWarehouses: () -> Unit
+) {
+    val personnelWarehouse = remember(snapshot.warehouses) {
+        snapshot.warehouses.firstOrNull {
+            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+        }
+    }
+    val records = remember(personnelRecords, personnelWarehouse?.id) {
+        personnelWarehouse?.let { warehouse ->
+            personnelRecords.filter { it.warehouseId == warehouse.id }
+        }.orEmpty()
+    }
+    val mainUnitOptions = remember(records) { records.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted() }
+    val subUnitOptions = remember(records) { records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() }
+    val statusOptions = remember(records) { records.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted() }
+    val armedOptions = listOf("مسلح", "غير مسلح")
+
+    var selectedMainUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val filtered = remember(records, selectedMainUnits, selectedSubUnits, selectedStatuses, selectedArmedStatuses) {
+        records.filter { person ->
+            (selectedMainUnits.isEmpty() || person.mainUnit in selectedMainUnits) &&
+                (selectedSubUnits.isEmpty() || person.subUnit in selectedSubUnits) &&
+                (selectedStatuses.isEmpty() || person.personStatus in selectedStatuses) &&
+                (selectedArmedStatuses.isEmpty() || person.armedStatus in selectedArmedStatuses)
+        }
+    }
+    val presentCount = filtered.count { it.personStatus == "موجود" }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("مقارنة مخزن البشرية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("اختر أكثر من وحدة أو حالة لمقارنة العدد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = onNavigateToWarehouses) { Text("فتح المخزن") }
+            }
+
+            Text("الوحدة الرئيسية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedMainUnits.isEmpty(),
+                        onClick = { selectedMainUnits = emptySet() },
+                        label = { Text("الكل") }
+                    )
+                }
+                items(mainUnitOptions) { value ->
+                    FilterChip(
+                        selected = value in selectedMainUnits,
+                        onClick = { selectedMainUnits = if (value in selectedMainUnits) selectedMainUnits - value else selectedMainUnits + value },
+                        label = { Text("$value (${records.count { it.mainUnit == value }})") }
+                    )
+                }
+            }
+
+            Text("الوحدة الفرعية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedSubUnits.isEmpty(),
+                        onClick = { selectedSubUnits = emptySet() },
+                        label = { Text("الكل") }
+                    )
+                }
+                items(subUnitOptions) { value ->
+                    FilterChip(
+                        selected = value in selectedSubUnits,
+                        onClick = { selectedSubUnits = if (value in selectedSubUnits) selectedSubUnits - value else selectedSubUnits + value },
+                        label = { Text("$value (${records.count { it.subUnit == value }})") }
+                    )
+                }
+            }
+
+            Text("حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedStatuses.isEmpty(),
+                        onClick = { selectedStatuses = emptySet() },
+                        label = { Text("الكل") }
+                    )
+                }
+                items(statusOptions) { value ->
+                    FilterChip(
+                        selected = value in selectedStatuses,
+                        onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
+                        label = { Text("$value (${records.count { it.personStatus == value }})") }
+                    )
+                }
+            }
+
+            Text("حالة التسليح", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedArmedStatuses.isEmpty(),
+                        onClick = { selectedArmedStatuses = emptySet() },
+                        label = { Text("الكل") }
+                    )
+                }
+                items(armedOptions) { value ->
+                    FilterChip(
+                        selected = value in selectedArmedStatuses,
+                        onClick = { selectedArmedStatuses = if (value in selectedArmedStatuses) selectedArmedStatuses - value else selectedArmedStatuses + value },
+                        label = { Text("$value (${records.count { it.armedStatus == value }})") }
+                    )
+                }
+            }
+
+            androidx.compose.material3.HorizontalDivider()
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${filtered.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("الموجود الفعلي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("$presentCount", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = SuccessGreen)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("غير موجود", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${filtered.size - presentCount}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = WarningOrange)
+                }
+            }
+        }
     }
 }
 
