@@ -1,4 +1,5 @@
 # Permanent signing key verification
+# This workflow runs unit tests before assembling the debug APK.
 name: Build Android Debug APK
    
 on:
