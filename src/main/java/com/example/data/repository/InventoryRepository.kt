@@ -213,6 +213,25 @@ class InventoryRepository(
         fieldsToCorrect: Set<String>? = null
     ): PersonnelImportResult = withContext(Dispatchers.IO) {
         require(importedRows.isNotEmpty()) { "ملف Excel لا يحتوي على سجلات قابلة للاستيراد" }
+        val normalizedNumbers = importedRows.map { it.personNumber.trim().uppercase(Locale.ROOT) }
+            .filter { it.isNotBlank() }
+        val duplicateWorkbookNumber = normalizedNumbers.groupingBy { it }.eachCount()
+            .entries.firstOrNull { it.value > 1 }?.key
+        require(duplicateWorkbookNumber == null) {
+            "ملف Excel يحتوي على رقم الفرد ($duplicateWorkbookNumber) أكثر من مرة. صحح الملف قبل الاستيراد."
+        }
+        if (fieldsToCorrect == null) {
+            require(importedRows.all { it.personName.isNotBlank() }) {
+                "اسم الفرد إلزامي لكل سجل جديد أو مستورد."
+            }
+            require(importedRows.all { it.armedStatus in setOf("مسلح", "غير مسلح") }) {
+                "حالة التسليح يجب أن تكون «مسلح» أو «غير مسلح»."
+            }
+        } else if ("armedStatus" in fieldsToCorrect) {
+            require(importedRows.all { it.armedStatus in setOf("مسلح", "غير مسلح") }) {
+                "قيمة حالة التسليح في ملف التصحيح غير صحيحة."
+            }
+        }
         var inserted = 0
         var updated = 0
         var notFound = 0
