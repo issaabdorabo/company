@@ -102,10 +102,18 @@ fun PersonnelWarehouseScreen(
     val options = remember(allOptions, warehouse.id) {
         allOptions.filter { it.warehouseId == warehouse.id }
     }
-    val mainUnits = options.filter { it.optionType == "MAIN_UNIT" }.map { it.name }.distinct()
-    val subUnits = options.filter { it.optionType == "SUB_UNIT" }.map { it.name }.distinct()
-    val personStatuses = options.filter { it.optionType == "PERSON_STATUS" }.map { it.name }.distinct()
-        .ifEmpty { listOf("موجود", "مفقود", "عاطل") }
+    val mainUnits = (
+        options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
+            records.map { it.mainUnit }
+    ).filter { it.isNotBlank() }.distinct().sorted()
+    val subUnits = (
+        options.filter { it.optionType == "SUB_UNIT" }.map { it.name } +
+            records.map { it.subUnit }
+    ).filter { it.isNotBlank() }.distinct().sorted()
+    val personStatuses = (
+        options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } +
+            records.map { it.personStatus }
+    ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedStatus by remember { mutableStateOf<String?>(null) }
