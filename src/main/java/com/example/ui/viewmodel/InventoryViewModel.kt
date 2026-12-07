@@ -905,6 +905,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 val workspaceId = result["workspace_id"]?.toString()?.trim('"').orEmpty()
                 val owner = result["owner_email"]?.toString()?.trim('"').orEmpty()
+                preferences.markWorkspaceRestorePending()
                 _joinRequestWorkspaceId.value = workspaceId
                 _accountJoinStatus.value = "PENDING"
                 _userMessage.emit("تم إرسال طلب الانضمام إلى $owner. انتظر موافقة المستخدم الرئيسي.")
@@ -1046,6 +1047,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         app.applicationScope.launch(Dispatchers.IO) {
             try {
+                check(preferences.deviceRoleFlow.first() == DeviceRole.MAIN) {
+                    "اعتماد المستخدمين الفرعيين متاح من الجهاز الرئيسي فقط"
+                }
+                // Flush owner edits/deletes and publish the current full snapshot
+                // before Supabase makes this approval visible to the secondary account.
+                app.supabaseSyncEngine.syncOnce()
+
                 val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
                 val existingIndex = current.indexOfFirst { it.id == request.uid }
                 val previousSlot = current.getOrNull(existingIndex)
@@ -1175,6 +1183,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _pendingAccountJoinRequests.value =
                     _pendingAccountJoinRequests.value.filterNot { it.uid == request.uid }
                 _lastSyncError.value = null
+                SupabaseSyncWorker.requestImmediate(getApplication())
                 _userMessage.emit(
                     if (previousSlot != null) {
                         "تم إعادة ربط حساب ${request.email} واستعادة سجل جهازه وصلاحياته"
@@ -2050,15 +2059,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun deleteItem(item: Item) {
-        val itemWarehouseIds = allWarehouseAssociations.value
-            .filter { it.itemId == item.id && !it.isRemoved }
-            .map { it.warehouseId }
-            .toSet()
-        // Catalogue deletion is global. A linked user proves the grant against one
-        // visible warehouse, rather than needing access to every warehouse that
-        // happens to contain the catalogue item.
+        // Catalogue deletion is global. The owner does not need a warehouse anchor:
+        // Supabase routes DELETE_ITEM to every device with a visible warehouse grant.
+        // Sub-devices still prove their separate global catalogue permission against
+        // one warehouse they are allowed to view.
         val authorizationWarehouses = if (isMainDevice.value) {
-            itemWarehouseIds
+            emptySet()
         } else {
             devicePermissions.value.warehousePermissions.firstOrNull { it.canView }
                 ?.warehouseId?.let(::setOf).orEmpty()

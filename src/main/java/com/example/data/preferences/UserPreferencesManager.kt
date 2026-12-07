@@ -33,6 +33,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_SUPABASE_WORKSPACE_ID = stringPreferencesKey("supabase_workspace_id")
         val KEY_SUPABASE_DEVICE_ID = stringPreferencesKey("supabase_device_id")
         val KEY_IMPORTED_HISTORY_DEVICE_ID = stringPreferencesKey("imported_history_device_id")
+        val KEY_PENDING_WORKSPACE_RESTORE = booleanPreferencesKey("pending_workspace_restore")
 
         // Direct Multi-Device Sync & Pairing Keys (No Google Auth / No Fingerprint)
         val KEY_INSTALLATION_ID = stringPreferencesKey("installation_id")
@@ -349,7 +350,25 @@ class UserPreferencesManager(private val context: Context) {
 
     suspend fun markWorkspaceHistoryImported(deviceId: String) {
         if (deviceId.isBlank()) return
-        context.dataStore.edit { prefs -> prefs[KEY_IMPORTED_HISTORY_DEVICE_ID] = deviceId }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_IMPORTED_HISTORY_DEVICE_ID] = deviceId
+            prefs[KEY_PENDING_WORKSPACE_RESTORE] = false
+        }
+    }
+
+    suspend fun isWorkspaceRestorePending(): Boolean =
+        context.dataStore.data.first()[KEY_PENDING_WORKSPACE_RESTORE] == true
+
+    /** Set only after a fresh join request; checking an already-approved request never resets it. */
+    suspend fun markWorkspaceRestorePending() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PENDING_WORKSPACE_RESTORE] = true
+            prefs.remove(KEY_IMPORTED_HISTORY_DEVICE_ID)
+        }
+    }
+
+    suspend fun clearWorkspaceRestorePending() {
+        context.dataStore.edit { prefs -> prefs[KEY_PENDING_WORKSPACE_RESTORE] = false }
     }
 
     suspend fun clearImportedWorkspaceHistoryMarker() {

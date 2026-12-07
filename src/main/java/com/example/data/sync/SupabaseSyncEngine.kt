@@ -445,10 +445,10 @@ class SupabaseSyncEngine(
                     })
             )
         }
-        val operationScopes = if (isCatalogDelete && role == DeviceRole.SUB) {
-            setOfNotNull(permissionAnchor)
-        } else {
-            (scopedIds + setOfNotNull(permissionAnchor) + selected.flatMap(::scopeIds)).toSet()
+        val operationScopes = when {
+            isCatalogDelete && role == DeviceRole.SUB -> setOfNotNull(permissionAnchor)
+            isCatalogDelete && role == DeviceRole.MAIN -> emptySet()
+            else -> (scopedIds + setOfNotNull(permissionAnchor) + selected.flatMap(::scopeIds)).toSet()
         }
         val queue = readQueue()
         val eventId = UUID.randomUUID().toString()
@@ -525,9 +525,11 @@ class SupabaseSyncEngine(
         // Full history replay is only for a fresh/cleared secondary database (new
         // installation or approved re-link after revocation). Existing active
         // devices must not replay old snapshots over newer local/offline work.
-        val shouldRestoreSubHistory = role == DeviceRole.SUB &&
-            repository.allWarehouses.first().isEmpty() &&
-            !preferences.hasImportedWorkspaceHistory(deviceId)
+        val hasLocalWorkspaceData = repository.allWarehouses.first().isNotEmpty()
+        val restoreWasRequested = role == DeviceRole.SUB && preferences.isWorkspaceRestorePending()
+        val shouldRestoreSubHistory = role == DeviceRole.SUB && (
+            restoreWasRequested || !hasLocalWorkspaceData
+        )
         ensureSubDeviceStillAuthorized(workspaceId, deviceId)
         cloud.heartbeatDevice(deviceId, "FOREGROUND")
         if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
@@ -547,6 +549,16 @@ class SupabaseSyncEngine(
                     (record["local_id"] as? JsonPrimitive)?.longOrNull
                 }
             }.toSet()
+
+        // A new or re-approved account must use the owner's current database as its
+        // canonical baseline. Download and validate it before discarding any old local
+        // queue or activity log; if the owner has not published a snapshot, keep local data
+        // intact and retry rather than replacing it with an empty database.
+        if (role == DeviceRole.SUB && shouldRestoreSubHistory) {
+            importInitialSubDeviceSnapshot(workspaceId, requireSnapshot = true)
+            outboxMutex.withLock { writeQueue(JSONArray()) }
+            repository.clearOperationAuditLogs()
+        }
 
         var queue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
 
@@ -673,16 +685,6 @@ class SupabaseSyncEngine(
             }
             remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
             syncOwnerWarehouseGrants(workspaceId, remoteWarehouseMap)
-            val existingCloudRows = cloud.listCloudEntityRecords(workspaceId)
-            if (existingCloudRows.none { it.entityType == "warehouse" && !it.isDeleted } &&
-                pendingWarehouseDeletionIds.isEmpty()
-            ) {
-                // Bootstrap once only. Do not bootstrap from stale local rows while a
-                // hard-delete receipt is waiting to be applied on this device.
-                uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap, force = true)
-            }
-        } else if (repository.allWarehouses.first().isEmpty()) {
-            importInitialSubDeviceSnapshot(workspaceId)
         }
 
         // Learn deleted warehouse names from the complete outbox. This matters when a
@@ -729,9 +731,13 @@ class SupabaseSyncEngine(
                 }
 
                 val localIds = event.getJSONArray("warehouseLocalIds")
+                val ownerGlobalCatalogDelete =
+                    role == DeviceRole.MAIN && event.optString("operationType").equals("DELETE_ITEM", ignoreCase = true)
                 val remoteIds = linkedSetOf<String>()
-                for (i in 0 until localIds.length()) {
-                    remoteIds += resolveRemoteWarehouseId(localIds.getLong(i))
+                if (!ownerGlobalCatalogDelete) {
+                    for (i in 0 until localIds.length()) {
+                        remoteIds += resolveRemoteWarehouseId(localIds.getLong(i))
+                    }
                 }
                 if (eventPayload.optString("kind") == "ENTITY_SNAPSHOT") {
                     val inputRecords = eventPayload.getJSONArray("records")
@@ -847,6 +853,14 @@ class SupabaseSyncEngine(
             )
         }
 
+        // The owner periodically publishes a content-hashed, full authoritative snapshot.
+        // It runs after the outbox so queued delete events are finalized first; this repairs
+        // missed deltas and prevents deleted catalogue rows from surviving for new devices.
+        if (role == DeviceRole.MAIN) {
+            remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
+            uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap, force = false)
+        }
+
         // Merge the latest authorized cloud inventory rows on every device and every sync.
         // Voucher headers/lines remain receipt-driven events; merging their older bootstrap
         // rows here could roll back a newer voucher already received from the other device.
@@ -925,7 +939,7 @@ class SupabaseSyncEngine(
         deviceId: String,
         shouldRestoreHistory: Boolean
     ) {
-        if (preferences.hasImportedWorkspaceHistory(deviceId)) return
+        if (preferences.hasImportedWorkspaceHistory(deviceId) && !shouldRestoreHistory) return
         if (!shouldRestoreHistory) {
             // Existing, non-empty devices already have a local history baseline.
             // Mark them complete without replaying old events over recent work.
@@ -1045,7 +1059,7 @@ class SupabaseSyncEngine(
                         canAddItem = slot.canAddItems, canDeleteWarehouse = false
                     )
                 }
-            } else slot.warehousePermissions.filter { it.canView }
+            } else slot.warehousePermissions.filter { it.canView && remoteWarehouseMap.containsKey(it.warehouseId) }
             if (selected.isEmpty()) continue
             val cloudGrants = linkedMapOf<String, JsonObject>()
             selected.forEach { grant ->
@@ -1094,21 +1108,22 @@ class SupabaseSyncEngine(
         remoteWarehouseMap: Map<Long, com.example.data.cloud.SupabaseWarehouseMapRow>,
         force: Boolean = false
     ) {
-        val exported = repository.exportAllEntitiesForCloud().sortedWith(compareBy({ it.entityType }, { it.docId }))
-        if (exported.isEmpty()) return
+        val exported = repository.exportAllEntitiesForCloud()
+            .filterNot { it.entityType == "association" && it.payload["isRemoved"] == true }
+            .sortedWith(compareBy({ it.entityType }, { it.docId }))
+        val existingCloudRows = cloud.listCloudEntityRecords(workspaceId)
 
         fun localWarehouseId(value: Any?): Long? = when (value) {
             is Number -> value.toLong()
             is String -> value.toLongOrNull()
             else -> null
         }
-        fun remoteId(localId: Long?): String? {
-            if (localId == null) return null
-            return remoteWarehouseMap[localId]?.warehouseId
-                ?: throw IllegalStateException("المخزن المحلي $localId غير مسجل في Supabase")
-        }
 
         val recordsJson = JSONArray()
+        val currentCloudKeys = linkedSetOf<String>()
+        fun scopeKey(documentId: String, warehouseId: String?): String =
+            documentId + "|" + (warehouseId ?: "")
+
         exported.forEach { record ->
             val localScopeIds: List<Long> = when (record.entityType) {
                 "warehouse" -> listOf(record.localId)
@@ -1128,9 +1143,19 @@ class SupabaseSyncEngine(
                 }
                 else -> emptyList()
             }
-            val scopeIds = if (localScopeIds.isEmpty()) listOf<String?>(null)
-                else localScopeIds.map(::remoteId)
+
+            // Ignore orphaned local records that still point to a warehouse no longer
+            // registered in this workspace. Such rows must not block the owner's snapshot.
+            if (localScopeIds.any { it !in remoteWarehouseMap }) return@forEach
+
+            val scopeIds: List<String?> = if (localScopeIds.isEmpty()) listOf(null)
+                else localScopeIds.map { localId ->
+                    remoteWarehouseMap[localId]?.warehouseId
+                        ?: throw IllegalStateException("المخزن المحلي $localId غير مرتبط بسجل Supabase")
+                }
+
             scopeIds.distinct().forEach { scopeId ->
+                currentCloudKeys += scopeKey(record.docId, scopeId)
                 recordsJson.put(
                     JSONObject()
                         .put("document_id", record.docId)
@@ -1143,6 +1168,36 @@ class SupabaseSyncEngine(
             }
         }
 
+        // Warehouse deletion has a dedicated RPC because it cascades grants and
+        // warehouse-scoped rows. All other missing rows become explicit tombstones.
+        val staleRows = existingCloudRows
+            .filter { row ->
+                !row.isDeleted &&
+                    row.entityType != "warehouse" &&
+                    scopeKey(row.documentId, row.warehouseId) !in currentCloudKeys
+            }
+            .distinctBy { row ->
+                when (row.entityType) {
+                    "item", "category", "unit", "smaller_unit", "voucher", "voucher_item" ->
+                        row.entityType + "|" + row.localId
+                    else -> scopeKey(row.documentId, row.warehouseId)
+                }
+            }
+
+        staleRows.forEach { row ->
+            recordsJson.put(
+                JSONObject()
+                    .put("document_id", row.documentId)
+                    .put("entity_type", row.entityType)
+                    .put("local_id", row.localId)
+                    .put("warehouse_id", row.warehouseId ?: JSONObject.NULL)
+                    .put("payload", JSONObject(row.payload.toString()))
+                    .put("is_deleted", true)
+            )
+        }
+
+        if (recordsJson.length() == 0) return
+
         val snapshotText = recordsJson.toString()
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(snapshotText.toByteArray(Charsets.UTF_8))
@@ -1150,7 +1205,10 @@ class SupabaseSyncEngine(
         val hashFile = File(appContext.noBackupFilesDir, "supabase-bootstrap-$workspaceId.sha256")
         if (!force && hashFile.exists() && hashFile.readText().trim() == hash) return
 
-        val warehouseIds = remoteWarehouseMap.values.map { it.warehouseId }.distinct()
+        val warehouseIds = (
+            remoteWarehouseMap.values.map { it.warehouseId } +
+                staleRows.mapNotNull { it.warehouseId }
+            ).distinct()
         val jsonRecords = Json.parseToJsonElement(snapshotText).jsonArray
         cloud.pushCloudEntitySnapshot(
             workspaceId = workspaceId,
@@ -1167,10 +1225,18 @@ class SupabaseSyncEngine(
         }
     }
 
-    private suspend fun importInitialSubDeviceSnapshot(workspaceId: String) {
+    private suspend fun importInitialSubDeviceSnapshot(
+        workspaceId: String,
+        requireSnapshot: Boolean = false
+    ) {
         val remoteRows = cloud.listCloudEntityRecords(workspaceId)
         val warehouseCount = remoteRows.count { it.entityType == "warehouse" && !it.isDeleted }
-        if (warehouseCount == 0) return
+        if (warehouseCount == 0) {
+            check(!requireSnapshot) {
+                "لم تصل نسخة المخزون الرئيسية إلى Supabase بعد. حدّث مزامنة الجهاز الرئيسي ثم أعد المحاولة."
+            }
+            return
+        }
 
         val records = remoteRows.map { row ->
             CloudEntityRecord(

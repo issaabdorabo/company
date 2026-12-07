@@ -47,6 +47,35 @@ class CloudRecoveryOfflineTest {
     }
 
     @Test
+    fun reapprovedSubDevice_fullOwnerRestoreRemovesStaleLocalItemsAndWarehouses() = runBlocking {
+        repository.insertWarehouse(Warehouse(id = 990L, name = "مخزن محلي قديم"))
+        repository.insertItem(Item(id = 990L, name = "صنف محذوف من الرئيسي"))
+
+        val ownerSnapshot = listOf(
+            CloudEntityRecord(
+                id = "warehouse_1",
+                workspaceId = "ws_1",
+                entityType = "warehouse",
+                localId = 1L,
+                payload = mapOf("id" to 1L, "name" to "مخزن الرئيسي")
+            ),
+            CloudEntityRecord(
+                id = "item_10",
+                workspaceId = "ws_1",
+                entityType = "item",
+                localId = 10L,
+                payload = mapOf("id" to 10L, "name" to "الصنف الحالي")
+            )
+        )
+
+        val result = repository.replaceDatabaseFromCloudEntitiesSafely(ownerSnapshot)
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(1L), repository.allWarehouses.first().map { it.id })
+        assertEquals(listOf(10L), repository.allItems.first().map { it.id })
+    }
+
+    @Test
     fun replaceDatabaseFromCloudEntitiesSafely_restoresFullWorkspaceAndSerialStatesWithoutErrors() = runBlocking {
         val cloudRecords = listOf(
             CloudEntityRecord(

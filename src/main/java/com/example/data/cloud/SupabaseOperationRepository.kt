@@ -144,7 +144,8 @@ data class SupabaseCloudEntityRow(
     @SerialName("entity_type") val entityType: String,
     @SerialName("local_id") val localId: Long,
     val payload: JsonObject,
-    @SerialName("is_deleted") val isDeleted: Boolean = false
+    @SerialName("is_deleted") val isDeleted: Boolean = false,
+    @SerialName("warehouse_id") val warehouseId: String? = null
 )
 
 @Serializable

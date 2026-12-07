@@ -3665,6 +3665,10 @@ class InventoryRepository(
         if (ids.isNotEmpty()) auditLogDao.deleteByIds(ids)
     }
 
+    suspend fun clearOperationAuditLogs() = withContext(Dispatchers.IO) {
+        auditLogDao.clearAll()
+    }
+
     suspend fun clearAllSyncedData() = withContext(Dispatchers.IO) {
         database.withTransaction {
             itemUnitSerialDao.clearAll()
