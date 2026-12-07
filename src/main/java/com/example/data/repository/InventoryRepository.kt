@@ -321,6 +321,8 @@ class InventoryRepository(
         warehouseItemAssociationDao.deleteAssociationsForWarehouse(warehouseId)
         adjustmentDao.deleteLogsForWarehouse(warehouseId)
         itemUnitSerialDao.deleteSerialsForWarehouse(warehouseId)
+        personnelRecordDao.deleteForWarehouse(warehouseId)
+        personnelLookupOptionDao.deleteForWarehouse(warehouseId)
         warehouseDao.deleteWarehouseById(warehouseId)
     }
 
@@ -2422,6 +2424,12 @@ class InventoryRepository(
                 put("itemUnitSerials", filteredArray("itemUnitSerials") {
                     it.optLong("warehouseId", 0L) == warehouseId
                 })
+                put("personnelRecords", filteredArray("personnelRecords") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
+                put("personnelLookupOptions", filteredArray("personnelLookupOptions") {
+                    it.optLong("warehouseId", 0L) == warehouseId
+                })
             }
             val jsonString = if (compactJson) part.toString() else part.toString(2)
             val bytes = jsonString.toByteArray(Charsets.UTF_8)
@@ -2508,6 +2516,8 @@ class InventoryRepository(
         val adjustments = adjustmentDao.getAllLogs()
         val serials = itemUnitSerialDao.getAllSerialsList()
         val serialSubUnits = serialSubUnitDao.getAllList()
+        val personnelRecords = personnelRecordDao.getAllList()
+        val personnelLookupOptions = personnelLookupOptionDao.getAllList()
         val vouchersWithItems = voucherDao.getAllVouchersWithItemsList()
         val stockSnapshot = calculateStockSnapshot(
             warehouses = warehouses,
@@ -2860,6 +2870,38 @@ class InventoryRepository(
 
         // Back up the dedicated audit history separately from stock vouchers:
         // this is the content shown in the "سجل العمليات" screen.
+        val personnelArray = JSONArray()
+        personnelRecords.forEach { person ->
+            personnelArray.put(JSONObject().apply {
+                put("id", person.id)
+                put("warehouseId", person.warehouseId)
+                put("personNumber", person.personNumber)
+                put("personName", person.personName)
+                put("armedStatus", person.armedStatus)
+                put("weaponNumber", person.weaponNumber)
+                put("mainUnit", person.mainUnit)
+                put("subUnit", person.subUnit)
+                put("personStatus", person.personStatus)
+                put("statusDate", person.statusDate)
+                put("notes", person.notes)
+                put("createdAt", person.createdAt)
+                put("updatedAt", person.updatedAt)
+            })
+        }
+        json.put("personnelRecords", personnelArray)
+
+        val personnelOptionsArray = JSONArray()
+        personnelLookupOptions.forEach { option ->
+            personnelOptionsArray.put(JSONObject().apply {
+                put("id", option.id)
+                put("warehouseId", option.warehouseId)
+                put("optionType", option.optionType)
+                put("name", option.name)
+                put("createdAt", option.createdAt)
+            })
+        }
+        json.put("personnelLookupOptions", personnelOptionsArray)
+
         val auditArr = JSONArray()
         auditLogDao.getAllList().sortedBy { it.timestamp }.forEach { log ->
             auditArr.put(JSONObject().apply {
@@ -4698,6 +4740,8 @@ class InventoryRepository(
             if (replaceAll) {
                 itemUnitSerialDao.clearAll()
                 serialSubUnitDao.clearAll()
+                personnelRecordDao.clearAll()
+                personnelLookupOptionDao.clearAll()
                 voucherDao.clearAllVoucherItems()
                 voucherDao.clearAllVouchers()
                 adjustmentDao.clearAll()
