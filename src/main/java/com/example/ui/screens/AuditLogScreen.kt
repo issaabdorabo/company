@@ -71,22 +71,21 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     val dateTimeFormat = remember { SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
     val types = remember(logs) { logs.map { it.operationType }.filter { it.isNotBlank() }.distinct().sorted() }
-    val activeLinkedDeviceNames = remember(linkedDevices) {
-        linkedDevices.filter { it.isClaimed && !it.isKicked }
-            .map { it.deviceName.trim() }.filter { it.isNotBlank() }.distinct()
+    val assignedDeviceNames = remember(linkedDevices) {
+        // Keep the original assigned label for historical filtering even after a
+        // device is revoked. User profile/app display-name edits are not device labels.
+        linkedDevices.map { it.deviceName.trim() }.filter { it.isNotBlank() }.distinct()
     }
     fun displayDeviceName(rawName: String): String {
         val clean = rawName.trim()
         return when {
             clean.equals("الجهاز الرئيسي", true) -> "الجهاز الرئيسي"
-            clean.isNotBlank() && clean in activeLinkedDeviceNames -> clean
+            clean.isNotBlank() && clean in assignedDeviceNames -> clean
             else -> "جهاز قديم غير منسوب"
         }
     }
-    // Filter chips are driven only by the assigned device labels retained by the owner.
-    // App user-name changes and arbitrary historical actor names never create devices.
-    val deviceOptions = remember(activeLinkedDeviceNames) {
-        (listOf("الجهاز الرئيسي") + activeLinkedDeviceNames).distinct()
+    val deviceOptions = remember(assignedDeviceNames) {
+        (listOf("الجهاز الرئيسي") + assignedDeviceNames).distinct()
     }
 
     val filteredLogs = remember(logs, search, typeFilter, deviceFilter, fromDate, toDate, activeLinkedDeviceNames) {
