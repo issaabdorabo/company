@@ -419,8 +419,11 @@ class SupabaseSyncEngine(
                     operationType != "DELETE_WAREHOUSE" && !isCatalogDelete &&
                         rowScopes.any { it in scopedIds } &&
                         (targetItemIds.isEmpty() || itemId in targetItemIds)
-                "personnel", "personnel_option" ->
+                "personnel" ->
                     operationType == "EDIT_INVENTORY" && rowScopes.any { it in scopedIds }
+                "personnel_option" ->
+                    operationType in setOf("EDIT_INVENTORY", "ADD_OR_MANAGE_CATALOG") &&
+                        rowScopes.any { it in scopedIds }
                 else -> false
             }
         }.toMutableList()
