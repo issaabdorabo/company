@@ -18,6 +18,9 @@ import com.example.data.model.DuplicateSerialEntry
 import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
+import com.example.data.model.PersonnelRecord
+import com.example.data.model.PersonnelLookupOption
+import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.SmallerUnit
 import com.example.data.model.StockAdjustmentLog
 import com.example.data.model.Supplier
@@ -99,6 +102,12 @@ data class SerialUnitDeletionResult(
     val retainedSelectedRecordIds: Set<Long>
 )
 
+data class PersonnelImportResult(
+    val inserted: Int,
+    val updated: Int,
+    val notFound: Int
+)
+
 class InventoryRepository(
     private val database: AppDatabase,
     private val context: Context
@@ -119,6 +128,8 @@ class InventoryRepository(
     private val itemUnitSerialDao = database.itemUnitSerialDao()
     private val serialSubUnitDao = database.serialSubUnitDao()
     private val auditLogDao = database.operationAuditLogDao()
+    private val personnelRecordDao = database.personnelRecordDao()
+    private val personnelLookupOptionDao = database.personnelLookupOptionDao()
 
     val allWarehouses: Flow<List<Warehouse>> = warehouseDao.getAllWarehouses()
     val allItems: Flow<List<Item>> = itemDao.getAllItems()
@@ -136,6 +147,137 @@ class InventoryRepository(
     val allSerialRecords: Flow<List<ItemUnitSerialRecord>> = itemUnitSerialDao.observeAllSerials()
     val allAssociations: Flow<List<WarehouseItemAssociation>> = warehouseItemAssociationDao.getAllAssociations()
     val allStockAdjustmentLogs: Flow<List<StockAdjustmentLog>> = adjustmentDao.getAllLogsFlow()
+    val allPersonnelRecords: Flow<List<PersonnelRecord>> = personnelRecordDao.getAll()
+    val allPersonnelLookupOptions: Flow<List<PersonnelLookupOption>> = personnelLookupOptionDao.getAll()
+
+    suspend fun ensurePersonnelWarehouse(): Long = withContext(Dispatchers.IO) {
+        val existing = warehouseDao.getAllWarehousesList().firstOrNull {
+            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+        }
+        val warehouseId = existing?.id ?: warehouseDao.insertWarehouse(
+            Warehouse(
+                name = PERSONNEL_WAREHOUSE_NAME,
+                managerName = "إدارة البشرية",
+                notes = "مخزن تلقائي مخصص لسجلات الأفراد"
+            )
+        )
+        val existingStatusOptions = personnelLookupOptionDao.getForWarehouseList(warehouseId)
+            .filter { it.optionType == "PERSON_STATUS" }
+            .map { it.name.trim() }
+            .toSet()
+        listOf("موجود", "مفقود", "عاطل").filterNot { it in existingStatusOptions }.forEach { name ->
+            personnelLookupOptionDao.insert(
+                PersonnelLookupOption(warehouseId = warehouseId, optionType = "PERSON_STATUS", name = name)
+            )
+        }
+        warehouseId
+    }
+
+    suspend fun getPersonnelForWarehouse(warehouseId: Long): List<PersonnelRecord> =
+        withContext(Dispatchers.IO) { personnelRecordDao.getForWarehouseList(warehouseId) }
+
+    suspend fun savePersonnelRecord(record: PersonnelRecord): PersonnelRecord = withContext(Dispatchers.IO) {
+        val number = record.personNumber.trim()
+        val name = record.personName.trim()
+        require(number.isNotBlank()) { "رقم الفرد إلزامي" }
+        require(name.isNotBlank()) { "اسم الفرد إلزامي" }
+        val existing = personnelRecordDao.getByPersonNumber(record.warehouseId, number)
+        require(existing == null || existing.id == record.id) {
+            "رقم الفرد ($number) مسجل بالفعل لشخص آخر في مخزن البشرية"
+        }
+        val safeRecord = record.copy(
+            personNumber = number,
+            personName = name,
+            armedStatus = record.armedStatus.ifBlank { "غير مسلح" },
+            weaponNumber = if (record.armedStatus == "مسلح") record.weaponNumber.trim() else "",
+            updatedAt = System.currentTimeMillis()
+        )
+        if (safeRecord.id > 0L) {
+            personnelRecordDao.update(safeRecord)
+            safeRecord
+        } else {
+            val id = personnelRecordDao.insert(safeRecord)
+            safeRecord.copy(id = id)
+        }
+    }
+
+    suspend fun deletePersonnelRecord(recordId: Long) = withContext(Dispatchers.IO) {
+        personnelRecordDao.deleteById(recordId)
+    }
+
+    suspend fun importPersonnelRecords(
+        warehouseId: Long,
+        importedRows: List<PersonnelRecord>,
+        fieldsToCorrect: Set<String>? = null
+    ): PersonnelImportResult = withContext(Dispatchers.IO) {
+        require(importedRows.isNotEmpty()) { "ملف Excel لا يحتوي على سجلات قابلة للاستيراد" }
+        var inserted = 0
+        var updated = 0
+        var notFound = 0
+        database.withTransaction {
+            importedRows.forEach { incoming ->
+                val personNumber = incoming.personNumber.trim()
+                if (personNumber.isBlank()) {
+                    notFound++
+                    return@forEach
+                }
+                val existing = personnelRecordDao.getByPersonNumber(warehouseId, personNumber)
+                if (fieldsToCorrect != null) {
+                    if (existing == null) {
+                        notFound++
+                        return@forEach
+                    }
+                    val corrected = existing.copy(
+                        personName = if ("personName" in fieldsToCorrect) incoming.personName else existing.personName,
+                        armedStatus = if ("armedStatus" in fieldsToCorrect) incoming.armedStatus else existing.armedStatus,
+                        weaponNumber = if ("weaponNumber" in fieldsToCorrect) incoming.weaponNumber else existing.weaponNumber,
+                        mainUnit = if ("mainUnit" in fieldsToCorrect) incoming.mainUnit else existing.mainUnit,
+                        subUnit = if ("subUnit" in fieldsToCorrect) incoming.subUnit else existing.subUnit,
+                        personStatus = if ("personStatus" in fieldsToCorrect) incoming.personStatus else existing.personStatus,
+                        statusDate = if ("statusDate" in fieldsToCorrect) incoming.statusDate else existing.statusDate,
+                        notes = if ("notes" in fieldsToCorrect) incoming.notes else existing.notes,
+                        updatedAt = System.currentTimeMillis()
+                    ).let { row ->
+                        if (row.armedStatus != "مسلح") row.copy(weaponNumber = "") else row
+                    }
+                    personnelRecordDao.update(corrected)
+                    updated++
+                } else {
+                    val newRow = incoming.copy(
+                        id = existing?.id ?: 0L,
+                        warehouseId = warehouseId,
+                        personNumber = personNumber,
+                        personName = incoming.personName.trim(),
+                        weaponNumber = if (incoming.armedStatus == "مسلح") incoming.weaponNumber.trim() else "",
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    if (existing == null) inserted++ else updated++
+                    personnelRecordDao.insert(newRow)
+                }
+            }
+        }
+        PersonnelImportResult(inserted = inserted, updated = updated, notFound = notFound)
+    }
+
+    suspend fun savePersonnelLookupOption(
+        warehouseId: Long,
+        optionType: String,
+        name: String
+    ): Long = withContext(Dispatchers.IO) {
+        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS")) { "نوع القائمة غير صالح" }
+        val clean = name.trim()
+        require(clean.isNotBlank()) { "أدخل اسم الخيار" }
+        val existing = personnelLookupOptionDao.getForWarehouseList(warehouseId)
+            .firstOrNull { it.optionType == optionType && it.name.equals(clean, ignoreCase = true) }
+        if (existing != null) existing.id
+        else personnelLookupOptionDao.insert(
+            PersonnelLookupOption(warehouseId = warehouseId, optionType = optionType, name = clean)
+        )
+    }
+
+    suspend fun deletePersonnelLookupOption(optionId: Long) = withContext(Dispatchers.IO) {
+        personnelLookupOptionDao.deleteById(optionId)
+    }
 
     // IDs are shared across independently working devices. A timestamp plus a
     // six-bit random suffix can collide when two devices create rows at the same
