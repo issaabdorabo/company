@@ -595,6 +595,9 @@ interface PersonnelLookupOptionDao {
     @Query("SELECT * FROM personnel_lookup_options WHERE warehouseId = :warehouseId ORDER BY optionType, name COLLATE NOCASE")
     fun getForWarehouse(warehouseId: Long): Flow<List<PersonnelLookupOption>>
 
+    @Query("SELECT * FROM personnel_lookup_options ORDER BY warehouseId, optionType, name COLLATE NOCASE")
+    fun getAll(): Flow<List<PersonnelLookupOption>>
+
     @Query("SELECT * FROM personnel_lookup_options WHERE warehouseId = :warehouseId ORDER BY optionType, name COLLATE NOCASE")
     suspend fun getForWarehouseList(warehouseId: Long): List<PersonnelLookupOption>
 
