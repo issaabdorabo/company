@@ -43,6 +43,7 @@ import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.repository.StockSnapshot
+import com.example.data.repository.SerialUnitDeletionResult
 import com.example.data.sync.SupabaseSyncWorker
 import com.example.data.sync.DailyGoogleDriveBackupWorker
 import com.example.data.sync.CloudJoinRequest
@@ -1094,10 +1095,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val workspaceId = preferences.getSupabaseWorkspaceId()
                 check(workspaceId.isNotBlank()) { "هوية مساحة العمل السحابية غير موجودة على الجهاز الرئيسي" }
 
+                val preservedDeviceName = previousSlot?.deviceName
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: request.deviceName.ifBlank { request.displayName.ifBlank { request.email } }
                 val slot = LinkedSubDevice(
                     id = request.uid,
-                    deviceName = previousSlot?.deviceName?.takeIf { it.isNotBlank() }
-                        ?: request.deviceName.ifBlank { request.displayName.ifBlank { request.email } },
+                    deviceName = preservedDeviceName,
                     passwordSalt = previousSlot?.passwordSalt.orEmpty(),
                     passwordHash = previousSlot?.passwordHash.orEmpty(),
                     sessionToken = "SUPABASE_ACCOUNT",
@@ -2096,7 +2100,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _userMessage.emit("تمت إضافة الصنف بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.ADD_OR_MANAGE_CATALOG,
-                    notificationTitle = "إضافة صنف جديد",
+                    notificationTitle = "إضافة الصنف: ${item.name}",
                     notificationDetails = "تم إضافة الصنف (${item.name}) بالوحدة (${item.unit})",
                     targetItemIds = setOf(newItemId)
                 )
@@ -2110,7 +2114,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         _userMessage.emit("تم تحديث بيانات الصنف بنجاح")
                         notifyAndPropagate(
                             action = DeviceAction.EDIT_CATALOG_ITEMS,
-                            notificationTitle = "تعديل بيانات صنف داخل الدليل",
+                            notificationTitle = "تعديل الصنف: ${item.name}",
                             notificationDetails = "تم تحديث بيانات الصنف (${item.name})",
                             targetItemIds = setOf(item.id)
                         )
@@ -2151,7 +2155,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _userMessage.emit("تم حذف الصنف نهائياً من دليل الأصناف")
             notifyAndPropagate(
                 action = DeviceAction.DELETE_ITEM,
-                notificationTitle = "حذف صنف من دليل الأصناف",
+                notificationTitle = "حذف الصنف: ${item.name}",
                 notificationDetails = "تم حذف الصنف (${item.name}) من الدليل",
                 warehouseIds = authorizationWarehouses,
                 targetItemIds = setOf(item.id)
@@ -3813,7 +3817,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
             notifyAndPropagate(
                 action = DeviceAction.EDIT_SERIALS,
-                notificationTitle = "تسوية ترقيم وحدات الصنف",
+                notificationTitle = "تسوية ترقيم الصنف: $itemName",
                 notificationDetails = "تم ترتيب أرقام وحدات $itemName ومطابقة سجلاتها مع الرصيد الحالي",
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId),
@@ -3827,14 +3831,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long,
         itemId: Long,
         serialRecordIds: Set<Long>,
-        onDone: (Int) -> Unit = {}
+        onDone: (SerialUnitDeletionResult) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
         viewModelScope.launch {
             try {
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                 val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
-                val (deletedRecords, adjustmentVoucherId) = repository.deleteSerialUnitsAndReduceStock(
+                val result = repository.deleteSerialUnitsAndReduceStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
                     serialRecordIds = serialRecordIds,
@@ -3842,24 +3846,40 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
                 )
-                val deletedCount = deletedRecords.size
-                val voucherQueued = queueGeneratedStockVoucher(
-                    voucherId = adjustmentVoucherId,
-                    operationType = "ADJUST_STOCK",
-                    title = "حذف وحدات تسلسلية من $itemName",
-                    details = "تم حذف $deletedCount وحدة من $itemName داخل $warehouseName وتخفيض الرصيد بالمقدار نفسه"
-                )
+                val deletedCount = result.deletedRecords.size
+                val remainingCount = repository.getSerialsList(warehouseId, itemId).size
+                val balanceText = result.balanceReduced.toString().removeSuffix(".0")
+                val operationDetails = if (result.excessRecordsDeleted > 0) {
+                    "تم حذف $deletedCount سجل ترقيم زائد للصنف $itemName داخل $warehouseName دون تغيير الرصيد. " +
+                        "تم الإبقاء على $remainingCount سجل يطابق الرصيد الفعلي."
+                } else {
+                    "تم حذف $deletedCount وحدة فعلية من الصنف $itemName داخل $warehouseName وتخفيض الرصيد بمقدار $balanceText."
+                }
+                val voucherQueued = if (result.adjustmentVoucherId != null) {
+                    queueGeneratedStockVoucher(
+                        voucherId = result.adjustmentVoucherId,
+                        operationType = "ADJUST_STOCK",
+                        title = "حذف وحدات تسلسلية من $itemName",
+                        details = operationDetails
+                    )
+                } else false
                 notifyAndPropagate(
                     action = DeviceAction.ADJUST_STOCK,
                     cloudAuditViaVoucherEvent = voucherQueued,
-                    notificationTitle = "حذف وحدات تسلسلية",
-                    notificationDetails = "تم حذف $deletedCount وحدة من $itemName داخل $warehouseName",
+                    notificationTitle = "حذف ترقيم الصنف: $itemName",
+                    notificationDetails = operationDetails,
                     warehouseIds = setOf(warehouseId),
                     targetItemIds = setOf(itemId),
-                    deletedSerialRecords = deletedRecords
+                    deletedSerialRecords = result.deletedRecords
                 )
-                _userMessage.emit("تم حذف $deletedCount وحدة تسلسلية وتحديث رصيد المخزن")
-                onDone(deletedCount)
+                _userMessage.emit(
+                    if (result.excessRecordsDeleted > 0) {
+                        "تم حذف $deletedCount سجل ترقيم زائد للصنف $itemName دون تخفيض الرصيد، وأُبقيت $remainingCount سجلات مطابقة للرصيد. يمكنك حذف الوحدات الفعلية لاحقاً بصورة مستقلة."
+                    } else {
+                        "تم حذف $deletedCount وحدة فعلية من الصنف $itemName وتخفيض الرصيد بمقدار $balanceText."
+                    }
+                )
+                onDone(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -3930,7 +3950,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         if (serials.isEmpty()) return
         val warehouseIds = serials.map { it.warehouseId }.toSet()
         val itemIds = serials.map { it.itemId }.toSet()
-        val title = "تحديث الأرقام التسلسلية والحالات والملاحظات"
+        val changedItemNames = itemIds.mapNotNull { itemId ->
+            items.value.firstOrNull { it.id == itemId }?.name
+        }.distinct()
+        val title = when (changedItemNames.size) {
+            0 -> "تعديل ترقيم الأرقام التسلسلية"
+            1 -> "تعديل ترقيم الصنف: ${changedItemNames.first()}"
+            else -> "تعديل ترقيم الأصناف: ${changedItemNames.joinToString("، ")}"
+        }
         val details = buildSerialAuditDetails(serials, "تم تعديل ${serials.size} وحدة فقط")
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
