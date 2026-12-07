@@ -35,6 +35,7 @@ import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PersonnelLookupOption
+import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.repository.PersonnelImportResult
 import com.example.data.model.ItemStockInfo
 import com.example.data.model.SmallerUnit
@@ -1976,6 +1977,31 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 .onFailure { error ->
                     _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
                 }
+        }
+    }
+
+    // The personnel warehouse is a reserved workspace module, created only by the owner.
+    fun ensurePersonnelWarehouse() {
+        if (!isMainDevice.value) return
+        viewModelScope.launch {
+            try {
+                val alreadyExists = repository.allWarehouses.first().any {
+                    it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+                }
+                val warehouseId = repository.ensurePersonnelWarehouse()
+                if (!alreadyExists) {
+                    notifyAndPropagate(
+                        action = DeviceAction.ADD_OR_MANAGE_CATALOG,
+                        notificationTitle = "إنشاء مخزن البشرية",
+                        notificationDetails = "تم إنشاء مخزن البشرية المخصص لإدارة سجلات الأفراد",
+                        warehouseIds = setOf(warehouseId)
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر إنشاء مخزن البشرية")
+            }
         }
     }
 
