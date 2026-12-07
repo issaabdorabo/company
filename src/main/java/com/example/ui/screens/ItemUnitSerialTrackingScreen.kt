@@ -136,7 +136,6 @@ fun ItemUnitSerialTrackingScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    BackHandler { onBack() }
 
     val appUserName by viewModel.userName.collectAsState()
     val orgName by viewModel.orgName.collectAsState()
@@ -169,6 +168,10 @@ fun ItemUnitSerialTrackingScreen(
     var isLoadingSerials by remember(warehouse.id, itemStock.itemId) { mutableStateOf(true) }
     var serialLoadError by remember(warehouse.id, itemStock.itemId) { mutableStateOf<String?>(null) }
     var serialReloadToken by remember(warehouse.id, itemStock.itemId) { mutableStateOf(0) }
+    var savedSerialsSnapshot by remember(warehouse.id, itemStock.itemId) {
+        mutableStateOf<List<ItemUnitSerialRecord>>(emptyList())
+    }
+    var showUnsavedChangesDialog by remember(warehouse.id, itemStock.itemId) { mutableStateOf(false) }
 
     // DB-backed status options merged with any status values on loaded records
     val statusOptions = remember(dbStatuses, serialsList.toList()) {
@@ -224,6 +227,7 @@ fun ItemUnitSerialTrackingScreen(
             val saved = viewModel.saveSerialsAndGet(serialsList.toList())
             serialsList.clear()
             serialsList.addAll(saved)
+            savedSerialsSnapshot = saved.toList()
             saved
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -235,6 +239,18 @@ fun ItemUnitSerialTrackingScreen(
             ).show()
             null
         }
+    }
+
+    val hasUnsavedSerialChanges = !isLoadingSerials && serialsList.toList() != savedSerialsSnapshot
+
+    fun requestSerialScreenExit() {
+        if (hasUnsavedSerialChanges) showUnsavedChangesDialog = true
+        else onBack()
+    }
+
+    BackHandler {
+        if (showUnsavedChangesDialog) showUnsavedChangesDialog = false
+        else requestSerialScreenExit()
     }
 
     val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter) {
@@ -303,6 +319,9 @@ fun ItemUnitSerialTrackingScreen(
 
             serialsList.clear()
             serialsList.addAll(activeRecords)
+            // Reconciliation has already persisted additions/reindexing; this is the
+            // clean baseline from which the editor detects new unsaved changes.
+            savedSerialsSnapshot = activeRecords.toList()
             val validSerialIds = activeRecords.map { it.id }.filter { it > 0L }.toSet()
             selectedSerialRecordIds.removeAll { it !in validSerialIds }
         } catch (cancelled: CancellationException) {
@@ -355,7 +374,7 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = ::requestSerialScreenExit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
                     }
                 },
@@ -478,7 +497,7 @@ fun ItemUnitSerialTrackingScreen(
             if (!isLoadingSerials && serialLoadError == null && serialsList.size != requestedSerialCount) {
                 val difference = serialsList.size - requestedSerialCount
                 val mismatchText = if (difference > 0) {
-                    "تنبيه مراجعة: توجد $difference سجلات وحدات أكثر من الرصيد الحالي. لم يتم حذف أي وحدة تلقائياً؛ راجع السجلات واحذف الوحدة الصحيحة يدوياً."
+                    "تنبيه مراجعة: توجد $difference سجلات ترقيم زائدة عن الرصيد الحالي. لم تُحذف تلقائياً؛ عند تحديدها وحذفها ستُزال السجلات الزائدة أولاً مع الحفاظ على عدد سجلات يطابق الرصيد الفعلي."
                 } else {
                     "تنبيه مراجعة: الرصيد الحالي أكبر من سجلات الوحدات بمقدار ${-difference}. أضف الوحدات الناقصة أو أعد تحميل البيانات."
                 }
@@ -727,6 +746,42 @@ fun ItemUnitSerialTrackingScreen(
         }
     }
 
+    if (showUnsavedChangesDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedChangesDialog = false },
+            title = { Text("توجد تعديلات غير محفوظة") },
+            text = {
+                Text("عدّلت بيانات الأرقام التسلسلية أو الوحدات أو الحالات أو الوقود ولم تحفظها. هل تريد حفظ التعديلات قبل الخروج؟")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        coroutineScope.launch {
+                            val saved = saveCurrentSerials()
+                            if (saved != null) {
+                                showUnsavedChangesDialog = false
+                                onBack()
+                            }
+                        }
+                    }
+                ) { Text("حفظ والخروج") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showUnsavedChangesDialog = false
+                            onBack()
+                        }
+                    ) { Text("خروج دون حفظ") }
+                    TextButton(onClick = { showUnsavedChangesDialog = false }) {
+                        Text("متابعة التعديل")
+                    }
+                }
+            }
+        )
+    }
+
     if (showAddSerialCountDialog) {
         AlertDialog(
             onDismissRequest = { showAddSerialCountDialog = false },
@@ -865,7 +920,19 @@ fun ItemUnitSerialTrackingScreen(
             onDismissRequest = { showDeleteSelectedConfirm = false },
             title = { Text("حذف الوحدات المحددة") },
             text = {
-                Text("سيتم حذف ${selectedSerialRecordIds.size} وحدة من هذا المخزن وتخفيض رصيد الصنف بالمقدار نفسه. لا يمكن التراجع عن هذه العملية.")
+                val excessCount = (serialsList.size - requestedSerialCount).coerceAtLeast(0)
+                val excessSelected = minOf(excessCount, selectedSerialRecordIds.size)
+                if (excessCount > 0) {
+                    Text(
+                        "الرصيد الحالي يساوي $requestedSerialCount وحدة، بينما توجد $excessCount سجلات ترقيم زائدة. " +
+                            "سيتم حذف $excessSelected من السجلات الزائدة المحددة أولاً دون تخفيض الرصيد، " +
+                            "والإبقاء على عدد سجلات يطابق الرصيد. بعد ذلك يمكنك حذف الوحدات الفعلية المتبقية بشكل مستقل."
+                    )
+                } else {
+                    Text(
+                        "سيتم حذف ${selectedSerialRecordIds.size} وحدة فعلية من هذا المخزن وتخفيض الرصيد بالمقدار نفسه. لا يمكن التراجع عن هذه العملية."
+                    )
+                }
             },
             confirmButton = {
                 Button(
@@ -889,9 +956,11 @@ fun ItemUnitSerialTrackingScreen(
                                     warehouseId = warehouse.id,
                                     itemId = itemStock.itemId,
                                     serialRecordIds = validSelectedIds
-                                ) { deletedCount ->
-                                    displayedStockQuantity = (displayedStockQuantity - deletedCount).coerceAtLeast(0.0)
-                                    selectedSerialRecordIds.clear()
+                                ) { result ->
+                                    displayedStockQuantity =
+                                        (displayedStockQuantity - result.balanceReduced).coerceAtLeast(0.0)
+                                    // Keep selected rows that remain because they still
+                                    // represent the physical stock balance.
                                     serialReloadToken += 1
                                 }
                             }
