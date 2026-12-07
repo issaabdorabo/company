@@ -2039,6 +2039,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     // 1. Warehouse Operations
     fun saveWarehouse(warehouse: Warehouse, onDone: () -> Unit = {}) {
         viewModelScope.launch {
+            if (warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)) {
+                _userMessage.emit("اسم «$PERSONNEL_WAREHOUSE_NAME» محجوز للمخزن التلقائي ولا يمكن إنشاءه أو تعديله يدوياً")
+                return@launch
+            }
             if (warehouse.id == 0L) {
                 val newWarehouseId = repository.insertWarehouse(warehouse)
                 _userMessage.emit("تمت إضافة المخزن بنجاح")
@@ -2075,6 +2079,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun deleteWarehouse(warehouse: Warehouse) {
+        if (warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)) {
+            viewModelScope.launch { _userMessage.emit("لا يمكن حذف مخزن البشرية؛ فهو جزء أساسي من مساحة العمل") }
+            return
+        }
         runAuthorizedAction(
             action = DeviceAction.DELETE_WAREHOUSE,
             warehouseIds = setOf(warehouse.id),
