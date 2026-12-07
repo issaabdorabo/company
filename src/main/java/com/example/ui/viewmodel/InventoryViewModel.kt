@@ -1216,6 +1216,34 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun rejectAccountJoinRequest(request: CloudJoinRequest) {
+        if (_isApprovingAccountJoinRequest.value) return
+        _isApprovingAccountJoinRequest.value = true
+        _lastSyncError.value = null
+
+        app.applicationScope.launch(Dispatchers.IO) {
+            try {
+                check(preferences.deviceRoleFlow.first() == DeviceRole.MAIN) {
+                    "رفض طلبات الانضمام متاح من الجهاز الرئيسي فقط"
+                }
+                cloudOperationRepository.rejectDeviceJoinRequest(request.requestId)
+                _pendingAccountJoinRequests.value =
+                    _pendingAccountJoinRequests.value.filterNot { it.requestId == request.requestId }
+                _lastSyncError.value = null
+                _userMessage.emit("تم رفض طلب انضمام ${request.email} بنجاح")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val details = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: error.javaClass.simpleName
+                _lastSyncError.value = "تعذر رفض طلب ${request.email}: $details"
+                _userMessage.emit(_lastSyncError.value ?: "تعذر رفض طلب الانضمام")
+            } finally {
+                _isApprovingAccountJoinRequest.value = false
+            }
+        }
+    }
+
     fun regenerateWorkspaceCode() {
         viewModelScope.launch {
             val existingDevices = preferences.getLinkedSubDevicesSnapshot()
@@ -1459,7 +1487,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val workspaceId = preferences.getSupabaseWorkspaceId()
             if (workspaceId.isBlank()) {
                 _lastSyncError.value = "هوية مساحة العمل في Supabase غير موجودة"
-                _userMessage.emit("لم يتم طرد ${target.deviceName}: ${_lastSyncError.value}")
+                _userMessage.emit("لم يتم إلغاء موافقة ${target.deviceName}: ${_lastSyncError.value}")
                 return@launch
             }
 
@@ -1469,7 +1497,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 cloudOperationRepository.revokeWorkspaceMember(workspaceId, slotId)
             } catch (error: Exception) {
                 _lastSyncError.value = error.localizedMessage ?: "تعذر إلغاء عضوية الجهاز في Supabase"
-                _userMessage.emit("لم يتم تأكيد طرد الجهاز (${target.deviceName}): ${_lastSyncError.value}")
+                _userMessage.emit("لم يتم تأكيد إلغاء الموافقة على (${target.deviceName}): ${_lastSyncError.value}")
                 return@launch
             }
 
@@ -1484,17 +1512,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 actorName = userName.value.ifBlank { "المسؤول" },
                 deviceName = "الجهاز الرئيسي",
                 operationType = "KICK_DEVICE",
-                title = "طرد جهاز فرعي",
-                details = "تم تعطيل عضوية ${target.deviceName} وإبطال جميع أجهزته في Supabase مع الاحتفاظ بسجلاته لإعادة الربط"
+                title = "إلغاء موافقة جهاز فرعي",
+                details = "تم إلغاء اعتماد ${target.deviceName} وإبطال جميع أجهزته في Supabase مع الاحتفاظ بسجلاته لإعادة الربط"
             ))
             notificationManager.notifyOperation(
-                "طرد جهاز فرعي",
-                "تم تعطيل عضوية ${target.deviceName} وإبطال أجهزته",
+                "إلغاء موافقة جهاز فرعي",
+                "تم إلغاء اعتماد ${target.deviceName} وإبطال أجهزته",
                 false
             )
             _lastSyncError.value = null
             _userMessage.emit(
-                "تم طرد ${target.deviceName} سحابياً. عند اتصاله ستُمسح بيانات مساحة العمل ومرفقاتها وطابور عملياته فور استلام إشارة Supabase. يمكنه إرسال طلب ربط جديد بحسابه، وستبقى سجلاته وصلاحياته السابقة محفوظة لدى الجهاز الرئيسي."
+                "تم إلغاء اعتماد ${target.deviceName} سحابياً. عند اتصاله سيُوقف وصوله وتُمسح بيانات مساحة العمل من جهازه، مع الاحتفاظ بسجلاته وصلاحياته السابقة لدى الجهاز الرئيسي. لا يعود إلا بطلب انضمام جديد وموافقتك."
             )
         }
     }
