@@ -112,6 +112,7 @@ fun MultiDeviceControlSection(
     var hostInput by remember { mutableStateOf("") }
     var codeInput by remember { mutableStateOf("") }
     var requestToApprove by remember { mutableStateOf<CloudJoinRequest?>(null) }
+    var requestToReject by remember { mutableStateOf<CloudJoinRequest?>(null) }
     var deviceToKick by remember { mutableStateOf<LinkedSubDevice?>(null) }
 
 
@@ -444,6 +445,15 @@ fun MultiDeviceControlSection(
                                             else -> "تحديد الصلاحيات والموافقة"
                                         }
                                     )
+                                }
+                                if (previousSlot == null || previousSlot.isKicked) {
+                                    OutlinedButton(
+                                        enabled = !isApprovingAccountJoinRequest,
+                                        onClick = { requestToReject = request },
+                                        modifier = Modifier.fillMaxWidth().testTag("reject_join_request_btn_${request.requestId}")
+                                    ) {
+                                        Text("رفض طلب الانضمام")
+                                    }
                                 }
                             }
                         }
@@ -789,18 +799,32 @@ fun MultiDeviceControlSection(
         )
     }
 
-    // Confirm Kick Sub-Device
+    // Confirm revocation of a previously approved account.
     deviceToKick?.let { target ->
         SimpleConfirmDialog(
-            title = "طرد الجهاز الفرعي وإيقافه",
-            message = "سيتم إبطال عضوية الجهاز في Supabase فور تأكيد الطرد. إذا كان التطبيق متصلاً ونشطاً فستصل إشارة Realtime ويُمسح مخزون الجهاز وسجلاته ومرفقاته وملفات التقارير والنسخ المحلية مباشرة. إذا كان التطبيق مغلقاً أو غير متصل فسيُنفذ المسح عند عودة المزامنة أو فتح التطبيق. تبقى سجلاته وصلاحياته محفوظة لدى الجهاز الرئيسي لإعادة الربط بعد موافقتك.",
-            confirmButtonText = "نعم، اطرد المستخدم",
+            title = "إلغاء الموافقة على الجهاز الفرعي",
+            message = "سيتم إلغاء اعتماد هذا الحساب في Supabase وإيقاف جميع أجهزته المرتبطة. لن يستطيع الوصول إلى مخازنك أو مزامنة بيانات جديدة. تبقى سجلاته وصلاحياته السابقة محفوظة لدى الجهاز الرئيسي، ولا يعود إلا بطلب انضمام جديد وموافقتك.",
+            confirmButtonText = "إلغاء الموافقة",
             isDestructive = true,
             onConfirm = {
                 viewModel.kickSubDevice(target.id)
                 deviceToKick = null
             },
             onDismiss = { deviceToKick = null }
+        )
+    }
+
+    requestToReject?.let { request ->
+        SimpleConfirmDialog(
+            title = "رفض طلب الانضمام",
+            message = "سيتم رفض طلب ${request.email} ولن يتمكن هذا الحساب من دخول مساحة العمل بهذا الطلب. يمكنه إرسال طلب جديد لاحقاً.",
+            confirmButtonText = "رفض الطلب",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.rejectAccountJoinRequest(request)
+                requestToReject = null
+            },
+            onDismiss = { requestToReject = null }
         )
     }
 
@@ -901,8 +925,8 @@ private fun SubDeviceManagementCard(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!slot.isKicked) {
-                        OutlinedButton(onClick = onKick, colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed), modifier = Modifier.testTag("kick_device_btn_${slot.id}"), shape = RoundedCornerShape(8.dp)) {
-                            Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("طرد", fontSize = 11.sp)
+                        OutlinedButton(onClick = onKick, colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed), modifier = Modifier.testTag("cancel_device_approval_btn_${slot.id}"), shape = RoundedCornerShape(8.dp)) {
+                            Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("إلغاء الموافقة", fontSize = 11.sp)
                         }
                     } else {
                         OutlinedButton(onClick = onReactivate, modifier = Modifier.testTag("reactivate_device_btn_${slot.id}"), shape = RoundedCornerShape(8.dp)) {
