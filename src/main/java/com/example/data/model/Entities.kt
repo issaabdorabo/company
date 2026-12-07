@@ -5,6 +5,44 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.data.dao.VoucherWithItems
 
+const val PERSONNEL_WAREHOUSE_NAME = "البشرية"
+
+@Entity(
+    tableName = "personnel_records",
+    indices = [
+        Index(value = ["warehouseId", "personNumber"], unique = true),
+        Index(value = ["warehouseId", "weaponNumber"]),
+        Index(value = ["warehouseId", "mainUnit", "subUnit", "personStatus", "armedStatus"])
+    ]
+)
+data class PersonnelRecord(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val warehouseId: Long,
+    val personNumber: String,
+    val personName: String,
+    val armedStatus: String = "غير مسلح",
+    val weaponNumber: String = "",
+    val mainUnit: String = "",
+    val subUnit: String = "",
+    val personStatus: String = "موجود",
+    val statusDate: String = "",
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "personnel_lookup_options",
+    indices = [Index(value = ["warehouseId", "optionType", "name"], unique = true)]
+)
+data class PersonnelLookupOption(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val warehouseId: Long,
+    val optionType: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "warehouses")
 data class Warehouse(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
