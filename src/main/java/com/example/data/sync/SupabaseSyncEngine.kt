@@ -123,7 +123,7 @@ internal fun refreshStaleSerialSnapshotEvents(
         val updatedEvent = JSONObject(event.toString())
         updatedEvent.put(
             "warehouseLocalIds",
-            JSONArray().also { scopes -> warehouseScopes.sorted().forEach(scopes::put) }
+            JSONArray().also { scopes -> warehouseScopes.sorted().forEach { scopeId -> scopes.put(scopeId) } }
         )
         updatedEvent.getJSONObject("payload").put("records", records)
         refreshed.put(updatedEvent)
