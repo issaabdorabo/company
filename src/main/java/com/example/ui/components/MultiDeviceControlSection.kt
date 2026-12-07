@@ -446,14 +446,18 @@ fun MultiDeviceControlSection(
                                         }
                                     )
                                 }
-                                if (previousSlot == null || previousSlot.isKicked) {
-                                    OutlinedButton(
-                                        enabled = !isApprovingAccountJoinRequest,
-                                        onClick = { requestToReject = request },
-                                        modifier = Modifier.fillMaxWidth().testTag("reject_join_request_btn_${request.requestId}")
-                                    ) {
-                                        Text("رفض طلب الانضمام")
-                                    }
+                                OutlinedButton(
+                                    enabled = !isApprovingAccountJoinRequest,
+                                    onClick = { requestToReject = request },
+                                    modifier = Modifier.fillMaxWidth().testTag("reject_join_request_btn_${request.requestId}")
+                                ) {
+                                    Text(
+                                        if (previousSlot != null && !previousSlot.isKicked) {
+                                            "رفض الطلب / إلغاء الاعتماد غير المكتمل"
+                                        } else {
+                                            "رفض طلب الانضمام"
+                                        }
+                                    )
                                 }
                             }
                         }
