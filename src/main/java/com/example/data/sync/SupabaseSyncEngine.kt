@@ -746,11 +746,18 @@ class SupabaseSyncEngine(
                         val input = inputRecords.getJSONObject(recordIndex)
                         val localScopes = input.optJSONArray("warehouseLocalIds") ?: JSONArray()
                         val mappedScopes = linkedSetOf<String>()
-                        for (scopeIndex in 0 until localScopes.length()) {
-                            val localScopeId = localScopes.getLong(scopeIndex)
-                            val remoteScope = resolveRemoteWarehouseId(localScopeId)
-                            mappedScopes += remoteScope
-                            remoteIds += remoteScope
+                        // Owner catalogue deletion is workspace-global. Child rows may
+                        // still carry stale warehouse IDs from associations/serial units
+                        // that were removed with an old warehouse. The item tombstone
+                        // itself deletes all scoped copies server-side, so do not resolve
+                        // any of those obsolete per-record local warehouse IDs.
+                        if (!ownerGlobalCatalogDelete) {
+                            for (scopeIndex in 0 until localScopes.length()) {
+                                val localScopeId = localScopes.getLong(scopeIndex)
+                                val remoteScope = resolveRemoteWarehouseId(localScopeId)
+                                mappedScopes += remoteScope
+                                remoteIds += remoteScope
+                            }
                         }
                         val scopesToWrite = mappedScopes.toList()
                         if (scopesToWrite.isEmpty()) {
