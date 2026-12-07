@@ -190,7 +190,6 @@ fun PersonnelWarehouseScreen(
                             throw IllegalArgumentException("يجب أن يحتوي ملف التصحيح على عمود واحد على الأقل بجانب رقم الفرد")
                         }
                         selectedCorrectionFields.clear()
-                        selectedCorrectionFields.addAll(available)
                         pendingCorrection = PendingPersonnelExcelCorrection(rows, available)
                     }
                 } catch (error: Exception) {
@@ -336,6 +335,7 @@ fun PersonnelWarehouseScreen(
 
     if (showEditor) {
         PersonnelEditorDialog(
+            warehouseId = warehouse.id,
             initial = editorRecord,
             mainUnits = mainUnits,
             subUnits = subUnits,
@@ -465,6 +465,7 @@ private fun PersonnelRecordCard(
 
 @Composable
 private fun PersonnelEditorDialog(
+    warehouseId: Long,
     initial: PersonnelRecord?,
     mainUnits: List<String>,
     subUnits: List<String>,
@@ -558,7 +559,7 @@ private fun PersonnelEditorDialog(
                     name.isBlank() -> validationError = "اسم الفرد إلزامي"
                     else -> onSave(
                         (initial ?: PersonnelRecord(
-                            warehouseId = 0L,
+                            warehouseId = warehouseId,
                             personNumber = number,
                             personName = name
                         )).copy(
