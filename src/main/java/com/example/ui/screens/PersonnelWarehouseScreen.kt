@@ -708,6 +708,8 @@ private fun PersonnelEditorDialog(
     mainUnits: List<String>,
     subUnits: List<String>,
     statuses: List<String>,
+    canManagePersonnel: Boolean,
+    canEditPersonnelArming: Boolean,
     onDismiss: () -> Unit,
     onSave: (PersonnelRecord) -> Unit
 ) {
@@ -721,13 +723,14 @@ private fun PersonnelEditorDialog(
     var statusDate by remember(initial?.id) { mutableStateOf(initial?.statusDate.orEmpty()) }
     var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
     var validationError by remember(initial?.id) { mutableStateOf("") }
+    var showStatusDatePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "إضافة فرد" else "تعديل بيانات الفرد") },
         text = {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().height(520.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 item {
@@ -735,8 +738,10 @@ private fun PersonnelEditorDialog(
                         value = number,
                         onValueChange = { number = it.trimStart(); validationError = "" },
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = canManagePersonnel,
                         singleLine = true,
                         label = { Text("رقم الفرد *") },
+                        leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
                 }
@@ -745,34 +750,46 @@ private fun PersonnelEditorDialog(
                         value = name,
                         onValueChange = { name = it; validationError = "" },
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = canManagePersonnel,
                         singleLine = true,
-                        label = { Text("اسم الفرد *") }
+                        label = { Text("اسم الفرد *") },
+                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) }
                     )
                 }
-                item {
-                    PersonnelChoiceField("حالة التسليح", armedStatus, listOf("مسلح", "غير مسلح")) { armedStatus = it }
+                if (canEditPersonnelArming) {
+                    item {
+                        PersonnelChoiceField("حالة التسليح", armedStatus, listOf("مسلح", "غير مسلح"), Icons.Default.Security) { armedStatus = it }
+                    }
+                    item {
+                        OutlinedTextField(
+                            value = weaponNumber,
+                            onValueChange = { weaponNumber = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = armedStatus == "مسلح",
+                            singleLine = true,
+                            label = { Text("رقم السلاح") },
+                            leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) }
+                        )
+                    }
                 }
-                item {
-                    OutlinedTextField(
-                        value = weaponNumber,
-                        onValueChange = { weaponNumber = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = armedStatus == "مسلح",
-                        singleLine = true,
-                        label = { Text("رقم السلاح") }
-                    )
-                }
-                item { PersonnelChoiceField("الوحدة الرئيسية", mainUnit, mainUnits) { mainUnit = it } }
-                item { PersonnelChoiceField("الوحدة الفرعية", subUnit, subUnits) { subUnit = it } }
-                item { PersonnelChoiceField("حالة الفرد", personStatus, statuses) { personStatus = it } }
+                item { PersonnelChoiceField("الوحدة الرئيسية", mainUnit, mainUnits, Icons.Default.Apartment, canManagePersonnel) { mainUnit = it } }
+                item { PersonnelChoiceField("الوحدة الفرعية", subUnit, subUnits, Icons.Default.AccountTree, canManagePersonnel) { subUnit = it } }
+                item { PersonnelChoiceField("حالة الفرد", personStatus, statuses, Icons.Default.Groups, canManagePersonnel) { personStatus = it } }
                 item {
                     OutlinedTextField(
                         value = statusDate,
                         onValueChange = { statusDate = it },
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = canManagePersonnel,
                         singleLine = true,
                         label = { Text("تاريخ الحالة") },
-                        placeholder = { Text("مثال: 2026/12/08") }
+                        placeholder = { Text("مثال: 2026/12/08") },
+                        leadingIcon = { Icon(Icons.Default.Event, contentDescription = null) },
+                        trailingIcon = {
+                            IconButton(onClick = { showStatusDatePicker = true }) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = "اختيار التاريخ")
+                            }
+                        }
                     )
                 }
                 item {
@@ -780,9 +797,11 @@ private fun PersonnelEditorDialog(
                         value = notes,
                         onValueChange = { notes = it },
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = canManagePersonnel,
                         minLines = 2,
                         maxLines = 4,
-                        label = { Text("ملاحظة") }
+                        label = { Text("ملاحظة") },
+                        leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) }
                     )
                 }
                 if (validationError.isNotBlank()) item {
@@ -818,6 +837,23 @@ private fun PersonnelEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
+    if (showStatusDatePicker) {
+        val pickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showStatusDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        statusDate = SimpleDateFormat("yyyy/MM/dd", Locale.US).format(java.util.Date(millis))
+                    }
+                    showStatusDatePicker = false
+                }) { Text("تحديد") }
+            },
+            dismissButton = { TextButton(onClick = { showStatusDatePicker = false }) { Text("إلغاء") } }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 }
 
 @Composable
@@ -825,14 +861,27 @@ private fun PersonnelChoiceField(
     label: String,
     value: String,
     options: List<String>,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
     onSelect: (String) -> Unit
 ) {
     var expanded by remember(label, value, options) { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value.ifBlank { "اختر $label" }, fontWeight = FontWeight.SemiBold)
+        OutlinedButton(
+            onClick = { expanded = true },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(value.ifBlank { "اختر $label" }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
