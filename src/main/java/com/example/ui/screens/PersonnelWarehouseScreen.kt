@@ -280,8 +280,8 @@ fun PersonnelWarehouseScreen(
         } else reportFileToSave = null
     }
 
-    val csvSaveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
+    val xlsxSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri ->
         val source = reportFileToSave
         if (uri != null && source != null) {
@@ -642,28 +642,46 @@ fun PersonnelWarehouseScreen(
             canSaveArmingOnly = canSavePersonnelArmingReports,
             onDismiss = { showPersonnelReport = false },
             onSavePdf = { title, headers, rows, landscape, includeTotals ->
-                reportFileToSave = PersonnelReportGenerator.generatePdf(
-                    context = context,
-                    organizationName = "مخزني الذكي",
-                    title = title,
-                    userName = "مستخدم التطبيق",
-                    headers = headers,
-                    rows = rows,
-                    landscape = landscape,
-                    totalsEnabled = includeTotals
-                )
-                pdfSaveLauncher.launch("تقرير_البشرية.pdf")
+                viewModel.authorizePersonnelReportExport(
+                    warehouseId = warehouse.id,
+                    armingOnly = !canSavePersonnelReports
+                ) {
+                    scope.launch {
+                        reportFileToSave = withContext(Dispatchers.IO) {
+                            PersonnelReportGenerator.generatePdf(
+                                context = context,
+                                organizationName = "مخزني الذكي",
+                                title = title,
+                                userName = "مستخدم التطبيق",
+                                headers = headers,
+                                rows = rows,
+                                landscape = landscape,
+                                totalsEnabled = includeTotals
+                            )
+                        }
+                        pdfSaveLauncher.launch("تقرير_البشرية.pdf")
+                    }
+                }
             },
             onSaveCsv = { title, headers, rows ->
-                reportFileToSave = PersonnelReportGenerator.generateExcelCompatibleCsv(
-                    context = context,
-                    title = title,
-                    organizationName = "مخزني الذكي",
-                    userName = "مستخدم التطبيق",
-                    headers = headers,
-                    rows = rows
-                )
-                csvSaveLauncher.launch("تقرير_البشرية.csv")
+                viewModel.authorizePersonnelReportExport(
+                    warehouseId = warehouse.id,
+                    armingOnly = !canSavePersonnelReports
+                ) {
+                    scope.launch {
+                        reportFileToSave = withContext(Dispatchers.IO) {
+                            PersonnelReportGenerator.generateXlsx(
+                                context = context,
+                                title = title,
+                                organizationName = "مخزني الذكي",
+                                userName = "مستخدم التطبيق",
+                                headers = headers,
+                                rows = rows
+                            )
+                        }
+                        xlsxSaveLauncher.launch("تقرير_البشرية.xlsx")
+                    }
+                }
             }
         )
     }

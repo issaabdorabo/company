@@ -4136,6 +4136,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun authorizePersonnelReportExport(
+        warehouseId: Long,
+        armingOnly: Boolean,
+        onAllowed: () -> Unit
+    ) {
+        val action = if (armingOnly) DeviceAction.SAVE_PERSONNEL_ARMING_REPORT else DeviceAction.SAVE_PERSONNEL_REPORT
+        runAuthorizedAction(
+            action = action,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = if (armingOnly) "لا تملك صلاحية حفظ تقرير التسليح" else "لا تملك صلاحية حفظ تقارير البشرية"
+        ) {
+            onAllowed()
+        }
+    }
+
     fun savePersonnelLookupOption(
         warehouseId: Long,
         optionType: String,
