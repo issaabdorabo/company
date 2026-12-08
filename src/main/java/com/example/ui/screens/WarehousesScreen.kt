@@ -69,6 +69,9 @@ import com.example.data.model.Item
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.Warehouse
+import com.example.util.calculatePersonnelOutsideRates
+import com.example.util.calculatePersonnelOutsideTotal
+import com.example.util.parsePersonnelOutsideLimits
 import com.example.data.repository.StockSnapshot
 import com.example.ui.components.DeviceRoleStatusChip
 import com.example.ui.components.DoubleWarningConfirmDialog
@@ -84,12 +87,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun WarehousesScreen(
     viewModel: InventoryViewModel,
-    snapshot: StockSnapshot?
+    snapshot: StockSnapshot?,
+    onOpenPersonnelReports: () -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allPersonnelRecords by viewModel.personnelRecords.collectAsState()
+    val allPersonnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
     LaunchedEffect(isMainDevice) {
         if (isMainDevice) viewModel.ensurePersonnelWarehouse()
     }
@@ -112,6 +117,20 @@ fun WarehousesScreen(
 
     val warehouses = snapshot?.warehouses ?: emptyList()
     val allCatalogItems = snapshot?.items ?: emptyList()
+    val personnelWarehouseId = warehouses.firstOrNull {
+        it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+    }?.id
+    val personnelRecordsForRates = remember(allPersonnelRecords, personnelWarehouseId) {
+        allPersonnelRecords.filter { it.warehouseId == personnelWarehouseId }
+    }
+    val outsideLimits = remember(allPersonnelLookupOptions, personnelWarehouseId) {
+        parsePersonnelOutsideLimits(allPersonnelLookupOptions.filter { it.warehouseId == personnelWarehouseId })
+    }
+    val exceededOutsideRates = remember(personnelRecordsForRates, outsideLimits) {
+        calculatePersonnelOutsideRates(personnelRecordsForRates).filter { rate ->
+            outsideLimits[rate.mainUnit]?.let { rate.percentage > it } == true
+        }
+    }
 
     val filteredWarehouses = remember(warehouses, searchQuery) {
         if (searchQuery.isBlank()) warehouses
@@ -128,7 +147,8 @@ fun WarehousesScreen(
             PersonnelWarehouseScreen(
                 warehouse = currentWarehouseForDetails,
                 viewModel = viewModel,
-                onBack = { selectedWarehouseForDetails = null }
+                onBack = { selectedWarehouseForDetails = null },
+                onOpenPersonnelReports = onOpenPersonnelReports
             )
         } else {
             WarehouseDetailsScreen(
@@ -208,7 +228,33 @@ fun WarehousesScreen(
                 singleLine = true
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            if (exceededOutsideRates.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(
+                                "تنبيه: تجاوزت نسبة الخارج الحد المسموح",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                        exceededOutsideRates.forEach { rate ->
+                            Text(
+                                "${rate.mainUnit}: ${rate.percentage}% (الحد ${outsideLimits[rate.mainUnit]}%)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (filteredWarehouses.isEmpty()) {
                 Box(
@@ -253,6 +299,7 @@ fun WarehousesScreen(
                             isPersonnelWarehouse = isPersonnelWarehouse,
                             personnelCount = warehousePersonnel.size,
                             presentPersonnelCount = warehousePersonnel.count { it.personStatus == "موجود" },
+                            personnelOutsidePercent = if (isPersonnelWarehouse) calculatePersonnelOutsideTotal(warehousePersonnel).percentage else 0,
                             onClick = {
                                 selectedWarehouseForDetails = warehouse
                             },
@@ -358,6 +405,7 @@ private fun WarehouseCard(
     isPersonnelWarehouse: Boolean = false,
     personnelCount: Int = 0,
     presentPersonnelCount: Int = 0,
+    personnelOutsidePercent: Int = 0,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -486,15 +534,32 @@ private fun WarehouseCard(
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("بحاجة إعادة طلب", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        "$lowStockCount صنف",
+                        if (isPersonnelWarehouse) "الخارج" else "بحاجة إعادة طلب",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val outsideCount = (personnelCount - presentPersonnelCount).coerceAtLeast(0)
+                    Text(
+                        if (isPersonnelWarehouse) "$outsideCount فرد" else "$lowStockCount صنف",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (lowStockCount > 0) WarningOrange else SuccessGreen
+                        color = if (isPersonnelWarehouse) {
+                            if (outsideCount > 0) DangerRed else SuccessGreen
+                        } else if (lowStockCount > 0) WarningOrange else SuccessGreen
                     )
                 }
-                if (!isPersonnelWarehouse) {
+                if (isPersonnelWarehouse) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("نسبة الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "$personnelOutsidePercent%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (personnelOutsidePercent > 0) DangerRed else SuccessGreen
+                        )
+                    }
+                } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("أصناف نفدت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
