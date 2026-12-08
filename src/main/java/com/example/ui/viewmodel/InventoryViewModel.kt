@@ -721,6 +721,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
                         DeviceAction.EDIT_CATALOG_ITEMS -> false
                         DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
+                        DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL -> false
+                        DeviceAction.EDIT_PERSONNEL_WITH_ARMING -> false
+                        DeviceAction.EDIT_PERSONNEL_ARMING_ONLY -> false
+                        DeviceAction.CORRECT_PERSONNEL_EXCEL -> false
+                        DeviceAction.CORRECT_PERSONNEL_ARMING_EXCEL -> false
+                        DeviceAction.CORRECT_PERSONNEL_EXCEL_WITH_ARMING -> false
+                        DeviceAction.SAVE_PERSONNEL_REPORT -> false
+                        DeviceAction.SAVE_PERSONNEL_ARMING_REPORT -> false
                     }
                 } else when (action) {
                     DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems && grant.canView
@@ -743,6 +751,22 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.DELETE_SUPPLY_VOUCHER -> grant.canView && perms.canDeleteSupplyVoucher
                     DeviceAction.VIEW_REPORTS -> grant.canView && grant.canReports
                     DeviceAction.BACKUP_RESTORE -> perms.canBackup
+                    DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL ->
+                        grant.canView && grant.canAddPersonnel
+                    DeviceAction.EDIT_PERSONNEL_WITH_ARMING ->
+                        grant.canView && grant.canAddPersonnel && grant.canEditPersonnelArming
+                    DeviceAction.EDIT_PERSONNEL_ARMING_ONLY ->
+                        grant.canView && grant.canEditPersonnelArming
+                    DeviceAction.CORRECT_PERSONNEL_EXCEL ->
+                        grant.canView && grant.canCorrectPersonnelExcel
+                    DeviceAction.CORRECT_PERSONNEL_ARMING_EXCEL ->
+                        grant.canView && grant.canCorrectPersonnelArmingExcel
+                    DeviceAction.CORRECT_PERSONNEL_EXCEL_WITH_ARMING ->
+                        grant.canView && grant.canCorrectPersonnelExcel && grant.canCorrectPersonnelArmingExcel
+                    DeviceAction.SAVE_PERSONNEL_REPORT ->
+                        grant.canView && grant.canSavePersonnelReports
+                    DeviceAction.SAVE_PERSONNEL_ARMING_REPORT ->
+                        grant.canView && grant.canSavePersonnelArmingReports
                 }
             }
         } else when (action) {
@@ -766,6 +790,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.DELETE_SUPPLY_VOUCHER -> perms.canDeleteSupplyVoucher
             DeviceAction.VIEW_REPORTS -> legacyGlobalGrant || perms.warehousePermissions.any { it.canView && it.canReports }
             DeviceAction.BACKUP_RESTORE -> perms.canBackup
+            DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL -> false
+            DeviceAction.EDIT_PERSONNEL_WITH_ARMING -> false
+            DeviceAction.EDIT_PERSONNEL_ARMING_ONLY -> false
+            DeviceAction.CORRECT_PERSONNEL_EXCEL -> false
+            DeviceAction.CORRECT_PERSONNEL_ARMING_EXCEL -> false
+            DeviceAction.CORRECT_PERSONNEL_EXCEL_WITH_ARMING -> false
+            DeviceAction.SAVE_PERSONNEL_REPORT -> false
+            DeviceAction.SAVE_PERSONNEL_ARMING_REPORT -> false
         }
         if (allowed) onAllowed() else onDenied()
     }
@@ -1049,7 +1081,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canEditInventory = flag("canEditInventory"),
                                 canDeleteItem = flag("canDeleteItem"),
                                 canAddItem = flag("canAddItem"),
-                                canDeleteWarehouse = flag("canDeleteWarehouse")
+                                canDeleteWarehouse = flag("canDeleteWarehouse"),
+                                canAddPersonnel = flag("canAddPersonnel"),
+                                canEditPersonnelArming = flag("canEditPersonnelArming"),
+                                canCorrectPersonnelExcel = flag("canCorrectPersonnelExcel"),
+                                canCorrectPersonnelArmingExcel = flag("canCorrectPersonnelArmingExcel"),
+                                canSavePersonnelReports = flag("canSavePersonnelReports"),
+                                canSavePersonnelArmingReports = flag("canSavePersonnelArmingReports")
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -1527,6 +1565,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                 put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                 put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
+                put("canAddPersonnel", kotlinx.serialization.json.JsonPrimitive(grant.canAddPersonnel))
+                put("canEditPersonnelArming", kotlinx.serialization.json.JsonPrimitive(grant.canEditPersonnelArming))
+                put("canCorrectPersonnelExcel", kotlinx.serialization.json.JsonPrimitive(grant.canCorrectPersonnelExcel))
+                put("canCorrectPersonnelArmingExcel", kotlinx.serialization.json.JsonPrimitive(grant.canCorrectPersonnelArmingExcel))
+                put("canSavePersonnelReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelReports))
+                put("canSavePersonnelArmingReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelArmingReports))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
@@ -4421,6 +4465,16 @@ enum class DeviceAction {
     DELETE_SUPPLY_VOUCHER,
     ADJUST_STOCK,
     DELETE_WAREHOUSE,
+    ADD_PERSONNEL,
+    EDIT_PERSONNEL,
+    DELETE_PERSONNEL,
+    EDIT_PERSONNEL_WITH_ARMING,
+    EDIT_PERSONNEL_ARMING_ONLY,
+    CORRECT_PERSONNEL_EXCEL,
+    CORRECT_PERSONNEL_ARMING_EXCEL,
+    CORRECT_PERSONNEL_EXCEL_WITH_ARMING,
+    SAVE_PERSONNEL_REPORT,
+    SAVE_PERSONNEL_ARMING_REPORT,
     VIEW_REPORTS,
     BACKUP_RESTORE
 }
