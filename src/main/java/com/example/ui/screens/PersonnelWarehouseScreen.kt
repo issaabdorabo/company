@@ -497,126 +497,136 @@ fun PersonnelWarehouseScreen(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
             )
 
-            Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
-            ) {
-                item {
-                    FilterChip(
-                        selected = selectedStatus == null,
-                        onClick = { selectedStatus = null },
-                        label = { Text("الكل", fontSize = 11.sp) }
-                    )
-                }
-                items(personStatuses) { status ->
-                    FilterChip(
-                        selected = selectedStatus == status,
-                        onClick = { selectedStatus = if (selectedStatus == status) null else status },
-                        label = { Text("$status (${records.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) }
-                    )
-                }
-            }
-
-            Text("الوحدة الفرعية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
-            ) {
-                item {
-                    FilterChip(selected = selectedSubUnit == null, onClick = { selectedSubUnit = null }, label = { Text("الكل", fontSize = 11.sp) })
-                }
-                items((records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() + subUnits).distinct()) { unit ->
-                    FilterChip(
-                        selected = selectedSubUnit == unit,
-                        onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit },
-                        label = { Text("$unit (${records.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) }
-                    )
-                }
-            }
-
-            Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
-            ) {
-                item {
-                    FilterChip(selected = selectedArmedStatus == null, onClick = { selectedArmedStatus = null }, label = { Text("الكل", fontSize = 11.sp) })
-                }
-                items(listOf("مسلح", "غير مسلح")) { armed ->
-                    FilterChip(
-                        selected = selectedArmedStatus == armed,
-                        onClick = { selectedArmedStatus = if (selectedArmedStatus == armed) null else armed },
-                        label = { Text(armed, fontSize = 11.sp, maxLines = 1) }
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("ترتيب متعدد الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { showSortFilters = !showSortFilters }, contentPadding = PaddingValues(2.dp)) {
-                    Text(if (showSortFilters) "إخفاء" else "إظهار", fontSize = 11.sp)
-                }
-            }
-            if (showSortFilters) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
-                ) {
-                    items(personnelSortColumns) { column ->
-                        val order = sortOrders.firstOrNull { it.first == column.key }
-                        val label = when (order?.second) {
-                            true -> "${column.title} ↑"
-                            false -> "${column.title} ↓"
-                            null -> column.title
-                        }
-                        FilterChip(
-                            selected = order != null,
-                            onClick = {
-                                val index = sortOrders.indexOfFirst { it.first == column.key }
-                                when {
-                                    index < 0 -> sortOrders.add(column.key to true)
-                                    sortOrders[index].second -> sortOrders[index] = column.key to false
-                                    else -> sortOrders.removeAt(index)
-                                }
-                            },
-                            label = { Text(label, fontSize = 11.sp, maxLines = 1) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = false,
-                            onClick = { sortOrders.clear() },
-                            label = { Text("مسح الترتيب", fontSize = 11.sp, maxLines = 1) }
-                        )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val showBackToTop by remember {
+                    derivedStateOf {
+                        personnelListState.firstVisibleItemIndex > 4 ||
+                            (personnelListState.firstVisibleItemIndex == 4 &&
+                                personnelListState.firstVisibleItemScrollOffset > 420)
                     }
                 }
-            }
-
-            if (filtered.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("لا توجد سجلات أفراد مطابقة للبحث أو الفلاتر", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    state = personnelListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(filtered, key = { it.id }) { person ->
-                        PersonnelRecordCard(
-                            person = person,
-                            canEdit = canManagePersonnel || canEditPersonnelArming,
-                            canDelete = canManagePersonnel,
-                            onEdit = {
-                                editorRecord = person
-                                showEditor = true
-                            },
-                            onDelete = if (canManagePersonnel) ({ recordToDelete = person }) else null
-                        )
+                    item(key = "personnel_status_filter") {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
+                                item {
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == null,
+                                        onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(4) } },
+                                        label = { Text("الكل", fontSize = 11.sp) })
+                                }
+                                items(personStatuses) { status ->
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
+                                        onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(4) } },
+                                        label = { Text("$status (${records.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
+                                }
+                            }
+                        }
+                    }
+                    item(key = "personnel_subunit_filter") {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("الوحدة الفرعية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
+                                item {
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedSubUnit == null,
+                                        onClick = { selectedSubUnit = null; scope.launch { personnelListState.animateScrollToItem(4) } },
+                                        label = { Text("الكل", fontSize = 11.sp) })
+                                }
+                                items((records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() + subUnits).distinct()) { unit ->
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedSubUnit == unit,
+                                        onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit; scope.launch { personnelListState.animateScrollToItem(4) } },
+                                        label = { Text("$unit (${records.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) })
+                                }
+                            }
+                        }
+                    }
+                    item(key = "personnel_arming_filter") {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
+                                item {
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedArmedStatus == null,
+                                        onClick = { selectedArmedStatus = null; scope.launch { personnelListState.animateScrollToItem(4) } },
+                                        label = { Text("الكل", fontSize = 11.sp) })
+                                }
+                                items(listOf("مسلح", "غير مسلح")) { armed ->
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedArmedStatus == armed,
+                                        onClick = { selectedArmedStatus = if (selectedArmedStatus == armed) null else armed; scope.launch { personnelListState.animateScrollToItem(4) } },
+                                        label = { Text(armed, fontSize = 11.sp, maxLines = 1) })
+                                }
+                            }
+                        }
+                    }
+                    item(key = "personnel_multi_sort_filter") {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("ترتيب متعدد الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                TextButton(onClick = { showSortFilters = !showSortFilters; scope.launch { personnelListState.animateScrollToItem(4) } },
+                                    contentPadding = PaddingValues(2.dp)) {
+                                    Text(if (showSortFilters) "إخفاء" else "إظهار", fontSize = 11.sp)
+                                }
+                            }
+                            if (showSortFilters) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
+                                    items(personnelSortColumns) { column ->
+                                        val order = sortOrders.firstOrNull { it.first == column.key }
+                                        val label = when (order?.second) {
+                                            true -> "${column.title} ↑"
+                                            false -> "${column.title} ↓"
+                                            null -> column.title
+                                        }
+                                        FilterChip(modifier = Modifier.height(32.dp), selected = order != null,
+                                            onClick = {
+                                                val index = sortOrders.indexOfFirst { it.first == column.key }
+                                                when {
+                                                    index < 0 -> sortOrders.add(column.key to true)
+                                                    sortOrders[index].second -> sortOrders[index] = column.key to false
+                                                    else -> sortOrders.removeAt(index)
+                                                }
+                                                scope.launch { personnelListState.animateScrollToItem(4) }
+                                            },
+                                            label = { Text(label, fontSize = 11.sp, maxLines = 1) })
+                                    }
+                                    item {
+                                        FilterChip(modifier = Modifier.height(32.dp), selected = false,
+                                            onClick = { sortOrders.clear(); scope.launch { personnelListState.animateScrollToItem(4) } },
+                                            label = { Text("مسح الترتيب", fontSize = 11.sp, maxLines = 1) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (filtered.isEmpty()) {
+                        item(key = "personnel_empty_state") {
+                            Box(modifier = Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                                Text("لا توجد سجلات أفراد مطابقة للبحث أو الفلاتر", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else {
+                        items(filtered, key = { it.id }) { person ->
+                            PersonnelRecordCard(
+                                person = person,
+                                canEdit = canManagePersonnel || canEditPersonnelArming,
+                                canDelete = canManagePersonnel,
+                                onEdit = { editorRecord = person; showEditor = true },
+                                onDelete = if (canManagePersonnel) ({ recordToDelete = person }) else null
+                            )
+                        }
+                    }
+                }
+                if (showBackToTop) {
+                    FloatingActionButton(
+                        onClick = { scope.launch { personnelListState.animateScrollToItem(4) } },
+                        modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).size(46.dp),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول سجل")
                     }
                 }
             }
