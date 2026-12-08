@@ -558,7 +558,13 @@ fun PersonnelReportsTabScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FilterChip(modifier = Modifier.height(32.dp), selected = landscape, onClick = { landscape = true }, label = { Text("ورقة عرضية") })
             FilterChip(modifier = Modifier.height(32.dp), selected = !landscape, onClick = { landscape = false }, label = { Text("ورقة طولية") })
-            FilterChip(modifier = Modifier.height(32.dp), selected = totalsEnabled, onClick = { totalsEnabled = !totalsEnabled }, label = { Text("سطر إجمالي") })
+            FilterChip(
+                modifier = Modifier.height(32.dp),
+                selected = summaryMode || totalsEnabled,
+                enabled = !summaryMode,
+                onClick = { totalsEnabled = !totalsEnabled },
+                label = { Text(if (summaryMode) "الإجماليات ضمن الأعمدة" else "سطر إجمالي") }
+            )
         }
 
         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
