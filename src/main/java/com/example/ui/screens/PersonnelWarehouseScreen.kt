@@ -110,6 +110,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun normalizePersonnelInteger(rawValue: String): String {
+    val value = rawValue.trim()
+    return Regex("^([+-]?\\d+)\\.0+$").matchEntire(value)?.groupValues?.get(1) ?: value
+}
+
 private fun normalizePersonnelExcelDate(rawValue: String): String {
     val value = rawValue.trim()
     val excelSerial = value.toDoubleOrNull() ?: return value
@@ -359,10 +364,10 @@ fun PersonnelWarehouseScreen(
                         if (number.isBlank()) return@mapNotNull null
                         PersonnelRecord(
                             warehouseId = warehouse.id,
-                            personNumber = number,
+                            personNumber = normalizePersonnelInteger(number),
                             personName = row["اسم الفرد"].orEmpty(),
                             armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
-                            weaponNumber = if (canReadArmingFromSheet) row["رقم السلاح"].orEmpty() else "",
+                            weaponNumber = if (canReadArmingFromSheet) normalizePersonnelInteger(row["رقم السلاح"].orEmpty()) else "",
                             mainUnit = row["الوحدة الرئيسية"].orEmpty(),
                             subUnit = row["الوحدة الفرعية"].orEmpty(),
                             personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
@@ -665,6 +670,16 @@ fun PersonnelWarehouseScreen(
         )
     }
 
+    if (showOutsideRatesDialog) {
+        PersonnelOutsideRatesDialog(
+            records = records,
+            mainUnits = mainUnits,
+            limits = outsideLimits,
+            onSaveLimit = { unit, limit -> viewModel.setPersonnelOutsideLimit(warehouse.id, unit, limit) },
+            onDismiss = { showOutsideRatesDialog = false }
+        )
+    }
+
     if (showLookupDialog && isMainDevice) {
         PersonnelLookupDialog(
             warehouseId = warehouse.id,
@@ -806,7 +821,7 @@ private fun PersonnelRecordCard(
         shape = RoundedCornerShape(12.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(person.personNumber, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -838,8 +853,13 @@ private fun PersonnelRecordCard(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall
                 )
+                val statusText = if (person.personStatus == "موجود" || person.statusDate.isBlank()) {
+                    "حالة الفرد: ${person.personStatus}"
+                } else {
+                    "حالة الفرد: ${person.personStatus} • ${person.statusDate}"
+                }
                 Text(
-                    "حالة الفرد: ${person.personStatus} • ${person.statusDate.ifBlank { "غير محدد" }}",
+                    statusText,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
@@ -886,7 +906,7 @@ private fun PersonnelEditorDialog(
                 item {
                     OutlinedTextField(
                         value = number,
-                        onValueChange = { number = it.trimStart(); validationError = "" },
+                        onValueChange = { number = it.filter(Char::isDigit); validationError = "" },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = canManagePersonnel,
                         singleLine = true,
@@ -913,18 +933,26 @@ private fun PersonnelEditorDialog(
                     item {
                         OutlinedTextField(
                             value = weaponNumber,
-                            onValueChange = { weaponNumber = it },
+                            onValueChange = { weaponNumber = it.filter(Char::isDigit) },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = armedStatus == "مسلح",
                             singleLine = true,
                             label = { Text("رقم السلاح") },
-                            leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) }
+                            leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
                     }
                 }
                 item { PersonnelChoiceField("الوحدة الرئيسية", mainUnit, mainUnits, Icons.Default.Apartment, canManagePersonnel) { mainUnit = it } }
                 item { PersonnelChoiceField("الوحدة الفرعية", subUnit, subUnits, Icons.Default.AccountTree, canManagePersonnel) { subUnit = it } }
-                item { PersonnelChoiceField("حالة الفرد", personStatus, statuses, Icons.Default.Groups, canManagePersonnel) { personStatus = it } }
+                item {
+                    PersonnelChoiceField("حالة الفرد", personStatus, statuses, Icons.Default.Groups, canManagePersonnel) { selected ->
+                        personStatus = selected
+                        if (selected != "موجود") {
+                            statusDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
+                        }
+                    }
+                }
                 item {
                     OutlinedTextField(
                         value = statusDate,
@@ -967,17 +995,19 @@ private fun PersonnelEditorDialog(
                     else -> onSave(
                         (initial ?: PersonnelRecord(
                             warehouseId = warehouseId,
-                            personNumber = number,
+                            personNumber = normalizePersonnelInteger(number),
                             personName = name
                         )).copy(
-                            personNumber = number.trim(),
+                            personNumber = normalizePersonnelInteger(number),
                             personName = name.trim(),
                             armedStatus = armedStatus,
-                            weaponNumber = if (armedStatus == "مسلح") weaponNumber.trim() else "",
+                            weaponNumber = if (armedStatus == "مسلح") normalizePersonnelInteger(weaponNumber) else "",
                             mainUnit = mainUnit,
                             subUnit = subUnit,
                             personStatus = personStatus,
-                            statusDate = statusDate,
+                            statusDate = if (personStatus != "موجود" && statusDate.isBlank()) {
+                                SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
+                            } else statusDate,
                             notes = notes,
                             updatedAt = System.currentTimeMillis()
                         )
