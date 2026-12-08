@@ -27,7 +27,10 @@ object PersonnelReportGenerator {
         organizationName: String,
         userName: String,
         headers: List<String>,
-        rows: List<List<String>>
+        rows: List<List<String>>,
+        totalPeopleCount: Int = rows.size,
+        summaryMode: Boolean = false,
+        totalsEnabled: Boolean = true
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val directory = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -60,6 +63,28 @@ object PersonnelReportGenerator {
             add(emptyList())
             add(headers)
             rows.forEach { add(it) }
+            if (totalsEnabled) {
+                val totalRow = if (summaryMode && headers.size > 1) {
+                    List(headers.size) { index ->
+                        when {
+                            index == 0 -> "الإجمالي"
+                            index == headers.lastIndex -> totalPeopleCount.toString()
+                            else -> ""
+                        }
+                    }
+                } else if (headers.size > 1) {
+                    List(headers.size) { index ->
+                        when (index) {
+                            0 -> "إجمالي الأفراد"
+                            1 -> totalPeopleCount.toString()
+                            else -> ""
+                        }
+                    }
+                } else {
+                    listOf("إجمالي الأفراد: $totalPeopleCount")
+                }
+                add(totalRow)
+            }
         }
 
         val sheetXml = buildString {
@@ -166,7 +191,8 @@ object PersonnelReportGenerator {
         headers: List<String>,
         rows: List<List<String>>,
         landscape: Boolean,
-        totalsEnabled: Boolean = true
+        totalsEnabled: Boolean = true,
+        totalPeopleCount: Int = rows.size
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val pageWidth = if (landscape) 842f else 595f
@@ -303,7 +329,7 @@ object PersonnelReportGenerator {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
-            canvas!!.drawText("عدد السجلات: ${rows.size}", pageWidth - margin - 4f, y + 11f, paint)
+            canvas!!.drawText("إجمالي الأفراد: $totalPeopleCount", pageWidth - margin - 4f, y + 11f, paint)
             y += 26f
         }
         finishPage()

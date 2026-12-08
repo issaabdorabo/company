@@ -655,7 +655,7 @@ fun PersonnelWarehouseScreen(
             canSaveAllColumns = canSavePersonnelReports,
             canSaveArmingOnly = canSavePersonnelArmingReports,
             onDismiss = { showPersonnelReport = false },
-            onSavePdf = { title, headers, rows, landscape, includeTotals ->
+            onSavePdf = { title, headers, rows, landscape, includeTotals, totalPeopleCount ->
                 viewModel.authorizePersonnelReportExport(
                     warehouseId = warehouse.id,
                     armingOnly = !canSavePersonnelReports
@@ -670,14 +670,15 @@ fun PersonnelWarehouseScreen(
                                 headers = headers,
                                 rows = rows,
                                 landscape = landscape,
-                                totalsEnabled = includeTotals
+                                totalsEnabled = includeTotals,
+                                totalPeopleCount = totalPeopleCount
                             )
                         }
                         pdfSaveLauncher.launch("تقرير_البشرية.pdf")
                     }
                 }
             },
-            onSaveCsv = { title, headers, rows ->
+            onSaveCsv = { title, headers, rows, totalPeopleCount, summaryMode, includeTotals ->
                 viewModel.authorizePersonnelReportExport(
                     warehouseId = warehouse.id,
                     armingOnly = !canSavePersonnelReports
@@ -690,7 +691,10 @@ fun PersonnelWarehouseScreen(
                                 organizationName = "مخزني الذكي",
                                 userName = "مستخدم التطبيق",
                                 headers = headers,
-                                rows = rows
+                                rows = rows,
+                                totalPeopleCount = totalPeopleCount,
+                                summaryMode = summaryMode,
+                                totalsEnabled = includeTotals
                             )
                         }
                         xlsxSaveLauncher.launch("تقرير_البشرية.xlsx")
@@ -1131,8 +1135,8 @@ private fun PersonnelReportDialog(
     canSaveAllColumns: Boolean,
     canSaveArmingOnly: Boolean,
     onDismiss: () -> Unit,
-    onSavePdf: (String, List<String>, List<List<String>>, Boolean, Boolean) -> Unit,
-    onSaveCsv: (String, List<String>, List<List<String>>) -> Unit
+    onSavePdf: (String, List<String>, List<List<String>>, Boolean, Boolean, Int) -> Unit,
+    onSaveCsv: (String, List<String>, List<List<String>>, Int, Boolean, Boolean) -> Unit
 ) {
     val selectedColumns = remember {
         mutableStateListOf("personNumber", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
@@ -1338,14 +1342,14 @@ private fun PersonnelReportDialog(
                 if (canSaveAllColumns || canSaveArmingOnly) {
                     OutlinedButton(
                         enabled = reportData.first.isNotEmpty(),
-                        onClick = { onSaveCsv(title.ifBlank { "تقرير البشرية" }, reportData.first, reportData.second) }
+                        onClick = { onSaveCsv(title.ifBlank { "تقرير البشرية" }, reportData.first, reportData.second, sortedFiltered.size, summary, totals) }
                     ) {
                         Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text("Excel")
                     }
                     Button(
                         enabled = reportData.first.isNotEmpty(),
-                        onClick = { onSavePdf(title.ifBlank { "تقرير البشرية" }, reportData.first, reportData.second, landscape, totals) }
+                        onClick = { onSavePdf(title.ifBlank { "تقرير البشرية" }, reportData.first, reportData.second, landscape, totals, sortedFiltered.size) }
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text("PDF")
