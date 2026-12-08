@@ -338,6 +338,11 @@ fun PersonnelWarehouseScreen(
                             )
                         }
                     }
+                    val canReadArmingFromSheet = if (excelMode == "IMPORT") {
+                        canEditPersonnelArming
+                    } else {
+                        canCorrectPersonnelArmingExcel
+                    }
                     val rows = sheet.rows.mapNotNull { row ->
                         val number = row[personNumberHeader].orEmpty().trim()
                         if (number.isBlank()) return@mapNotNull null
@@ -345,8 +350,8 @@ fun PersonnelWarehouseScreen(
                             warehouseId = warehouse.id,
                             personNumber = number,
                             personName = row["اسم الفرد"].orEmpty(),
-                            armedStatus = if (canEditPersonnelArming) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
-                            weaponNumber = if (canEditPersonnelArming) row["رقم السلاح"].orEmpty() else "",
+                            armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
+                            weaponNumber = if (canReadArmingFromSheet) row["رقم السلاح"].orEmpty() else "",
                             mainUnit = row["الوحدة الرئيسية"].orEmpty(),
                             subUnit = row["الوحدة الفرعية"].orEmpty(),
                             personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
