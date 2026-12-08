@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -1061,4 +1063,264 @@ private fun PersonnelLookupDialog(
             confirmButton = { TextButton(onClick = { blockedDeleteMessage = null }) { Text("إغلاق") } }
         )
     }
+}
+
+private val personnelReportColumns = linkedMapOf(
+    "personNumber" to "رقم الفرد",
+    "personName" to "اسم الفرد",
+    "mainUnit" to "الوحدة الرئيسية",
+    "subUnit" to "الوحدة الفرعية",
+    "personStatus" to "حالة الفرد",
+    "statusDate" to "تاريخ الحالة",
+    "armedStatus" to "حالة التسليح",
+    "weaponNumber" to "رقم السلاح",
+    "notes" to "ملاحظة"
+)
+
+private fun personnelReportValue(person: PersonnelRecord, key: String): String = when (key) {
+    "personNumber" -> person.personNumber
+    "personName" -> person.personName
+    "mainUnit" -> person.mainUnit
+    "subUnit" -> person.subUnit
+    "personStatus" -> person.personStatus
+    "statusDate" -> person.statusDate
+    "armedStatus" -> person.armedStatus
+    "weaponNumber" -> person.weaponNumber
+    "notes" -> person.notes
+    else -> ""
+}
+
+@Composable
+private fun PersonnelReportDialog(
+    records: List<PersonnelRecord>,
+    mainUnits: List<String>,
+    subUnits: List<String>,
+    statuses: List<String>,
+    canSaveAllColumns: Boolean,
+    canSaveArmingOnly: Boolean,
+    onDismiss: () -> Unit,
+    onSavePdf: (String, List<String>, List<List<String>>, Boolean, Boolean) -> Unit,
+    onSaveCsv: (String, List<String>, List<List<String>>) -> Unit
+) {
+    val selectedColumns = remember {
+        mutableStateListOf("personNumber", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+    }
+    val selectedMain = remember { mutableStateListOf<String>() }
+    val selectedSub = remember { mutableStateListOf<String>() }
+    val selectedStatus = remember { mutableStateListOf<String>() }
+    val selectedArmed = remember { mutableStateListOf<String>() }
+    val pivotColumns = remember { mutableStateListOf<String>() }
+    val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
+    var title by remember { mutableStateOf("تقرير أفراد مخزن البشرية") }
+    var summary by remember { mutableStateOf(false) }
+    var landscape by remember { mutableStateOf(true) }
+    var totals by remember { mutableStateOf(true) }
+    var countTitle by remember { mutableStateOf("العدد") }
+    var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    val armedOnly = !canSaveAllColumns && canSaveArmingOnly
+    val limitedColumns = listOf("personNumber", "personName", "armedStatus", "weaponNumber", "notes")
+    val columns = if (armedOnly) limitedColumns else selectedColumns.toList()
+    val pivot = pivotColumns.filter { it in columns }
+    val sortedFiltered = remember(records, selectedMain.toList(), selectedSub.toList(), selectedStatus.toList(), selectedArmed.toList(), sortOrders.toList()) {
+        sortPersonnelRows(
+            records.filter { person ->
+                (selectedMain.isEmpty() || person.mainUnit in selectedMain) &&
+                    (selectedSub.isEmpty() || person.subUnit in selectedSub) &&
+                    (selectedStatus.isEmpty() || person.personStatus in selectedStatus) &&
+                    (selectedArmed.isEmpty() || person.armedStatus in selectedArmed)
+            },
+            sortOrders.toList()
+        )
+    }
+    val reportData = remember(sortedFiltered, columns, pivot, summary, headerOverrides, countTitle) {
+        if (!summary) {
+            val headers = columns.map { key ->
+                headerOverrides[key]?.takeIf { it.isNotBlank() } ?: personnelReportColumns[key].orEmpty()
+            }
+            val rows = sortedFiltered.map { person -> columns.map { personnelReportValue(person, it) } }
+            headers to rows
+        } else {
+            val groupCols = columns.filterNot { it in pivot }
+            val pivotValues = pivot.flatMap { key ->
+                sortedFiltered.map { personnelReportValue(it, key) }
+                    .filter { it.isNotBlank() }.distinct().sorted().map { value -> key to value }
+            }
+            val groups = if (groupCols.isEmpty()) listOf(emptyList<String>() to sortedFiltered) else {
+                sortedFiltered.groupBy { p -> groupCols.map { personnelReportValue(p, it) } }
+                    .entries.map { it.key to it.value }
+            }
+            val headers = groupCols.map { headerOverrides[it]?.ifBlank { null } ?: personnelReportColumns[it].orEmpty() } +
+                pivotValues.map { pair -> personnelReportColumns[pair.first].orEmpty() + ": " + pair.second } + countTitle
+            val rows = groups.map { group ->
+                val pivotCounts = pivotValues.map { pair ->
+                    group.second.count { personnelReportValue(it, pair.first) == pair.second }.toString()
+                }
+                group.first + pivotCounts + group.second.size.toString()
+            }
+            headers to rows
+        }
+    }
+
+    fun toggle(list: MutableList<String>, value: String) {
+        if (value in list) list.remove(value) else list.add(value)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("تقارير مخزن البشرية", fontWeight = FontWeight.Bold)
+                Text(
+                    if (armedOnly) "صلاحية التسليح: الحفظ يعرض رقم الفرد والاسم وحالة التسليح ورقم السلاح والملاحظة فقط"
+                    else "معاينة مباشرة وإعداد الأعمدة والفلاتر",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("عنوان التقرير") },
+                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) }
+                )
+                Text("الوحدة الرئيسية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { FilterChip(selected = selectedMain.isEmpty(), onClick = { selectedMain.clear() }, label = { Text("الكل") }) }
+                    items(mainUnits) { v -> FilterChip(selected = v in selectedMain, onClick = { toggle(selectedMain, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                }
+                Text("الوحدة الفرعية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { FilterChip(selected = selectedSub.isEmpty(), onClick = { selectedSub.clear() }, label = { Text("الكل") }) }
+                    items(subUnits) { v -> FilterChip(selected = v in selectedSub, onClick = { toggle(selectedSub, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                }
+                Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { FilterChip(selected = selectedStatus.isEmpty(), onClick = { selectedStatus.clear() }, label = { Text("الكل") }) }
+                    items(statuses) { v -> FilterChip(selected = v in selectedStatus, onClick = { toggle(selectedStatus, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                }
+                Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { FilterChip(selected = selectedArmed.isEmpty(), onClick = { selectedArmed.clear() }, label = { Text("الكل") }) }
+                    items(listOf("مسلح", "غير مسلح")) { v -> FilterChip(selected = v in selectedArmed, onClick = { toggle(selectedArmed, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                }
+                Text("نوع التقرير", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(selected = !summary, onClick = { summary = false }, label = { Text("تفصيلي") })
+                    FilterChip(selected = summary, onClick = { summary = true }, label = { Text("إجمالي") })
+                }
+                Text("الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                if (armedOnly) {
+                    Text("ستظهر عند الحفظ خمسة أعمدة فقط: رقم الفرد، اسم الفرد، حالة التسليح، رقم السلاح، الملاحظة. بقية الحقول تبقى متاحة للفلترة.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    personnelReportColumns.forEach { entry ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = entry.key in selectedColumns, onCheckedChange = { checked ->
+                                if (checked) selectedColumns.add(entry.key) else selectedColumns.remove(entry.key)
+                                pivotColumns.remove(entry.key)
+                            })
+                            Text(entry.value, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text("تعديل عناوين الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    columns.forEach { key ->
+                        OutlinedTextField(
+                            value = headerOverrides[key] ?: personnelReportColumns[key].orEmpty(),
+                            onValueChange = { headerOverrides = headerOverrides + (key to it) },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("عنوان " + personnelReportColumns[key].orEmpty()) }
+                        )
+                    }
+                    if (summary) {
+                        Text("تحويل الفئات إلى أعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        listOf("mainUnit", "subUnit", "personStatus", "armedStatus").filter { it in columns }.forEach { key ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = key in pivot, onCheckedChange = { checked ->
+                                    if (checked) pivotColumns.add(key) else pivotColumns.remove(key)
+                                })
+                                Text(personnelReportColumns[key].orEmpty(), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                if (summary) {
+                    OutlinedTextField(
+                        value = countTitle, onValueChange = { countTitle = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("عنوان عمود العدد") }
+                    )
+                }
+                Text("الفرز حسب الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(personnelSortColumns) { col ->
+                        val order = sortOrders.firstOrNull { it.first == col.key }
+                        val chip = when (order?.second) {
+                            true -> col.title + " ↑"
+                            false -> col.title + " ↓"
+                            null -> col.title
+                        }
+                        FilterChip(selected = order != null, onClick = {
+                            val index = sortOrders.indexOfFirst { it.first == col.key }
+                            when {
+                                index < 0 -> sortOrders.add(col.key to true)
+                                sortOrders[index].second -> sortOrders[index] = col.key to false
+                                else -> sortOrders.removeAt(index)
+                            }
+                        }, label = { Text(chip, fontSize = 11.sp, maxLines = 1) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(selected = landscape, onClick = { landscape = true }, label = { Text("ورقة عرضية") })
+                    FilterChip(selected = !landscape, onClick = { landscape = false }, label = { Text("ورقة طولية") })
+                    FilterChip(selected = totals, onClick = { totals = !totals }, label = { Text("سطر إجمالي") })
+                }
+                androidx.compose.material3.HorizontalDivider()
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("معاينة التقرير", fontWeight = FontWeight.Bold)
+                    Text(reportData.second.size.toString() + " صف", style = MaterialTheme.typography.labelSmall)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(reportData.first) { h ->
+                        Text(h, modifier = Modifier.width(118.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                reportData.second.take(12).forEachIndexed { index, row ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(row) { value -> Text(value.ifBlank { "—" }, modifier = Modifier.width(118.dp), style = MaterialTheme.typography.bodySmall, maxLines = 2) }
+                    }
+                    if (index < minOf(11, reportData.second.lastIndex)) {
+                        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+                if (reportData.second.isEmpty()) Text("لا توجد سجلات مطابقة للفلاتر.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (canSaveAllColumns || canSaveArmingOnly) {
+                    OutlinedButton(
+                        enabled = reportData.first.isNotEmpty(),
+                        onClick = { onSaveCsv(title.ifBlank { "تقرير البشرية" }, reportData.first, reportData.second) }
+                    ) {
+                        Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("Excel")
+                    }
+                    Button(
+                        enabled = reportData.first.isNotEmpty(),
+                        onClick = { onSavePdf(title.ifBlank { "تقرير البشرية" }, reportData.first, reportData.second, landscape, totals) }
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("PDF")
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+    )
 }
