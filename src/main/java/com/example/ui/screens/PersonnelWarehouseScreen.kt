@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.FilterList
@@ -1339,7 +1340,7 @@ private fun PersonnelReportDialog(
                     .entries.map { it.key to it.value }
             }
             val headers = groupCols.map { headerOverrides[it]?.ifBlank { null } ?: personnelReportColumns[it].orEmpty() } +
-                pivotValues.map { pair -> personnelReportColumns[pair.first].orEmpty() + ": " + pair.second } + countTitle
+                pivotValues.map { pair -> pair.second } + countTitle
             val rows = groups.map { group ->
                 val pivotCounts = pivotValues.map { pair ->
                     group.second.count { personnelReportValue(it, pair.first) == pair.second }.toString()
