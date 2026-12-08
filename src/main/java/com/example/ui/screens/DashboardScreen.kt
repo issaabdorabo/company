@@ -107,6 +107,7 @@ import com.example.data.model.VoucherType
 import com.example.data.model.Item
 import com.example.data.model.Warehouse
 import com.example.data.model.PersonnelRecord
+import com.example.data.model.PersonnelLookupOption
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.WarehouseStockSummary
@@ -128,6 +129,7 @@ fun DashboardScreen(
     snapshot: StockSnapshot?,
     operationAuditLogs: List<OperationAuditLog> = emptyList(),
     personnelRecords: List<PersonnelRecord> = emptyList(),
+    personnelLookupOptions: List<PersonnelLookupOption> = emptyList(),
     linkedSubDevices: List<LinkedSubDevice> = emptyList(),
     isMainDevice: Boolean = true,
     currentDeviceName: String = "",
@@ -296,6 +298,7 @@ fun DashboardScreen(
                     PersonnelComparisonCard(
                         snapshot = snapshot,
                         personnelRecords = personnelRecords,
+                        personnelLookupOptions = personnelLookupOptions,
                         onNavigateToWarehouses = onNavigateToWarehouses
                     )
                 }
@@ -1878,10 +1881,11 @@ private fun HealthStatPill(label: String, color: Color) {
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun PersonnelComparisonCard(
     snapshot: StockSnapshot,
     personnelRecords: List<PersonnelRecord>,
+    personnelLookupOptions: List<PersonnelLookupOption>,
     onNavigateToWarehouses: () -> Unit
 ) {
     val personnelWarehouse = remember(snapshot.warehouses) {
@@ -1896,7 +1900,13 @@ private fun PersonnelComparisonCard(
     }
     val mainUnitOptions = remember(records) { records.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted() }
     val subUnitOptions = remember(records) { records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() }
-    val statusOptions = remember(records) { records.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted() }
+    val statusOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
+        (
+            personnelLookupOptions.filter {
+                it.warehouseId == personnelWarehouse?.id && it.optionType == "PERSON_STATUS"
+            }.map { it.name } + records.map { it.personStatus }
+        ).filter { it.isNotBlank() }.distinct().sorted()
+    }
     val armedOptions = listOf("مسلح", "غير مسلح")
 
     var selectedMainUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -2083,28 +2093,45 @@ private fun PersonnelComparisonCard(
             if (chartData.isEmpty()) {
                 Text("لا توجد سجلات لعرض الرسم البياني.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                chartData.take(12).forEach { entry ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (showChartLabels) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(entry.key, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(entry.value.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                ) {
+                    items(chartData.take(16)) { entry ->
+                        Column(
+                            modifier = Modifier.width(64.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(entry.value.toFloat() / chartMaximum.toFloat())
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
+                                modifier = Modifier.height(104.dp).fillMaxWidth(),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(30.dp)
+                                        .height((entry.value.toFloat() / chartMaximum.toFloat() * 94f).coerceAtLeast(4f).dp)
+                                        .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                            if (showChartLabels) {
+                                Text(
+                                    entry.value.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    entry.key,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                    minLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }

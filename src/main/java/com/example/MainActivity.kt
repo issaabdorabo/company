@@ -221,6 +221,7 @@ fun MainApp(viewModel: InventoryViewModel) {
     val kickedAlertMessage by viewModel.kickedAlertMessage.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val personnelRecords by viewModel.personnelRecords.collectAsState()
+    val personnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
     val currentDeviceName by viewModel.deviceName.collectAsState()
     var showOperationLoading by remember { mutableStateOf(false) }
@@ -543,6 +544,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     snapshot = stockSnapshot,
                                     operationAuditLogs = operationAuditLogs,
                                     personnelRecords = personnelRecords,
+                                    personnelLookupOptions = personnelLookupOptions,
                                     linkedSubDevices = linkedSubDevices,
                                     isMainDevice = isMainDevice,
                                     currentDeviceName = currentDeviceName,
