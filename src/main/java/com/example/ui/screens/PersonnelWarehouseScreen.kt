@@ -902,10 +902,13 @@ private fun PersonnelLookupDialog(
     options: List<PersonnelLookupOption>,
     onDismiss: () -> Unit,
     onAdd: (Long, String, String) -> Unit,
+    usageCount: (PersonnelLookupOption) -> Int,
     onDelete: (PersonnelLookupOption) -> Unit
 ) {
     var selectedType by remember { mutableStateOf("MAIN_UNIT") }
     var newName by remember { mutableStateOf("") }
+    var optionPendingDelete by remember { mutableStateOf<PersonnelLookupOption?>(null) }
+    var blockedDeleteMessage by remember { mutableStateOf<String?>(null) }
     val typeOptions = listOf(
         "MAIN_UNIT" to "الوحدة الرئيسية",
         "SUB_UNIT" to "الوحدة الفرعية",
@@ -925,7 +928,14 @@ private fun PersonnelLookupDialog(
                     items(options.filter { it.optionType == selectedType }, key = { it.id }) { option ->
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(option.name, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { onDelete(option) }) {
+                            IconButton(onClick = {
+                                val usedCount = usageCount(option)
+                                if (usedCount > 0) {
+                                    blockedDeleteMessage = "لا يمكن حذف «${option.name}» لأنه مستخدم في $usedCount سجل فرد. عدّل سجلات الأفراد المرتبطة أولاً."
+                                } else {
+                                    optionPendingDelete = option
+                                }
+                            }) {
                                 Icon(Icons.Default.Delete, contentDescription = "حذف ${option.name}", tint = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -944,4 +954,29 @@ private fun PersonnelLookupDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
     )
+
+    if (optionPendingDelete != null) {
+        val target = optionPendingDelete!!
+        AlertDialog(
+            onDismissRequest = { optionPendingDelete = null },
+            title = { Text("تأكيد حذف خيار") },
+            text = { Text("هل تريد حذف الخيار «${target.name}» من القائمة؟") },
+            confirmButton = {
+                Button(onClick = {
+                    onDelete(target)
+                    optionPendingDelete = null
+                }) { Text("تأكيد الحذف") }
+            },
+            dismissButton = { TextButton(onClick = { optionPendingDelete = null }) { Text("إلغاء") } }
+        )
+    }
+
+    blockedDeleteMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { blockedDeleteMessage = null },
+            title = { Text("لا يمكن حذف الخيار") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { blockedDeleteMessage = null }) { Text("إغلاق") } }
+        )
+    }
 }
