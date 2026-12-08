@@ -187,6 +187,7 @@ fun MainApp(viewModel: InventoryViewModel) {
     var showSplash by remember { mutableStateOf(true) }
     var currentDestination by remember { mutableStateOf(AppNavDestination.DASHBOARD) }
     var transactionFilterPreset by remember { mutableStateOf<VoucherType?>(null) }
+    var personnelReportsTab by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -196,8 +197,12 @@ fun MainApp(viewModel: InventoryViewModel) {
             viewModel.checkPermission(
                 action = DeviceAction.VIEW_REPORTS,
                 onDenied = { navigationScope.launch { snackbarHostState.showSnackbar("لا تملك صلاحية عرض التقارير لأي مخزن.") } }
-            ) { currentDestination = destination }
+            ) {
+                personnelReportsTab = false
+                currentDestination = destination
+            }
         } else {
+            personnelReportsTab = false
             currentDestination = destination
         }
     }
@@ -593,7 +598,16 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 )
                                 AppNavDestination.WAREHOUSES -> WarehousesScreen(
                                     viewModel = viewModel,
-                                    snapshot = stockSnapshot
+                                    snapshot = stockSnapshot,
+                                    onOpenPersonnelReports = {
+                                        viewModel.checkPermission(
+                                            action = DeviceAction.VIEW_REPORTS,
+                                            onDenied = { navigationScope.launch { snackbarHostState.showSnackbar("لا تملك صلاحية عرض التقارير لأي مخزن.") } }
+                                        ) {
+                                            personnelReportsTab = true
+                                            currentDestination = AppNavDestination.REPORTS
+                                        }
+                                    }
                                 )
                                 AppNavDestination.ITEMS -> ItemsScreen(
                                     viewModel = viewModel,
@@ -606,7 +620,10 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 )
                                 AppNavDestination.REPORTS -> ReportsScreen(
                                     viewModel = viewModel,
-                                    snapshot = stockSnapshot
+                                    snapshot = stockSnapshot,
+                                    initialPersonnelTab = personnelReportsTab,
+                                    onOpenPersonnelReports = { personnelReportsTab = true },
+                                    onShowInventoryReports = { personnelReportsTab = false }
                                 )
                                 AppNavDestination.AUDIT_LOG -> AuditLogScreen(viewModel = viewModel, isMainDevice = isMainDevice, currentDeviceName = currentDeviceName)
                                 AppNavDestination.SETTINGS -> SettingsScreen(
