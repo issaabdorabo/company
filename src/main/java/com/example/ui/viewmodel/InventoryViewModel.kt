@@ -4048,7 +4048,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 try {
                     repository.deletePersonnelRecord(record.id)
                     notifyAndPropagate(
-                        action = DeviceAction.EDIT_INVENTORY,
+                        action = DeviceAction.DELETE_PERSONNEL,
                         notificationTitle = "حذف الفرد: ${record.personName}",
                         notificationDetails = "تم حذف سجل الفرد رقم ${record.personNumber} من مخزن البشرية",
                         warehouseIds = setOf(record.warehouseId),
