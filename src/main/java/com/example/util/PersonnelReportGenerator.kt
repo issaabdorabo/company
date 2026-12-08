@@ -11,12 +11,121 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * Lightweight, local-only export for the personnel module.
  * The spreadsheet output is UTF-8 CSV with BOM and opens directly in Excel.
  */
 object PersonnelReportGenerator {
+
+
+    fun generateXlsx(
+        context: Context,
+        title: String,
+        organizationName: String,
+        userName: String,
+        headers: List<String>,
+        rows: List<List<String>>
+    ): File {
+        require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
+        val directory = File(context.cacheDir, "reports").apply { mkdirs() }
+        val file = File(directory, "personnel_${System.currentTimeMillis()}.xlsx")
+
+        fun xmlEscape(value: String): String = value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
+
+        fun columnName(index: Int): String {
+            var value = index + 1
+            val result = StringBuilder()
+            while (value > 0) {
+                val remainder = (value - 1) % 26
+                result.insert(0, ('A'.code + remainder).toChar())
+                value = (value - 1) / 26
+            }
+            return result.toString()
+        }
+
+        val reportDate = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
+        val allRows = buildList {
+            add(listOf(organizationName))
+            add(listOf(title))
+            add(listOf("تاريخ التقرير: $reportDate"))
+            add(listOf("المستخدم: $userName"))
+            add(emptyList())
+            add(headers)
+            rows.forEach { add(it) }
+        }
+
+        val sheetXml = buildString {
+            append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+            append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+            append("""<sheetViews><sheetView workbookViewId="0" rightToLeft="1" showGridLines="1"/></sheetViews>""")
+            append("""<sheetFormatPr defaultRowHeight="20"/><sheetData>""")
+            allRows.forEachIndexed { rowIndex, row ->
+                val rowNumber = rowIndex + 1
+                append("""<row r="${rowNumber}">""")
+                row.forEachIndexed { columnIndex, value ->
+                    if (value.isNotEmpty()) {
+                        val cellReference = columnName(columnIndex) + rowNumber
+                        append("""<c r="${cellReference}" t="inlineStr"><is><t xml:space="preserve">""")
+                        append(xmlEscape(value))
+                        append("""</t></is></c>""")
+                    }
+                }
+                append("</row>")
+            }
+            append("</sheetData></worksheet>")
+        }
+
+        val entries = linkedMapOf(
+            "[Content_Types].xml" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                  <Default Extension="xml" ContentType="application/xml"/>
+                  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+                  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                </Types>
+            """.trimIndent(),
+            "_rels/.rels" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+                </Relationships>
+            """.trimIndent(),
+            "xl/workbook.xml" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                  <bookViews><workbookView/></bookViews>
+                  <sheets><sheet name="تقرير البشرية" sheetId="1" r:id="rId1"/></sheets>
+                </workbook>
+            """.trimIndent(),
+            "xl/_rels/workbook.xml.rels" to """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+                </Relationships>
+            """.trimIndent(),
+            "xl/worksheets/sheet1.xml" to sheetXml
+        )
+
+        FileOutputStream(file).use { fileStream ->
+            ZipOutputStream(fileStream).use { zip ->
+                entries.forEach { (name, content) ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(content.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+        }
+        return file
+    }
 
     fun generateExcelCompatibleCsv(
         context: Context,
@@ -28,14 +137,14 @@ object PersonnelReportGenerator {
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val directory = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(directory, "personnel_\${System.currentTimeMillis()}.csv")
+        val file = File(directory, "personnel_${System.currentTimeMillis()}.csv")
         fun escape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
         file.writeText(
             buildString {
                 append('\uFEFF')
                 append(escape(organizationName)).append('\n')
                 append(escape(title)).append('\n')
-                append(escape("تاريخ التقرير: \${SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())}")).append('\n')
+                append(escape("تاريخ التقرير: ${SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())}")).append('\n')
                 append(escape("المستخدم: $userName")).append("\n\n")
                 append(headers.joinToString(",") { escape(it) }).append('\n')
                 rows.forEach { row ->
@@ -194,12 +303,12 @@ object PersonnelReportGenerator {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
-            canvas!!.drawText("عدد السجلات: \${rows.size}", pageWidth - margin - 4f, y + 11f, paint)
+            canvas!!.drawText("عدد السجلات: ${rows.size}", pageWidth - margin - 4f, y + 11f, paint)
             y += 26f
         }
         finishPage()
         val directory = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(directory, "personnel_\${System.currentTimeMillis()}.pdf")
+        val file = File(directory, "personnel_${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { document.writeTo(it) }
         document.close()
         return file
