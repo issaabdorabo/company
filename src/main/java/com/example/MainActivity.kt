@@ -545,7 +545,10 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     operationAuditLogs = operationAuditLogs,
                                     personnelRecords = personnelRecords,
                                     personnelLookupOptions = personnelLookupOptions,
-                                    canSavePersonnelReports = isMainDevice || devicePermissions.warehousePermissions.any { it.canSavePersonnelReports },
+                                    canSavePersonnelReports = isMainDevice || devicePermissions.warehousePermissions.any { grant ->
+                                        grant.canSavePersonnelReports && grant.warehouseId == stockSnapshot?.warehouses
+                                            ?.firstOrNull { it.name.trim().equals("البشرية", ignoreCase = true) }?.id
+                                    },
                                     onAuthorizePersonnelReportExport = { warehouseId, onAllowed ->
                                         viewModel.authorizePersonnelReportExport(
                                             warehouseId = warehouseId,
