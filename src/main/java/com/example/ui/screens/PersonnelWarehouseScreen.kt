@@ -1077,6 +1077,96 @@ private fun PersonnelChoiceField(
 }
 
 @Composable
+private fun PersonnelOutsideRatesDialog(
+    records: List<PersonnelRecord>,
+    mainUnits: List<String>,
+    limits: Map<String, Int>,
+    onSaveLimit: (String, Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val values = remember(mainUnits, limits) {
+        mutableStateMapOf<String, String>().apply {
+            mainUnits.forEach { unit -> this[unit] = limits[unit]?.toString().orEmpty() }
+        }
+    }
+    val total = remember(records) { calculatePersonnelOutsideTotal(records) }
+    val rates = remember(records) { calculatePersonnelOutsideRates(records).associateBy { it.mainUnit } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("نسبة الخارج والحدود المسموحة", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "جميع الفروع: ${total.outside} من ${total.total} • ${total.percentage}%",
+                    fontWeight = FontWeight.Bold,
+                    color = if (total.outside > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+                mainUnits.forEach { unit ->
+                    val rate = rates[unit]
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(unit, fontWeight = FontWeight.Bold)
+                            Text(
+                                "الخارج: ${rate?.outside ?: 0} / ${rate?.total ?: 0} • النسبة: ${rate?.percentage ?: 0}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = values[unit].orEmpty(),
+                                    onValueChange = { values[unit] = it.filter(Char::isDigit).take(3) },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    label = { Text("الحد المسموح %") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                                Button(
+                                    enabled = values[unit].orEmpty().toIntOrNull()?.let { it in 0..100 } == true,
+                                    onClick = { onSaveLimit(unit, values[unit]?.toIntOrNull()) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                ) { Text("حفظ") }
+                                if (unit in limits) {
+                                    IconButton(onClick = {
+                                        values[unit] = ""
+                                        onSaveLimit(unit, null)
+                                    }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "إلغاء الحد", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                            limits[unit]?.let { limit ->
+                                Text(
+                                    "الحد الحالي: $limit% ${if ((rate?.percentage ?: 0) > limit) "— تجاوز مسموح" else "— ضمن الحد"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if ((rate?.percentage ?: 0) > limit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                )
+                            } ?: Text(
+                                "لم يتم تحديد حد لهذه الوحدة بعد",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                if (mainUnits.isEmpty()) Text("أضف وحدات رئيسية وسجلات أفراد أولاً.")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+    )
+}
+
+@Composable
 private fun PersonnelLookupDialog(
     warehouseId: Long,
     options: List<PersonnelLookupOption>,
