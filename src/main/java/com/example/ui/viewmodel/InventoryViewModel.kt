@@ -4214,10 +4214,58 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setPersonnelOutsideLimit(warehouseId: Long, mainUnit: String, percentage: Int?) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("تعديل حدود نسبة الخارج متاح للمستخدم الرئيسي فقط") }
+            return
+        }
+        val unit = mainUnit.trim()
+        if (unit.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val separator = '\u001F'
+                val existing = personnelLookupOptions.value.filter { option ->
+                    option.warehouseId == warehouseId &&
+                        option.optionType == "OUTSIDE_LIMIT" &&
+                        option.name.substringBefore(separator, option.name).trim() == unit
+                }
+                existing.forEach { repository.deletePersonnelLookupOption(it) }
+                val safePercentage = percentage?.coerceIn(0, 100)
+                if (safePercentage != null) {
+                    repository.savePersonnelLookupOption(
+                        warehouseId = warehouseId,
+                        optionType = "OUTSIDE_LIMIT",
+                        name = "$unit$separator$safePercentage"
+                    )
+                }
+                notifyAndPropagate(
+                    action = DeviceAction.EDIT_INVENTORY,
+                    notificationTitle = "تحديث حد نسبة الخارج",
+                    notificationDetails = if (safePercentage == null) {
+                        "تم إلغاء حد نسبة الخارج للوحدة $unit"
+                    } else {
+                        "تم تحديد الحد المسموح للخارج في $unit بنسبة $safePercentage%"
+                    },
+                    warehouseIds = setOf(warehouseId),
+                    deletedPersonnelOptionIds = existing.map { it.id }.toSet()
+                )
+                _userMessage.emit(
+                    if (safePercentage == null) "تم إلغاء حد نسبة الخارج للوحدة $unit"
+                    else "تم حفظ حد الخارج للوحدة $unit: $safePercentage%"
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر تحديث حد نسبة الخارج")
+            }
+        }
+    }
+
     private fun optionTypeLabelForPersonnel(type: String): String = when (type) {
         "MAIN_UNIT" -> "الوحدة الرئيسية"
         "SUB_UNIT" -> "الوحدة الفرعية"
         "PERSON_STATUS" -> "حالة الفرد"
+        "OUTSIDE_LIMIT" -> "حد نسبة الخارج"
         else -> type
     }
 
