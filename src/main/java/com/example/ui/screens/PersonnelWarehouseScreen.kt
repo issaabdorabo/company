@@ -948,7 +948,9 @@ private fun PersonnelEditorDialog(
                 item {
                     PersonnelChoiceField("حالة الفرد", personStatus, statuses, Icons.Default.Groups, canManagePersonnel) { selected ->
                         personStatus = selected
-                        if (selected != "موجود") {
+                        if (selected == "موجود") {
+                            statusDate = ""
+                        } else if (selected.isNotBlank()) {
                             statusDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
                         }
                     }
