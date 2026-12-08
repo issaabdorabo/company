@@ -45,6 +45,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -82,7 +84,10 @@ import java.util.Locale
 @Composable
 fun ReportsScreen(
     viewModel: InventoryViewModel,
-    snapshot: StockSnapshot?
+    snapshot: StockSnapshot?,
+    initialPersonnelTab: Boolean = false,
+    onOpenPersonnelReports: () -> Unit = {},
+    onShowInventoryReports: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val appUserName by viewModel.userName.collectAsState()
@@ -97,6 +102,15 @@ fun ReportsScreen(
     val itemStatuses by viewModel.itemStatuses.collectAsState()
     val serialSubUnits by viewModel.serialSubUnits.collectAsState()
     val allSerialRecords by viewModel.serialRecords.collectAsState()
+
+    if (initialPersonnelTab) {
+        PersonnelReportsTabScreen(
+            viewModel = viewModel,
+            snapshotWarehouses = snapshot?.warehouses.orEmpty(),
+            onShowInventoryReports = onShowInventoryReports
+        )
+        return
+    }
 
     // 1. Report Category
     // Options: "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK", "INWARD", "DISBURSEMENT", "TRANSFER", "ITEM_FLOW"
@@ -731,6 +745,12 @@ fun ReportsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            TabRow(selectedTabIndex = 0) {
+                Tab(selected = true, onClick = {}, text = { Text("تقارير المخزون") })
+                Tab(selected = false, onClick = onOpenPersonnelReports, text = { Text("البشرية") })
+            }
+        }
         // Shared configurable header controls; its preview updates as the settings change.
         item {
             ReportHeaderSettingsEditor(
