@@ -426,7 +426,17 @@ class SupabaseSyncEngine(
                         rowScopes.any { it in scopedIds } &&
                         (targetItemIds.isEmpty() || itemId in targetItemIds)
                 "personnel" ->
-                    operationType == "EDIT_INVENTORY" && rowScopes.any { it in scopedIds }
+                    operationType in setOf(
+                        "EDIT_INVENTORY",
+                        "ADD_PERSONNEL",
+                        "EDIT_PERSONNEL",
+                        "DELETE_PERSONNEL",
+                        "EDIT_PERSONNEL_WITH_ARMING",
+                        "EDIT_PERSONNEL_ARMING_ONLY",
+                        "CORRECT_PERSONNEL_EXCEL",
+                        "CORRECT_PERSONNEL_ARMING_EXCEL",
+                        "CORRECT_PERSONNEL_EXCEL_WITH_ARMING"
+                    ) && rowScopes.any { it in scopedIds }
                 "personnel_option" ->
                     operationType in setOf("EDIT_INVENTORY", "ADD_OR_MANAGE_CATALOG") &&
                         rowScopes.any { it in scopedIds }
