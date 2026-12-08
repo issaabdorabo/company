@@ -156,20 +156,29 @@ private fun personnelSortValue(person: PersonnelRecord, key: String): String = w
     else -> ""
 }
 
-private fun sortPersonnelRows(
+internal fun comparePersonnelSortValues(first: String, second: String): Int {
+    val firstNumber = first.trim().toLongOrNull()
+    val secondNumber = second.trim().toLongOrNull()
+    return if (firstNumber != null && secondNumber != null) {
+        firstNumber.compareTo(secondNumber)
+    } else {
+        first.compareTo(second, ignoreCase = true)
+    }
+}
+
+internal fun sortPersonnelRows(
     rows: List<PersonnelRecord>,
     sortOrders: List<Pair<String, Boolean>>
 ): List<PersonnelRecord> {
-    if (sortOrders.isEmpty()) return rows.sortedBy { it.personNumber.lowercase(Locale.ROOT) }
     return rows.sortedWith(Comparator { first, second ->
         for ((key, ascending) in sortOrders) {
-            val result = personnelSortValue(first, key).compareTo(
-                personnelSortValue(second, key),
-                ignoreCase = true
+            val result = comparePersonnelSortValues(
+                personnelSortValue(first, key),
+                personnelSortValue(second, key)
             )
             if (result != 0) return@Comparator if (ascending) result else -result
         }
-        first.personNumber.compareTo(second.personNumber, ignoreCase = true)
+        comparePersonnelSortValues(first.personNumber, second.personNumber)
     })
 }
 

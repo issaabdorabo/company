@@ -1881,7 +1881,6 @@ private fun HealthStatPill(label: String, color: Color) {
 }
 
 @Composable
-@Composable
 private fun PersonnelComparisonCard(
     snapshot: StockSnapshot,
     personnelRecords: List<PersonnelRecord>,

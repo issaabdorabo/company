@@ -15,6 +15,7 @@ import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
 import com.example.ui.screens.normalizeWarehouseSmartSearch
+import com.example.ui.screens.comparePersonnelSortValues
 import com.example.data.sync.LocalSyncJson
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -54,6 +55,13 @@ class InventoryRulesAndLookupTest {
     fun tearDown() {
         db.close()
         targetDb.close()
+    }
+
+    @Test
+    fun personnelSort_comparesNumericIdentifiersNumericallyAndMixedIdentifiersTextually() {
+        assertTrue(comparePersonnelSortValues("2", "10") < 0)
+        assertTrue(comparePersonnelSortValues("10", "2") > 0)
+        assertTrue(comparePersonnelSortValues("A10", "A2") < 0)
     }
 
     @Test
