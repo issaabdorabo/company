@@ -27,6 +27,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Badge
@@ -55,7 +65,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +92,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -527,11 +541,12 @@ fun PersonnelWarehouseScreen(
                     items(filtered, key = { it.id }) { person ->
                         PersonnelRecordCard(
                             person = person,
+                            canDelete = canManagePersonnel,
                             onEdit = {
                                 editorRecord = person
                                 showEditor = true
                             },
-                            onDelete = { recordToDelete = person }
+                            onDelete = if (canManagePersonnel) ({ recordToDelete = person }) else null
                         )
                     }
                 }
@@ -546,6 +561,8 @@ fun PersonnelWarehouseScreen(
             mainUnits = mainUnits,
             subUnits = subUnits,
             statuses = personStatuses,
+            canManagePersonnel = canManagePersonnel,
+            canEditPersonnelArming = canEditPersonnelArming,
             onDismiss = { showEditor = false },
             onSave = { record ->
                 viewModel.savePersonnelRecord(record) { showEditor = false }
@@ -575,6 +592,7 @@ fun PersonnelWarehouseScreen(
             options = options,
             onDismiss = { showLookupDialog = false },
             onAdd = viewModel::savePersonnelLookupOption,
+            usageCount = { personnelLookupUsageCount(records, it) },
             onDelete = viewModel::deletePersonnelLookupOption
         )
     }
