@@ -2143,6 +2143,7 @@ private fun PersonnelComparisonCard(
                     WarningOrange,
                     DangerRed
                 )
+                val chartGridColor = MaterialTheme.colorScheme.outlineVariant
                 Row(
                     modifier = Modifier.fillMaxWidth().height(chartContentHeight),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -2171,7 +2172,7 @@ private fun PersonnelComparisonCard(
                                 for (tick in 0..4) {
                                     val y = size.height * tick / 4f
                                     drawLine(
-                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        color = chartGridColor,
                                         start = Offset(0f, y),
                                         end = Offset(size.width, y),
                                         strokeWidth = 1.dp.toPx()
