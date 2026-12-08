@@ -38,20 +38,10 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Notes
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Delete
@@ -60,6 +50,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -68,10 +59,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -331,7 +319,10 @@ fun PersonnelWarehouseScreen(
                         throw IllegalArgumentException("عمود «رقم الفرد» إلزامي، خصوصاً عند تصحيح البيانات.")
                     }
                     if (excelMode == "IMPORT") {
-                        val missing = personnelExcelColumns.keys.filter { it !in sheet.headers }
+                        val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
+                        val missing = personnelExcelColumns.keys.filter { header ->
+                            header !in sheet.headers && (header !in armingHeaders || canEditPersonnelArming)
+                        }
                         if (missing.isNotEmpty()) {
                             throw IllegalArgumentException(
                                 "لا يمكن الاستيراد لأن الأعمدة التالية غير موجودة أو لا تطابق الاسم المطلوب: ${missing.joinToString("، ")}"
@@ -345,8 +336,8 @@ fun PersonnelWarehouseScreen(
                             warehouseId = warehouse.id,
                             personNumber = number,
                             personName = row["اسم الفرد"].orEmpty(),
-                            armedStatus = row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" },
-                            weaponNumber = row["رقم السلاح"].orEmpty(),
+                            armedStatus = if (canEditPersonnelArming) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
+                            weaponNumber = if (canEditPersonnelArming) row["رقم السلاح"].orEmpty() else "",
                             mainUnit = row["الوحدة الرئيسية"].orEmpty(),
                             subUnit = row["الوحدة الفرعية"].orEmpty(),
                             personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
@@ -359,8 +350,12 @@ fun PersonnelWarehouseScreen(
                         viewModel.importPersonnelRows(warehouse.id, rows)
                         Toast.makeText(context, "تم إرسال ${rows.size} سجل للاستيراد", Toast.LENGTH_LONG).show()
                     } else {
+                        val armingProperties = setOf("armedStatus", "weaponNumber")
                         val available = personnelExcelColumns
-                            .filter { (header, property) -> header in sheet.headers && property != "personNumber" }
+                            .filter { (header, property) ->
+                                header in sheet.headers && property != "personNumber" &&
+                                    if (property in armingProperties) canCorrectPersonnelArmingExcel else canCorrectPersonnelExcel
+                            }
                             .values.toList()
                         if (available.isEmpty()) {
                             throw IllegalArgumentException("يجب أن يحتوي ملف التصحيح على عمود واحد على الأقل بجانب رقم الفرد")
@@ -580,6 +575,7 @@ fun PersonnelWarehouseScreen(
                     items(filtered, key = { it.id }) { person ->
                         PersonnelRecordCard(
                             person = person,
+                            canEdit = canManagePersonnel || canEditPersonnelArming,
                             canDelete = canManagePersonnel,
                             onEdit = {
                                 editorRecord = person
@@ -734,6 +730,7 @@ fun PersonnelWarehouseScreen(
 @Composable
 private fun PersonnelRecordCard(
     person: PersonnelRecord,
+    canEdit: Boolean,
     canDelete: Boolean,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?
@@ -757,7 +754,9 @@ private fun PersonnelRecordCard(
                     )
                 }
                 Row {
-                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
+                    if (canEdit) {
+                        IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
+                    }
                     if (canDelete && onDelete != null) {
                         IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
                     }
@@ -785,6 +784,7 @@ private fun PersonnelRecordCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PersonnelEditorDialog(
     warehouseId: Long,
