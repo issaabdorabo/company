@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -60,6 +61,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +77,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,9 +97,13 @@ import com.example.data.model.Warehouse
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelXlsxImporter
 import com.example.util.PersonnelReportGenerator
+import com.example.util.calculatePersonnelOutsideRates
+import com.example.util.calculatePersonnelOutsideTotal
+import com.example.util.parsePersonnelOutsideLimits
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -198,7 +205,8 @@ private fun personnelLookupUsageCount(
 fun PersonnelWarehouseScreen(
     warehouse: Warehouse,
     viewModel: InventoryViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenPersonnelReports: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -249,7 +257,10 @@ fun PersonnelWarehouseScreen(
     val selectedCorrectionFields = remember { mutableStateListOf<String>() }
     var excelError by remember { mutableStateOf<String?>(null) }
     var showPersonnelReport by remember { mutableStateOf(false) }
+    var showOutsideRatesDialog by remember { mutableStateOf(false) }
     var reportFileToSave by remember { mutableStateOf<File?>(null) }
+    val personnelListState = rememberLazyListState()
+    val outsideLimits = remember(options) { parsePersonnelOutsideLimits(options) }
     var showLookupDeleteConfirm by remember { mutableStateOf<PersonnelLookupOption?>(null) }
     var lookupDeleteError by remember { mutableStateOf<String?>(null) }
     var reportSaveError by remember { mutableStateOf<String?>(null) }
@@ -431,7 +442,7 @@ fun PersonnelWarehouseScreen(
                     }
                 }
                 OutlinedButton(
-                    onClick = { showPersonnelReport = true },
+                    onClick = onOpenPersonnelReports,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
                 ) {
@@ -464,6 +475,15 @@ fun PersonnelWarehouseScreen(
                         Icon(Icons.Default.ManageAccounts, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(3.dp))
                         Text("إدارة القوائم", fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { showOutsideRatesDialog = true },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("نسبة الخارج", fontSize = 12.sp, maxLines = 1)
                     }
                 }
             }
