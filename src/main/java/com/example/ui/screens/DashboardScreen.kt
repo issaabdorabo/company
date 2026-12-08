@@ -184,8 +184,8 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("dashboard_screen_scroll"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         // 1. Animated Hero Executive Overview Banner
         item {
@@ -1878,6 +1878,7 @@ private fun HealthStatPill(label: String, color: Color) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun PersonnelComparisonCard(
     snapshot: StockSnapshot,
     personnelRecords: List<PersonnelRecord>,
@@ -1912,13 +1913,68 @@ private fun PersonnelComparisonCard(
         }
     }
     val presentCount = filtered.count { it.personStatus == "موجود" }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val chartDimensions = listOf(
+        "mainUnit" to "الوحدة الرئيسية",
+        "subUnit" to "الوحدة الفرعية",
+        "personStatus" to "حالة الفرد",
+        "armedStatus" to "حالة التسليح"
+    )
+    var chartDimension by remember { mutableStateOf("mainUnit") }
+    var showChartLabels by remember { mutableStateOf(true) }
+    val chartTitle = chartDimensions.firstOrNull { it.first == chartDimension }?.second ?: "الوحدة الرئيسية"
+    val chartData = remember(filtered, chartDimension) {
+        filtered.groupingBy { person ->
+            when (chartDimension) {
+                "subUnit" -> person.subUnit.ifBlank { "غير محددة" }
+                "personStatus" -> person.personStatus.ifBlank { "غير محددة" }
+                "armedStatus" -> person.armedStatus.ifBlank { "غير محدد" }
+                else -> person.mainUnit.ifBlank { "غير محددة" }
+            }
+        }.eachCount().entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+    }
+    val chartMaximum = chartData.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
+
+    val personnelChartPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val pdfRows = chartData.map { entry ->
+                WarehouseComparisonPdfRow(
+                    itemName = entry.key,
+                    quantities = listOf(entry.value.toDouble())
+                )
+            }
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        writeWarehouseComparisonPdf(
+                            context,
+                            uri,
+                            "مقارنة مخزن البشرية",
+                            "التصنيف: $chartTitle • إجمالي الأفراد: ${filtered.size} • الموجود الفعلي: $presentCount",
+                            listOf("عدد الأفراد"),
+                            pdfRows
+                        )
+                    }
+                }
+                Toast.makeText(
+                    context,
+                    if (result.isSuccess) "تم حفظ تقرير البشرية PDF" else "تعذر حفظ PDF: ${result.exceptionOrNull()?.localizedMessage.orEmpty()}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("مقارنة مخزن البشرية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -2000,6 +2056,59 @@ private fun PersonnelComparisonCard(
             }
 
             androidx.compose.material3.HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("الرسم البياني للأفراد", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { showChartLabels = !showChartLabels }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp)) {
+                        Text(if (showChartLabels) "إخفاء الأسماء والأعداد" else "إظهار الأسماء والأعداد", fontSize = 10.sp)
+                    }
+                    IconButton(onClick = { personnelChartPdfLauncher.launch("مقارنة_البشرية.pdf") }) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ الرسم البياني PDF")
+                    }
+                }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(chartDimensions) { entry ->
+                    FilterChip(
+                        selected = chartDimension == entry.first,
+                        onClick = { chartDimension = entry.first },
+                        label = { Text(entry.second, fontSize = 11.sp, maxLines = 1) }
+                    )
+                }
+            }
+            if (chartData.isEmpty()) {
+                Text("لا توجد سجلات لعرض الرسم البياني.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                chartData.take(12).forEach { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (showChartLabels) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(entry.key, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(entry.value.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(entry.value.toFloat() / chartMaximum.toFloat())
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                    }
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
