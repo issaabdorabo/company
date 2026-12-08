@@ -4004,7 +4004,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             else -> DeviceAction.EDIT_PERSONNEL
         }
         if (coreChanged && !canManage) {
-            _userMessage.valueOrNull()
             viewModelScope.launch { _userMessage.emit("لا تملك صلاحية تعديل بيانات الفرد الأساسية؛ يمكنك تعديل بيانات التسليح فقط") }
             return
         }
@@ -4082,7 +4081,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val includesCore = selectedFields.any { it !in armingFields }
 
         val action = when {
-            fieldsToCorrect == null && rows.any { it.armedStatus == "مسلح" || it.weaponNumber.isNotBlank() } ->
+            fieldsToCorrect == null && canCorrectArming && rows.any { it.armedStatus == "مسلح" || it.weaponNumber.isNotBlank() } ->
                 DeviceAction.EDIT_PERSONNEL_WITH_ARMING
             fieldsToCorrect == null -> DeviceAction.ADD_PERSONNEL
             includesArming && includesCore -> DeviceAction.CORRECT_PERSONNEL_EXCEL_WITH_ARMING
