@@ -666,6 +666,12 @@ class UserPreferencesManager(private val context: Context) {
                                 put("canDeleteItem", grant.canDeleteItem)
                                 put("canAddItem", grant.canAddItem)
                                 put("canDeleteWarehouse", grant.canDeleteWarehouse)
+                put("canAddPersonnel", grant.canAddPersonnel)
+                put("canEditPersonnelArming", grant.canEditPersonnelArming)
+                put("canCorrectPersonnelExcel", grant.canCorrectPersonnelExcel)
+                put("canCorrectPersonnelArmingExcel", grant.canCorrectPersonnelArmingExcel)
+                put("canSavePersonnelReports", grant.canSavePersonnelReports)
+                put("canSavePersonnelArmingReports", grant.canSavePersonnelArmingReports)
                             })
                         }
                     })
@@ -745,6 +751,12 @@ class UserPreferencesManager(private val context: Context) {
                 put("canDeleteItem", grant.canDeleteItem)
                 put("canAddItem", grant.canAddItem)
                 put("canDeleteWarehouse", grant.canDeleteWarehouse)
+                put("canAddPersonnel", grant.canAddPersonnel)
+                put("canEditPersonnelArming", grant.canEditPersonnelArming)
+                put("canCorrectPersonnelExcel", grant.canCorrectPersonnelExcel)
+                put("canCorrectPersonnelArmingExcel", grant.canCorrectPersonnelArmingExcel)
+                put("canSavePersonnelReports", grant.canSavePersonnelReports)
+                put("canSavePersonnelArmingReports", grant.canSavePersonnelArmingReports)
             })
         }
         return arr.toString()
@@ -768,7 +780,13 @@ class UserPreferencesManager(private val context: Context) {
                     canEditInventory = obj.optBoolean("canEditInventory", obj.optBoolean("canEdit", false)),
                     canDeleteItem = obj.optBoolean("canDeleteItem", obj.optBoolean("canEdit", false)),
                     canAddItem = obj.optBoolean("canAddItem", false),
-                    canDeleteWarehouse = obj.optBoolean("canDeleteWarehouse", false)
+                    canDeleteWarehouse = obj.optBoolean("canDeleteWarehouse", false),
+                    canAddPersonnel = obj.optBoolean("canAddPersonnel", false),
+                    canEditPersonnelArming = obj.optBoolean("canEditPersonnelArming", false),
+                    canCorrectPersonnelExcel = obj.optBoolean("canCorrectPersonnelExcel", false),
+                    canCorrectPersonnelArmingExcel = obj.optBoolean("canCorrectPersonnelArmingExcel", false),
+                    canSavePersonnelReports = obj.optBoolean("canSavePersonnelReports", false),
+                    canSavePersonnelArmingReports = obj.optBoolean("canSavePersonnelArmingReports", false)
                 ))
             }
         }

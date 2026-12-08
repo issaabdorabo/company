@@ -1013,6 +1013,13 @@ private fun WarehousePermissionsEditor(
                 PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
                 PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled -> update { it.copy(canDeleteWarehouse = enabled) } }
                 PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
+                Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                PermissionSwitchRow("إضافة وتعديل وحذف سجلات الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
+                PermissionSwitchRow("إدخال وتعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
+                PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
+                PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
+                PermissionSwitchRow("حفظ تقارير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
+                PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
                 }
             }
         }

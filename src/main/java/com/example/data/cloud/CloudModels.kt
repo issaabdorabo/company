@@ -17,7 +17,13 @@ data class WarehousePermission(
     val canEditInventory: Boolean = canEdit,
     val canDeleteItem: Boolean = canEdit,
     val canAddItem: Boolean = false,
-    val canDeleteWarehouse: Boolean = false
+    val canDeleteWarehouse: Boolean = false,
+    val canAddPersonnel: Boolean = false,
+    val canEditPersonnelArming: Boolean = false,
+    val canCorrectPersonnelExcel: Boolean = false,
+    val canCorrectPersonnelArmingExcel: Boolean = false,
+    val canSavePersonnelReports: Boolean = false,
+    val canSavePersonnelArmingReports: Boolean = false
 )
 
 data class DevicePermissions(
@@ -42,7 +48,13 @@ data class DevicePermissions(
 ) {
     val isReadOnly: Boolean
         get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
-            warehousePermissions.none { it.canInward || it.canDisburse || it.canTransfer || it.canAdjust || it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem || it.canDeleteWarehouse }
+            warehousePermissions.none {
+                it.canInward || it.canDisburse || it.canTransfer || it.canAdjust ||
+                    it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
+                    it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
+                    it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
+                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports
+            }
 }
 
 data class LinkedSubDevice(
