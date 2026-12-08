@@ -650,8 +650,9 @@ fun PersonnelWarehouseScreen(
 @Composable
 private fun PersonnelRecordCard(
     person: PersonnelRecord,
+    canDelete: Boolean,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: (() -> Unit)?
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -660,28 +661,41 @@ private fun PersonnelRecordCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("رقم الفرد: ${person.personNumber}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text(person.personName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(person.personNumber, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        person.personName,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
                 Row {
                     IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
+                    if (canDelete && onDelete != null) {
+                        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
+                    }
                 }
             }
             Text(
                 "التسليح: ${person.armedStatus} • رقم السلاح: ${person.weaponNumber.ifBlank { "غير مسجل" }}",
                 style = MaterialTheme.typography.bodySmall
             )
-            Text(
-                "الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                "حالة الفرد: ${person.personStatus} • تاريخ الحالة: ${person.statusDate.ifBlank { "غير محدد" }}",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Text(
+                    "الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "حالة الفرد: ${person.personStatus} • ${person.statusDate.ifBlank { "غير محدد" }}",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+            }
             if (person.notes.isNotBlank()) Text("ملاحظة: ${person.notes}", style = MaterialTheme.typography.bodySmall)
         }
     }
