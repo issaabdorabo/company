@@ -130,6 +130,8 @@ fun DashboardScreen(
     operationAuditLogs: List<OperationAuditLog> = emptyList(),
     personnelRecords: List<PersonnelRecord> = emptyList(),
     personnelLookupOptions: List<PersonnelLookupOption> = emptyList(),
+    canSavePersonnelReports: Boolean,
+    onAuthorizePersonnelReportExport: (Long, () -> Unit) -> Unit,
     linkedSubDevices: List<LinkedSubDevice> = emptyList(),
     isMainDevice: Boolean = true,
     currentDeviceName: String = "",
@@ -299,6 +301,8 @@ fun DashboardScreen(
                         snapshot = snapshot,
                         personnelRecords = personnelRecords,
                         personnelLookupOptions = personnelLookupOptions,
+                        canSavePersonnelReports = canSavePersonnelReports,
+                        onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
                         onNavigateToWarehouses = onNavigateToWarehouses
                     )
                 }
@@ -1885,6 +1889,8 @@ private fun PersonnelComparisonCard(
     snapshot: StockSnapshot,
     personnelRecords: List<PersonnelRecord>,
     personnelLookupOptions: List<PersonnelLookupOption>,
+    canSavePersonnelReports: Boolean,
+    onAuthorizePersonnelReportExport: (Long, () -> Unit) -> Unit,
     onNavigateToWarehouses: () -> Unit
 ) {
     val personnelWarehouse = remember(snapshot.warehouses) {
@@ -2075,8 +2081,14 @@ private fun PersonnelComparisonCard(
                     TextButton(onClick = { showChartLabels = !showChartLabels }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp)) {
                         Text(if (showChartLabels) "إخفاء الأسماء والأعداد" else "إظهار الأسماء والأعداد", fontSize = 10.sp)
                     }
-                    IconButton(onClick = { personnelChartPdfLauncher.launch("مقارنة_البشرية.pdf") }) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ الرسم البياني PDF")
+                    if (canSavePersonnelReports && personnelWarehouse != null) {
+                        IconButton(onClick = {
+                            onAuthorizePersonnelReportExport(personnelWarehouse.id) {
+                                personnelChartPdfLauncher.launch("مقارنة_البشرية.pdf")
+                            }
+                        }) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ الرسم البياني PDF")
+                        }
                     }
                 }
             }

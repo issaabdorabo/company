@@ -545,6 +545,14 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     operationAuditLogs = operationAuditLogs,
                                     personnelRecords = personnelRecords,
                                     personnelLookupOptions = personnelLookupOptions,
+                                    canSavePersonnelReports = isMainDevice || devicePermissions.warehousePermissions.any { it.canSavePersonnelReports },
+                                    onAuthorizePersonnelReportExport = { warehouseId, onAllowed ->
+                                        viewModel.authorizePersonnelReportExport(
+                                            warehouseId = warehouseId,
+                                            armingOnly = false,
+                                            onAllowed = onAllowed
+                                        )
+                                    },
                                     linkedSubDevices = linkedSubDevices,
                                     isMainDevice = isMainDevice,
                                     currentDeviceName = currentDeviceName,
