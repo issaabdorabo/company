@@ -1952,7 +1952,7 @@ private fun PersonnelComparisonCard(
         }
     }
     val presentCount = filtered.count { it.personStatus == "موجود" }
-    val outsideTotal = remember(records) { calculatePersonnelOutsideTotal(records) }
+    val outsideTotal = remember(filtered) { calculatePersonnelOutsideTotal(filtered) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chartDimensions = listOf(
