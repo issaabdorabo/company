@@ -301,8 +301,21 @@ class InventoryRepository(
         )
     }
 
-    suspend fun deletePersonnelLookupOption(optionId: Long) = withContext(Dispatchers.IO) {
-        personnelLookupOptionDao.deleteById(optionId)
+    suspend fun deletePersonnelLookupOption(option: PersonnelLookupOption) = withContext(Dispatchers.IO) {
+        val normalized = option.name.trim()
+        val linkedRecords = personnelRecordDao.getForWarehouseList(option.warehouseId)
+        val usageCount = linkedRecords.count { record ->
+            when (option.optionType) {
+                "MAIN_UNIT" -> record.mainUnit.equals(normalized, ignoreCase = true)
+                "SUB_UNIT" -> record.subUnit.equals(normalized, ignoreCase = true)
+                "PERSON_STATUS" -> record.personStatus.equals(normalized, ignoreCase = true)
+                else -> false
+            }
+        }
+        require(usageCount == 0) {
+            "لا يمكن حذف خيار «${option.name}» لأنه مستخدم في $usageCount سجل فرد. عدّل سجلات الأفراد أولاً."
+        }
+        personnelLookupOptionDao.deleteById(option.id)
     }
 
     // IDs are shared across independently working devices. A timestamp plus a

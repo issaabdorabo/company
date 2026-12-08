@@ -3967,23 +3967,68 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun savePersonnelRecord(record: PersonnelRecord, onDone: () -> Unit = {}) {
+        val existing = personnelRecords.value.firstOrNull { it.id == record.id && it.warehouseId == record.warehouseId }
+        val grant = devicePermissions.value.warehousePermissions.firstOrNull { it.warehouseId == record.warehouseId }
+        val isOwner = isMainDevice.value || devicePermissions.value.isMainDevice
+        val canManage = isOwner || grant?.canAddPersonnel == true
+        val canEditArming = isOwner || grant?.canEditPersonnelArming == true
+        if (existing == null && !canManage) {
+            viewModelScope.launch { _userMessage.emit("لا تملك صلاحية إضافة فرد إلى مخزن البشرية") }
+            return
+        }
+
+        // A user without the separate arming grant cannot smuggle weapon fields
+        // through the normal personnel edit form.
+        val safeRecord = if (canEditArming) record else record.copy(
+            armedStatus = existing?.armedStatus ?: "غير مسلح",
+            weaponNumber = existing?.weaponNumber.orEmpty()
+        )
+        val coreChanged = existing == null ||
+            existing.personNumber != safeRecord.personNumber ||
+            existing.personName != safeRecord.personName ||
+            existing.mainUnit != safeRecord.mainUnit ||
+            existing.subUnit != safeRecord.subUnit ||
+            existing.personStatus != safeRecord.personStatus ||
+            existing.statusDate != safeRecord.statusDate ||
+            existing.notes != safeRecord.notes
+        val armingChanged = existing == null &&
+            (safeRecord.armedStatus == "مسلح" || safeRecord.weaponNumber.isNotBlank()) ||
+            existing != null &&
+            (existing.armedStatus != safeRecord.armedStatus || existing.weaponNumber != safeRecord.weaponNumber)
+        val action = when {
+            existing == null && armingChanged -> DeviceAction.EDIT_PERSONNEL_WITH_ARMING
+            existing == null -> DeviceAction.ADD_PERSONNEL
+            coreChanged && armingChanged -> DeviceAction.EDIT_PERSONNEL_WITH_ARMING
+            coreChanged -> DeviceAction.EDIT_PERSONNEL
+            armingChanged -> DeviceAction.EDIT_PERSONNEL_ARMING_ONLY
+            else -> DeviceAction.EDIT_PERSONNEL
+        }
+        if (coreChanged && !canManage) {
+            _userMessage.valueOrNull()
+            viewModelScope.launch { _userMessage.emit("لا تملك صلاحية تعديل بيانات الفرد الأساسية؛ يمكنك تعديل بيانات التسليح فقط") }
+            return
+        }
+        if (armingChanged && !canEditArming) {
+            viewModelScope.launch { _userMessage.emit("لا تملك صلاحية إدخال أو تعديل حالة التسليح ورقم السلاح") }
+            return
+        }
+
         checkPermission(
-            action = DeviceAction.EDIT_INVENTORY,
+            action = action,
             warehouseIds = setOf(record.warehouseId),
-            onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك صلاحية تعديل بيانات الأفراد في هذا المخزن") } }
+            onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك الصلاحية اللازمة لتنفيذ تعديل بيانات الفرد") } }
         ) {
             viewModelScope.launch {
                 try {
-                    val isNew = record.id == 0L
-                    val saved = repository.savePersonnelRecord(record)
-                    val title = if (isNew) "إضافة فرد: ${saved.personName}" else "تعديل بيانات الفرد: ${saved.personName}"
+                    val saved = repository.savePersonnelRecord(safeRecord)
+                    val title = if (existing == null) "إضافة فرد: ${saved.personName}" else "تعديل بيانات الفرد: ${saved.personName}"
                     notifyAndPropagate(
-                        action = DeviceAction.EDIT_INVENTORY,
+                        action = action,
                         notificationTitle = title,
                         notificationDetails = "رقم الفرد: ${saved.personNumber} | الاسم: ${saved.personName} | الوحدة: ${saved.mainUnit} / ${saved.subUnit}",
                         warehouseIds = setOf(saved.warehouseId)
                     )
-                    _userMessage.emit(if (isNew) "تمت إضافة الفرد ${saved.personName}" else "تم تحديث بيانات الفرد ${saved.personName}")
+                    _userMessage.emit(if (existing == null) "تمت إضافة الفرد ${saved.personName}" else "تم تحديث بيانات الفرد ${saved.personName}")
                     onDone()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -3996,7 +4041,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deletePersonnelRecord(record: PersonnelRecord) {
         checkPermission(
-            action = DeviceAction.EDIT_INVENTORY,
+            action = DeviceAction.DELETE_PERSONNEL,
             warehouseIds = setOf(record.warehouseId),
             onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك صلاحية حذف بيانات الأفراد في هذا المخزن") } }
         ) {
@@ -4026,16 +4071,57 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         fieldsToCorrect: Set<String>? = null,
         onDone: (PersonnelImportResult) -> Unit = {}
     ) {
+        val grant = devicePermissions.value.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+        val isOwner = isMainDevice.value || devicePermissions.value.isMainDevice
+        val canManage = isOwner || grant?.canAddPersonnel == true
+        val canCorrect = isOwner || grant?.canCorrectPersonnelExcel == true
+        val canCorrectArming = isOwner || grant?.canCorrectPersonnelArmingExcel == true
+        val armingFields = setOf("armedStatus", "weaponNumber")
+        val selectedFields = fieldsToCorrect.orEmpty()
+        val includesArming = selectedFields.any { it in armingFields }
+        val includesCore = selectedFields.any { it !in armingFields }
+
+        val action = when {
+            fieldsToCorrect == null && rows.any { it.armedStatus == "مسلح" || it.weaponNumber.isNotBlank() } ->
+                DeviceAction.EDIT_PERSONNEL_WITH_ARMING
+            fieldsToCorrect == null -> DeviceAction.ADD_PERSONNEL
+            includesArming && includesCore -> DeviceAction.CORRECT_PERSONNEL_EXCEL_WITH_ARMING
+            includesArming -> DeviceAction.CORRECT_PERSONNEL_ARMING_EXCEL
+            else -> DeviceAction.CORRECT_PERSONNEL_EXCEL
+        }
+        if (fieldsToCorrect == null && !canManage) {
+            viewModelScope.launch { _userMessage.emit("لا تملك صلاحية استيراد سجلات الأفراد") }
+            return
+        }
+        if (fieldsToCorrect != null && selectedFields.isEmpty()) {
+            viewModelScope.launch { _userMessage.emit("اختر عموداً واحداً على الأقل للتصحيح") }
+            return
+        }
+        if (includesCore && !canCorrect) {
+            viewModelScope.launch { _userMessage.emit("لا تملك صلاحية تصحيح بيانات الأفراد من Excel") }
+            return
+        }
+        if (includesArming && !canCorrectArming) {
+            viewModelScope.launch { _userMessage.emit("لا تملك صلاحية تصحيح حالة التسليح ورقم السلاح من Excel") }
+            return
+        }
+
+        // Strip weapon data from a standard import whenever the separate permission
+        // is absent; the person-number key remains mandatory for every correction.
+        val safeRows = if (fieldsToCorrect == null && !canCorrectArming) {
+            rows.map { it.copy(armedStatus = "غير مسلح", weaponNumber = "") }
+        } else rows
+
         checkPermission(
-            action = DeviceAction.EDIT_INVENTORY,
+            action = action,
             warehouseIds = setOf(warehouseId),
-            onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك صلاحية استيراد أو تصحيح بيانات الأفراد") } }
+            onDenied = { viewModelScope.launch { _userMessage.emit("لا تملك الصلاحية اللازمة لاستيراد أو تصحيح هذه الحقول") } }
         ) {
             viewModelScope.launch {
                 try {
-                    val result = repository.importPersonnelRecords(warehouseId, rows, fieldsToCorrect)
+                    val result = repository.importPersonnelRecords(warehouseId, safeRows, fieldsToCorrect)
                     notifyAndPropagate(
-                        action = DeviceAction.EDIT_INVENTORY,
+                        action = action,
                         notificationTitle = if (fieldsToCorrect == null) "استيراد بيانات الأفراد" else "تصحيح بيانات الأفراد",
                         notificationDetails = "تمت إضافة ${result.inserted} وتحديث ${result.updated} ولم يُعثر على ${result.notFound} رقم فرد",
                         warehouseIds = setOf(warehouseId)
@@ -4085,7 +4171,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             try {
-                repository.deletePersonnelLookupOption(option.id)
+                repository.deletePersonnelLookupOption(option)
                 notifyAndPropagate(
                     action = DeviceAction.EDIT_INVENTORY,
                     notificationTitle = "حذف خيار من قوائم البشرية",
