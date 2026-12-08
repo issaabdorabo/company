@@ -344,46 +344,64 @@ fun PersonnelWarehouseScreen(
                 Text("${filtered.size} / ${records.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = {
-                        editorRecord = null
-                        showEditor = true
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("إضافة فرد")
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                if (canManagePersonnel) {
+                    Button(
+                        onClick = { editorRecord = null; showEditor = true },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("إضافة فرد", fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            excelMode = "IMPORT"
+                            excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                    ) {
+                        Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("استيراد Excel", fontSize = 12.sp, maxLines = 1)
+                    }
                 }
                 OutlinedButton(
-                    onClick = {
-                        excelMode = "IMPORT"
-                        excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                    },
-                    modifier = Modifier.weight(1f)
+                    onClick = { showPersonnelReport = true },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
                 ) {
-                    Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("استيراد Excel")
+                    Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("التقرير", fontSize = 12.sp, maxLines = 1)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = {
-                        excelMode = "CORRECT"
-                        excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("تصحيح من Excel") }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                if (canCorrectPersonnelExcel || canCorrectPersonnelArmingExcel) {
+                    OutlinedButton(
+                        onClick = {
+                            excelMode = "CORRECT"
+                            excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                    ) {
+                        Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("تصحيح من Excel", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
                 if (isMainDevice) {
                     OutlinedButton(
                         onClick = { showLookupDialog = true },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
                     ) {
-                        Icon(Icons.Default.ManageAccounts, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("إدارة القوائم")
+                        Icon(Icons.Default.ManageAccounts, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("إدارة القوائم", fontSize = 12.sp, maxLines = 1)
                     }
                 }
             }
@@ -397,38 +415,103 @@ fun PersonnelWarehouseScreen(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
             )
 
-            Text("فلترة حسب حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = selectedStatus == null, onClick = { selectedStatus = null }, label = { Text("الكل") })
-                personStatuses.forEach { status ->
+            Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedStatus == null,
+                        onClick = { selectedStatus = null },
+                        label = { Text("الكل", fontSize = 11.sp) }
+                    )
+                }
+                items(personStatuses) { status ->
                     FilterChip(
                         selected = selectedStatus == status,
                         onClick = { selectedStatus = if (selectedStatus == status) null else status },
-                        label = { Text("$status (${records.count { it.personStatus == status }})") }
+                        label = { Text("$status (${records.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) }
                     )
                 }
             }
 
-            Text("فلترة حسب الوحدة الفرعية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = selectedSubUnit == null, onClick = { selectedSubUnit = null }, label = { Text("الكل") })
-                (records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() + subUnits).distinct().forEach { unit ->
+            Text("الوحدة الفرعية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
+            ) {
+                item {
+                    FilterChip(selected = selectedSubUnit == null, onClick = { selectedSubUnit = null }, label = { Text("الكل", fontSize = 11.sp) })
+                }
+                items((records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() + subUnits).distinct()) { unit ->
                     FilterChip(
                         selected = selectedSubUnit == unit,
                         onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit },
-                        label = { Text("$unit (${records.count { it.subUnit == unit }})") }
+                        label = { Text("$unit (${records.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) }
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = selectedArmedStatus == null, onClick = { selectedArmedStatus = null }, label = { Text("التسليح: الكل") })
-                listOf("مسلح", "غير مسلح").forEach { armed ->
+            Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
+            ) {
+                item {
+                    FilterChip(selected = selectedArmedStatus == null, onClick = { selectedArmedStatus = null }, label = { Text("الكل", fontSize = 11.sp) })
+                }
+                items(listOf("مسلح", "غير مسلح")) { armed ->
                     FilterChip(
                         selected = selectedArmedStatus == armed,
                         onClick = { selectedArmedStatus = if (selectedArmedStatus == armed) null else armed },
-                        label = { Text(armed) }
+                        label = { Text(armed, fontSize = 11.sp, maxLines = 1) }
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("ترتيب متعدد الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { showSortFilters = !showSortFilters }, contentPadding = PaddingValues(2.dp)) {
+                    Text(if (showSortFilters) "إخفاء" else "إظهار", fontSize = 11.sp)
+                }
+            }
+            if (showSortFilters) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)
+                ) {
+                    items(personnelSortColumns) { column ->
+                        val order = sortOrders.firstOrNull { it.first == column.key }
+                        val label = when (order?.second) {
+                            true -> "${column.title} ↑"
+                            false -> "${column.title} ↓"
+                            null -> column.title
+                        }
+                        FilterChip(
+                            selected = order != null,
+                            onClick = {
+                                val index = sortOrders.indexOfFirst { it.first == column.key }
+                                when {
+                                    index < 0 -> sortOrders.add(column.key to true)
+                                    sortOrders[index].second -> sortOrders[index] = column.key to false
+                                    else -> sortOrders.removeAt(index)
+                                }
+                            },
+                            label = { Text(label, fontSize = 11.sp, maxLines = 1) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = false,
+                            onClick = { sortOrders.clear() },
+                            label = { Text("مسح الترتيب", fontSize = 11.sp, maxLines = 1) }
+                        )
+                    }
                 }
             }
 
@@ -439,7 +522,7 @@ fun PersonnelWarehouseScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     items(filtered, key = { it.id }) { person ->
                         PersonnelRecordCard(
