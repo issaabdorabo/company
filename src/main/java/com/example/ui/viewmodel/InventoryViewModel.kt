@@ -1270,7 +1270,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canEditInventory = configured?.canEditInventory ?: restoredCanEditInventory,
                             canDeleteItem = configured?.canDeleteItem ?: restoredCanDeleteItem,
                             canAddItem = configured?.canAddItem ?: restoredCanAddItems,
-                            canDeleteWarehouse = configured?.canDeleteWarehouse ?: false
+                            canDeleteWarehouse = configured?.canDeleteWarehouse ?: false,
+                            canAddPersonnel = configured?.canAddPersonnel ?: false,
+                            canEditPersonnelArming = configured?.canEditPersonnelArming ?: false,
+                            canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
+                            canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
+                            canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
+                            canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
@@ -1542,7 +1548,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canEditInventory = configured?.canEditInventory ?: permissions.canEditInventory,
                     canDeleteItem = configured?.canDeleteItem ?: false,
                     canAddItem = configured?.canAddItem ?: false,
-                    canDeleteWarehouse = configured?.canDeleteWarehouse ?: false
+                    canDeleteWarehouse = configured?.canDeleteWarehouse ?: false,
+                    canAddPersonnel = configured?.canAddPersonnel ?: false,
+                    canEditPersonnelArming = configured?.canEditPersonnelArming ?: false,
+                    canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
+                    canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
+                    canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
+                    canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
