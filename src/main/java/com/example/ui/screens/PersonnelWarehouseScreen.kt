@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,16 +13,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
@@ -34,7 +53,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.PersonnelLookupOption
@@ -64,6 +88,8 @@ import com.example.data.model.PersonnelRecord
 import com.example.data.model.Warehouse
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelXlsxImporter
+import com.example.util.PersonnelReportGenerator
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -104,6 +130,56 @@ private data class PendingPersonnelExcelCorrection(
     val availableFields: List<String>
 )
 
+private data class PersonnelSortColumn(val key: String, val title: String)
+
+private val personnelSortColumns = listOf(
+    PersonnelSortColumn("personNumber", "رقم الفرد"),
+    PersonnelSortColumn("personName", "اسم الفرد"),
+    PersonnelSortColumn("personStatus", "حالة الفرد"),
+    PersonnelSortColumn("mainUnit", "الوحدة الرئيسية"),
+    PersonnelSortColumn("subUnit", "الوحدة الفرعية"),
+    PersonnelSortColumn("armedStatus", "حالة التسليح")
+)
+
+private fun personnelSortValue(person: PersonnelRecord, key: String): String = when (key) {
+    "personNumber" -> person.personNumber
+    "personName" -> person.personName
+    "personStatus" -> person.personStatus
+    "mainUnit" -> person.mainUnit
+    "subUnit" -> person.subUnit
+    "armedStatus" -> person.armedStatus
+    else -> ""
+}
+
+private fun sortPersonnelRows(
+    rows: List<PersonnelRecord>,
+    sortOrders: List<Pair<String, Boolean>>
+): List<PersonnelRecord> {
+    if (sortOrders.isEmpty()) return rows.sortedBy { it.personNumber.lowercase(Locale.ROOT) }
+    return rows.sortedWith(Comparator { first, second ->
+        for ((key, ascending) in sortOrders) {
+            val result = personnelSortValue(first, key).compareTo(
+                personnelSortValue(second, key),
+                ignoreCase = true
+            )
+            if (result != 0) return@Comparator if (ascending) result else -result
+        }
+        first.personNumber.compareTo(second.personNumber, ignoreCase = true)
+    })
+}
+
+private fun personnelLookupUsageCount(
+    records: List<PersonnelRecord>,
+    option: PersonnelLookupOption
+): Int = records.count { person ->
+    when (option.optionType) {
+        "MAIN_UNIT" -> person.mainUnit.equals(option.name, true)
+        "SUB_UNIT" -> person.subUnit.equals(option.name, true)
+        "PERSON_STATUS" -> person.personStatus.equals(option.name, true)
+        else -> false
+    }
+}
+
 @Composable
 fun PersonnelWarehouseScreen(
     warehouse: Warehouse,
@@ -113,6 +189,7 @@ fun PersonnelWarehouseScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
+    val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allRecords by viewModel.personnelRecords.collectAsState()
     val allOptions by viewModel.personnelLookupOptions.collectAsState()
     val records = remember(allRecords, warehouse.id) {
@@ -121,6 +198,15 @@ fun PersonnelWarehouseScreen(
     val options = remember(allOptions, warehouse.id) {
         allOptions.filter { it.warehouseId == warehouse.id }
     }
+    val warehouseGrant = remember(devicePermissions, warehouse.id) {
+        devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+    }
+    val canManagePersonnel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canAddPersonnel == true
+    val canEditPersonnelArming = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canEditPersonnelArming == true
+    val canCorrectPersonnelExcel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelExcel == true
+    val canCorrectPersonnelArmingExcel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelArmingExcel == true
+    val canSavePersonnelReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true
+    val canSavePersonnelArmingReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true
     val mainUnits = (
         options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
             records.map { it.mainUnit }
@@ -138,6 +224,8 @@ fun PersonnelWarehouseScreen(
     var selectedStatus by remember { mutableStateOf<String?>(null) }
     var selectedSubUnit by remember { mutableStateOf<String?>(null) }
     var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
+    val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
+    var showSortFilters by remember { mutableStateOf(true) }
     var editorRecord by remember { mutableStateOf<PersonnelRecord?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var recordToDelete by remember { mutableStateOf<PersonnelRecord?>(null) }
@@ -146,19 +234,27 @@ fun PersonnelWarehouseScreen(
     var pendingCorrection by remember { mutableStateOf<PendingPersonnelExcelCorrection?>(null) }
     val selectedCorrectionFields = remember { mutableStateListOf<String>() }
     var excelError by remember { mutableStateOf<String?>(null) }
+    var showPersonnelReport by remember { mutableStateOf(false) }
+    var reportFileToSave by remember { mutableStateOf<File?>(null) }
+    var showLookupDeleteConfirm by remember { mutableStateOf<PersonnelLookupOption?>(null) }
+    var lookupDeleteError by remember { mutableStateOf<String?>(null) }
+    var reportSaveError by remember { mutableStateOf<String?>(null) }
 
-    val filtered = remember(records, searchQuery, selectedStatus, selectedSubUnit, selectedArmedStatus) {
+    val filtered = remember(records, searchQuery, selectedStatus, selectedSubUnit, selectedArmedStatus, sortOrders.toList()) {
         val query = searchQuery.trim()
-        records.filter { person ->
-            (query.isBlank() ||
-                person.personNumber.contains(query, ignoreCase = true) ||
-                person.weaponNumber.contains(query, ignoreCase = true) ||
-                person.personName.contains(query, ignoreCase = true) ||
-                person.notes.contains(query, ignoreCase = true)) &&
-                (selectedStatus == null || person.personStatus == selectedStatus) &&
-                (selectedSubUnit == null || person.subUnit == selectedSubUnit) &&
-                (selectedArmedStatus == null || person.armedStatus == selectedArmedStatus)
-        }
+        sortPersonnelRows(
+            records.filter { person ->
+                (query.isBlank() ||
+                    person.personNumber.contains(query, ignoreCase = true) ||
+                    person.weaponNumber.contains(query, ignoreCase = true) ||
+                    person.personName.contains(query, ignoreCase = true) ||
+                    person.notes.contains(query, ignoreCase = true)) &&
+                    (selectedStatus == null || person.personStatus == selectedStatus) &&
+                    (selectedSubUnit == null || person.subUnit == selectedSubUnit) &&
+                    (selectedArmedStatus == null || person.armedStatus == selectedArmedStatus)
+            },
+            sortOrders.toList()
+        )
     }
 
     val excelLauncher = rememberLauncherForActivityResult(
