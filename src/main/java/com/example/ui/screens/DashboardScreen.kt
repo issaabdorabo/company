@@ -113,6 +113,9 @@ import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.WarehouseStockSummary
 import com.example.data.repository.StockSnapshot
 import com.example.util.ArabicErrorFormatter
+import com.example.util.calculatePersonnelOutsideRates
+import com.example.util.calculatePersonnelOutsideTotal
+import com.example.util.parsePersonnelOutsideLimits
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.SuccessGreen
@@ -262,6 +265,14 @@ fun DashboardScreen(
                 snapshot = snapshot,
                 animProgress = animProgress,
                 onNavigateToInward = onNavigateToInward
+            )
+        }
+
+        item {
+            PersonnelOutsideHealthCard(
+                snapshot = snapshot,
+                personnelRecords = personnelRecords,
+                personnelLookupOptions = personnelLookupOptions
             )
         }
 
@@ -1940,6 +1951,7 @@ private fun PersonnelComparisonCard(
         }
     }
     val presentCount = filtered.count { it.personStatus == "موجود" }
+    val outsideTotal = remember(records) { calculatePersonnelOutsideTotal(records) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chartDimensions = listOf(
@@ -2001,7 +2013,7 @@ private fun PersonnelComparisonCard(
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("مقارنة مخزن البشرية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -2011,9 +2023,10 @@ private fun PersonnelComparisonCard(
             }
 
             Text("الوحدة الرئيسية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 item {
                     FilterChip(
+                        modifier = Modifier.height(32.dp),
                         selected = selectedMainUnits.isEmpty(),
                         onClick = { selectedMainUnits = emptySet() },
                         label = { Text("الكل") }
@@ -2116,62 +2129,228 @@ private fun PersonnelComparisonCard(
             if (chartData.isEmpty()) {
                 Text("لا توجد سجلات لعرض الرسم البياني.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                val chartPlotHeight = 104.dp
+                val chartRegionHeight = 116.dp
+                val chartContentHeight = 154.dp
+                val chartWidth = (chartData.size * 62).coerceAtLeast(260).dp
+                val chartPalette = listOf(
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.secondary,
+                    MaterialTheme.colorScheme.tertiary,
+                    SuccessGreen,
+                    InfoBlue,
+                    WarningOrange,
+                    DangerRed
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(chartContentHeight),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    items(chartData.take(16)) { entry ->
-                        Column(
-                            modifier = Modifier.width(64.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom
-                        ) {
-                            Box(
-                                modifier = Modifier.height(104.dp).fillMaxWidth(),
-                                contentAlignment = Alignment.BottomCenter
+                    Column(
+                        modifier = Modifier.width(34.dp).padding(top = 12.dp).height(chartPlotHeight),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        for (tick in 4 downTo 0) {
+                            Text(
+                                (chartMaximum * tick / 4).toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())
+                    ) {
+                        Box(modifier = Modifier.width(chartWidth).fillMaxHeight()) {
+                            Canvas(
+                                modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = 38.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(30.dp)
-                                        .height((entry.value.toFloat() / chartMaximum.toFloat() * 94f).coerceAtLeast(4f).dp)
-                                        .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
+                                for (tick in 0..4) {
+                                    val y = size.height * tick / 4f
+                                    drawLine(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        start = Offset(0f, y),
+                                        end = Offset(size.width, y),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
                             }
-                            if (showChartLabels) {
-                                Text(
-                                    entry.value.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    entry.key,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 2,
-                                    minLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                chartData.forEachIndexed { index, entry ->
+                                    val barColor = chartPalette[index % chartPalette.size]
+                                    val barHeight = (entry.value.toFloat() / chartMaximum.toFloat() * 86f).coerceAtLeast(3f).dp
+                                    Column(
+                                        modifier = Modifier.width(58.dp).height(chartContentHeight),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().height(chartRegionHeight),
+                                            contentAlignment = Alignment.BottomCenter
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.width(30.dp).height(barHeight)
+                                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                                    .background(Brush.verticalGradient(listOf(barColor, barColor.copy(alpha = 0.68f))))
+                                            )
+                                            if (showChartLabels) {
+                                                Text(
+                                                    entry.value.toString(),
+                                                    modifier = Modifier.align(Alignment.TopCenter)
+                                                        .offset(y = (100.dp - barHeight - 13.dp).coerceAtLeast(0.dp)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Black,
+                                                    color = barColor,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            entry.key,
+                                            modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 2,
+                                            minLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                Text(
+                    "المحور الرأسي: عدد الأفراد • المحور الأفقي: ${chartTitle}",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${filtered.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("${filtered.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("الموجود الفعلي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("$presentCount", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = SuccessGreen)
+                    Text("$presentCount", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = SuccessGreen)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("غير موجود", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${filtered.size - presentCount}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = WarningOrange)
+                    Text("الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${filtered.size - presentCount}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = WarningOrange)
                 }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("نسبة الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${outsideTotal.percentage}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (outsideTotal.outside > 0) DangerRed else SuccessGreen)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonnelOutsideHealthCard(
+    snapshot: StockSnapshot,
+    personnelRecords: List<PersonnelRecord>,
+    personnelLookupOptions: List<PersonnelLookupOption>
+) {
+    val warehouseId = remember(snapshot.warehouses) {
+        snapshot.warehouses.firstOrNull {
+            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+        }?.id
+    }
+    if (warehouseId == null) return
+
+    val records = remember(personnelRecords, warehouseId) {
+        personnelRecords.filter { it.warehouseId == warehouseId }
+    }
+    if (records.isEmpty()) return
+
+    val rates = remember(records) { calculatePersonnelOutsideRates(records) }
+    val total = remember(records) { calculatePersonnelOutsideTotal(records) }
+    val limits = remember(personnelLookupOptions, warehouseId) {
+        parsePersonnelOutsideLimits(personnelLookupOptions.filter { it.warehouseId == warehouseId })
+    }
+    val exceeded = rates.filter { rate -> limits[rate.mainUnit]?.let { rate.percentage > it } == true }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (exceeded.isNotEmpty()) MaterialTheme.colorScheme.errorContainer
+            else MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Groups,
+                        contentDescription = null,
+                        tint = if (exceeded.isNotEmpty()) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        "مؤشر نسبة الخارج — البشرية",
+                        fontWeight = FontWeight.Bold,
+                        color = if (exceeded.isNotEmpty()) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    "${total.percentage}%",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (exceeded.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("الخارج: ${total.outside} فرد", style = MaterialTheme.typography.bodySmall)
+                Text("من إجمالي ${total.total}", style = MaterialTheme.typography.bodySmall)
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().height(12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(total.percentage.coerceIn(0, 100) / 100f)
+                        .fillMaxHeight()
+                        .background(if (exceeded.isNotEmpty()) DangerRed else SuccessGreen)
+                )
+            }
+            when {
+                limits.isEmpty() -> Text(
+                    "حدد الحد المسموح لكل وحدة من داخل مخزن البشرية لتفعيل تنبيهات التجاوز.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                exceeded.isNotEmpty() -> {
+                    Text("وحدات تجاوزت الحد المسموح:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                    exceeded.forEach { rate ->
+                        Text(
+                            "${rate.mainUnit}: ${rate.percentage}% (الحد ${limits[rate.mainUnit]}%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                else -> Text(
+                    "جميع الوحدات التي لها حدود محددة ضمن النسب المسموحة.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SuccessGreen
+                )
             }
         }
     }
