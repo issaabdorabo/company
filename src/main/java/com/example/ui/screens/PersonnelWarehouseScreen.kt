@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -269,6 +270,42 @@ fun PersonnelWarehouseScreen(
             },
             sortOrders.toList()
         )
+    }
+
+    val pdfSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val source = reportFileToSave
+        if (uri != null && source != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            source.inputStream().use { input -> input.copyTo(output) }
+                        } ?: error("تعذر فتح ملف الحفظ")
+                    }
+                }.onFailure { reportSaveError = it.localizedMessage ?: "تعذر حفظ ملف PDF" }
+                reportFileToSave = null
+            }
+        } else reportFileToSave = null
+    }
+
+    val csvSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val source = reportFileToSave
+        if (uri != null && source != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            source.inputStream().use { input -> input.copyTo(output) }
+                        } ?: error("تعذر فتح ملف الحفظ")
+                    }
+                }.onFailure { reportSaveError = it.localizedMessage ?: "تعذر حفظ ملف Excel المتوافق" }
+                reportFileToSave = null
+            }
+        } else reportFileToSave = null
     }
 
     val excelLauncher = rememberLauncherForActivityResult(
@@ -594,6 +631,51 @@ fun PersonnelWarehouseScreen(
             onAdd = viewModel::savePersonnelLookupOption,
             usageCount = { personnelLookupUsageCount(records, it) },
             onDelete = viewModel::deletePersonnelLookupOption
+        )
+    }
+
+    if (showPersonnelReport) {
+        PersonnelReportDialog(
+            records = records,
+            mainUnits = mainUnits,
+            subUnits = subUnits,
+            statuses = personStatuses,
+            canSaveAllColumns = canSavePersonnelReports,
+            canSaveArmingOnly = canSavePersonnelArmingReports,
+            onDismiss = { showPersonnelReport = false },
+            onSavePdf = { title, headers, rows, landscape, includeTotals ->
+                reportFileToSave = PersonnelReportGenerator.generatePdf(
+                    context = context,
+                    organizationName = "مخزني الذكي",
+                    title = title,
+                    userName = "مستخدم التطبيق",
+                    headers = headers,
+                    rows = rows,
+                    landscape = landscape,
+                    totalsEnabled = includeTotals
+                )
+                pdfSaveLauncher.launch("تقرير_البشرية.pdf")
+            },
+            onSaveCsv = { title, headers, rows ->
+                reportFileToSave = PersonnelReportGenerator.generateExcelCompatibleCsv(
+                    context = context,
+                    title = title,
+                    organizationName = "مخزني الذكي",
+                    userName = "مستخدم التطبيق",
+                    headers = headers,
+                    rows = rows
+                )
+                csvSaveLauncher.launch("تقرير_البشرية.csv")
+            }
+        )
+    }
+
+    reportSaveError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { reportSaveError = null },
+            title = { Text("تعذر حفظ التقرير") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { reportSaveError = null }) { Text("إغلاق") } }
         )
     }
 
