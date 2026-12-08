@@ -1903,14 +1903,26 @@ private fun PersonnelComparisonCard(
             personnelRecords.filter { it.warehouseId == warehouse.id }
         }.orEmpty()
     }
-    val mainUnitOptions = remember(records) { records.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted() }
-    val subUnitOptions = remember(records) { records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() }
+    val mainUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
+        (
+            personnelLookupOptions.filter {
+                it.warehouseId == personnelWarehouse?.id && it.optionType == "MAIN_UNIT"
+            }.map { it.name } + records.map { it.mainUnit }
+        ).filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val subUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
+        (
+            personnelLookupOptions.filter {
+                it.warehouseId == personnelWarehouse?.id && it.optionType == "SUB_UNIT"
+            }.map { it.name } + records.map { it.subUnit }
+        ).filter { it.isNotBlank() }.distinct().sorted()
+    }
     val statusOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
         (
             personnelLookupOptions.filter {
                 it.warehouseId == personnelWarehouse?.id && it.optionType == "PERSON_STATUS"
             }.map { it.name } + records.map { it.personStatus }
-        ).filter { it.isNotBlank() }.distinct().sorted()
+        ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
     }
     val armedOptions = listOf("مسلح", "غير مسلح")
 
