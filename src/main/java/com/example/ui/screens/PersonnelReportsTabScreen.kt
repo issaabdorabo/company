@@ -594,7 +594,7 @@ fun PersonnelReportsTabScreen(
                                 title = title.ifBlank { "تقرير البشرية" },
                                 userName = userName.ifBlank { "مستخدم التطبيق" },
                                 headers = reportData.first,
-                                rows = reportData.second,
+                                rows = reportRowsWithTotals,
                                 landscape = landscape,
                                 totalsEnabled = false,
                                 totalPeopleCount = filtered.size,
@@ -607,10 +607,10 @@ fun PersonnelReportsTabScreen(
                                 organizationName = organizationName.ifBlank { "مخزني الذكي" },
                                 userName = userName.ifBlank { "مستخدم التطبيق" },
                                 headers = reportData.first,
-                                rows = reportData.second,
+                                rows = reportRowsWithTotals,
                                 totalPeopleCount = filtered.size,
                                 summaryMode = summaryMode,
-                                totalsEnabled = totalsEnabled && !summaryMode,
+                                totalsEnabled = false,
                                 headerSettings = reportHeaderSettings
                             )
                         }
@@ -947,7 +947,7 @@ fun PersonnelReportsTabScreen(
                                 }
                             }
                             reportRowsForPreview.forEachIndexed { index, row ->
-                                val isTotalRow = totalsEnabled && index == reportRowsWithTotals.lastIndex
+                                val isTotalRow = totalsEnabled && index == reportRowsForPreview.lastIndex && row == reportRowsWithTotals.lastOrNull()
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
                                         .combinedClickable(onClick = {}, onLongClick = { selectedHeaderKey = null })
