@@ -1529,6 +1529,7 @@ fun ReportsScreen(
                                     orgName = orgName,
                                     rows = reportRowsForOutput,
                                     selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
+                                    columnOrder = columnOrder.toList(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
@@ -1562,6 +1563,7 @@ fun ReportsScreen(
                                     orgName = orgName,
                                     rows = reportRowsForOutput,
                                     selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
+                                    columnOrder = columnOrder.toList(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
@@ -1594,6 +1596,7 @@ fun ReportsScreen(
                                     appUserName = appUserName,
                                     rows = reportRowsForOutput,
                                     selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
+                                    columnOrder = columnOrder.toList(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
