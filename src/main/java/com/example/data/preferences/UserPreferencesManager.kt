@@ -679,6 +679,10 @@ class UserPreferencesManager(private val context: Context) {
                 put("canCorrectPersonnelArmingExcel", grant.canCorrectPersonnelArmingExcel)
                 put("canSavePersonnelReports", grant.canSavePersonnelReports)
                 put("canSavePersonnelArmingReports", grant.canSavePersonnelArmingReports)
+                                put("restrictItemCategories", grant.restrictItemCategories)
+                                put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
+                                put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
+                                put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
                             })
                         }
                     })
@@ -764,6 +768,10 @@ class UserPreferencesManager(private val context: Context) {
                 put("canCorrectPersonnelArmingExcel", grant.canCorrectPersonnelArmingExcel)
                 put("canSavePersonnelReports", grant.canSavePersonnelReports)
                 put("canSavePersonnelArmingReports", grant.canSavePersonnelArmingReports)
+                                put("restrictItemCategories", grant.restrictItemCategories)
+                                put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
+                                put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
+                                put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
             })
         }
         return arr.toString()
@@ -793,7 +801,15 @@ class UserPreferencesManager(private val context: Context) {
                     canCorrectPersonnelExcel = obj.optBoolean("canCorrectPersonnelExcel", false),
                     canCorrectPersonnelArmingExcel = obj.optBoolean("canCorrectPersonnelArmingExcel", false),
                     canSavePersonnelReports = obj.optBoolean("canSavePersonnelReports", false),
-                    canSavePersonnelArmingReports = obj.optBoolean("canSavePersonnelArmingReports", false)
+                    canSavePersonnelArmingReports = obj.optBoolean("canSavePersonnelArmingReports", false),
+                    restrictItemCategories = obj.optBoolean("restrictItemCategories", false),
+                    visibleItemCategories = obj.optJSONArray("visibleItemCategories")?.let { arr ->
+                        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                    }.orEmpty(),
+                    restrictPersonnelMainUnits = obj.optBoolean("restrictPersonnelMainUnits", false),
+                    visiblePersonnelMainUnits = obj.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
+                        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                    }.orEmpty()
                 ))
             }
         }
