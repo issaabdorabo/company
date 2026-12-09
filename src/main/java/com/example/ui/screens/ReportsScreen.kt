@@ -1468,6 +1468,14 @@ fun ReportsScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(text = dynamicReportTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(modifier = Modifier.weight(1f), onClick = { templateName = ""; showSaveTemplateDialog = true }) {
+                            Text("حفظ طريقة التقرير", fontSize = 11.sp)
+                        }
+                        OutlinedButton(modifier = Modifier.weight(1f), onClick = { showTemplatesDialog = true }) {
+                            Text("الطرق المحفوظة (${savedTemplates.size})", fontSize = 11.sp)
+                        }
+                    }
                     Text("اتجاه ورقة التقرير", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
@@ -1483,6 +1491,11 @@ fun ReportsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    FilterChip(
+                        selected = showReportTotals,
+                        onClick = { showReportTotals = !showReportTotals },
+                        label = { Text(if (showReportTotals) "سطر الإجمالي ظاهر" else "إظهار سطر الإجمالي") }
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
 
                     val activeEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
@@ -1630,15 +1643,6 @@ fun ReportsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = showReportTotals,
-                            onCheckedChange = { showReportTotals = it },
-                            modifier = Modifier.testTag("report_totals_toggle")
-                        )
-                        Text("إظهار صف الإجمالي أسفل التقرير", style = MaterialTheme.typography.bodySmall)
-                    }
 
                     Text("ترتيب حسب عدة أعمدة (اضغط لإضافة الترتيب أو عكسه أو إزالته):", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2142,6 +2146,87 @@ fun ReportsScreen(
                     showItemFilterDialog = false
                 }) { Text("تحديد الكل") }
             }
+        )
+    }
+
+    if (showSaveTemplateDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveTemplateDialog = false },
+            title = { Text("حفظ طريقة تقرير المخزون") },
+            text = {
+                OutlinedTextField(
+                    value = templateName,
+                    onValueChange = { templateName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("اسم الطريقة") }
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = templateName.isNotBlank(),
+                    onClick = {
+                        val name = templateName.trim()
+                        val payload = buildInventoryTemplatePayload()
+                        androidx.compose.runtime.LaunchedEffect(Unit) {}
+                        // Save in the user's private templates list.
+                        viewModel.let { model ->
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                runCatching {
+                                    model.saveReportTemplate(templateOwnerKey, "inventory", name, payload)
+                                    savedTemplates = model.getSavedReportTemplates(templateOwnerKey, "inventory")
+                                    showSaveTemplateDialog = false
+                                }
+                            }
+                        }
+                    }
+                ) { Text("حفظ") }
+            },
+            dismissButton = { TextButton(onClick = { showSaveTemplateDialog = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showTemplatesDialog) {
+        AlertDialog(
+            onDismissRequest = { showTemplatesDialog = false },
+            title = { Text("طرق تقارير المخزون المحفوظة") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (savedTemplates.isEmpty()) {
+                        Text("لا توجد طرق محفوظة لهذا المستخدم بعد.")
+                    } else {
+                        savedTemplates.forEach { template ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(template.name, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Button(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                runCatching { applyInventoryTemplatePayload(template.payload) }
+                                                showTemplatesDialog = false
+                                            }
+                                        ) { Text("تطبيق") }
+                                        OutlinedButton(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                                    viewModel.deleteReportTemplate(templateOwnerKey, "inventory", template.name)
+                                                    savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
+                                                }
+                                            }
+                                        ) { Text("حذف") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTemplatesDialog = false }) { Text("إغلاق") } }
         )
     }
 }
