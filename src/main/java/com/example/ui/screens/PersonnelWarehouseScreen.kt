@@ -222,8 +222,13 @@ fun PersonnelWarehouseScreen(
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allRecords by viewModel.personnelRecords.collectAsState()
     val allOptions by viewModel.personnelLookupOptions.collectAsState()
-    val records = remember(allRecords, warehouse.id) {
-        allRecords.filter { it.warehouseId == warehouse.id }.sortedBy { it.personNumber.lowercase() }
+    val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice) {
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+        allRecords.filter { person ->
+            person.warehouseId == warehouse.id &&
+                (isMainDevice || !devicePermissions.isMainDevice.not() || grant?.restrictPersonnelMainUnits != true ||
+                    person.mainUnit in grant.visiblePersonnelMainUnits)
+        }.sortedBy { it.personNumber.lowercase() }
     }
     val options = remember(allOptions, warehouse.id) {
         allOptions.filter { it.warehouseId == warehouse.id }
