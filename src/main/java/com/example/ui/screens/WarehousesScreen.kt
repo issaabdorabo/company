@@ -228,32 +228,6 @@ fun WarehousesScreen(
                 singleLine = true
             )
 
-            if (exceededOutsideRates.isNotEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                            Text(
-                                "تنبيه: تجاوزت نسبة الخارج الحد المسموح",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                        exceededOutsideRates.forEach { rate ->
-                            Text(
-                                "${rate.mainUnit}: ${rate.percentage}% (الحد ${outsideLimits[rate.mainUnit]}%)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(8.dp))
 
             if (filteredWarehouses.isEmpty()) {
