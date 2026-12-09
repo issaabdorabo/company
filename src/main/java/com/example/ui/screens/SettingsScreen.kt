@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,6 +75,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
+import com.example.ui.auth.GoogleSignInScreen
+import com.google.firebase.auth.FirebaseAuth
 import com.example.data.cloud.CloudBackupItem
 import com.example.data.model.BackupRecord
 import com.example.ui.components.CloudBackupRadioPickerDialog
@@ -110,6 +113,8 @@ fun SettingsScreen(
     val currentTheme by viewModel.theme.collectAsState()
     val currentUserName by viewModel.userName.collectAsState()
     val currentOrgName by viewModel.orgName.collectAsState()
+    var showAccountSignIn by remember { mutableStateOf(false) }
+    var accountEmail by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser?.email.orEmpty()) }
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val backups by viewModel.backups.collectAsState()
     val diagnosticsReport by viewModel.diagnosticsReport.collectAsState()
@@ -276,6 +281,33 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(7.dp))
+                        Text("الحساب", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        accountEmail.ifBlank { "لم يتم تسجيل حساب في التطبيق على هذا الجهاز." },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showAccountSignIn = true }
+                    ) {
+                        Text(if (accountEmail.isBlank()) "تسجيل الدخول أو إنشاء حساب" else "إدارة حساب التطبيق")
+                    }
+                }
+            }
+        }
+
         if (devicePermissions.isMainDevice || devicePermissions.canBackup) {
             // 2. Simplified Cloud Sync & Authentication Card (Phone Account Picker + Google Drive consent)
             item {
@@ -901,6 +933,29 @@ fun SettingsScreen(
             },
             onDismiss = { cloudBackupToRestore = null }
         )
+    }
+
+    if (showAccountSignIn) {
+        Dialog(onDismissRequest = { showAccountSignIn = false }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().height(620.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    GoogleSignInScreen(
+                        onSignedIn = { user ->
+                            accountEmail = user.email.orEmpty()
+                            showAccountSignIn = false
+                        }
+                    )
+                    TextButton(
+                        onClick = { showAccountSignIn = false },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                    ) { Text("إغلاق") }
+                }
+            }
+        }
     }
 
     // Confirm Delete Specific Cloud Backup
