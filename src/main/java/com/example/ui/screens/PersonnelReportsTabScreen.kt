@@ -508,7 +508,7 @@ fun PersonnelReportsTabScreen(
     }
     val reportRowsForPreview: List<List<String>> = remember(reportRowsWithTotals, totalsEnabled) {
         if (totalsEnabled && reportRowsWithTotals.size > 20) {
-            reportRowsWithTotals.take(20) + reportRowsWithTotals.last()
+            reportRowsWithTotals.take(20) + listOf(reportRowsWithTotals.last())
         } else reportRowsWithTotals.take(20)
     }
 
