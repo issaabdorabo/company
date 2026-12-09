@@ -149,6 +149,13 @@ fun WarehouseDetailsScreen(
     val orgName by viewModel.orgName.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
+
+    val allowedCategoriesByWarehouse = remember(devicePermissions, isMainDevice) {
+        if (isMainDevice || devicePermissions.isMainDevice) emptyMap()
+        else devicePermissions.warehousePermissions
+            .filter { it.canView && it.restrictItemCategories }
+            .associate { it.warehouseId to it.visibleItemCategories.toSet() }
+    }
     val warehouseGrant = remember(devicePermissions, warehouse.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
     }
@@ -795,6 +802,7 @@ fun WarehouseDetailsScreen(
                 suppliers = suppliers,
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
+                allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
                 serialRecords = serialRecords,
                 onAddNewBeneficiary = { ben, onDone ->
                     viewModel.saveBeneficiary(ben, onDone)
@@ -843,6 +851,7 @@ fun WarehouseDetailsScreen(
                 suppliers = suppliers,
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
+                allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
                 serialRecords = serialRecords,
                 onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
                 onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
