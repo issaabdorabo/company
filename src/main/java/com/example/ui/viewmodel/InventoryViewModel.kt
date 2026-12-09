@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.InventoryApp
 import com.example.data.cloud.CloudBackupItem
+import com.example.data.preferences.SavedReportTemplate
 import com.example.data.cloud.CreatedDeviceCredentials
 import com.example.data.cloud.DevicePermissions
 import com.example.data.cloud.DeviceRole
@@ -135,6 +136,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     val userName: StateFlow<String> = preferences.userNameFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "عيسى عبدربه")
+
+    suspend fun getSavedReportTemplates(ownerKey: String, reportType: String): List<SavedReportTemplate> =
+        preferences.getSavedReportTemplates(ownerKey, reportType)
+
+    suspend fun saveReportTemplate(ownerKey: String, reportType: String, name: String, payload: String) {
+        preferences.saveReportTemplate(ownerKey, reportType, name, payload)
+    }
+
+    suspend fun deleteReportTemplate(ownerKey: String, reportType: String, name: String) {
+        preferences.deleteReportTemplate(ownerKey, reportType, name)
+    }
 
     val orgName: StateFlow<String> = preferences.orgNameFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "المؤسسة العامة للتوريد والمخازن")
