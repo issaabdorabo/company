@@ -452,7 +452,25 @@ fun PersonnelReportsTabScreen(
         }
     }
 
-    val reportRowsWithTotals = remember(reportData, totalsEnabled, summaryMode, activePivot, filtered) {
+    val reportPreviewColumnKeys = remember(
+        reportData.first, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), filtered
+    ) {
+        buildList {
+            activeColumns.forEach { key ->
+                if (summaryMode && key in activePivot) {
+                    val categoryCount = filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().size
+                    repeat(categoryCount) { add(key) }
+                } else {
+                    add(key)
+                    if (summaryMode && key == "mainUnit" && "mainUnitTotal" in selectedSummaryColumns && key !in activePivot) add(key)
+                    if (summaryMode && key == "subUnit" && "subUnitTotal" in selectedSummaryColumns && key !in activePivot) add(key)
+                }
+            }
+            if (summaryMode && "presentTotal" in selectedSummaryColumns) add("personStatus")
+            if (summaryMode && "outsideTotal" in selectedSummaryColumns) add("personStatus")
+        }.take(reportData.first.size)
+    }
+    val reportRowsWithTotals = remember(reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys) {
         val sourceRows = reportData.second
         if (!totalsEnabled || sourceRows.isEmpty()) {
             sourceRows
@@ -462,17 +480,26 @@ fun PersonnelReportsTabScreen(
             }.toSet()
             val totalLabelIndex = reportData.first.indices.firstOrNull { index ->
                 val header = reportData.first[index]
-                header !in pivotHeaders && !header.startsWith("إجمالي")
+                header != "م" && header !in pivotHeaders && !header.startsWith("إجمالي")
             } ?: 0
             fun totalForColumn(index: Int): String {
                 val sum = sourceRows.sumOf { row -> row.getOrNull(index)?.toDoubleOrNull() ?: 0.0 }
                 return if (sum % 1.0 == 0.0) sum.toLong().toString() else "%.2f".format(sum)
             }
+            val presentCount = filtered.count { it.personStatus == "موجود" }
+            val outsideCount = filtered.size - presentCount
             val totalRow = reportData.first.mapIndexed { index, header ->
+                val key = reportPreviewColumnKeys.getOrNull(index).orEmpty()
                 when {
                     index == totalLabelIndex && summaryMode && header in pivotHeaders -> "الإجمالي: ${totalForColumn(index)}"
                     index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
-                    summaryMode && (header in pivotHeaders || header.startsWith("إجمالي")) -> totalForColumn(index)
+                    summaryMode && header == "إجمالي الوحدة الرئيسية" -> filtered.size.toString()
+                    summaryMode && header == "إجمالي الوحدة الفرعية" -> filtered.size.toString()
+                    summaryMode && header == "إجمالي الموجود" -> presentCount.toString()
+                    summaryMode && header == "إجمالي الخارج" -> outsideCount.toString()
+                    summaryMode && key in activePivot && header in pivotHeaders ->
+                        filtered.count { personnelReportField(it, key) == header }.toString()
+                    summaryMode && header.startsWith("إجمالي") -> totalForColumn(index)
                     else -> ""
                 }
             }
@@ -902,7 +929,7 @@ fun PersonnelReportsTabScreen(
                                     .padding(vertical = 4.dp, horizontal = 4.dp)
                             ) {
                                 reportData.first.forEachIndexed { headerIndex, header ->
-                                    val key = activeColumns.getOrElse(headerIndex) { activeColumns.lastOrNull() ?: "notes" }
+                                    val key = reportPreviewColumnKeys.getOrElse(headerIndex) { activeColumns.lastOrNull() ?: "notes" }
                                     val width = columnWidths[key] ?: 124
                                     Column(
                                         modifier = Modifier.width(width.dp).padding(horizontal = 2.dp),
@@ -936,7 +963,7 @@ fun PersonnelReportsTabScreen(
                                             header,
                                             modifier = Modifier.fillMaxWidth().combinedClickable(
                                                 onClick = { selectedHeaderKey = null },
-                                                onLongClick = { selectedHeaderKey = key }
+                                                onLongClick = { selectedHeaderKey = if (selectedHeaderKey == key) null else key }
                                             ).padding(horizontal = 3.dp, vertical = 4.dp),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
@@ -958,7 +985,7 @@ fun PersonnelReportsTabScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     row.forEachIndexed { cellIndex, value ->
-                                        val key = activeColumns.getOrElse(cellIndex) { activeColumns.lastOrNull() ?: "notes" }
+                                        val key = reportPreviewColumnKeys.getOrElse(cellIndex) { activeColumns.lastOrNull() ?: "notes" }
                                         Text(
                                             value.ifBlank { "—" },
                                             modifier = Modifier.width((columnWidths[key] ?: 124).dp).padding(horizontal = 4.dp),

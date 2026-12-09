@@ -1928,6 +1928,7 @@ private fun HealthStatPill(label: String, color: Color) {
 }
 
 private data class PersonnelChartBar(val mainUnit: String, val categoryLabel: String, val value: Int)
+private data class PersonnelChartGroup(val categoryLabel: String, val bars: List<PersonnelChartBar>)
 
 @Composable
 private fun PersonnelComparisonCard(
@@ -2012,63 +2013,89 @@ private fun PersonnelComparisonCard(
     var chartDimension by remember { mutableStateOf("mainUnit") }
     var showChartLabels by remember { mutableStateOf(true) }
     val chartTitle = chartDimensions.firstOrNull { it.first == chartDimension }?.second ?: "الوحدة الرئيسية"
-    val chartData = remember(filtered, chartDimension) {
+    val chartData = remember(
+        filtered, chartDimension, mainAndSubUnitScopedRecords, selectedSubUnits, selectedStatuses, selectedArmedStatuses,
+        filteredSubUnitOptions, filteredStatusOptions, filteredArmedOptions
+    ) {
         if (chartDimension == "mainUnit") {
             filtered.groupingBy { it.mainUnit.ifBlank { "غير محددة" } }.eachCount()
                 .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-                .map { PersonnelChartBar(mainUnit = it.key, categoryLabel = it.key, value = it.value) }
-        } else {
-            filtered.groupBy { it.mainUnit.ifBlank { "غير محددة" } }
-                .toSortedMap()
-                .flatMap { (mainUnit, unitRecords) ->
-                    unitRecords.groupingBy { person ->
-                        when (chartDimension) {
-                            "subUnit" -> person.subUnit.ifBlank { "غير محددة" }
-                            "personStatus" -> person.personStatus.ifBlank { "غير محددة" }
-                            else -> person.armedStatus.ifBlank { "غير محدد" }
-                        }
-                    }.eachCount().entries.sortedBy { it.key }
-                        .map { PersonnelChartBar(mainUnit = mainUnit, categoryLabel = it.key, value = it.value) }
+                .map { (mainUnit, value) ->
+                    PersonnelChartGroup(
+                        categoryLabel = mainUnit,
+                        bars = listOf(PersonnelChartBar(mainUnit = mainUnit, categoryLabel = mainUnit, value = value))
+                    )
                 }
+        } else {
+            val categories = when (chartDimension) {
+                "subUnit" -> filteredSubUnitOptions.filter { selectedSubUnits.isEmpty() || it in selectedSubUnits }
+                "personStatus" -> filteredStatusOptions.filter { selectedStatuses.isEmpty() || it in selectedStatuses }
+                else -> filteredArmedOptions.filter { selectedArmedStatuses.isEmpty() || it in selectedArmedStatuses }
+            }
+            val mainUnitsInScope = mainAndSubUnitScopedRecords.map { it.mainUnit.ifBlank { "غير محددة" } }.distinct().sorted()
+            categories.map { category ->
+                PersonnelChartGroup(
+                    categoryLabel = category,
+                    bars = mainUnitsInScope.map { mainUnit ->
+                        val count = filtered.count { person ->
+                            person.mainUnit.ifBlank { "غير محددة" } == mainUnit && when (chartDimension) {
+                                "subUnit" -> person.subUnit.ifBlank { "غير محددة" } == category
+                                "personStatus" -> person.personStatus.ifBlank { "غير محددة" } == category
+                                else -> person.armedStatus.ifBlank { "غير محدد" } == category
+                            }
+                        }
+                        PersonnelChartBar(mainUnit = mainUnit, categoryLabel = category, value = count)
+                    }
+                )
+            }
         }
     }
-    val chartMaximum = chartData.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
+    val chartMaximum = chartData.flatMap { it.bars }.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
     val chartAxisStep = kotlin.math.ceil(chartMaximum / 4.0).toInt().coerceAtLeast(1)
     val chartAxisMaximum = chartAxisStep * 4
     val chartAxisTicks = (4 downTo 0).map { it * chartAxisStep }
-    val chartMainUnits = chartData.map { it.mainUnit }.distinct()
+    val chartMainUnits = if (chartDimension == "mainUnit") {
+        chartData.map { it.categoryLabel }
+    } else {
+        chartData.flatMap { group -> group.bars.map { it.mainUnit } }.distinct()
+    }
 
 val personnelChartPdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val pdfRows = chartData.map { entry ->
-                WarehouseComparisonPdfRow(
-                    itemName = if (chartDimension == "mainUnit") entry.categoryLabel else "${entry.categoryLabel} • ${entry.mainUnit}",
-                    quantities = listOf(entry.value.toDouble())
-                )
-            }
-            scope.launch {
-                val result = runCatching {
-                    withContext(Dispatchers.IO) {
-                        writeWarehouseComparisonPdf(
-                            context,
-                            uri,
-                            "مقارنة مخزن البشرية",
-                            "التصنيف: $chartTitle • إجمالي الأفراد: ${filtered.size} • الموجود الفعلي: $presentCount",
-                            listOf("عدد الأفراد"),
-                            pdfRows
-                        )
-                    }
+    contract = ActivityResultContracts.CreateDocument("application/pdf")
+) { uri: Uri? ->
+    if (uri != null) {
+        val pdfHeaders = if (chartDimension == "mainUnit") listOf("عدد الأفراد") else chartMainUnits
+        val pdfRows = chartData.map { group ->
+            WarehouseComparisonPdfRow(
+                itemName = group.categoryLabel,
+                quantities = if (chartDimension == "mainUnit") {
+                    listOf(group.bars.firstOrNull()?.value?.toDouble() ?: 0.0)
+                } else {
+                    chartMainUnits.map { unit -> group.bars.firstOrNull { it.mainUnit == unit }?.value?.toDouble() ?: 0.0 }
                 }
-                Toast.makeText(
-                    context,
-                    if (result.isSuccess) "تم حفظ تقرير البشرية PDF" else "تعذر حفظ PDF: ${result.exceptionOrNull()?.localizedMessage.orEmpty()}",
-                    Toast.LENGTH_LONG
-                ).show()
+            )
+        }
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    writeWarehouseComparisonPdf(
+                        context,
+                        uri,
+                        "مقارنة مخزن البشرية",
+                        "التصنيف: $chartTitle • إجمالي الأفراد: ${filtered.size} • الموجود الفعلي: $presentCount",
+                        pdfHeaders,
+                        pdfRows
+                    )
+                }
             }
+            Toast.makeText(
+                context,
+                if (result.isSuccess) "تم حفظ تقرير البشرية PDF" else "تعذر حفظ PDF: ${result.exceptionOrNull()?.localizedMessage.orEmpty()}",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
+}
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -2195,11 +2222,14 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
             if (chartData.isEmpty()) {
                 Text("لا توجد سجلات لعرض الرسم البياني.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val chartPlotHeight = 104.dp
-                val isGroupedChart = chartDimension != "mainUnit"
-                val chartLabelHeight = if (isGroupedChart) 82.dp else 42.dp
-                val chartContentHeight = 116.dp + chartLabelHeight
-                val chartWidth = (chartData.size * 62 + chartMainUnits.size * (if (isGroupedChart) 12 else 0)).coerceAtLeast(260).dp
+                val plotHeight = 104.dp
+                val grouped = chartDimension != "mainUnit"
+                val labelHeight = if (grouped) 82.dp else 42.dp
+                val groupWidths = chartData.map { group ->
+                    if (grouped) (group.bars.size * 25 + 8).coerceAtLeast(58) else 62
+                }
+                val chartContentWidth = groupWidths.sum().coerceAtLeast(260).dp
+                val chartContentHeight = 12.dp + plotHeight + 4.dp + labelHeight
                 val chartPalette = listOf(
                     MaterialTheme.colorScheme.primary,
                     MaterialTheme.colorScheme.secondary,
@@ -2210,7 +2240,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     DangerRed
                 )
                 val chartGridColor = MaterialTheme.colorScheme.outlineVariant
-                if (isGroupedChart) {
+                if (grouped) {
                     LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(chartMainUnits) { unit ->
                             val color = chartPalette[chartMainUnits.indexOf(unit) % chartPalette.size]
@@ -2227,7 +2257,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Column(
-                        modifier = Modifier.width(34.dp).padding(top = 12.dp).height(chartPlotHeight),
+                        modifier = Modifier.width(34.dp).padding(top = 12.dp).height(plotHeight),
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End
                     ) {
@@ -2236,8 +2266,8 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                         }
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())) {
-                        Box(modifier = Modifier.width(chartWidth).fillMaxHeight()) {
-                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = chartLabelHeight)) {
+                        Box(modifier = Modifier.width(chartContentWidth).fillMaxHeight()) {
+                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = labelHeight + 4.dp)) {
                                 chartAxisTicks.forEach { tick ->
                                     val y = size.height * (chartAxisMaximum - tick).toFloat() / chartAxisMaximum.toFloat()
                                     drawLine(
@@ -2249,38 +2279,57 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                 }
                             }
                             Row(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.Start,
                                 verticalAlignment = Alignment.Top
                             ) {
-                                chartData.forEachIndexed { index, entry ->
-                                    if (isGroupedChart && index > 0 && chartData[index - 1].mainUnit != entry.mainUnit) Spacer(Modifier.width(10.dp))
-                                    val colorIndex = chartMainUnits.indexOf(entry.mainUnit).coerceAtLeast(0)
-                                    val barColor = chartPalette[colorIndex % chartPalette.size]
-                                    val barHeight = (entry.value.toFloat() / chartAxisMaximum.toFloat() * chartPlotHeight.value).coerceAtLeast(1f).dp
-                                    Column(modifier = Modifier.width(58.dp).height(chartContentHeight), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(modifier = Modifier.fillMaxWidth().height(116.dp), contentAlignment = Alignment.BottomCenter) {
-                                            Box(
-                                                modifier = Modifier.width(30.dp).height(barHeight)
-                                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                                    .background(Brush.verticalGradient(listOf(barColor, barColor.copy(alpha = 0.68f))))
-                                            )
-                                            if (showChartLabels) {
-                                                Text(
-                                                    entry.value.toString(),
-                                                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (100.dp - barHeight - 13.dp).coerceAtLeast(0.dp)),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Black,
-                                                    color = barColor,
-                                                    maxLines = 1
-                                                )
+                                chartData.forEachIndexed { groupIndex, group ->
+                                    Column(
+                                        modifier = Modifier.width(groupWidths[groupIndex].dp).height(chartContentHeight),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(plotHeight),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.Bottom
+                                        ) {
+                                            group.bars.forEach { entry ->
+                                                val colorIndex = if (grouped) chartMainUnits.indexOf(entry.mainUnit).coerceAtLeast(0) else groupIndex
+                                                val barColor = chartPalette[colorIndex % chartPalette.size]
+                                                Box(
+                                                    modifier = Modifier.width(if (grouped) 24.dp else 58.dp).height(plotHeight),
+                                                    contentAlignment = Alignment.BottomCenter
+                                                ) {
+                                                    if (entry.value > 0) {
+                                                        val barHeight = (entry.value.toFloat() / chartAxisMaximum.toFloat() * plotHeight.value).coerceAtLeast(1f).dp
+                                                        Box(
+                                                            modifier = Modifier.width(if (grouped) 20.dp else 30.dp).height(barHeight)
+                                                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                                                .background(Brush.verticalGradient(listOf(barColor, barColor.copy(alpha = 0.68f))))
+                                                        )
+                                                        if (showChartLabels) {
+                                                            Text(
+                                                                entry.value.toString(),
+                                                                modifier = Modifier.align(Alignment.TopCenter)
+                                                                    .offset(y = (plotHeight - barHeight - 13.dp).coerceAtLeast(0.dp)),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Black,
+                                                                color = barColor,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
-                                        if (isGroupedChart) {
-                                            Box(modifier = Modifier.fillMaxWidth().height(chartLabelHeight), contentAlignment = Alignment.Center) {
+                                        if (grouped) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().height(labelHeight),
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                                 Text(
-                                                    entry.categoryLabel,
-                                                    modifier = Modifier.requiredWidth(82.dp).rotate(-90f),
+                                                    group.categoryLabel,
+                                                    modifier = Modifier.width(labelHeight).rotate(-90f),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -2289,8 +2338,8 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                             }
                                         } else {
                                             Text(
-                                                entry.categoryLabel,
-                                                modifier = Modifier.fillMaxWidth().height(chartLabelHeight).padding(horizontal = 2.dp),
+                                                group.categoryLabel,
+                                                modifier = Modifier.fillMaxWidth().height(labelHeight).padding(horizontal = 2.dp),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
@@ -2303,6 +2352,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                         }
                     }
                 }
+            }
                 Text(
                     "المحور الرأسي: عدد الأفراد • المحور الأفقي: ${chartTitle}",
                     modifier = Modifier.fillMaxWidth(),

@@ -2208,7 +2208,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deniedMessage = "لا تملك صلاحية إضافة أصناف إلى هذا المخزن"
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
-            val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
+            val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
             val initialStockVoucherId = repository.addItemDirectlyToWarehouse(
                 warehouseId = warehouseId,
                 itemId = itemId,
@@ -2247,7 +2247,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deniedMessage = "لا تملك صلاحية حذف الأصناف من هذا المخزن"
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
-            val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
+            val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
             val removalVoucherId = repository.removeItemFromWarehouse(
                 warehouseId = warehouseId,
                 itemId = itemId,
@@ -2284,7 +2284,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             warehouseIds = setOf(warehouseId),
             deniedMessage = "لا تملك صلاحية تعديل حدود المخزون في هذا المخزن"
         ) {
-            val itemName = items.value.find { it.id == itemId }?.name ?: "صنف"
+            val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
             repository.updateWarehouseItemMinStock(warehouseId, itemId, customMinStock)
             _userMessage.emit("تم تحديث حد إعادة الطلب الخاص بالمخزن")
             notifyAndPropagate(
@@ -2384,7 +2384,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val item = items.value.find { it.id == itemId }
-            val itemName = item?.name ?: "صنف"
+            val itemName = item?.name ?: "صنف رقم $itemId"
             val currentQuantity = repository.getWarehouseItemStockQty(warehouseId, itemId)
             require(item?.hasSerialNumbers != true || newQuantity + 0.0001 >= currentQuantity) {
                 "لا يمكن تقليل رصيد الصنف الذي يحتوي على أرقام تسلسلية. احذف الوحدات المحددة من شاشة الترقيم أولاً."
@@ -2407,7 +2407,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             notifyAndPropagate(
                 action = DeviceAction.ADJUST_STOCK,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "تسوية وتعديل مخزون",
+                notificationTitle = "تسوية وتعديل مخزون للصنف: $itemName",
                 notificationDetails = "تم تعديل رصيد ($itemName) في ($warehouseName) إلى ${newQuantity.toInt()} — السبب: $reasonNote",
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
@@ -4289,6 +4289,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         "MAIN_UNIT" -> "الوحدة الرئيسية"
         "SUB_UNIT" -> "الوحدة الفرعية"
         "PERSON_STATUS" -> "حالة الفرد"
+        "RANK" -> "الرتبة"
         "OUTSIDE_LIMIT" -> "حد نسبة الخارج"
         else -> type
     }
