@@ -250,6 +250,7 @@ class InventoryRepository(
                     }
                     val corrected = existing.copy(
                         personName = if ("personName" in fieldsToCorrect) incoming.personName else existing.personName,
+                        rank = if ("rank" in fieldsToCorrect) incoming.rank else existing.rank,
                         armedStatus = if ("armedStatus" in fieldsToCorrect) incoming.armedStatus else existing.armedStatus,
                         weaponNumber = if ("weaponNumber" in fieldsToCorrect) incoming.weaponNumber else existing.weaponNumber,
                         mainUnit = if ("mainUnit" in fieldsToCorrect) incoming.mainUnit else existing.mainUnit,
@@ -269,6 +270,7 @@ class InventoryRepository(
                         warehouseId = warehouseId,
                         personNumber = personNumber,
                         personName = incoming.personName.trim(),
+                        rank = incoming.rank.trim(),
                         weaponNumber = if (incoming.armedStatus == "مسلح") incoming.weaponNumber.trim() else "",
                         updatedAt = System.currentTimeMillis()
                     )
@@ -2917,6 +2919,7 @@ class InventoryRepository(
                 put("warehouseId", person.warehouseId)
                 put("personNumber", person.personNumber)
                 put("personName", person.personName)
+                put("rank", person.rank)
                 put("armedStatus", person.armedStatus)
                 put("weaponNumber", person.weaponNumber)
                 put("mainUnit", person.mainUnit)
@@ -3407,6 +3410,7 @@ class InventoryRepository(
                                 warehouseId = warehouseId,
                                 personNumber = personNumber,
                                 personName = row.optString("personName", ""),
+                                rank = row.optString("rank", ""),
                                 armedStatus = row.optString("armedStatus", "غير مسلح"),
                                 weaponNumber = row.optString("weaponNumber", ""),
                                 mainUnit = row.optString("mainUnit", ""),
@@ -4358,6 +4362,7 @@ class InventoryRepository(
                         "warehouseId" to person.warehouseId,
                         "personNumber" to person.personNumber,
                         "personName" to person.personName,
+                        "rank" to person.rank,
                         "armedStatus" to person.armedStatus,
                         "weaponNumber" to person.weaponNumber,
                         "mainUnit" to person.mainUnit,
@@ -4795,6 +4800,7 @@ class InventoryRepository(
                                 warehouseId = warehouseId,
                                 personNumber = personNumber,
                                 personName = asStr(p, "personName"),
+                                rank = asStr(p, "rank"),
                                 armedStatus = asStr(p, "armedStatus", "غير مسلح"),
                                 weaponNumber = asStr(p, "weaponNumber"),
                                 mainUnit = asStr(p, "mainUnit"),
