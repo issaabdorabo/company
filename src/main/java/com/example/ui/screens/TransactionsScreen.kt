@@ -191,7 +191,7 @@ fun TransactionsScreen(
         vouchers.mapNotNull { original ->
             val voucher = original.voucher
             val involvedWarehouseIds = if (selectedWarehouseFilterId != null) {
-                listOf(selectedWarehouseFilterId)
+                listOfNotNull(selectedWarehouseFilterId)
             } else {
                 listOf(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
             }
