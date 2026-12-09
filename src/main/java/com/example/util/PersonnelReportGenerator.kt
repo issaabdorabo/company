@@ -322,20 +322,32 @@ object PersonnelReportGenerator {
         }
 
         fun wrapText(value: String, maxWidth: Float): List<String> {
-            if (value.isBlank()) return listOf("")
-            val words = value.replace('\n', ' ').split(Regex("\\s+"))
+            val safeWidth = maxWidth.coerceAtLeast(12f)
             val output = mutableListOf<String>()
-            var line = ""
-            for (word in words) {
-                val candidate = if (line.isBlank()) word else "$line $word"
-                if (paint.measureText(candidate) <= maxWidth || line.isBlank()) {
-                    line = candidate
-                } else {
-                    output += line
-                    line = word
+            value.replace("\\r", "").split('\\n').forEach { paragraph ->
+                var line = ""
+                fun flushLine() {
+                    if (line.isNotBlank()) output += line
+                    line = ""
                 }
+                paragraph.split(Regex("\\s+")).filter { it.isNotBlank() }.forEach { word ->
+                    val candidate = if (line.isBlank()) word else "$line $word"
+                    if (paint.measureText(candidate) <= safeWidth) {
+                        line = candidate
+                    } else {
+                        flushLine()
+                        var remaining = word
+                        while (remaining.isNotEmpty() && paint.measureText(remaining) > safeWidth) {
+                            val count = paint.breakText(remaining, true, safeWidth, null)
+                                .coerceIn(1, remaining.length)
+                            output += remaining.substring(0, count)
+                            remaining = remaining.substring(count)
+                        }
+                        line = remaining
+                    }
+                }
+                flushLine()
             }
-            if (line.isNotBlank()) output += line
             return output.ifEmpty { listOf("") }
         }
 
@@ -346,7 +358,7 @@ object PersonnelReportGenerator {
                 wrapText(row.getOrNull(index).orEmpty(), (columnWidth - 8f).coerceAtLeast(18f))
             }
             val maxLines = cells.maxOfOrNull { it.size } ?: 1
-            val rowHeight = maxLines * lineSpacing + rowPadding * 2f + 3f
+            val rowHeight = maxLines * lineSpacing + rowPadding * 2f + 8f
             if (y + rowHeight > tableBottom) {
                 finishPage()
                 startPage()
@@ -365,10 +377,15 @@ object PersonnelReportGenerator {
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
             cells.forEachIndexed { columnIndex, lines ->
-                val right = pageWidth - margin - columnIndex * columnWidth - 4f
+                val columnRight = pageWidth - margin - columnIndex * columnWidth
+                val textRight = columnRight - 4f
+                val columnLeft = columnRight - columnWidth + 4f
+                c.save()
+                c.clipRect(columnLeft, y - 4f, columnRight - 1f, y + rowHeight - 3f)
                 lines.forEachIndexed { lineIndex, line ->
-                    c.drawText(line, right, y + rowPadding + bodyTextSize + lineIndex * lineSpacing, paint)
+                    c.drawText(line, textRight, y + rowPadding + bodyTextSize + lineIndex * lineSpacing, paint)
                 }
+                c.restore()
             }
             paint.color = Color.rgb(226, 232, 240)
             c.drawLine(margin, y + rowHeight - 4f, pageWidth - margin, y + rowHeight - 4f, paint)

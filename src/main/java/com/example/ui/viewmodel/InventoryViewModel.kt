@@ -2006,7 +2006,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     deviceName = actorDevice,
                     operationType = action?.name ?: "GENERAL",
                     title = resolvedNotificationTitle,
-                    details = notificationDetails
+                    details = resolvedNotificationDetails
                 )
             )
             // Voucher data already travels in its own VOUCHER_UPSERT / VOUCHER_DELETE event.
@@ -2030,7 +2030,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         deletedWarehouseIds = deletedWarehouseIds,
                         deletedWarehouseNames = deletedWarehouseNames,
                         deletedAdjustmentIds = deletedAdjustmentIds,
-                        title = notificationTitle,
+                        title = resolvedNotificationTitle,
                         details = resolvedNotificationDetails,
                         actorName = actorName,
                         deviceName = actorDevice
@@ -2043,8 +2043,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         app.supabaseSyncEngine.enqueueAuditOperation(
                             operationType = propagationOperationType,
                             warehouseIds = scopedWarehouses,
-                            title = notificationTitle,
-                            details = notificationDetails,
+                            title = resolvedNotificationTitle,
+                            details = resolvedNotificationDetails,
                             actorName = actorName,
                             deviceName = actorDevice
                         )

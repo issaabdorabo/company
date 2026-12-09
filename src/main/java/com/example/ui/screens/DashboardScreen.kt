@@ -2156,7 +2156,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     FilterChip(
                         selected = value in selectedArmedStatuses,
                         onClick = { selectedArmedStatuses = if (value in selectedArmedStatuses) selectedArmedStatuses - value else selectedArmedStatuses + value },
-                        label = { Text("$value (${mainSubAndStatusScopedRecords.count { it.armedStatus == value }})") }
+                        label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.armedStatus == value }})") }
                     )
                 }
             }
