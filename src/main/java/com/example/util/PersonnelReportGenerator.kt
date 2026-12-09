@@ -221,7 +221,8 @@ object PersonnelReportGenerator {
         val footerHeight = 28f
         val tableBottom = pageHeight - footerHeight
         val bodyTextSize = if (headers.size > 8) 7.2f else 8.5f
-        val rowPadding = 5f
+        val rowPadding = 7f
+        val lineSpacing = bodyTextSize * 1.45f
         var pageNumber = 0
         var page: PdfDocument.Page? = null
         var canvas: Canvas? = null
@@ -345,24 +346,28 @@ object PersonnelReportGenerator {
                 wrapText(row.getOrNull(index).orEmpty(), (columnWidth - 8f).coerceAtLeast(18f))
             }
             val maxLines = cells.maxOfOrNull { it.size } ?: 1
-            val rowHeight = maxLines * (bodyTextSize + 2.5f) + rowPadding * 2f
+            val rowHeight = maxLines * lineSpacing + rowPadding * 2f + 3f
             if (y + rowHeight > tableBottom) {
                 finishPage()
                 startPage()
             }
             val c = canvas!!
-            if (rowIndex % 2 == 1) {
+            val isTotalRow = row.firstOrNull()?.startsWith("الإجمالي") == true
+            if (isTotalRow) {
+                paint.color = Color.rgb(219, 234, 254)
+                c.drawRect(margin, y - 8f, pageWidth - margin, y + rowHeight - 4f, paint)
+            } else if (rowIndex % 2 == 1) {
                 paint.color = Color.rgb(248, 250, 252)
                 c.drawRect(margin, y - 8f, pageWidth - margin, y + rowHeight - 4f, paint)
             }
             paint.color = Color.rgb(30, 41, 59)
-            paint.typeface = Typeface.DEFAULT
+            paint.typeface = if (isTotalRow) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
             cells.forEachIndexed { columnIndex, lines ->
                 val right = pageWidth - margin - columnIndex * columnWidth - 4f
                 lines.forEachIndexed { lineIndex, line ->
-                    c.drawText(line, right, y + rowPadding + bodyTextSize + lineIndex * (bodyTextSize + 2.5f), paint)
+                    c.drawText(line, right, y + rowPadding + bodyTextSize + lineIndex * lineSpacing, paint)
                 }
             }
             paint.color = Color.rgb(226, 232, 240)
