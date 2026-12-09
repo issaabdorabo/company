@@ -246,7 +246,11 @@ fun PersonnelWarehouseScreen(
     val mainUnits = (
         options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
             records.map { it.mainUnit }
-    ).filter { it.isNotBlank() }.distinct().sorted()
+    ).filter { unit ->
+        unit.isNotBlank() &&
+            (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.restrictPersonnelMainUnits != true ||
+                unit in warehouseGrant.visiblePersonnelMainUnits)
+    }.distinct().sorted()
     val subUnits = (
         options.filter { it.optionType == "SUB_UNIT" }.map { it.name } +
             records.map { it.subUnit }
