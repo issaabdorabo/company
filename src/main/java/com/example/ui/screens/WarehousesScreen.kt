@@ -94,7 +94,6 @@ fun WarehousesScreen(
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allPersonnelRecords by viewModel.personnelRecords.collectAsState()
-    val allPersonnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
     LaunchedEffect(isMainDevice) {
         if (isMainDevice) viewModel.ensurePersonnelWarehouse()
     }
@@ -117,21 +116,6 @@ fun WarehousesScreen(
 
     val warehouses = snapshot?.warehouses ?: emptyList()
     val allCatalogItems = snapshot?.items ?: emptyList()
-    val personnelWarehouseId = warehouses.firstOrNull {
-        it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
-    }?.id
-    val personnelRecordsForRates = remember(allPersonnelRecords, personnelWarehouseId) {
-        allPersonnelRecords.filter { it.warehouseId == personnelWarehouseId }
-    }
-    val outsideLimits = remember(allPersonnelLookupOptions, personnelWarehouseId) {
-        parsePersonnelOutsideLimits(allPersonnelLookupOptions.filter { it.warehouseId == personnelWarehouseId })
-    }
-    val exceededOutsideRates = remember(personnelRecordsForRates, outsideLimits) {
-        calculatePersonnelOutsideRates(personnelRecordsForRates).filter { rate ->
-            outsideLimits[rate.mainUnit]?.let { rate.percentage > it } == true
-        }
-    }
-
     val filteredWarehouses = remember(warehouses, searchQuery) {
         if (searchQuery.isBlank()) warehouses
         else warehouses.filter {
@@ -261,8 +245,14 @@ fun WarehousesScreen(
                     items(filteredWarehouses, key = { it.id }) { warehouse ->
                         val summary = snapshot?.warehouseSummaries?.find { it.warehouseId == warehouse.id }
                         val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+                        val warehouseGrant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
                         val warehousePersonnel = if (isPersonnelWarehouse) {
-                            allPersonnelRecords.filter { it.warehouseId == warehouse.id }
+                            allPersonnelRecords.filter { person ->
+                                person.warehouseId == warehouse.id &&
+                                    (isMainDevice || devicePermissions.isMainDevice ||
+                                        warehouseGrant?.restrictPersonnelMainUnits != true ||
+                                        person.mainUnit in warehouseGrant.visiblePersonnelMainUnits)
+                            }
                         } else emptyList()
                         WarehouseCard(
                             warehouse = warehouse,
