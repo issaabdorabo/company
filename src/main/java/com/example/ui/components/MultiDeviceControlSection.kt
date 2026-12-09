@@ -103,11 +103,14 @@ fun MultiDeviceControlSection(
     val availableWarehouses by viewModel.warehouses.collectAsState()
     val availableItems by viewModel.items.collectAsState()
     val availablePersonnelRecords by viewModel.personnelRecords.collectAsState()
+    val availablePersonnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
     val permissionCategories = remember(availableItems) {
         (availableItems.map { it.category.ifBlank { "عام" } } + "عام").distinct().sorted()
     }
-    val permissionMainUnits = remember(availablePersonnelRecords) {
-        availablePersonnelRecords.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    val permissionMainUnits = remember(availablePersonnelRecords, availablePersonnelLookupOptions) {
+        (availablePersonnelLookupOptions.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
+            availablePersonnelRecords.map { it.mainUnit })
+            .filter { it.isNotBlank() }.distinct().sorted()
     }
     val isPairingInProgress by viewModel.isPairingInProgress.collectAsState()
     val pairingError by viewModel.pairingError.collectAsState()
