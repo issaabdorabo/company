@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,12 +65,15 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.Warehouse
+import com.example.data.preferences.SavedReportTemplate
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelReportGenerator
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val personnelReportColumnTitles = linkedMapOf(
     "sequence" to "الترقيم التسلسلي",
@@ -209,6 +213,11 @@ fun PersonnelReportsTabScreen(
     val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
 
     var title by remember { mutableStateOf("تقرير أفراد مخزن البشرية") }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
+    var templateName by remember { mutableStateOf("") }
+    var templates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
+    val templateOwnerKey = userName.trim().ifBlank { "local" }
     var summaryMode by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
@@ -238,6 +247,76 @@ fun PersonnelReportsTabScreen(
             }
             first.personNumber.compareTo(second.personNumber, ignoreCase = true)
         })
+    }
+
+    fun buildTemplatePayload(): String = JSONObject().apply {
+        put("title", title)
+        put("summaryMode", summaryMode)
+        put("landscape", landscape)
+        put("totalsEnabled", totalsEnabled)
+        put("selectedColumns", JSONArray(selectedColumns.toList()))
+        put("columnOrder", JSONArray(columnOrder.toList()))
+        put("selectedMainUnits", JSONArray(selectedMainUnits.toList()))
+        put("selectedSubUnits", JSONArray(selectedSubUnits.toList()))
+        put("selectedStatuses", JSONArray(selectedStatuses.toList()))
+        put("selectedArmed", JSONArray(selectedArmed.toList()))
+        put("pivotColumns", JSONArray(pivotColumns.toList()))
+        put("summaryColumns", JSONArray(selectedSummaryColumns.toList()))
+        put("headerOverrides", JSONObject().apply { headerOverrides.forEach { (key, value) -> put(key, value) } })
+        put("sortOrders", JSONArray().apply {
+            sortOrders.forEach { (key, ascending) ->
+                put(JSONObject().apply { put("key", key); put("ascending", ascending) })
+            }
+        })
+        put("columnWidths", JSONObject().apply { columnWidths.forEach { (key, value) -> put(key, value) } })
+    }.toString()
+
+    fun applyTemplatePayload(payload: String) {
+        val json = JSONObject(payload)
+        title = json.optString("title", title)
+        summaryMode = json.optBoolean("summaryMode", false)
+        landscape = json.optBoolean("landscape", true)
+        totalsEnabled = json.optBoolean("totalsEnabled", true)
+        fun strings(key: String): List<String> {
+            val array = json.optJSONArray(key) ?: JSONArray()
+            return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+        }
+        val restoredColumns = strings("selectedColumns")
+        selectedColumns.clear()
+        if (restoredColumns.isNotEmpty()) selectedColumns.addAll(restoredColumns)
+        val restoredOrder = strings("columnOrder")
+        if (restoredOrder.isNotEmpty()) {
+            columnOrder.clear()
+            columnOrder.addAll((restoredOrder + personnelReportColumnTitles.keys).distinct())
+        }
+        selectedMainUnits.clear(); selectedMainUnits.addAll(strings("selectedMainUnits"))
+        selectedSubUnits.clear(); selectedSubUnits.addAll(strings("selectedSubUnits"))
+        selectedStatuses.clear(); selectedStatuses.addAll(strings("selectedStatuses"))
+        selectedArmed.clear(); selectedArmed.addAll(strings("selectedArmed"))
+        pivotColumns.clear(); pivotColumns.addAll(strings("pivotColumns"))
+        selectedSummaryColumns.clear()
+        selectedSummaryColumns.addAll(strings("summaryColumns").ifEmpty { listOf("mainUnitTotal", "subUnitTotal", "presentTotal", "outsideTotal") })
+        val overrides = json.optJSONObject("headerOverrides") ?: JSONObject()
+        headerOverrides = buildMap {
+            overrides.keys().forEach { key -> put(key, overrides.optString(key)) }
+        }
+        sortOrders.clear()
+        val sortArray = json.optJSONArray("sortOrders") ?: JSONArray()
+        for (i in 0 until sortArray.length()) {
+            sortArray.optJSONObject(i)?.let { row ->
+                val key = row.optString("key")
+                if (key.isNotBlank()) sortOrders.add(key to row.optBoolean("ascending", true))
+            }
+        }
+        val widths = json.optJSONObject("columnWidths") ?: JSONObject()
+        widths.keys().forEach { key ->
+            val width = widths.optInt(key, 0)
+            if (width > 0) columnWidths[key] = width.coerceIn(56, 280)
+        }
+    }
+
+    LaunchedEffect(templateOwnerKey) {
+        templates = runCatching { viewModel.getSavedReportTemplates(templateOwnerKey, "personnel") }.getOrDefault(emptyList())
     }
 
     val reportData = remember(
@@ -442,7 +521,18 @@ fun PersonnelReportsTabScreen(
             label = { Text("عنوان التقرير") }
         )
 
-        PersonnelReportFilterRow("الوحدة الرئيسية", mainUnits, selectedMainUnits) { toggleFilter(selectedMainUnits, it) }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                onClick = { templateName = ""; showSaveTemplateDialog = true }
+            ) { Text("حفظ طريقة التقرير", fontSize = 11.sp) }
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                onClick = { showTemplatesDialog = true }
+            ) { Text("الطرق المحفوظة (${templates.size})", fontSize = 11.sp) }
+        }
+
+                PersonnelReportFilterRow("الوحدة الرئيسية", mainUnits, selectedMainUnits) { toggleFilter(selectedMainUnits, it) }
         PersonnelReportFilterRow("الوحدة الفرعية", subUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
         PersonnelReportFilterRow("حالة الفرد", statuses, selectedStatuses) { toggleFilter(selectedStatuses, it) }
         PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
@@ -722,6 +812,84 @@ fun PersonnelReportsTabScreen(
         if (!canSaveAllColumns && !canSaveArmingOnly) {
             Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
+    }
+
+    if (showSaveTemplateDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveTemplateDialog = false },
+            title = { Text("حفظ طريقة التقرير") },
+            text = {
+                OutlinedTextField(
+                    value = templateName,
+                    onValueChange = { templateName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("اسم الطريقة") }
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = templateName.isNotBlank(),
+                    onClick = {
+                        val name = templateName.trim()
+                        val payload = buildTemplatePayload()
+                        scope.launch {
+                            runCatching {
+                                viewModel.saveReportTemplate(templateOwnerKey, "personnel", name, payload)
+                                templates = viewModel.getSavedReportTemplates(templateOwnerKey, "personnel")
+                                showSaveTemplateDialog = false
+                            }.onFailure { saveError = it.localizedMessage ?: "تعذر حفظ طريقة التقرير" }
+                        }
+                    }
+                ) { Text("حفظ") }
+            },
+            dismissButton = { TextButton(onClick = { showSaveTemplateDialog = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showTemplatesDialog) {
+        AlertDialog(
+            onDismissRequest = { showTemplatesDialog = false },
+            title = { Text("طرق تقارير البشرية المحفوظة") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (templates.isEmpty()) {
+                        Text("لا توجد طرق محفوظة لهذا المستخدم بعد.")
+                    } else {
+                        templates.forEach { template ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(template.name, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Button(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                runCatching { applyTemplatePayload(template.payload) }
+                                                    .onFailure { saveError = it.localizedMessage ?: "تعذر تطبيق الطريقة" }
+                                                showTemplatesDialog = false
+                                            }
+                                        ) { Text("تطبيق") }
+                                        OutlinedButton(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                scope.launch {
+                                                    viewModel.deleteReportTemplate(templateOwnerKey, "personnel", template.name)
+                                                    templates = viewModel.getSavedReportTemplates(templateOwnerKey, "personnel")
+                                                }
+                                            }
+                                        ) { Text("حذف") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTemplatesDialog = false }) { Text("إغلاق") } }
+        )
     }
 
     saveError?.let { message ->
