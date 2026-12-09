@@ -830,6 +830,7 @@ fun ReportsScreen(
         allItems,
         reportSerialRecords,
         reportWarehouseItemPairs,
+        globalReportAccess,
         warehouses,
         selectedWarehouseIds.toList(),
         selectedItemIds.toList(),
