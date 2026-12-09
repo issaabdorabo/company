@@ -299,11 +299,13 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { showAccountSignIn = true }
-                    ) {
-                        Text(if (accountEmail.isBlank()) "تسجيل الدخول أو إنشاء حساب" else "إدارة حساب التطبيق")
+                    if (accountEmail.isBlank()) {
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { showAccountSignIn = true }
+                        ) {
+                            Text("تسجيل الدخول أو إنشاء حساب")
+                        }
                     }
                 }
             }
