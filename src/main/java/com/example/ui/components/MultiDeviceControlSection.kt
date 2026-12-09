@@ -72,6 +72,7 @@ import com.example.data.sync.CloudJoinRequest
 import com.example.data.cloud.LinkedSubDevice
 import com.example.data.cloud.WarehousePermission
 import com.example.data.model.Warehouse
+import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.SuccessGreen
@@ -97,6 +98,14 @@ fun MultiDeviceControlSection(
     val isSubConnected by viewModel.isSubConnected.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
     val availableWarehouses by viewModel.warehouses.collectAsState()
+    val availableItems by viewModel.items.collectAsState()
+    val availablePersonnelRecords by viewModel.personnelRecords.collectAsState()
+    val permissionCategories = remember(availableItems) {
+        (availableItems.map { it.category.ifBlank { "عام" } } + "عام").distinct().sorted()
+    }
+    val permissionMainUnits = remember(availablePersonnelRecords) {
+        availablePersonnelRecords.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
     val isPairingInProgress by viewModel.isPairingInProgress.collectAsState()
     val pairingError by viewModel.pairingError.collectAsState()
     val isSyncingNow by viewModel.isSyncingNow.collectAsState()
@@ -483,6 +492,8 @@ fun MultiDeviceControlSection(
                         SubDeviceManagementCard(
                             slot = slot,
                             warehouses = availableWarehouses,
+                            itemCategories = permissionCategories,
+                            personnelMainUnits = permissionMainUnits,
                             currentTimeMillis = nowMillis,
                             onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
                                 viewModel.updateSubDevicePermissions(
@@ -770,6 +781,8 @@ fun MultiDeviceControlSection(
     requestToApprove?.let { request ->
         CreateSubDeviceDialog(
             warehouses = availableWarehouses,
+            itemCategories = permissionCategories,
+            personnelMainUnits = permissionMainUnits,
             existingDeviceNames = linkedSubDevices.map { it.deviceName },
             initialName = linkedSubDevices.firstOrNull { it.id == request.uid }?.deviceName
                 ?.takeIf { it.isNotBlank() } ?: request.deviceName.ifBlank { request.displayName },
@@ -790,6 +803,8 @@ fun MultiDeviceControlSection(
     if (showCreateSubDialog) {
         CreateSubDeviceDialog(
             warehouses = availableWarehouses,
+            itemCategories = permissionCategories,
+            personnelMainUnits = permissionMainUnits,
             existingDeviceNames = linkedSubDevices.map { it.deviceName },
             onDismiss = { showCreateSubDialog = false },
             onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
@@ -870,6 +885,8 @@ private fun formatDeviceLastSeen(lastSeenAt: Long, now: Long): String {
 private fun SubDeviceManagementCard(
     slot: LinkedSubDevice,
     warehouses: List<Warehouse>,
+    itemCategories: List<String>,
+    personnelMainUnits: List<String>,
     currentTimeMillis: Long,
     onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
@@ -955,6 +972,8 @@ private fun SubDeviceManagementCard(
                 PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup) { canBackup = it; publish() }
                 WarehousePermissionsEditor(
                     warehouses = warehouses,
+                    itemCategories = itemCategories,
+                    personnelMainUnits = personnelMainUnits,
                     allWarehouses = canViewAll,
                     grants = grants,
                     onAllWarehousesChange = { canViewAll = it; publish() },
@@ -968,6 +987,8 @@ private fun SubDeviceManagementCard(
 @Composable
 private fun WarehousePermissionsEditor(
     warehouses: List<Warehouse>,
+    itemCategories: List<String>,
+    personnelMainUnits: List<String>,
     allWarehouses: Boolean,
     grants: List<WarehousePermission>,
     onAllWarehousesChange: (Boolean) -> Unit,
