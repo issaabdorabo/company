@@ -252,6 +252,7 @@ fun PersonnelReportsTabScreen(
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
     val pivotColumns = remember { mutableStateListOf<String>() }
+    val pivotColumnOrders = remember { mutableStateMapOf<String, List<String>>() }
     val selectedSummaryColumns = remember {
         mutableStateListOf("mainUnitTotal", "subUnitTotal", "presentTotal", "outsideTotal")
     }
@@ -295,6 +296,16 @@ fun PersonnelReportsTabScreen(
         })
     }
 
+    fun orderedPivotValues(key: String, availableValues: List<String>): List<String> {
+        val savedOrder = pivotColumnOrders[key].orEmpty()
+        return savedOrder.filter { it in availableValues } + availableValues.filterNot { it in savedOrder }
+    }
+
+    fun previewColumnWidth(key: String): Int {
+        val baseKey = key.substringBefore('\u001F')
+        return columnWidths[key] ?: columnWidths[baseKey] ?: 124
+    }
+
     fun buildTemplatePayload(): String = JSONObject().apply {
         put("title", title)
         put("summaryMode", summaryMode)
@@ -307,6 +318,9 @@ fun PersonnelReportsTabScreen(
         put("selectedStatuses", JSONArray(selectedStatuses.toList()))
         put("selectedArmed", JSONArray(selectedArmed.toList()))
         put("pivotColumns", JSONArray(pivotColumns.toList()))
+        put("pivotColumnOrders", JSONObject().apply {
+            pivotColumnOrders.forEach { (key, values) -> put(key, JSONArray(values)) }
+        })
         put("summaryColumns", JSONArray(selectedSummaryColumns.toList()))
         put("reportHeaderSettings", JSONObject().apply {
             put("organizationName", reportHeaderSettings.organizationName)
@@ -352,6 +366,14 @@ fun PersonnelReportsTabScreen(
         selectedStatuses.clear(); selectedStatuses.addAll(strings("selectedStatuses"))
         selectedArmed.clear(); selectedArmed.addAll(strings("selectedArmed"))
         pivotColumns.clear(); pivotColumns.addAll(strings("pivotColumns"))
+        pivotColumnOrders.clear()
+        val restoredPivotOrders = json.optJSONObject("pivotColumnOrders")
+        if (restoredPivotOrders != null) {
+            restoredPivotOrders.keys().forEach { key ->
+                val values = restoredPivotOrders.optJSONArray(key) ?: JSONArray()
+                pivotColumnOrders[key] = (0 until values.length()).map { values.optString(it) }.filter { it.isNotBlank() }
+            }
+        }
         selectedSummaryColumns.clear()
         selectedSummaryColumns.addAll(strings("summaryColumns").ifEmpty { listOf("mainUnitTotal", "subUnitTotal", "presentTotal", "outsideTotal") })
         val header = json.optJSONObject("reportHeaderSettings")
@@ -393,7 +415,8 @@ fun PersonnelReportsTabScreen(
     }
 
     val reportData: Pair<List<String>, List<List<String>>> = remember(
-        filtered, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), headerOverrides
+        filtered, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), headerOverrides,
+        pivotColumnOrders.toMap()
     ) {
         if (!summaryMode) {
             val headers = activeColumns.map { key ->
@@ -407,7 +430,7 @@ fun PersonnelReportsTabScreen(
             headers to rows
         } else {
             val pivotValuesByKey = activePivot.associateWith { key ->
-                filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().sorted()
+                orderedPivotValues(key, filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().sorted())
             }
             val groupKeys = activeColumns.filterNot { it in activePivot || it == "sequence" }
             val groups = if (groupKeys.isEmpty()) {
@@ -466,13 +489,14 @@ fun PersonnelReportsTabScreen(
     }
 
     val reportPreviewColumnKeys = remember(
-        reportData.first, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), filtered
+        reportData.first, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), filtered,
+        pivotColumnOrders.toMap()
     ) {
         buildList {
             activeColumns.forEach { key ->
                 if (summaryMode && key in activePivot) {
-                    val categoryCount = filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().size
-                    repeat(categoryCount) { add(key) }
+                    val values = orderedPivotValues(key, filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().sorted())
+                    values.forEach { value -> add("$key\u001F$value") }
                 } else {
                     add(key)
                     if (summaryMode && key == "mainUnit" && "mainUnitTotal" in selectedSummaryColumns && key !in activePivot) add(key)
@@ -502,7 +526,7 @@ fun PersonnelReportsTabScreen(
             val presentCount = filtered.count { it.personStatus == "موجود" }
             val outsideCount = filtered.size - presentCount
             val totalRow: List<String> = reportData.first.mapIndexed { index, header ->
-                val key = reportPreviewColumnKeys.getOrNull(index).orEmpty()
+                val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
                 when {
                     index == totalLabelIndex && summaryMode && header in pivotHeaders -> "الإجمالي: ${totalForColumn(index)}"
                     index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
@@ -564,6 +588,21 @@ fun PersonnelReportsTabScreen(
     }
 
     fun moveColumn(key: String, direction: Int) {
+        val separatorIndex = key.indexOf('\u001F')
+        if (separatorIndex >= 0) {
+            val baseKey = key.substring(0, separatorIndex)
+            val selectedValue = key.substring(separatorIndex + 1)
+            val availableValues = filtered.map { personnelReportField(it, baseKey) }.filter { it.isNotBlank() }.distinct().sorted()
+            val currentOrder = orderedPivotValues(baseKey, availableValues).toMutableList()
+            val from = currentOrder.indexOf(selectedValue)
+            val to = (from + direction).coerceIn(0, currentOrder.lastIndex)
+            if (from >= 0 && from != to) {
+                val moving = currentOrder.removeAt(from)
+                currentOrder.add(to, moving)
+                pivotColumnOrders[baseKey] = currentOrder
+            }
+            return
+        }
         val from = columnOrder.indexOf(key)
         val to = (from + direction).coerceIn(0, columnOrder.lastIndex)
         if (from >= 0 && from != to) {
@@ -943,7 +982,7 @@ fun PersonnelReportsTabScreen(
                             ) {
                                 reportData.first.forEachIndexed { headerIndex, header ->
                                     val key = reportPreviewColumnKeys.getOrElse(headerIndex) { activeColumns.lastOrNull() ?: "notes" }
-                                    val width = columnWidths[key] ?: 124
+                                    val width = previewColumnWidth(key)
                                     Column(
                                         modifier = Modifier.width(width.dp).padding(horizontal = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
@@ -955,7 +994,7 @@ fun PersonnelReportsTabScreen(
                                                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                                     Box(
                                                         modifier = Modifier.size(24.dp).clickable {
-                                                            columnWidths[key] = ((columnWidths[key] ?: 124) - 8).coerceAtLeast(56)
+                                                            columnWidths[key] = (previewColumnWidth(key) - 8).coerceAtLeast(56)
                                                         },
                                                         contentAlignment = Alignment.Center
                                                     ) {
@@ -963,7 +1002,7 @@ fun PersonnelReportsTabScreen(
                                                     }
                                                     Box(
                                                         modifier = Modifier.size(24.dp).clickable {
-                                                            columnWidths[key] = ((columnWidths[key] ?: 124) + 8).coerceAtMost(280)
+                                                            columnWidths[key] = (previewColumnWidth(key) + 8).coerceAtMost(280)
                                                         },
                                                         contentAlignment = Alignment.Center
                                                     ) {
@@ -1015,7 +1054,7 @@ fun PersonnelReportsTabScreen(
                                         val key = reportPreviewColumnKeys.getOrElse(cellIndex) { activeColumns.lastOrNull() ?: "notes" }
                                         Text(
                                             value.ifBlank { "—" },
-                                            modifier = Modifier.width((columnWidths[key] ?: 124).dp).padding(horizontal = 4.dp),
+                                            modifier = Modifier.width(previewColumnWidth(key).dp).padding(horizontal = 4.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = if (isTotalRow) FontWeight.Bold else FontWeight.Normal,
                                             textAlign = TextAlign.Center,
