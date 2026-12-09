@@ -351,6 +351,15 @@ fun PersonnelReportsTabScreen(
         else if (value in values) values.remove(value) else values.add(value)
     }
 
+    fun moveColumn(key: String, direction: Int) {
+        val from = columnOrder.indexOf(key)
+        val to = (from + direction).coerceIn(0, columnOrder.lastIndex)
+        if (from >= 0 && from != to) {
+            val moving = columnOrder.removeAt(from)
+            columnOrder.add(to, moving)
+        }
+    }
+
     fun exportReport(asPdf: Boolean) {
         val warehouseId = personnelWarehouse?.id
         if (warehouseId == null) {
@@ -612,18 +621,53 @@ fun PersonnelReportsTabScreen(
                         Column {
                             Row(
                                 modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(vertical = 8.dp, horizontal = 4.dp)
+                                    .padding(vertical = 4.dp, horizontal = 4.dp)
                             ) {
-                                reportData.first.forEach { header ->
-                                    Text(
-                                        header,
-                                        modifier = Modifier.width(124.dp).padding(horizontal = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                reportData.first.forEachIndexed { headerIndex, header ->
+                                    val key = activeColumns.getOrElse(headerIndex) { activeColumns.lastOrNull() ?: "notes" }
+                                    val width = columnWidths[key] ?: 124
+                                    Column(
+                                        modifier = Modifier.width(width.dp).padding(horizontal = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        if (selectedHeaderKey == key) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                IconButton(
+                                                    onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) - 8).coerceAtLeast(56) },
+                                                    modifier = Modifier.height(22.dp).width(22.dp)
+                                                ) { Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                                IconButton(
+                                                    onClick = { moveColumn(key, -1) },
+                                                    modifier = Modifier.height(22.dp).width(22.dp)
+                                                ) { Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود إلى اليسار", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                                IconButton(
+                                                    onClick = { moveColumn(key, 1) },
+                                                    modifier = Modifier.height(22.dp).width(22.dp)
+                                                ) { Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود إلى اليمين", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                                IconButton(
+                                                    onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) + 8).coerceAtMost(280) },
+                                                    modifier = Modifier.height(22.dp).width(22.dp)
+                                                ) { Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                            }
+                                        }
+                                        Text(
+                                            header,
+                                            modifier = Modifier.fillMaxWidth().combinedClickable(
+                                                onClick = { selectedHeaderKey = null },
+                                                onLongClick = { selectedHeaderKey = key }
+                                            ).padding(horizontal = 3.dp, vertical = 4.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
                             reportData.second.take(20).forEachIndexed { index, row ->
@@ -633,10 +677,11 @@ fun PersonnelReportsTabScreen(
                                         .padding(vertical = 7.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    row.forEach { value ->
+                                    row.forEachIndexed { cellIndex, value ->
+                                        val key = activeColumns.getOrElse(cellIndex) { activeColumns.lastOrNull() ?: "notes" }
                                         Text(
                                             value.ifBlank { "—" },
-                                            modifier = Modifier.width(124.dp).padding(horizontal = 4.dp),
+                                            modifier = Modifier.width((columnWidths[key] ?: 124).dp).padding(horizontal = 4.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
