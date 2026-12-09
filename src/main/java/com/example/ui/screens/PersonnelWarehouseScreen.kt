@@ -133,6 +133,7 @@ private fun normalizePersonnelExcelDate(rawValue: String): String {
 
 private val personnelExcelColumns = linkedMapOf(
     "رقم الفرد" to "personNumber",
+    "الرتبة" to "rank",
     "اسم الفرد" to "personName",
     "حالة التسليح" to "armedStatus",
     "رقم السلاح" to "weaponNumber",
@@ -152,6 +153,7 @@ private data class PersonnelSortColumn(val key: String, val title: String)
 
 private val personnelSortColumns = listOf(
     PersonnelSortColumn("personNumber", "رقم الفرد"),
+    PersonnelSortColumn("rank", "الرتبة"),
     PersonnelSortColumn("personName", "اسم الفرد"),
     PersonnelSortColumn("personStatus", "حالة الفرد"),
     PersonnelSortColumn("mainUnit", "الوحدة الرئيسية"),
@@ -346,8 +348,9 @@ fun PersonnelWarehouseScreen(
                     }
                     if (excelMode == "IMPORT") {
                         val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
+                        val optionalHeaders = armingHeaders + "الرتبة"
                         val missing = personnelExcelColumns.keys.filter { header ->
-                            header !in sheet.headers && (header !in armingHeaders || canEditPersonnelArming)
+                            header !in sheet.headers && (header !in optionalHeaders || (header in armingHeaders && canEditPersonnelArming))
                         }
                         if (missing.isNotEmpty()) {
                             throw IllegalArgumentException(
@@ -367,6 +370,7 @@ fun PersonnelWarehouseScreen(
                             warehouseId = warehouse.id,
                             personNumber = normalizePersonnelInteger(number),
                             personName = row["اسم الفرد"].orEmpty(),
+                            rank = row["الرتبة"].orEmpty().trim(),
                             armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
                             weaponNumber = if (canReadArmingFromSheet) normalizePersonnelInteger(row["رقم السلاح"].orEmpty()) else "",
                             mainUnit = row["الوحدة الرئيسية"].orEmpty(),
@@ -826,7 +830,11 @@ private fun PersonnelRecordCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(person.personNumber, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
+                    if (person.rank.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(person.rank, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         person.personName,
                         modifier = Modifier.weight(1f),
@@ -846,27 +854,21 @@ private fun PersonnelRecordCard(
             }
             Text(
                 "التسليح: ${person.armedStatus} • رقم السلاح: ${person.weaponNumber.ifBlank { "غير مسجل" }}",
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                Text(
-                    "الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                val statusText = if (person.personStatus == "موجود" || person.statusDate.isBlank()) {
-                    "حالة الفرد: ${person.personStatus}"
-                } else {
-                    "حالة الفرد: ${person.personStatus} • ${person.statusDate}"
-                }
-                Text(
-                    statusText,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                )
+            val statusText = if (person.personStatus == "موجود" || person.statusDate.isBlank()) {
+                "حالة الفرد: ${person.personStatus}"
+            } else {
+                "حالة الفرد: ${person.personStatus} • ${person.statusDate}"
             }
-            if (person.notes.isNotBlank()) Text("ملاحظة: ${person.notes}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "الوحدة الرئيسية: ${person.mainUnit.ifBlank { "غير محددة" }} • الوحدة الفرعية: ${person.subUnit.ifBlank { "غير محددة" }} • $statusText" +
+                    if (person.notes.isNotBlank()) " • ملاحظة: ${person.notes}" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                maxLines = 2
+            )
         }
     }
 }
@@ -885,6 +887,7 @@ private fun PersonnelEditorDialog(
     onSave: (PersonnelRecord) -> Unit
 ) {
     var number by remember(initial?.id) { mutableStateOf(initial?.personNumber.orEmpty()) }
+    var rank by remember(initial?.id) { mutableStateOf(initial?.rank.orEmpty()) }
     var name by remember(initial?.id) { mutableStateOf(initial?.personName.orEmpty()) }
     var armedStatus by remember(initial?.id) { mutableStateOf(initial?.armedStatus ?: "غير مسلح") }
     var weaponNumber by remember(initial?.id) { mutableStateOf(initial?.weaponNumber.orEmpty()) }
@@ -914,6 +917,17 @@ private fun PersonnelEditorDialog(
                         label = { Text("رقم الفرد *") },
                         leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = rank,
+                        onValueChange = { rank = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = canManagePersonnel,
+                        singleLine = true,
+                        label = { Text("الرتبة") },
+                        leadingIcon = { Icon(Icons.Default.MilitaryTech, contentDescription = null) }
                     )
                 }
                 item {
@@ -1002,6 +1016,7 @@ private fun PersonnelEditorDialog(
                             personName = name
                         )).copy(
                             personNumber = normalizePersonnelInteger(number),
+                            rank = rank.trim(),
                             personName = name.trim(),
                             armedStatus = armedStatus,
                             weaponNumber = if (armedStatus == "مسلح") normalizePersonnelInteger(weaponNumber) else "",
