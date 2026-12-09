@@ -230,24 +230,42 @@ fun ReportsScreen(
         visibleWarehouses.filter { warehouse -> devicePermissions.warehousePermissions.any { it.warehouseId == warehouse.id && it.canView && it.canReports } }
     }
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
-    val allItems = snapshot?.items ?: emptyList()
+    val globalReportAccess = devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    val reportWarehouseItemPairs = (snapshot?.warehouseItemStocks ?: emptyList())
+        .asSequence()
+        .filter { it.warehouseId in reportWarehouseIds }
+        .filter { stock ->
+            if (globalReportAccess) {
+                true
+            } else {
+                val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == stock.warehouseId }
+                grant?.canView == true && grant.canReports &&
+                    (!grant.restrictItemCategories ||
+                        stock.category.ifBlank { "عام" } in grant.visibleItemCategories)
+            }
+        }
+        .map { it.warehouseId to it.itemId }
+        .toSet()
+    val reportItemIds = reportWarehouseItemPairs.map { it.second }.toSet()
+    val allItems = (snapshot?.items ?: emptyList()).filter { globalReportAccess || it.id in reportItemIds }
     val itemCategoryById = remember(allItems) {
         allItems.associate { it.id to it.category.ifBlank { "عام" } }
     }
     val allItemCategories = remember(allItems) {
-        (allItems.map { it.category.ifBlank { "عام" } } + "عام")
-            .distinct().sorted()
+        allItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
-    val serialStatusOptions = remember(itemStatuses, allSerialRecords) {
-        (itemStatuses.map { it.name } + allSerialRecords.map { it.status })
+    val reportSerialRecords = reportSerialRecords.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
+    val serialStatusOptions = remember(itemStatuses, reportSerialRecords) {
+        (itemStatuses.map { it.name } + reportSerialRecords.map { it.status })
             .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val serialSubUnitOptions = remember(serialSubUnits, allSerialRecords) {
-        (serialSubUnits.map { it.name } + allSerialRecords.map { it.subUnit })
-            .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val serialSubUnitOptions = remember(reportSerialRecords) {
+        reportSerialRecords.map { it.subUnit }.map { it.trim() }
+            .filter { it.isNotBlank() }.distinct().sorted()
     }
-    val serialById = remember(allSerialRecords) { allSerialRecords.associateBy { it.id } }
+    val serialById = remember(reportSerialRecords) { reportSerialRecords.associateBy { it.id } }
     val allVouchers = (snapshot?.vouchers ?: emptyList()).filter { v ->
         (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in reportWarehouseIds) &&
             (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in reportWarehouseIds)
@@ -412,7 +430,7 @@ fun ReportsScreen(
         selectedItemCategories.toList(),
         selectedSerialStatuses.toList(),
         selectedSerialSubUnits.toList(),
-        allSerialRecords,
+        reportSerialRecords,
         entitiesDisplayMode,
         warehouseDisplayMode,
         receiverDisplayMode,
@@ -459,7 +477,7 @@ fun ReportsScreen(
 
                 for (stock in filteredStocks) {
                     if (serialFiltersActive) {
-                        val matchingSerials = allSerialRecords
+                        val matchingSerials = reportSerialRecords
                             .filter { it.warehouseId == stock.warehouseId && it.itemId == stock.itemId && it.disbursedVoucherId == null }
                             .filter { matchesSerialFilter(stock.itemId, it.serialNumber, it.status, it.subUnit) }
                             .sortedBy { it.unitIndex }
@@ -552,7 +570,7 @@ fun ReportsScreen(
                     val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                     for (itm in vWithItems.items) {
                         val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                            ?: allSerialRecords.firstOrNull {
+                            ?: reportSerialRecords.firstOrNull {
                                 it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
                                     it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
                             }
@@ -612,7 +630,7 @@ fun ReportsScreen(
                             val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                             for (itm in vWithItems.items) {
                                 val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                                    ?: allSerialRecords.firstOrNull {
+                                    ?: reportSerialRecords.firstOrNull {
                                         it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
                                             it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
                                     }
@@ -787,7 +805,8 @@ fun ReportsScreen(
     val fuelReportRows = remember(
         snapshot,
         allItems,
-        allSerialRecords,
+        reportSerialRecords,
+        reportWarehouseItemPairs,
         warehouses,
         selectedWarehouseIds.toList(),
         selectedItemIds.toList(),
@@ -812,7 +831,7 @@ fun ReportsScreen(
             ) return@forEach
             val warehouseName = warehouseById[stock.warehouseId]?.name ?: "مخزن رقم ${stock.warehouseId}"
             if (item.hasSerialNumbers) {
-                var serialRows = allSerialRecords.filter {
+                var serialRows = reportSerialRecords.filter {
                     it.warehouseId == stock.warehouseId &&
                         it.itemId == stock.itemId &&
                         it.disbursedVoucherId == null
