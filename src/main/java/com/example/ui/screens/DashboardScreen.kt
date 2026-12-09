@@ -86,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1960,19 +1961,14 @@ private fun PersonnelComparisonCard(
             }.map { it.name } + records.map { it.subUnit }
         ).filter { it.isNotBlank() }.distinct().sorted()
     }
-    val statusOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
-        (
-            personnelLookupOptions.filter {
-                it.warehouseId == personnelWarehouse?.id && it.optionType == "PERSON_STATUS"
-            }.map { it.name } + records.map { it.personStatus }
-        ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
+    val allStatusOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
+        (personnelLookupOptions.filter { it.warehouseId == personnelWarehouse?.id && it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus })
+            .filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
     }
-
     var selectedMainUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
-
     val mainUnitScopedRecords = remember(records, selectedMainUnits) {
         if (selectedMainUnits.isEmpty()) records else records.filter { it.mainUnit in selectedMainUnits }
     }
@@ -1980,33 +1976,27 @@ private fun PersonnelComparisonCard(
         mainUnitScopedRecords.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
             .ifEmpty { if (selectedMainUnits.isEmpty()) allSubUnitOptions else emptyList() }
     }
-    LaunchedEffect(filteredSubUnitOptions) {
-        selectedSubUnits = selectedSubUnits.intersect(filteredSubUnitOptions.toSet())
-    }
+    LaunchedEffect(filteredSubUnitOptions) { selectedSubUnits = selectedSubUnits.intersect(filteredSubUnitOptions.toSet()) }
     val mainAndSubUnitScopedRecords = remember(mainUnitScopedRecords, selectedSubUnits) {
-        if (selectedSubUnits.isEmpty()) mainUnitScopedRecords
-        else mainUnitScopedRecords.filter { it.subUnit in selectedSubUnits }
+        if (selectedSubUnits.isEmpty()) mainUnitScopedRecords else mainUnitScopedRecords.filter { it.subUnit in selectedSubUnits }
     }
-    val filteredStatusOptions = remember(mainAndSubUnitScopedRecords) {
-        mainAndSubUnitScopedRecords.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    val filteredStatusOptions = remember(mainAndSubUnitScopedRecords, selectedMainUnits, selectedSubUnits, allStatusOptions) {
+        if (selectedMainUnits.isEmpty() && selectedSubUnits.isEmpty()) allStatusOptions
+        else mainAndSubUnitScopedRecords.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    LaunchedEffect(filteredStatusOptions) {
-        selectedStatuses = selectedStatuses.intersect(filteredStatusOptions.toSet())
+    val filteredArmedOptions = remember(mainAndSubUnitScopedRecords, selectedMainUnits, selectedSubUnits) {
+        if (selectedMainUnits.isEmpty() && selectedSubUnits.isEmpty()) listOf("مسلح", "غير مسلح")
+        else mainAndSubUnitScopedRecords.map { it.armedStatus }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val mainSubAndStatusScopedRecords = remember(mainAndSubUnitScopedRecords, selectedStatuses) {
-        if (selectedStatuses.isEmpty()) mainAndSubUnitScopedRecords
-        else mainAndSubUnitScopedRecords.filter { it.personStatus in selectedStatuses }
-    }
-    val filteredArmedOptions = remember(mainSubAndStatusScopedRecords) {
-        mainSubAndStatusScopedRecords.map { it.armedStatus }.filter { it.isNotBlank() }.distinct().sorted()
-    }
-    LaunchedEffect(filteredArmedOptions) {
-        selectedArmedStatuses = selectedArmedStatuses.intersect(filteredArmedOptions.toSet())
-    }
-
-    val filtered = remember(mainSubAndStatusScopedRecords, selectedArmedStatuses) {
-        if (selectedArmedStatuses.isEmpty()) mainSubAndStatusScopedRecords
-        else mainSubAndStatusScopedRecords.filter { it.armedStatus in selectedArmedStatuses }
+    LaunchedEffect(filteredStatusOptions) { selectedStatuses = selectedStatuses.intersect(filteredStatusOptions.toSet()) }
+    LaunchedEffect(filteredArmedOptions) { selectedArmedStatuses = selectedArmedStatuses.intersect(filteredArmedOptions.toSet()) }
+    val filtered = remember(records, selectedMainUnits, selectedSubUnits, selectedStatuses, selectedArmedStatuses) {
+        records.filter { person ->
+            (selectedMainUnits.isEmpty() || person.mainUnit in selectedMainUnits) &&
+                (selectedSubUnits.isEmpty() || person.subUnit in selectedSubUnits) &&
+                (selectedStatuses.isEmpty() || person.personStatus in selectedStatuses) &&
+                (selectedArmedStatuses.isEmpty() || person.armedStatus in selectedArmedStatuses)
+        }
     }
     val presentCount = filtered.count { it.personStatus == "موجود" }
     val outsideTotal = remember(filtered) { calculatePersonnelOutsideTotal(filtered) }
