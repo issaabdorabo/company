@@ -3217,6 +3217,13 @@ private fun ChildUnitFormDialog(
     var countText by remember { mutableStateOf(formatCapacity(initialChild?.countInParent ?: if (isMedium) 4.0 else 12.0)) }
     var capacityText by remember { mutableStateOf(formatCapacity(initialChild?.capacity ?: 1.0)) }
     var error by remember { mutableStateOf("") }
+    val initialChildDraft = remember(initialChild, isMedium) { listOf(name, countText, capacityText) }
+    val currentChildDraft = listOf(name, countText, capacityText)
+    val hasUnsavedChildChanges = initialChildDraft != currentChildDraft
+    var showUnsavedChildConfirm by remember { mutableStateOf(false) }
+    fun requestCloseChild() {
+        if (hasUnsavedChildChanges) showUnsavedChildConfirm = true else onDismiss()
+    }
 
     val parentLabel = if (isMedium) {
         parentUnit?.name ?: initialChild?.parentUnitName.orEmpty().ifBlank { "الكبيرة" }
@@ -3226,8 +3233,28 @@ private fun ChildUnitFormDialog(
         parentUnit?.name ?: initialChild?.parentUnitName.orEmpty().ifBlank { "الكبيرة" }
     }
 
+    fun saveChildUnit() {
+        val trimmed = name.trim()
+        val cnt = countText.toDoubleOrNull() ?: 0.0
+        val cap = if (isMedium) 1.0 else (capacityText.toDoubleOrNull() ?: 0.0)
+        if (trimmed.isBlank()) {
+            error = "يرجى إدخال الاسم"
+            return
+        }
+        if (cnt <= 0.0) {
+            error = "يرجى إدخال العدد بشكل صحيح أكبر من صفر"
+            return
+        }
+        if (!isMedium && cap <= 0.0) {
+            error = "يرجى إدخال سعة صالحة أكبر من صفر"
+            return
+        }
+        onSave(trimmed, cnt, cap)
+    }
+    BackHandler(enabled = true) { requestCloseChild() }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestCloseChild() },
         title = {
             Text(
                 text = when {
@@ -3274,31 +3301,28 @@ private fun ChildUnitFormDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    val trimmed = name.trim()
-                    val cnt = countText.toDoubleOrNull() ?: 0.0
-                    val cap = if (isMedium) 1.0 else (capacityText.toDoubleOrNull() ?: 0.0)
-                    if (trimmed.isBlank()) {
-                        error = "يرجى إدخال الاسم"
-                        return@Button
-                    }
-                    if (cnt <= 0.0) {
-                        error = "يرجى إدخال العدد بشكل صحيح أكبر من صفر"
-                        return@Button
-                    }
-                    if (!isMedium && cap <= 0.0) {
-                        error = "يرجى إدخال سعة صالحة أكبر من صفر"
-                        return@Button
-                    }
-                    onSave(trimmed, cnt, cap)
-                },
+                onClick = { saveChildUnit() },
                 modifier = Modifier.testTag("save_child_unit_btn")
             ) { Text("حفظ") }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) { Text("إلغاء") }
+            OutlinedButton(onClick = { requestCloseChild() }) { Text("رجوع") }
         }
     )
+    if (showUnsavedChildConfirm) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedChildConfirm = false },
+            title = { Text("تعديلات الوحدة غير محفوظة") },
+            text = { Text("هل تريد حفظ تعديلات الوحدة التابعة قبل الخروج؟") },
+            confirmButton = { Button(onClick = { showUnsavedChildConfirm = false; saveChildUnit() }) { Text("حفظ والخروج") } },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showUnsavedChildConfirm = false; onDismiss() }) { Text("خروج دون حفظ") }
+                    TextButton(onClick = { showUnsavedChildConfirm = false }) { Text("متابعة التعديل") }
+                }
+            }
+        )
+    }
 }
 
 private fun formatHierarchyStock(
