@@ -883,7 +883,7 @@ private fun PersonnelRecordCard(
         Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(person.personNumber, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(person.personNumber, fontWeight = FontWeight.Bold, color = Color.Black)
                     if (person.rank.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
                         Text(person.rank, style = MaterialTheme.typography.bodySmall, color = Color(0xFF166534), fontWeight = FontWeight.Bold)
@@ -894,6 +894,7 @@ private fun PersonnelRecordCard(
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = Color.Black,
                         maxLines = 1
                     )
                 }
