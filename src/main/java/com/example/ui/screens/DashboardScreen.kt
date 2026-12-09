@@ -2381,7 +2381,6 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
             }
         }
     }
-}
 
 @Composable
 private fun PersonnelOutsideHealthCard(
