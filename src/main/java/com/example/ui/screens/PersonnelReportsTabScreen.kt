@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -67,6 +69,12 @@ import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.Warehouse
 import com.example.data.preferences.SavedReportTemplate
+import com.example.util.ReportHeaderSettings
+import com.example.util.ReportHeaderSettingsStore
+import com.example.ui.components.ReportHeaderSettingsEditor
+import com.example.util.ReportGenerator
+import com.example.ui.theme.DangerRed
+import com.example.ui.theme.SuccessGreen
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelReportGenerator
 import java.io.File
@@ -151,6 +159,9 @@ fun PersonnelReportsTabScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var reportHeaderSettings by remember(context) {
+        mutableStateOf(ReportHeaderSettingsStore.load(context))
+    }
     val allRecords by viewModel.personnelRecords.collectAsState()
     val allOptions by viewModel.personnelLookupOptions.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
@@ -263,6 +274,18 @@ fun PersonnelReportsTabScreen(
         put("selectedArmed", JSONArray(selectedArmed.toList()))
         put("pivotColumns", JSONArray(pivotColumns.toList()))
         put("summaryColumns", JSONArray(selectedSummaryColumns.toList()))
+        put("reportHeaderSettings", JSONObject().apply {
+            put("organizationName", reportHeaderSettings.organizationName)
+            put("showOrganizationName", reportHeaderSettings.showOrganizationName)
+            put("organizationAlignment", reportHeaderSettings.organizationAlignment)
+            put("reportTitle", reportHeaderSettings.reportTitle)
+            put("showReportTitle", reportHeaderSettings.showReportTitle)
+            put("reportTitleAlignment", reportHeaderSettings.reportTitleAlignment)
+            put("reportDateTime", reportHeaderSettings.reportDateTime)
+            put("showReportDateTime", reportHeaderSettings.showReportDateTime)
+            put("reportDateTimeAlignment", reportHeaderSettings.reportDateTimeAlignment)
+            put("customizationEnabled", reportHeaderSettings.customizationEnabled)
+        })
         put("headerOverrides", JSONObject().apply { headerOverrides.forEach { (key, value) -> put(key, value) } })
         put("sortOrders", JSONArray().apply {
             sortOrders.forEach { (key, ascending) ->
@@ -297,6 +320,21 @@ fun PersonnelReportsTabScreen(
         pivotColumns.clear(); pivotColumns.addAll(strings("pivotColumns"))
         selectedSummaryColumns.clear()
         selectedSummaryColumns.addAll(strings("summaryColumns").ifEmpty { listOf("mainUnitTotal", "subUnitTotal", "presentTotal", "outsideTotal") })
+        val header = json.optJSONObject("reportHeaderSettings")
+        if (header != null) {
+            reportHeaderSettings = reportHeaderSettings.copy(
+                organizationName = header.optString("organizationName", ""),
+                showOrganizationName = header.optBoolean("showOrganizationName", true),
+                organizationAlignment = header.optString("organizationAlignment", "RIGHT"),
+                reportTitle = header.optString("reportTitle", ""),
+                showReportTitle = header.optBoolean("showReportTitle", true),
+                reportTitleAlignment = header.optString("reportTitleAlignment", "RIGHT"),
+                reportDateTime = header.optString("reportDateTime", ""),
+                showReportDateTime = header.optBoolean("showReportDateTime", true),
+                reportDateTimeAlignment = header.optString("reportDateTimeAlignment", "RIGHT"),
+                customizationEnabled = header.optBoolean("customizationEnabled", false)
+            )
+        }
         val overrides = json.optJSONObject("headerOverrides") ?: JSONObject()
         headerOverrides = buildMap {
             overrides.keys().forEach { key -> put(key, overrides.optString(key)) }
@@ -440,6 +478,45 @@ fun PersonnelReportsTabScreen(
         }
     }
 
+    fun previewReportPdf() {
+        val warehouseId = personnelWarehouse?.id
+        if (warehouseId == null) {
+            saveError = "لم يتم العثور على مخزن البشرية"
+            return
+        }
+        if (!canSaveAllColumns && !canSaveArmingOnly) {
+            saveError = "لا تملك صلاحية معاينة تقارير البشرية"
+            return
+        }
+        if (reportData.first.isEmpty()) {
+            saveError = "اختر عموداً واحداً على الأقل"
+            return
+        }
+        viewModel.authorizePersonnelReportExport(warehouseId, armingOnly = armingOnly) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        PersonnelReportGenerator.generatePdf(
+                            context = context,
+                            organizationName = organizationName.ifBlank { "مخزني الذكي" },
+                            title = title.ifBlank { "تقرير البشرية" },
+                            userName = userName.ifBlank { "مستخدم التطبيق" },
+                            headers = reportData.first,
+                            rows = reportData.second,
+                            landscape = landscape,
+                            totalsEnabled = totalsEnabled && !summaryMode,
+                            totalPeopleCount = filtered.size,
+                            headerSettings = reportHeaderSettings
+                        )
+                    }
+                }.onSuccess { file ->
+                    runCatching { ReportGenerator.viewFile(context, file, "application/pdf") }
+                        .onFailure { saveError = it.localizedMessage ?: "تعذر فتح معاينة التقرير" }
+                }.onFailure { saveError = it.localizedMessage ?: "تعذر إنشاء معاينة التقرير" }
+            }
+        }
+    }
+
     fun exportReport(asPdf: Boolean) {
         val warehouseId = personnelWarehouse?.id
         if (warehouseId == null) {
@@ -468,7 +545,8 @@ fun PersonnelReportsTabScreen(
                                 rows = reportData.second,
                                 landscape = landscape,
                                 totalsEnabled = totalsEnabled,
-                                totalPeopleCount = filtered.size
+                                totalPeopleCount = filtered.size,
+                                headerSettings = reportHeaderSettings
                             )
                         } else {
                             PersonnelReportGenerator.generateXlsx(
@@ -480,7 +558,8 @@ fun PersonnelReportsTabScreen(
                                 rows = reportData.second,
                                 totalPeopleCount = filtered.size,
                                 summaryMode = summaryMode,
-                                totalsEnabled = totalsEnabled
+                                totalsEnabled = totalsEnabled && !summaryMode,
+                                headerSettings = reportHeaderSettings
                             )
                         }
                     }
@@ -520,6 +599,12 @@ fun PersonnelReportsTabScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("عنوان التقرير") }
+        )
+        ReportHeaderSettingsEditor(
+            settings = reportHeaderSettings,
+            onSettingsChange = { reportHeaderSettings = it },
+            organizationName = organizationName,
+            reportTitle = title
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -790,24 +875,42 @@ fun PersonnelReportsTabScreen(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Button(
                 modifier = Modifier.weight(1f),
                 enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
-                onClick = { exportReport(asPdf = false) }
+                onClick = { previewReportPdf() },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
             ) {
-                Icon(Icons.Default.TableChart, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("Excel")
+                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("معاينة", fontSize = 11.sp)
             }
             Button(
                 modifier = Modifier.weight(1f),
                 enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
-                onClick = { exportReport(asPdf = true) }
+                onClick = { exportReport(asPdf = true) },
+                colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
             ) {
-                Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("PDF")
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("PDF", fontSize = 11.sp)
+            }
+            Button(
+                modifier = Modifier.weight(1f),
+                enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
+                onClick = { exportReport(asPdf = false) },
+                colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
+            ) {
+                Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Excel", fontSize = 11.sp)
             }
         }
         if (!canSaveAllColumns && !canSaveArmingOnly) {
