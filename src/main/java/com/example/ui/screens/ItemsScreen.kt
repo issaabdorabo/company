@@ -1225,8 +1225,97 @@ private fun ItemFormDialog(
         }
     }
 
+    val initialFormSnapshot = remember(initialItem, unitsList, smallerUnitsList, categoriesList) {
+        listOf(
+            name, barcode, packageUnit, hasMediumUnit.toString(), mediumUnit, mediumPerLarge.toString(),
+            unit, smallPerMedium.toString(), unitsPerPackageText, smallerUnitCapacityText,
+            openingUnitMode, openingLargeInput, openingMediumInput, openingSmallInput,
+            hasSerialNumbers.toString(), fuelType, fuelTankCapacityText, category, minStock,
+            purchasePrice, notes, attachmentUri.orEmpty(), attachmentType.orEmpty()
+        )
+    }
+    val currentFormSnapshot = listOf(
+        name, barcode, packageUnit, hasMediumUnit.toString(), mediumUnit, mediumPerLarge.toString(),
+        unit, smallPerMedium.toString(), unitsPerPackageText, smallerUnitCapacityText,
+        openingUnitMode, openingLargeInput, openingMediumInput, openingSmallInput,
+        hasSerialNumbers.toString(), fuelType, fuelTankCapacityText, category, minStock,
+        purchasePrice, notes, attachmentUri.orEmpty(), attachmentType.orEmpty()
+    )
+    val hasUnsavedChanges = currentFormSnapshot != initialFormSnapshot
+    var showUnsavedConfirm by remember { mutableStateOf(false) }
+    fun requestDismissItemEditor() {
+        if (hasUnsavedChanges) showUnsavedConfirm = true else onDismiss()
+    }
+    fun saveCurrentItem() {
+        if (name.isBlank()) {
+            errorMessage = "يرجى إدخال اسم الصنف"
+            return
+        }
+        if (allCategories.isEmpty()) {
+            errorMessage = "لا توجد فئات محفوظة. أضف فئة أولاً من إدارة التصنيفات."
+            return
+        }
+        if (category.isBlank() || category !in allCategories) {
+            errorMessage = "اختر فئة محفوظة للصنف."
+            return
+        }
+        if (packageUnitOptions.isEmpty()) {
+            errorMessage = "لا توجد وحدات قياس. أضف وحدة كبيرة أولاً من إدارة وحدات القياس."
+            return
+        }
+        if (packageUnit.isBlank() || packageUnit !in packageUnitOptions) {
+            errorMessage = "اختر وحدة قياس كبيرة محفوظة."
+            return
+        }
+        if (allowedSmallerUnits.isEmpty()) {
+            errorMessage = "أضف وحدة صغرى تابعة للوحدة الكبيرة أولاً."
+            return
+        }
+        if (unit.isBlank() || unit !in allowedSmallerUnits) {
+            errorMessage = "اختر وحدة صغرى محفوظة."
+            return
+        }
+        val isMachinery = category.trim().equals("آليات", ignoreCase = true)
+        val fuelCapacity = fuelTankCapacityText.toDoubleOrNull() ?: 0.0
+        if (isMachinery && fuelType !in setOf("بترول", "ديزل")) {
+            errorMessage = "اختر نوع وقود الآلية: بترول أو ديزل."
+            return
+        }
+        if (isMachinery && fuelCapacity <= 0.0) {
+            errorMessage = "أدخل سعة خزان وقود الآلية باللتر، ويجب أن تكون أكبر من صفر."
+            return
+        }
+
+        val totalCapacity = if (packageUnit != unit) totalSmallPerLargeVal.coerceAtLeast(1.0) else 1.0
+        val smallerCap = (smallerUnitCapacityText.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.01)
+        val updated = (initialItem ?: Item(name = name)).copy(
+            name = name.trim(),
+            barcode = barcode.trim(),
+            unit = unit.trim(),
+            packageUnit = packageUnit.trim(),
+            unitsPerPackage = totalCapacity,
+            hasMediumUnit = hasMediumUnit && mediumUnit.isNotBlank(),
+            mediumUnit = if (hasMediumUnit) mediumUnit.trim() else "",
+            mediumUnitsPerLarge = if (hasMediumUnit) mediumPerLarge.coerceAtLeast(1.0) else 0.0,
+            smallUnitsPerMedium = if (hasMediumUnit) smallPerMedium.coerceAtLeast(1.0) else 1.0,
+            smallerUnitCapacity = smallerCap,
+            openingStock = computedOpeningStock,
+            hasSerialNumbers = hasSerialNumbers,
+            fuelType = if (isMachinery) fuelType else "",
+            fuelTankCapacity = if (isMachinery) fuelCapacity else 0.0,
+            category = category.trim(),
+            minStockLevel = minStock.toDoubleOrNull() ?: 5.0,
+            purchasePrice = purchasePrice.toDoubleOrNull() ?: 0.0,
+            notes = notes.trim(),
+            attachmentUri = attachmentUri,
+            attachmentType = attachmentType
+        )
+        onSave(updated)
+    }
+    BackHandler(enabled = true) { requestDismissItemEditor() }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestDismissItemEditor() },
         title = {
             Text(
                 text = if (initialItem == null) "إضافة صنف جديد" else "تعديل بيانات الصنف",
@@ -1956,89 +2045,40 @@ private fun ItemFormDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    if (name.isBlank()) {
-                        errorMessage = "يرجى إدخال اسم الصنف"
-                        return@Button
-                    }
-                    if (allCategories.isEmpty()) {
-                        errorMessage = "لا توجد فئات محفوظة. أضف فئة أولاً من إدارة التصنيفات."
-                        return@Button
-                    }
-                    if (category.isBlank() || category !in allCategories) {
-                        errorMessage = "اختر فئة محفوظة للصنف."
-                        return@Button
-                    }
-                    if (packageUnitOptions.isEmpty()) {
-                        errorMessage = "لا توجد وحدات قياس. أضف وحدة كبيرة أولاً من إدارة وحدات القياس."
-                        return@Button
-                    }
-                    if (packageUnit.isBlank() || packageUnit !in packageUnitOptions) {
-                        errorMessage = "اختر وحدة قياس كبيرة محفوظة."
-                        return@Button
-                    }
-                    if (allowedSmallerUnits.isEmpty()) {
-                        errorMessage = "أضف وحدة صغرى تابعة للوحدة الكبيرة أولاً."
-                        return@Button
-                    }
-                    if (unit.isBlank() || unit !in allowedSmallerUnits) {
-                        errorMessage = "اختر وحدة صغرى محفوظة."
-                        return@Button
-                    }
-                    val isMachinery = category.trim().equals("آليات", ignoreCase = true)
-                    val fuelCapacity = fuelTankCapacityText.toDoubleOrNull() ?: 0.0
-                    if (isMachinery && fuelType !in setOf("بترول", "ديزل")) {
-                        errorMessage = "اختر نوع وقود الآلية: بترول أو ديزل."
-                        return@Button
-                    }
-                    if (isMachinery && fuelCapacity <= 0.0) {
-                        errorMessage = "أدخل سعة خزان وقود الآلية باللتر، ويجب أن تكون أكبر من صفر."
-                        return@Button
-                    }
-
-                    val totalCapacity = if (packageUnit != unit) {
-                        totalSmallPerLargeVal.coerceAtLeast(1.0)
-                    } else 1.0
-                    val smallerCap = (smallerUnitCapacityText.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.01)
-
-                    val opening = computedOpeningStock
-                    val minStockVal = minStock.toDoubleOrNull() ?: 5.0
-                    val priceVal = purchasePrice.toDoubleOrNull() ?: 0.0
-
-                    val updated = (initialItem ?: Item(name = name)).copy(
-                        name = name.trim(),
-                        barcode = barcode.trim(),
-                        unit = unit.trim(),
-                        packageUnit = packageUnit.trim(),
-                        unitsPerPackage = totalCapacity,
-                        hasMediumUnit = hasMediumUnit && mediumUnit.isNotBlank(),
-                        mediumUnit = if (hasMediumUnit) mediumUnit.trim() else "",
-                        mediumUnitsPerLarge = if (hasMediumUnit) mediumPerLarge.coerceAtLeast(1.0) else 0.0,
-                        smallUnitsPerMedium = if (hasMediumUnit) smallPerMedium.coerceAtLeast(1.0) else 1.0,
-                        smallerUnitCapacity = smallerCap,
-                        openingStock = opening,
-                        hasSerialNumbers = hasSerialNumbers,
-                        fuelType = if (isMachinery) fuelType else "",
-                        fuelTankCapacity = if (isMachinery) fuelCapacity else 0.0,
-                        category = category.trim(),
-                        minStockLevel = minStockVal,
-                        purchasePrice = priceVal,
-                        notes = notes.trim(),
-                        attachmentUri = attachmentUri,
-                        attachmentType = attachmentType
-                    )
-                    onSave(updated)
-                },
+                onClick = { saveCurrentItem() },
                 modifier = Modifier.testTag("save_item_btn")
             ) {
                 Text("حفظ الصنف")
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) { Text("إلغاء") }
+            OutlinedButton(onClick = { requestDismissItemEditor() }) { Text("رجوع") }
         },
         shape = RoundedCornerShape(16.dp)
     )
+
+    if (showUnsavedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedConfirm = false },
+            title = { Text("تغييرات غير محفوظة") },
+            text = { Text("هل تريد حفظ تعديلات الصنف قبل الخروج؟") },
+            confirmButton = {
+                Button(onClick = {
+                    showUnsavedConfirm = false
+                    saveCurrentItem()
+                }) { Text("حفظ والخروج") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        showUnsavedConfirm = false
+                        onDismiss()
+                    }) { Text("خروج دون حفظ") }
+                    TextButton(onClick = { showUnsavedConfirm = false }) { Text("متابعة التعديل") }
+                }
+            }
+        )
+    }
 
     // Delete Attachment Confirmation Dialog
     if (showDeleteAttachmentDialog) {
