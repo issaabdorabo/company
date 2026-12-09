@@ -3205,10 +3205,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val totalQty = items.sumOf { it.quantity }.toInt()
                 val itemSummary = items.map { it.itemName }.filter { it.isNotBlank() }.distinct().joinToString("، ")
                     .ifBlank { "أصناف غير محددة" }
+                val itemNameSuffix = itemSummary.takeIf { it != "أصناف غير محددة" }?.let { " • الأصناف: $it" }.orEmpty()
                 val notifTitle = if (original == null) {
-                    "عملية $actionName (${savedVoucher.voucherNumber})"
+                    "عملية $actionName (${savedVoucher.voucherNumber})$itemNameSuffix"
                 } else {
-                    "تعديل عملية $actionName (${savedVoucher.voucherNumber})"
+                    "تعديل عملية $actionName (${savedVoucher.voucherNumber})$itemNameSuffix"
                 }
                 val notifDetails = if (isAdjustment) {
                     "الصنف: $itemSummary • الرصيد بعد التعديل: $totalQty"
@@ -3323,9 +3324,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     voucher.voucherType == VoucherType.DISBURSEMENT -> "الصرف"
                     else -> "التحويل المخزني"
                 }
-                val notifTitle = "حذف عملية " + operationName
                 val deletedItemNames = existing.items.map { it.itemName }.filter { it.isNotBlank() }.distinct()
                     .joinToString("، ").ifBlank { "أصناف غير محددة" }
+                val notifTitle = "حذف عملية " + operationName +
+                    if (deletedItemNames != "أصناف غير محددة") " • الأصناف: $deletedItemNames" else ""
                 val itemNameDetail = " • الأصناف: $deletedItemNames"
                 val notifDetails = when {
                     preserveStock -> "تم حذف بطاقة " + voucher.voucherNumber + " مع الإبقاء على أرصدة المخزون دون تغيير" + itemNameDetail
