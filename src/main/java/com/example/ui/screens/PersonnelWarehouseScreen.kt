@@ -227,7 +227,7 @@ fun PersonnelWarehouseScreen(
         val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
         allRecords.filter { person ->
             person.warehouseId == warehouse.id &&
-                (isMainDevice || !devicePermissions.isMainDevice.not() || grant?.restrictPersonnelMainUnits != true ||
+                (isMainDevice || devicePermissions.isMainDevice || grant?.restrictPersonnelMainUnits != true ||
                     person.mainUnit in grant.visiblePersonnelMainUnits)
         }.sortedBy { it.personNumber.lowercase() }
     }
