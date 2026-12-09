@@ -1066,6 +1066,8 @@ private fun PermissionSwitchRow(
 @Composable
 private fun CreateSubDeviceDialog(
     warehouses: List<Warehouse>,
+    itemCategories: List<String>,
+    personnelMainUnits: List<String>,
     existingDeviceNames: List<String>,
     initialName: String = "",
     isSaving: Boolean = false,
@@ -1109,7 +1111,15 @@ private fun CreateSubDeviceDialog(
                 PermissionSwitchRow("تعديل أمر التوريد", canEditSupply) { canEditSupply = it }
                 PermissionSwitchRow("حذف أمر التوريد", canDeleteSupply) { canDeleteSupply = it }
                 PermissionSwitchRow("النسخ الاحتياطي المحلي والسحابي وتصدير JSON", canBackup) { canBackup = it }
-                WarehousePermissionsEditor(warehouses, allWarehouses, grants, { allWarehouses = it }, { grants = it })
+                WarehousePermissionsEditor(
+                    warehouses = warehouses,
+                    itemCategories = itemCategories,
+                    personnelMainUnits = personnelMainUnits,
+                    allWarehouses = allWarehouses,
+                    grants = grants,
+                    onAllWarehousesChange = { allWarehouses = it },
+                    onGrantsChange = { grants = it }
+                )
             }
         },
         confirmButton = {
