@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
@@ -2279,7 +2280,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                             Box(modifier = Modifier.fillMaxWidth().height(chartLabelHeight), contentAlignment = Alignment.Center) {
                                                 Text(
                                                     entry.categoryLabel,
-                                                    modifier = Modifier.width(82.dp).rotate(-90f),
+                                                    modifier = Modifier.requiredWidth(82.dp).rotate(-90f),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
