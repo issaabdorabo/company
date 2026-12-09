@@ -88,6 +88,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
@@ -170,6 +174,7 @@ private fun personnelSortValue(person: PersonnelRecord, key: String): String = w
     "mainUnit" -> person.mainUnit
     "subUnit" -> person.subUnit
     "armedStatus" -> person.armedStatus
+    "rank" -> person.rank
     else -> ""
 }
 
@@ -207,6 +212,7 @@ private fun personnelLookupUsageCount(
         "MAIN_UNIT" -> person.mainUnit.equals(option.name, true)
         "SUB_UNIT" -> person.subUnit.equals(option.name, true)
         "PERSON_STATUS" -> person.personStatus.equals(option.name, true)
+        "RANK" -> person.rank.equals(option.name, true)
         else -> false
     }
 }
@@ -260,6 +266,9 @@ fun PersonnelWarehouseScreen(
         options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } +
             records.map { it.personStatus }
     ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
+    val ranks = (
+        options.filter { it.optionType == "RANK" }.map { it.name } + records.map { it.rank }
+    ).filter { it.isNotBlank() }.distinct().sorted()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedMainUnit by remember { mutableStateOf<String?>(null) }
@@ -694,6 +703,7 @@ fun PersonnelWarehouseScreen(
             mainUnits = mainUnits,
             subUnits = subUnits,
             statuses = personStatuses,
+            ranks = ranks,
             canManagePersonnel = canManagePersonnel,
             canEditPersonnelArming = canEditPersonnelArming,
             onDismiss = { showEditor = false },
@@ -876,7 +886,7 @@ private fun PersonnelRecordCard(
                     Text(person.personNumber, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     if (person.rank.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
-                        Text(person.rank, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+                        Text(person.rank, style = MaterialTheme.typography.bodySmall, color = Color(0xFF166534), fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.width(7.dp))
                     Text(
@@ -901,17 +911,31 @@ private fun PersonnelRecordCard(
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1
             )
-            val statusText = if (person.personStatus == "موجود" || person.statusDate.isBlank()) {
-                "حالة الفرد: ${person.personStatus}"
-            } else {
-                "حالة الفرد: ${person.personStatus} • ${person.statusDate}"
+            val unitAndStatus = buildAnnotatedString {
+                withStyle(SpanStyle(color = Color.Black)) {
+                    append("الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}")
+                }
+                if (person.personStatus.isNotBlank()) {
+                    append(" • ")
+                    withStyle(SpanStyle(
+                        color = if (person.personStatus == "موجود") Color.Black else Color(0xFFB91C1C),
+                        fontWeight = FontWeight.Bold
+                    )) { append(person.personStatus) }
+                }
+                if (person.personStatus != "موجود" && person.statusDate.isNotBlank()) {
+                    withStyle(SpanStyle(color = Color.Black)) { append(" • التاريخ: ${person.statusDate}") }
+                }
+                if (person.notes.isNotBlank()) {
+                    withStyle(SpanStyle(color = Color.Black)) {
+                        append(if (person.notes.length > 38) "\nملاحظة: " else " • ملاحظة: ")
+                        append(person.notes)
+                    }
+                }
             }
             Text(
-                "الوحدة الرئيسية: ${person.mainUnit.ifBlank { "غير محددة" }} • الوحدة الفرعية: ${person.subUnit.ifBlank { "غير محددة" }} • $statusText" +
-                    if (person.notes.isNotBlank()) " • ملاحظة: ${person.notes}" else "",
+                unitAndStatus,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                maxLines = 1,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -926,6 +950,7 @@ private fun PersonnelEditorDialog(
     mainUnits: List<String>,
     subUnits: List<String>,
     statuses: List<String>,
+    ranks: List<String>,
     canManagePersonnel: Boolean,
     canEditPersonnelArming: Boolean,
     onDismiss: () -> Unit,
@@ -1009,15 +1034,19 @@ private fun PersonnelEditorDialog(
                     )
                 }
                 item {
-                    OutlinedTextField(
-                        value = rank,
-                        onValueChange = { rank = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = canManagePersonnel,
-                        singleLine = true,
-                        label = { Text("الرتبة") },
-                        leadingIcon = { Icon(Icons.Default.MilitaryTech, contentDescription = null) }
-                    )
+                    if (ranks.isNotEmpty()) {
+                        PersonnelChoiceField("الرتبة", rank, ranks, Icons.Default.MilitaryTech, canManagePersonnel) { rank = it }
+                    } else {
+                        OutlinedTextField(
+                            value = rank,
+                            onValueChange = { rank = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = canManagePersonnel,
+                            singleLine = true,
+                            label = { Text("الرتبة") },
+                            leadingIcon = { Icon(Icons.Default.MilitaryTech, contentDescription = null) }
+                        )
+                    }
                 }
                 item {
                     OutlinedTextField(
@@ -1285,7 +1314,8 @@ private fun PersonnelLookupDialog(
     val typeOptions = listOf(
         "MAIN_UNIT" to "الوحدة الرئيسية",
         "SUB_UNIT" to "الوحدة الفرعية",
-        "PERSON_STATUS" to "حالة الفرد"
+        "PERSON_STATUS" to "حالة الفرد",
+        "RANK" to "الرتبة"
     )
     AlertDialog(
         onDismissRequest = onDismiss,
