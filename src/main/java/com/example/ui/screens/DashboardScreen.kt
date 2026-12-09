@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.OperationAuditLog
 import com.example.data.cloud.LinkedSubDevice
+import com.example.data.cloud.DevicePermissions
 import com.example.data.cloud.SecurityDashboardSnapshot
 import com.example.data.model.VoucherType
 import com.example.data.model.Item
@@ -138,6 +139,7 @@ fun DashboardScreen(
     onAuthorizePersonnelReportExport: (Long, () -> Unit) -> Unit,
     linkedSubDevices: List<LinkedSubDevice> = emptyList(),
     isMainDevice: Boolean = true,
+    devicePermissions: DevicePermissions = DevicePermissions(isMainDevice = true),
     currentDeviceName: String = "",
     isCloudConnected: Boolean = false,
     isSyncing: Boolean = false,
@@ -173,6 +175,32 @@ fun DashboardScreen(
         mutableLongStateOf(snapshot.warehouses.firstOrNull()?.id ?: 0L)
     }
     var selectedComparisonTab by remember { mutableStateOf(0) }
+
+    val personnelWarehouseId = remember(snapshot.warehouses) {
+        snapshot.warehouses.firstOrNull {
+            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+        }?.id
+    }
+    val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouseId) {
+        devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouseId }
+    }
+    val visiblePersonnelRecords = remember(personnelRecords, personnelWarehouseId, personnelWarehouseGrant, isMainDevice, devicePermissions.isMainDevice) {
+        personnelRecords.filter { record ->
+            record.warehouseId == personnelWarehouseId &&
+                (isMainDevice || devicePermissions.isMainDevice ||
+                    personnelWarehouseGrant?.restrictPersonnelMainUnits != true ||
+                    record.mainUnit in personnelWarehouseGrant.visiblePersonnelMainUnits)
+        }
+    }
+    val visiblePersonnelLookupOptions = remember(personnelLookupOptions, personnelWarehouseId, personnelWarehouseGrant, isMainDevice, devicePermissions.isMainDevice) {
+        personnelLookupOptions.filter { option ->
+            option.warehouseId == personnelWarehouseId &&
+                (option.optionType != "MAIN_UNIT" ||
+                    isMainDevice || devicePermissions.isMainDevice ||
+                    personnelWarehouseGrant?.restrictPersonnelMainUnits != true ||
+                    option.name in personnelWarehouseGrant.visiblePersonnelMainUnits)
+        }
+    }
 
     val entryAnim = remember { Animatable(0f) }
     LaunchedEffect(
@@ -272,8 +300,8 @@ fun DashboardScreen(
         item {
             PersonnelOutsideHealthCard(
                 snapshot = snapshot,
-                personnelRecords = personnelRecords,
-                personnelLookupOptions = personnelLookupOptions
+                personnelRecords = visiblePersonnelRecords,
+                personnelLookupOptions = visiblePersonnelLookupOptions
             )
         }
 
@@ -311,8 +339,8 @@ fun DashboardScreen(
                 } else {
                     PersonnelComparisonCard(
                         snapshot = snapshot,
-                        personnelRecords = personnelRecords,
-                        personnelLookupOptions = personnelLookupOptions,
+                        personnelRecords = visiblePersonnelRecords,
+                        personnelLookupOptions = visiblePersonnelLookupOptions,
                         canSavePersonnelReports = canSavePersonnelReports,
                         onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
                         onNavigateToWarehouses = onNavigateToWarehouses
