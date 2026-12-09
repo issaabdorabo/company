@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.Warehouse
+import com.google.firebase.auth.FirebaseAuth
 import com.example.data.preferences.SavedReportTemplate
 import com.example.util.ReportHeaderSettings
 import com.example.util.ReportHeaderSettingsStore
@@ -244,7 +245,7 @@ fun PersonnelReportsTabScreen(
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var templates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
-    val templateOwnerKey = userName.trim().ifBlank { "local" }
+    val templateOwnerKey = FirebaseAuth.getInstance().currentUser?.uid ?: userName.trim().ifBlank { "local" }
     var summaryMode by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
