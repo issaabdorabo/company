@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.util.ReportHeaderSettings
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -30,7 +31,8 @@ object PersonnelReportGenerator {
         rows: List<List<String>>,
         totalPeopleCount: Int = rows.size,
         summaryMode: Boolean = false,
-        totalsEnabled: Boolean = true
+        totalsEnabled: Boolean = true,
+        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val directory = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -54,11 +56,14 @@ object PersonnelReportGenerator {
             return result.toString()
         }
 
-        val reportDate = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
+        val reportDate = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
+            ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
+        val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
+        val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
         val allRows = buildList {
-            add(listOf(organizationName))
-            add(listOf(title))
-            add(listOf("تاريخ التقرير: $reportDate"))
+            if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) add(listOf(effectiveOrganization))
+            if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) add(listOf(effectiveTitle))
+            if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) add(listOf("تاريخ التقرير: $reportDate"))
             add(listOf("المستخدم: $userName"))
             add(emptyList())
             add(headers)
@@ -158,7 +163,8 @@ object PersonnelReportGenerator {
         organizationName: String,
         userName: String,
         headers: List<String>,
-        rows: List<List<String>>
+        rows: List<List<String>>,
+        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val directory = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -167,9 +173,13 @@ object PersonnelReportGenerator {
         file.writeText(
             buildString {
                 append('\uFEFF')
-                append(escape(organizationName)).append('\n')
-                append(escape(title)).append('\n')
-                append(escape("تاريخ التقرير: ${SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())}")).append('\n')
+                val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
+                val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
+                val effectiveDate = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
+                    ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
+                if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) append(escape(effectiveOrganization)).append('\n')
+                if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) append(escape(effectiveTitle)).append('\n')
+                if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) append(escape("تاريخ التقرير: $effectiveDate")).append('\n')
                 append(escape("المستخدم: $userName")).append("\n\n")
                 append(headers.joinToString(",") { escape(it) }).append('\n')
                 rows.forEach { row ->
@@ -192,7 +202,8 @@ object PersonnelReportGenerator {
         rows: List<List<String>>,
         landscape: Boolean,
         totalsEnabled: Boolean = true,
-        totalPeopleCount: Int = rows.size
+        totalPeopleCount: Int = rows.size,
+        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val pageWidth = if (landscape) 842f else 595f
@@ -202,7 +213,10 @@ object PersonnelReportGenerator {
         val columnWidth = usableWidth / headers.size.coerceAtLeast(1)
         val document = PdfDocument()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val timestamp = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
+        val timestamp = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
+            ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
+        val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
+        val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
         val headerHeight = 102f
         val footerHeight = 28f
         val tableBottom = pageHeight - footerHeight
@@ -240,14 +254,51 @@ object PersonnelReportGenerator {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 15f
             paint.textAlign = Paint.Align.RIGHT
-            c.drawText(organizationName.ifBlank { "مخزن البشرية" }.take(75), pageWidth - margin, 28f, paint)
+            paint.textAlign = when (headerSettings.organizationAlignment) {
+                "CENTER" -> Paint.Align.CENTER
+                "LEFT" -> Paint.Align.LEFT
+                else -> Paint.Align.RIGHT
+            }
+            val headerX = when (paint.textAlign) {
+                Paint.Align.CENTER -> pageWidth / 2f
+                Paint.Align.LEFT -> margin
+                else -> pageWidth - margin
+            }
+            if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) {
+                c.drawText(effectiveOrganization.ifBlank { "مخزن البشرية" }.take(75), headerX, 28f, paint)
+            }
             paint.color = Color.rgb(37, 99, 235)
             paint.textSize = 13f
-            c.drawText(title.take(85), pageWidth - margin, 50f, paint)
+            paint.textAlign = when (headerSettings.reportTitleAlignment) {
+                "CENTER" -> Paint.Align.CENTER
+                "LEFT" -> Paint.Align.LEFT
+                else -> Paint.Align.RIGHT
+            }
+            val titleX = when (paint.textAlign) {
+                Paint.Align.CENTER -> pageWidth / 2f
+                Paint.Align.LEFT -> margin
+                else -> pageWidth - margin
+            }
+            if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) {
+                c.drawText(effectiveTitle.take(85), titleX, 50f, paint)
+            }
             paint.color = Color.DKGRAY
             paint.typeface = Typeface.DEFAULT
             paint.textSize = 8f
-            c.drawText("تاريخ التقرير: $timestamp", pageWidth - margin, 67f, paint)
+            paint.textAlign = when (headerSettings.reportDateTimeAlignment) {
+                "CENTER" -> Paint.Align.CENTER
+                "LEFT" -> Paint.Align.LEFT
+                else -> Paint.Align.RIGHT
+            }
+            val dateX = when (paint.textAlign) {
+                Paint.Align.CENTER -> pageWidth / 2f
+                Paint.Align.LEFT -> margin
+                else -> pageWidth - margin
+            }
+            if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) {
+                c.drawText("تاريخ التقرير: $timestamp", dateX, 67f, paint)
+            }
+            paint.textAlign = Paint.Align.RIGHT
             c.drawText("المستخدم: $userName", pageWidth - margin, 81f, paint)
             paint.color = Color.rgb(226, 232, 240)
             c.drawLine(margin, 89f, pageWidth - margin, 89f, paint)
