@@ -324,7 +324,7 @@ object PersonnelReportGenerator {
         fun wrapText(value: String, maxWidth: Float): List<String> {
             val safeWidth = maxWidth.coerceAtLeast(12f)
             val output = mutableListOf<String>()
-            value.replace("\\r", "").split('\\n').forEach { paragraph ->
+            value.replace("\r", "").split('\n').forEach { paragraph ->
                 var line = ""
                 fun flushLine() {
                     if (line.isNotBlank()) output += line
