@@ -1922,7 +1922,7 @@ private fun PersonnelComparisonCard(
             }.map { it.name } + records.map { it.mainUnit }
         ).filter { it.isNotBlank() }.distinct().sorted()
     }
-    val subUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
+    val allSubUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
         (
             personnelLookupOptions.filter {
                 it.warehouseId == personnelWarehouse?.id && it.optionType == "SUB_UNIT"
@@ -1942,6 +1942,16 @@ private fun PersonnelComparisonCard(
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val mainUnitScopedRecords = remember(records, selectedMainUnits) {
+        if (selectedMainUnits.isEmpty()) records else records.filter { it.mainUnit in selectedMainUnits }
+    }
+    val filteredSubUnitOptions = remember(mainUnitScopedRecords, allSubUnitOptions, selectedMainUnits) {
+        mainUnitScopedRecords.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+            .ifEmpty { if (selectedMainUnits.isEmpty()) allSubUnitOptions else emptyList() }
+    }
+    LaunchedEffect(filteredSubUnitOptions) {
+        selectedSubUnits = selectedSubUnits.intersect(filteredSubUnitOptions.toSet())
+    }
 
     val filtered = remember(records, selectedMainUnits, selectedSubUnits, selectedStatuses, selectedArmedStatuses) {
         records.filter { person ->
@@ -2011,13 +2021,14 @@ private fun PersonnelComparisonCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("مقارنة مخزن البشرية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("رسم بياني توضيحي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("اختر أكثر من وحدة أو حالة لمقارنة العدد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = onNavigateToWarehouses) { Text("فتح المخزن") }
@@ -2029,14 +2040,17 @@ private fun PersonnelComparisonCard(
                     FilterChip(
                         modifier = Modifier.height(32.dp),
                         selected = selectedMainUnits.isEmpty(),
-                        onClick = { selectedMainUnits = emptySet() },
+                        onClick = { selectedMainUnits = emptySet(); selectedSubUnits = emptySet() },
                         label = { Text("الكل") }
                     )
                 }
                 items(mainUnitOptions) { value ->
                     FilterChip(
                         selected = value in selectedMainUnits,
-                        onClick = { selectedMainUnits = if (value in selectedMainUnits) selectedMainUnits - value else selectedMainUnits + value },
+                        onClick = {
+                            selectedMainUnits = if (value in selectedMainUnits) selectedMainUnits - value else selectedMainUnits + value
+                            selectedSubUnits = emptySet()
+                        },
                         label = { Text("$value (${records.count { it.mainUnit == value }})") }
                     )
                 }
@@ -2051,11 +2065,11 @@ private fun PersonnelComparisonCard(
                         label = { Text("الكل") }
                     )
                 }
-                items(subUnitOptions) { value ->
+                items(filteredSubUnitOptions) { value ->
                     FilterChip(
                         selected = value in selectedSubUnits,
                         onClick = { selectedSubUnits = if (value in selectedSubUnits) selectedSubUnits - value else selectedSubUnits + value },
-                        label = { Text("$value (${records.count { it.subUnit == value }})") }
+                        label = { Text("$value (${mainUnitScopedRecords.count { it.subUnit == value }})") }
                     )
                 }
             }
@@ -2186,7 +2200,7 @@ private fun PersonnelComparisonCard(
                             ) {
                                 chartData.forEachIndexed { index, entry ->
                                     val barColor = chartPalette[index % chartPalette.size]
-                                    val barHeight = (entry.value.toFloat() / chartMaximum.toFloat() * 86f).coerceAtLeast(3f).dp
+                                    val barHeight = (entry.value.toFloat() / chartMaximum.toFloat() * chartPlotHeight.value).coerceAtLeast(1f).dp
                                     Column(
                                         modifier = Modifier.width(58.dp).height(chartContentHeight),
                                         horizontalAlignment = Alignment.CenterHorizontally
