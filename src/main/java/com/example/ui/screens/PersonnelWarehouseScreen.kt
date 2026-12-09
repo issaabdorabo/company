@@ -917,7 +917,7 @@ private fun PersonnelRecordCard(
                     append("الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}")
                 }
                 if (person.personStatus.isNotBlank()) {
-                    append(" • ")
+                    append(" • حالة الفرد: ")
                     withStyle(SpanStyle(
                         color = if (person.personStatus == "موجود") Color.Black else Color(0xFFB91C1C),
                         fontWeight = FontWeight.Bold
@@ -936,7 +936,7 @@ private fun PersonnelRecordCard(
             Text(
                 unitAndStatus,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 3,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
         }
