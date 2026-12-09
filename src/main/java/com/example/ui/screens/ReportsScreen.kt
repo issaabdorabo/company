@@ -1484,25 +1484,26 @@ fun ReportsScreen(
                         }
                     }
                     Text("اتجاه ورقة التقرير", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         FilterChip(
                             selected = reportPageOrientation == ReportGenerator.PageOrientation.PORTRAIT,
                             onClick = { reportPageOrientation = ReportGenerator.PageOrientation.PORTRAIT },
-                            label = { Text("طولي (A4)") },
+                            label = { Text("طولي") },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = reportPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
                             onClick = { reportPageOrientation = ReportGenerator.PageOrientation.LANDSCAPE },
-                            label = { Text("عرضي (A4)") },
+                            label = { Text("عرضي") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = showReportTotals,
+                            onClick = { showReportTotals = !showReportTotals },
+                            label = { Text("سطر الإجمالي") },
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    FilterChip(
-                        selected = showReportTotals,
-                        onClick = { showReportTotals = !showReportTotals },
-                        label = { Text(if (showReportTotals) "سطر الإجمالي ظاهر" else "إظهار سطر الإجمالي") }
-                    )
                     Spacer(modifier = Modifier.height(10.dp))
 
                     val activeEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
