@@ -918,16 +918,16 @@ fun PersonnelReportsTabScreen(
                                                 ) { Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(19.dp)) }
                                                 IconButton(
                                                     onClick = { moveColumn(key, -1) },
-                                                    modifier = Modifier.height(22.dp).width(22.dp)
-                                                ) { Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود إلى اليسار", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                                    modifier = Modifier.size(30.dp)
+                                                ) { Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود إلى اليسار", modifier = Modifier.size(19.dp)) }
                                                 IconButton(
                                                     onClick = { moveColumn(key, 1) },
-                                                    modifier = Modifier.height(22.dp).width(22.dp)
-                                                ) { Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود إلى اليمين", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                                    modifier = Modifier.size(30.dp)
+                                                ) { Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود إلى اليمين", modifier = Modifier.size(19.dp)) }
                                                 IconButton(
                                                     onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) + 8).coerceAtMost(280) },
-                                                    modifier = Modifier.height(22.dp).width(22.dp)
-                                                ) { Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                                    modifier = Modifier.size(30.dp)
+                                                ) { Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(19.dp)) }
                                             }
                                         }
                                         Text(
