@@ -1563,7 +1563,11 @@ class FirebaseCloudSyncEngine(
                 "canEditInventory" to w.canEditInventory,
                 "canDeleteItem" to w.canDeleteItem,
                 "canAddItem" to w.canAddItem,
-                "canDeleteWarehouse" to w.canDeleteWarehouse
+                "canDeleteWarehouse" to w.canDeleteWarehouse,
+                "restrictItemCategories" to w.restrictItemCategories,
+                "visibleItemCategories" to w.visibleItemCategories,
+                "restrictPersonnelMainUnits" to w.restrictPersonnelMainUnits,
+                "visiblePersonnelMainUnits" to w.visiblePersonnelMainUnits
             )
         },
         "canInwardWarehouseIds" to p.warehousePermissions.filter { it.canView && it.canInward }.map { it.warehouseId },
@@ -1594,7 +1598,11 @@ class FirebaseCloudSyncEngine(
                 canEditInventory = g("canEditInventory", g("canEdit")),
                 canDeleteItem = g("canDeleteItem", g("canEdit")),
                 canAddItem = g("canAddItem"),
-                canDeleteWarehouse = g("canDeleteWarehouse")
+                canDeleteWarehouse = g("canDeleteWarehouse"),
+                restrictItemCategories = g("restrictItemCategories"),
+                visibleItemCategories = (m["visibleItemCategories"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.orEmpty(),
+                restrictPersonnelMainUnits = g("restrictPersonnelMainUnits"),
+                visiblePersonnelMainUnits = (m["visiblePersonnelMainUnits"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.orEmpty()
             )
         } ?: emptyList()
         return DevicePermissions(
