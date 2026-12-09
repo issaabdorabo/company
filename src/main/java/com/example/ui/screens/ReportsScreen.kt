@@ -256,7 +256,7 @@ fun ReportsScreen(
         allItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
-    val reportSerialRecords = reportSerialRecords.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
+    val reportSerialRecords = allSerialRecords.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
     val serialStatusOptions = remember(itemStatuses, reportSerialRecords) {
         (itemStatuses.map { it.name } + reportSerialRecords.map { it.status })
             .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
@@ -431,6 +431,9 @@ fun ReportsScreen(
         selectedSerialStatuses.toList(),
         selectedSerialSubUnits.toList(),
         reportSerialRecords,
+        reportWarehouseIds,
+        reportWarehouseItemPairs,
+        globalReportAccess,
         entitiesDisplayMode,
         warehouseDisplayMode,
         receiverDisplayMode,
@@ -441,6 +444,9 @@ fun ReportsScreen(
         val serialFiltersActive = selectedSerialStatuses.isNotEmpty() || selectedSerialSubUnits.isNotEmpty()
         val matchesItemCategory: (Long) -> Boolean = { itemId ->
             selectedItemCategories.isEmpty() || (itemCategoryById[itemId] ?: "عام") in selectedItemCategories
+        }
+        val itemAllowedInWarehouse: (Long?, Long) -> Boolean = { warehouseId, itemId ->
+            warehouseId != null && (globalReportAccess || (warehouseId to itemId) in reportWarehouseItemPairs)
         }
         val matchesSerialFilter: (Long, String, String, String) -> Boolean = { itemId, serialNumber, itemStatus, unitSub ->
             if (!serialFiltersActive) true
@@ -461,7 +467,10 @@ fun ReportsScreen(
 
         when (selectedReportCategory) {
             "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK" -> {
-                val rawStocks = (snapshot?.warehouseItemStocks ?: emptyList()).filter { it.warehouseId in reportWarehouseIds }
+                val rawStocks = (snapshot?.warehouseItemStocks ?: emptyList()).filter {
+                    it.warehouseId in reportWarehouseIds &&
+                        (globalReportAccess || (it.warehouseId to it.itemId) in reportWarehouseItemPairs)
+                }
                 val filteredStocks = rawStocks.filter { itemStock ->
                     val matchesWarehouse = selectedWarehouseIds.isEmpty() || selectedWarehouseIds.contains(itemStock.warehouseId)
                     val matchesItem = selectedItemIds.isEmpty() || selectedItemIds.contains(itemStock.itemId)
@@ -576,7 +585,14 @@ fun ReportsScreen(
                             }
                         val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
                         val lineSubUnit = serialRecord?.subUnit.orEmpty()
-                        if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                        val itemAllowedForMovement = when (targetType) {
+                            VoucherType.INWARD -> itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                            VoucherType.DISBURSEMENT -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId)
+                            VoucherType.TRANSFER -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId) &&
+                                itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                        }
+                        if (itemAllowedForMovement &&
+                            (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
                             matchesItemCategory(itm.itemId) &&
                             matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
                         ) {
@@ -636,7 +652,14 @@ fun ReportsScreen(
                                     }
                                 val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
                                 val lineSubUnit = serialRecord?.subUnit.orEmpty()
-                                if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                                val itemAllowedForMovement = when (v.voucherType) {
+                                    VoucherType.INWARD -> itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                                    VoucherType.DISBURSEMENT -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId)
+                                    VoucherType.TRANSFER -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId) &&
+                                        itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                                }
+                                if (itemAllowedForMovement &&
+                                    (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
                                     matchesItemCategory(itm.itemId) &&
                                     matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
                                 ) {
@@ -820,6 +843,7 @@ fun ReportsScreen(
         val rows = mutableListOf<FuelReportLine>()
         (snapshot?.warehouseItemStocks ?: emptyList()).forEach { stock ->
             if (stock.warehouseId !in reportWarehouseIds) return@forEach
+            if (!globalReportAccess && (stock.warehouseId to stock.itemId) !in reportWarehouseItemPairs) return@forEach
             if (selectedWarehouseIds.isNotEmpty() && stock.warehouseId !in selectedWarehouseIds) return@forEach
             if (selectedItemIds.isNotEmpty() && stock.itemId !in selectedItemIds) return@forEach
             if (stock.currentStock <= 0.0001) return@forEach
