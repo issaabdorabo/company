@@ -193,7 +193,7 @@ fun TransactionsScreen(
             val involvedWarehouseIds = if (selectedWarehouseFilterId != null) {
                 listOfNotNull(selectedWarehouseFilterId)
             } else {
-                listOf(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
+                listOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
             }
             val accessibleWarehouseIds = involvedWarehouseIds.filter { warehouseId ->
                 devicePermissions.canViewAllWarehouses ||
