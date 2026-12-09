@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -51,9 +56,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
+import com.example.data.preferences.SavedReportTemplate
 import com.example.data.repository.StockSnapshot
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.SuccessGreen
@@ -79,6 +87,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,6 +165,7 @@ fun ReportsScreen(
     var reportPageOrientation by remember { mutableStateOf(ReportGenerator.PageOrientation.PORTRAIT) }
 
     // Selected columns filter
+    val columnOrder = remember { mutableStateListOf(*ReportGenerator.ReportColumn.values()) }
     val selectedColumns = remember {
         mutableStateListOf(
             ReportGenerator.ReportColumn.SERIAL,
@@ -169,6 +180,40 @@ fun ReportsScreen(
             ReportGenerator.ReportColumn.PURCHASE_PRICE,
             ReportGenerator.ReportColumn.TOTAL_VALUE
         )
+    }
+    var selectedHeaderColumn by remember { mutableStateOf<ReportGenerator.ReportColumn?>(null) }
+    val columnWidths = remember {
+        mutableStateMapOf<ReportGenerator.ReportColumn, Int>().apply {
+            ReportGenerator.ReportColumn.values().forEach { column ->
+                put(column, when (column) {
+                    ReportGenerator.ReportColumn.SERIAL -> 48
+                    ReportGenerator.ReportColumn.VOUCHER_NUMBER -> 110
+                    ReportGenerator.ReportColumn.SERIAL_NUMBER -> 125
+                    ReportGenerator.ReportColumn.ITEM_STATUS -> 85
+                    ReportGenerator.ReportColumn.SUB_UNIT -> 95
+                    ReportGenerator.ReportColumn.ITEM_NAME -> 160
+                    ReportGenerator.ReportColumn.ITEM_UNIT -> 65
+                    ReportGenerator.ReportColumn.WAREHOUSE -> 130
+                    ReportGenerator.ReportColumn.BENEFICIARY -> 130
+                    ReportGenerator.ReportColumn.RECEIVER, ReportGenerator.ReportColumn.DISBURSER -> 110
+                    ReportGenerator.ReportColumn.VOUCHER_DATE -> 95
+                    ReportGenerator.ReportColumn.CURRENT_STOCK -> 80
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY -> 95
+                    ReportGenerator.ReportColumn.MIN_STOCK -> 75
+                    ReportGenerator.ReportColumn.PURCHASE_PRICE -> 80
+                    ReportGenerator.ReportColumn.TOTAL_VALUE -> 90
+                })
+            }
+        }
+    }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
+    var templateName by remember { mutableStateOf("") }
+    var savedTemplates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
+    val templateOwnerKey = appUserName.trim().ifBlank { "local" }
+
+    LaunchedEffect(templateOwnerKey) {
+        savedTemplates = runCatching { viewModel.getSavedReportTemplates(templateOwnerKey, "inventory") }.getOrDefault(emptyList())
     }
 
     val visibleWarehouses = snapshot?.warehouses ?: emptyList()
@@ -225,6 +270,119 @@ fun ReportsScreen(
             index < 0 -> reportSortOrders.add(key to true)
             reportSortOrders[index].second -> reportSortOrders[index] = key to false
             else -> reportSortOrders.removeAt(index)
+        }
+    }
+
+    fun moveReportColumn(column: ReportGenerator.ReportColumn, direction: Int) {
+        val from = columnOrder.indexOf(column)
+        val to = (from + direction).coerceIn(0, columnOrder.lastIndex)
+        if (from >= 0 && from != to) {
+            val moved = columnOrder.removeAt(from)
+            columnOrder.add(to, moved)
+        }
+    }
+
+    fun buildInventoryTemplatePayload(): String = JSONObject().apply {
+        put("reportCategory", selectedReportCategory)
+        put("searchVoucherNumber", searchVoucherNumber)
+        put("fromDateMillis", fromDateMillis ?: JSONObject.NULL)
+        put("toDateMillis", toDateMillis ?: JSONObject.NULL)
+        put("selectedWarehouseIds", JSONArray(selectedWarehouseIds.toList()))
+        put("selectedSuppliers", JSONArray(selectedSuppliers.toList()))
+        put("selectedReceivers", JSONArray(selectedReceivers.toList()))
+        put("selectedDisbursers", JSONArray(selectedDisbursers.toList()))
+        put("selectedBeneficiaries", JSONArray(selectedBeneficiaryEntities.toList()))
+        put("selectedItemIds", JSONArray(selectedItemIds.toList()))
+        put("selectedItemCategories", JSONArray(selectedItemCategories.toList()))
+        put("selectedSerialStatuses", JSONArray(selectedSerialStatuses.toList()))
+        put("selectedSerialSubUnits", JSONArray(selectedSerialSubUnits.toList()))
+        put("selectedFuelTypes", JSONArray(selectedFuelTypes.toList()))
+        put("showReportTotals", showReportTotals)
+        put("orientation", reportPageOrientation.name)
+        put("selectedColumns", JSONArray(selectedColumns.map { it.name }))
+        put("columnOrder", JSONArray(columnOrder.map { it.name }))
+        put("columnWidths", JSONObject().apply { columnWidths.forEach { (key, value) -> put(key.name, value) } })
+        put("entitiesDisplayMode", entitiesDisplayMode)
+        put("warehouseDisplayMode", warehouseDisplayMode)
+        put("receiverDisplayMode", receiverDisplayMode)
+        put("disburserDisplayMode", disburserDisplayMode)
+        put("subUnitDisplayMode", subUnitDisplayMode)
+        put("headerSettings", JSONObject().apply {
+            put("organizationName", reportHeaderSettings.organizationName)
+            put("showOrganizationName", reportHeaderSettings.showOrganizationName)
+            put("organizationAlignment", reportHeaderSettings.organizationAlignment)
+            put("reportTitle", reportHeaderSettings.reportTitle)
+            put("showReportTitle", reportHeaderSettings.showReportTitle)
+            put("reportTitleAlignment", reportHeaderSettings.reportTitleAlignment)
+            put("reportDateTime", reportHeaderSettings.reportDateTime)
+            put("showReportDateTime", reportHeaderSettings.showReportDateTime)
+            put("reportDateTimeAlignment", reportHeaderSettings.reportDateTimeAlignment)
+            put("customizationEnabled", reportHeaderSettings.customizationEnabled)
+        })
+    }.toString()
+
+    fun applyInventoryTemplatePayload(payload: String) {
+        val json = JSONObject(payload)
+        selectedReportCategory = json.optString("reportCategory", "ALL_STOCK")
+        searchVoucherNumber = json.optString("searchVoucherNumber", "")
+        fromDateMillis = if (json.isNull("fromDateMillis")) null else json.optLong("fromDateMillis")
+        toDateMillis = if (json.isNull("toDateMillis")) null else json.optLong("toDateMillis")
+        fun strings(key: String): List<String> {
+            val array = json.optJSONArray(key) ?: JSONArray()
+            return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+        }
+        fun longs(key: String): List<Long> {
+            val array = json.optJSONArray(key) ?: JSONArray()
+            return (0 until array.length()).mapNotNull { array.optLong(it).takeIf { id -> id > 0L } }
+        }
+        selectedWarehouseIds.clear(); selectedWarehouseIds.addAll(longs("selectedWarehouseIds"))
+        selectedSuppliers.clear(); selectedSuppliers.addAll(strings("selectedSuppliers"))
+        selectedReceivers.clear(); selectedReceivers.addAll(strings("selectedReceivers"))
+        selectedDisbursers.clear(); selectedDisbursers.addAll(strings("selectedDisbursers"))
+        selectedBeneficiaryEntities.clear(); selectedBeneficiaryEntities.addAll(strings("selectedBeneficiaries"))
+        selectedItemIds.clear(); selectedItemIds.addAll(longs("selectedItemIds"))
+        selectedItemCategories.clear(); selectedItemCategories.addAll(strings("selectedItemCategories"))
+        selectedSerialStatuses.clear(); selectedSerialStatuses.addAll(strings("selectedSerialStatuses"))
+        selectedSerialSubUnits.clear(); selectedSerialSubUnits.addAll(strings("selectedSerialSubUnits"))
+        selectedFuelTypes.clear(); selectedFuelTypes.addAll(strings("selectedFuelTypes"))
+        showReportTotals = json.optBoolean("showReportTotals", true)
+        reportPageOrientation = runCatching {
+            ReportGenerator.PageOrientation.valueOf(json.optString("orientation", ReportGenerator.PageOrientation.PORTRAIT.name))
+        }.getOrDefault(ReportGenerator.PageOrientation.PORTRAIT)
+        val selectedNames = strings("selectedColumns")
+        selectedColumns.clear()
+        selectedNames.mapNotNull { name -> runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull() }
+            .let { selectedColumns.addAll(it) }
+        val orderNames = strings("columnOrder")
+        if (orderNames.isNotEmpty()) {
+            columnOrder.clear()
+            columnOrder.addAll((orderNames.mapNotNull { name -> runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull() } + ReportGenerator.ReportColumn.values().toList()).distinct())
+        }
+        val widths = json.optJSONObject("columnWidths") ?: JSONObject()
+        widths.keys().forEach { name ->
+            val column = runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull()
+            val width = widths.optInt(name, 0)
+            if (column != null && width > 0) columnWidths[column] = width.coerceIn(48, 280)
+        }
+        entitiesDisplayMode = json.optString("entitiesDisplayMode", "HORIZONTAL")
+        warehouseDisplayMode = json.optString("warehouseDisplayMode", "HORIZONTAL")
+        receiverDisplayMode = json.optString("receiverDisplayMode", "HORIZONTAL")
+        disburserDisplayMode = json.optString("disburserDisplayMode", "HORIZONTAL")
+        subUnitDisplayMode = json.optString("subUnitDisplayMode", "HORIZONTAL")
+        val header = json.optJSONObject("headerSettings")
+        if (header != null) {
+            reportHeaderSettings = reportHeaderSettings.copy(
+                organizationName = header.optString("organizationName", ""),
+                showOrganizationName = header.optBoolean("showOrganizationName", true),
+                organizationAlignment = header.optString("organizationAlignment", "RIGHT"),
+                reportTitle = header.optString("reportTitle", ""),
+                showReportTitle = header.optBoolean("showReportTitle", true),
+                reportTitleAlignment = header.optString("reportTitleAlignment", "RIGHT"),
+                reportDateTime = header.optString("reportDateTime", ""),
+                showReportDateTime = header.optBoolean("showReportDateTime", true),
+                reportDateTimeAlignment = header.optString("reportDateTimeAlignment", "RIGHT"),
+                customizationEnabled = header.optBoolean("customizationEnabled", false)
+            )
         }
     }
 
@@ -1511,7 +1669,7 @@ fun ReportsScreen(
                             }
                         }
                     }
-                    val activeCols = ReportGenerator.ReportColumn.values().filter { selectedColumns.contains(it) }
+                    val activeCols = columnOrder.filter { selectedColumns.contains(it) }
                     val activeEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
                     val activeWarehouseCols = if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) selectedWarehouseIds.mapNotNull { id -> warehouses.find { it.id == id }?.name } else emptyList()
                     val activeReceiverCols = if (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) selectedReceivers.toList() else emptyList()
