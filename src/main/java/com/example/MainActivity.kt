@@ -144,37 +144,7 @@ class MainActivity : ComponentActivity() {
             SmartInventoryTheme(theme = currentTheme) {
                 // Ensure RTL layout for Arabic
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    val firebaseAuth = remember { FirebaseAuth.getInstance() }
-                    var signedInUser by remember { mutableStateOf<FirebaseUser?>(firebaseAuth.currentUser) }
-                    var hasSupabaseSession by remember { mutableStateOf(false) }
-                    var isAuthInitializing by remember { mutableStateOf(true) }
-                    LaunchedEffect(Unit) {
-                        try {
-                            SupabaseAuthClient.awaitInitialization()
-                            hasSupabaseSession = SupabaseAuthClient.currentUserIdOrNull() != null
-                        } catch (_: Exception) {
-                            hasSupabaseSession = SupabaseAuthClient.currentUserIdOrNull() != null
-                        } finally {
-                            isAuthInitializing = false
-                        }
-                    }
-                    DisposableEffect(firebaseAuth) {
-                        val listener = FirebaseAuth.AuthStateListener { auth ->
-                            signedInUser = auth.currentUser
-                        }
-                        firebaseAuth.addAuthStateListener(listener)
-                        onDispose { firebaseAuth.removeAuthStateListener(listener) }
-                    }
-                    when {
-                        isAuthInitializing -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                        signedInUser == null || !hasSupabaseSession -> GoogleSignInScreen(onSignedIn = {
-                            signedInUser = it
-                            hasSupabaseSession = SupabaseAuthClient.currentUserIdOrNull() != null
-                        })
-                        else -> MainApp(viewModel = viewModel)
-                    }
+                    MainApp(viewModel = viewModel)
                 }
             }
         }
