@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -936,9 +937,53 @@ private fun PersonnelEditorDialog(
     var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
     var validationError by remember(initial?.id) { mutableStateOf("") }
     var showStatusDatePicker by remember { mutableStateOf(false) }
+    var showUnsavedConfirm by remember { mutableStateOf(false) }
+    val hasUnsavedChanges = if (initial == null) {
+        number.isNotBlank() || rank.isNotBlank() || name.isNotBlank() ||
+            weaponNumber.isNotBlank() || mainUnit.isNotBlank() || subUnit.isNotBlank() ||
+            notes.isNotBlank() || statusDate.isNotBlank() ||
+            armedStatus != "غير مسلح" || personStatus != "موجود"
+    } else {
+        number != initial.personNumber || rank != initial.rank || name != initial.personName ||
+            armedStatus != initial.armedStatus || weaponNumber != initial.weaponNumber ||
+            mainUnit != initial.mainUnit || subUnit != initial.subUnit ||
+            personStatus != initial.personStatus || statusDate != initial.statusDate ||
+            notes != initial.notes
+    }
+    fun requestDismiss() {
+        if (hasUnsavedChanges) showUnsavedConfirm = true else onDismiss()
+    }
+    fun savePersonnelRecord() {
+        when {
+            number.isBlank() -> validationError = "رقم الفرد إلزامي"
+            name.isBlank() -> validationError = "اسم الفرد إلزامي"
+            else -> onSave(
+                (initial ?: PersonnelRecord(
+                    warehouseId = warehouseId,
+                    personNumber = normalizePersonnelInteger(number),
+                    personName = name
+                )).copy(
+                    personNumber = normalizePersonnelInteger(number),
+                    rank = rank.trim(),
+                    personName = name.trim(),
+                    armedStatus = armedStatus,
+                    weaponNumber = if (armedStatus == "مسلح") normalizePersonnelInteger(weaponNumber) else "",
+                    mainUnit = mainUnit,
+                    subUnit = subUnit,
+                    personStatus = personStatus,
+                    statusDate = if (personStatus != "موجود" && statusDate.isBlank()) {
+                        SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
+                    } else statusDate,
+                    notes = notes,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+    BackHandler(enabled = true) { requestDismiss() }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestDismiss() },
         title = { Text(if (initial == null) "إضافة فرد" else "تعديل بيانات الفرد") },
         text = {
             LazyColumn(
@@ -1043,36 +1088,32 @@ private fun PersonnelEditorDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                when {
-                    number.isBlank() -> validationError = "رقم الفرد إلزامي"
-                    name.isBlank() -> validationError = "اسم الفرد إلزامي"
-                    else -> onSave(
-                        (initial ?: PersonnelRecord(
-                            warehouseId = warehouseId,
-                            personNumber = normalizePersonnelInteger(number),
-                            personName = name
-                        )).copy(
-                            personNumber = normalizePersonnelInteger(number),
-                            rank = rank.trim(),
-                            personName = name.trim(),
-                            armedStatus = armedStatus,
-                            weaponNumber = if (armedStatus == "مسلح") normalizePersonnelInteger(weaponNumber) else "",
-                            mainUnit = mainUnit,
-                            subUnit = subUnit,
-                            personStatus = personStatus,
-                            statusDate = if (personStatus != "موجود" && statusDate.isBlank()) {
-                                SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
-                            } else statusDate,
-                            notes = notes,
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    )
-                }
-            }) { Text("حفظ") }
+            Button(onClick = { savePersonnelRecord() }) { Text("حفظ") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+        dismissButton = { TextButton(onClick = { requestDismiss() }) { Text("رجوع") } }
     )
+    if (showUnsavedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedConfirm = false },
+            title = { Text("تغييرات غير محفوظة") },
+            text = { Text("هل تريد حفظ تعديلات بيانات الفرد قبل الخروج؟") },
+            confirmButton = {
+                Button(onClick = {
+                    showUnsavedConfirm = false
+                    savePersonnelRecord()
+                }) { Text("حفظ والخروج") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        showUnsavedConfirm = false
+                        onDismiss()
+                    }) { Text("خروج دون حفظ") }
+                    TextButton(onClick = { showUnsavedConfirm = false }) { Text("متابعة التعديل") }
+                }
+            }
+        )
+    }
     if (showStatusDatePicker) {
         val pickerState = rememberDatePickerState()
         DatePickerDialog(
