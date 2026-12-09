@@ -216,6 +216,7 @@ fun ReportsScreen(
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var savedTemplates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
+    var pendingDeleteTemplate by remember { mutableStateOf<SavedReportTemplate?>(null) }
     val templateOwnerKey = FirebaseAuth.getInstance().currentUser?.uid ?: appUserName.trim().ifBlank { "local" }
 
     LaunchedEffect(templateOwnerKey) {
@@ -1712,21 +1713,21 @@ fun ReportsScreen(
                                 activeCols.forEach { col ->
                                     if (selectedHeaderColumn == col) {
                                         Row(
-                                            modifier = Modifier.width((columnWidths[col] ?: 110).dp),
-                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            modifier = Modifier.width((columnWidths[col] ?: 110).dp).horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            IconButton(onClick = { resizeReportColumn(col, -8) }, modifier = Modifier.size(22.dp)) {
-                                                Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(13.dp))
+                                            IconButton(onClick = { resizeReportColumn(col, -8) }, modifier = Modifier.size(30.dp)) {
+                                                Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(19.dp))
                                             }
-                                            IconButton(onClick = { moveReportColumn(col, -1) }, modifier = Modifier.size(22.dp)) {
-                                                Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(13.dp))
+                                            IconButton(onClick = { moveReportColumn(col, -1) }, modifier = Modifier.size(30.dp)) {
+                                                Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(19.dp))
                                             }
-                                            IconButton(onClick = { moveReportColumn(col, 1) }, modifier = Modifier.size(22.dp)) {
-                                                Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(13.dp))
+                                            IconButton(onClick = { moveReportColumn(col, 1) }, modifier = Modifier.size(30.dp)) {
+                                                Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(19.dp))
                                             }
-                                            IconButton(onClick = { resizeReportColumn(col, 8) }, modifier = Modifier.size(22.dp)) {
-                                                Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(13.dp))
+                                            IconButton(onClick = { resizeReportColumn(col, 8) }, modifier = Modifier.size(30.dp)) {
+                                                Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(19.dp))
                                             }
                                         }
                                     }
@@ -1796,6 +1797,7 @@ fun ReportsScreen(
 
                                 Row(
                                     modifier = Modifier
+                                        .combinedClickable(onClick = {}, onLongClick = { selectedHeaderColumn = null })
                                         .background(rowBg)
                                         .padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -2216,12 +2218,7 @@ fun ReportsScreen(
                                         ) { Text("تطبيق") }
                                         OutlinedButton(
                                             modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                reportScope.launch {
-                                                    viewModel.deleteReportTemplate(templateOwnerKey, "inventory", template.name)
-                                                    savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
-                                                }
-                                            }
+                                            onClick = { pendingDeleteTemplate = template }
                                         ) { Text("حذف") }
                                     }
                                 }
@@ -2232,7 +2229,28 @@ fun ReportsScreen(
             },
             confirmButton = { TextButton(onClick = { showTemplatesDialog = false }) { Text("إغلاق") } }
         )
+    }    
+    pendingDeleteTemplate?.let { template ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTemplate = null },
+            title = { Text("تأكيد حذف طريقة التقرير") },
+            text = { Text("هل تريد حذف الطريقة المحفوظة «${template.name}»؟") },
+            confirmButton = {
+                Button(onClick = {
+                    val name = template.name
+                    pendingDeleteTemplate = null
+                    reportScope.launch {
+                        runCatching {
+                            viewModel.deleteReportTemplate(templateOwnerKey, "inventory", name)
+                            savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
+                        }.onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر حذف طريقة التقرير", Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("تأكيد الحذف") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeleteTemplate = null }) { Text("إلغاء") } }
+        )
     }
+
 }
 
 @Composable
