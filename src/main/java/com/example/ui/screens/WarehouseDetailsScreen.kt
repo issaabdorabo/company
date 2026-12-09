@@ -148,6 +148,13 @@ fun WarehouseDetailsScreen(
     val appUserName by viewModel.userName.collectAsState()
     val orgName by viewModel.orgName.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
+    val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val warehouseGrant = remember(devicePermissions, warehouse.id) {
+        devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+    }
+    val restrictCategories = !isMainDevice && !devicePermissions.isMainDevice &&
+        warehouseGrant?.restrictItemCategories == true
+    val visibleCategories = remember(warehouseGrant) { warehouseGrant?.visibleItemCategories.orEmpty().toSet() }
 
     var searchQuery by remember { mutableStateOf("") }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
@@ -169,9 +176,30 @@ fun WarehouseDetailsScreen(
     var preselectedLineItemsForDisbursement by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
     var preselectedLineItemsForTransfer by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
 
-    val rawItemsInWarehouse = snapshot?.warehouseItemStocks?.filter { it.warehouseId == warehouse.id } ?: emptyList()
-    val allCatalogItems = snapshot?.items ?: emptyList()
-    val allVouchers = snapshot?.vouchers ?: emptyList()
+    val allCatalogItemsRaw = snapshot?.items ?: emptyList()
+    val categoryByItemId = remember(allCatalogItemsRaw) {
+        allCatalogItemsRaw.associate { it.id to it.category.ifBlank { "عام" } }
+    }
+    val allCatalogItems = remember(allCatalogItemsRaw, restrictCategories, visibleCategories) {
+        if (!restrictCategories) allCatalogItemsRaw
+        else allCatalogItemsRaw.filter { (it.category.ifBlank { "عام" }) in visibleCategories }
+    }
+    val rawItemsInWarehouse = remember(snapshot?.warehouseItemStocks, categoryByItemId, restrictCategories, visibleCategories) {
+        (snapshot?.warehouseItemStocks ?: emptyList()).filter { stock ->
+            stock.warehouseId == warehouse.id &&
+                (!restrictCategories || (categoryByItemId[stock.itemId] ?: "عام") in visibleCategories)
+        }
+    }
+    val allVouchers = remember(snapshot?.vouchers, categoryByItemId, restrictCategories, visibleCategories) {
+        val vouchers = snapshot?.vouchers.orEmpty()
+        if (!restrictCategories) vouchers
+        else vouchers.mapNotNull { voucherWithItems ->
+            val visibleLines = voucherWithItems.items.filter { line ->
+                (categoryByItemId[line.itemId] ?: "عام") in visibleCategories
+            }
+            if (visibleLines.isEmpty()) null else voucherWithItems.copy(items = visibleLines)
+        }
+    }
 
     val availableCatalogItems = remember(allCatalogItems, rawItemsInWarehouse) {
         allCatalogItems.filter { catItem -> rawItemsInWarehouse.none { it.itemId == catItem.id } }
@@ -181,7 +209,6 @@ fun WarehouseDetailsScreen(
     val parties by viewModel.parties.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
 
-    val categoryByItemId = remember(allCatalogItems) { allCatalogItems.associate { it.id to it.category.ifBlank { "عام" } } }
     val categoryCounts = remember(rawItemsInWarehouse, categoryByItemId) {
         rawItemsInWarehouse.groupingBy { categoryByItemId[it.itemId] ?: "عام" }.eachCount().toSortedMap()
     }
