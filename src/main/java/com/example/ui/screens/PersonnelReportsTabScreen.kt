@@ -268,6 +268,8 @@ fun PersonnelReportsTabScreen(
     var summaryMode by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
+    val selectedTotalColumnIndices = remember { mutableStateListOf<Int>() }
+    var totalLabelSpan by remember { mutableStateOf(1) }
     var showHeaderEditors by remember { mutableStateOf(false) }
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingFile by remember { mutableStateOf<File?>(null) }
@@ -311,6 +313,8 @@ fun PersonnelReportsTabScreen(
         put("summaryMode", summaryMode)
         put("landscape", landscape)
         put("totalsEnabled", totalsEnabled)
+        put("totalColumnIndices", JSONArray(selectedTotalColumnIndices.toList()))
+        put("totalLabelSpan", totalLabelSpan)
         put("selectedColumns", JSONArray(selectedColumns.toList()))
         put("columnOrder", JSONArray(columnOrder.toList()))
         put("selectedMainUnits", JSONArray(selectedMainUnits.toList()))
@@ -349,6 +353,10 @@ fun PersonnelReportsTabScreen(
         summaryMode = json.optBoolean("summaryMode", false)
         landscape = json.optBoolean("landscape", true)
         totalsEnabled = json.optBoolean("totalsEnabled", true)
+        totalLabelSpan = json.optInt("totalLabelSpan", 1).coerceAtLeast(1)
+        selectedTotalColumnIndices.clear()
+        val restoredTotalIndices = json.optJSONArray("totalColumnIndices") ?: JSONArray()
+        selectedTotalColumnIndices.addAll((0 until restoredTotalIndices.length()).map { restoredTotalIndices.optInt(it, -1) }.filter { it >= 0 })
         fun strings(key: String): List<String> {
             val array = json.optJSONArray(key) ?: JSONArray()
             return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
@@ -507,7 +515,18 @@ fun PersonnelReportsTabScreen(
             if (summaryMode && "outsideTotal" in selectedSummaryColumns) add("personStatus")
         }.take(reportData.first.size)
     }
-    val reportRowsWithTotals: List<List<String>> = remember(reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys) {
+    val numericTotalColumnIndices = remember(reportData.first, reportData.second) {
+        reportData.first.indices.filter { index -> reportData.second.any { row -> row.getOrNull(index)?.toDoubleOrNull() != null } }
+    }
+    LaunchedEffect(numericTotalColumnIndices) {
+        val retained = selectedTotalColumnIndices.filter { it in numericTotalColumnIndices }
+        selectedTotalColumnIndices.clear()
+        selectedTotalColumnIndices.addAll(retained.ifEmpty { numericTotalColumnIndices })
+    }
+    val reportRowsWithTotals: List<List<String>> = remember(
+        reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys,
+        selectedTotalColumnIndices.toList(), totalLabelSpan
+    ) {
         val sourceRows: List<List<String>> = reportData.second
         if (!totalsEnabled || sourceRows.isEmpty()) {
             sourceRows
@@ -528,16 +547,15 @@ fun PersonnelReportsTabScreen(
             val totalRow: List<String> = reportData.first.mapIndexed { index, header ->
                 val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
                 when {
-                    index == totalLabelIndex && summaryMode && header in pivotHeaders -> "الإجمالي: ${totalForColumn(index)}"
                     index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
+                    index !in selectedTotalColumnIndices -> ""
                     summaryMode && header == "إجمالي الوحدة الرئيسية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الوحدة الفرعية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الموجود" -> presentCount.toString()
                     summaryMode && header == "إجمالي الخارج" -> outsideCount.toString()
                     summaryMode && key in activePivot && header in pivotHeaders ->
                         filtered.count { personnelReportField(it, key) == header }.toString()
-                    summaryMode && header.startsWith("إجمالي") -> totalForColumn(index)
-                    else -> ""
+                    else -> totalForColumn(index)
                 }
             }
             sourceRows + listOf(totalRow)
@@ -639,6 +657,8 @@ fun PersonnelReportsTabScreen(
                             landscape = landscape,
                             totalsEnabled = false,
                             totalPeopleCount = filtered.size,
+                            columnWidths = reportPreviewColumnKeys.map { previewColumnWidth(it).toFloat() },
+                            totalLabelSpan = totalLabelSpan,
                             headerSettings = reportHeaderSettings
                         )
                     }
@@ -679,6 +699,8 @@ fun PersonnelReportsTabScreen(
                                 landscape = landscape,
                                 totalsEnabled = false,
                                 totalPeopleCount = filtered.size,
+                                columnWidths = reportPreviewColumnKeys.map { previewColumnWidth(it).toFloat() },
+                                totalLabelSpan = totalLabelSpan,
                                 headerSettings = reportHeaderSettings
                             )
                         } else {
@@ -916,6 +938,28 @@ fun PersonnelReportsTabScreen(
                         label = { Text("سطر الإجمالي", fontSize = 11.sp) }
                     )
                 }
+                if (totalsEnabled && reportData.first.isNotEmpty()) {
+                    Text("دمج كلمة «الإجمالي» عبر أعمدة المعاينة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items((1..reportData.first.size.coerceAtLeast(1)).toList()) { span ->
+                            FilterChip(selected = totalLabelSpan == span, onClick = { totalLabelSpan = span },
+                                label = { Text("$span عمود", fontSize = 10.sp) })
+                        }
+                    }
+                    Text("إظهار مجموع الأعمدة التالية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items(numericTotalColumnIndices) { columnIndex ->
+                            FilterChip(
+                                selected = columnIndex in selectedTotalColumnIndices,
+                                onClick = {
+                                    if (columnIndex in selectedTotalColumnIndices) selectedTotalColumnIndices.remove(columnIndex)
+                                    else selectedTotalColumnIndices.add(columnIndex)
+                                },
+                                label = { Text(reportData.first.getOrNull(columnIndex).orEmpty(), fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Button(
                         modifier = Modifier.weight(1f),
@@ -960,8 +1004,12 @@ fun PersonnelReportsTabScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
-            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 842f / 595f else 595f / 842f),
+            shape = RoundedCornerShape(12.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("معاينة التقرير", fontWeight = FontWeight.Bold)
                     Text("${reportRowsWithTotals.size} صف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1050,11 +1098,15 @@ fun PersonnelReportsTabScreen(
                                         .padding(vertical = 7.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val mergedLabelIndex = if (isTotalRow) row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 } else null
+                                    val mergedSpan = if (mergedLabelIndex != null) totalLabelSpan.coerceIn(1, row.size - mergedLabelIndex) else 1
                                     row.forEachIndexed { cellIndex, value ->
+                                        if (mergedLabelIndex != null && cellIndex > mergedLabelIndex && cellIndex < mergedLabelIndex + mergedSpan) return@forEachIndexed
                                         val key = reportPreviewColumnKeys.getOrElse(cellIndex) { activeColumns.lastOrNull() ?: "notes" }
+                                        val cellWidth = if (cellIndex == mergedLabelIndex) reportPreviewColumnKeys.drop(cellIndex).take(mergedSpan).sumOf { previewColumnWidth(it) } else previewColumnWidth(key)
                                         Text(
                                             value.ifBlank { "—" },
-                                            modifier = Modifier.width(previewColumnWidth(key).dp).padding(horizontal = 4.dp),
+                                            modifier = Modifier.width(cellWidth.dp).padding(horizontal = 4.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = if (isTotalRow) FontWeight.Bold else FontWeight.Normal,
                                             textAlign = TextAlign.Center,

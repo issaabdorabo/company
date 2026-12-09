@@ -261,8 +261,15 @@ fun ItemUnitSerialTrackingScreen(
                     else serial.subUnit == subUnitFilter)
         }
     }
-    val statusCounts = remember(serialsList.toList()) {
-        (statusOptions.map { it to serialsList.count { serial -> serial.status.ifBlank { "موجود" } == it } }).toMap()
+    val serialsScopedToSubUnit = remember(serialsList.toList(), subUnitFilter) {
+        if (subUnitFilter == null) serialsList.toList()
+        else serialsList.filter { serial -> if (subUnitFilter == "__NONE__") serial.subUnit.isBlank() else serial.subUnit == subUnitFilter }
+    }
+    val visibleStatusOptions = remember(statusOptions, serialsScopedToSubUnit, subUnitFilter) {
+        if (subUnitFilter == null) statusOptions else serialsScopedToSubUnit.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
+    }
+    val statusCounts = remember(serialsScopedToSubUnit, visibleStatusOptions) {
+        visibleStatusOptions.associateWith { status -> serialsScopedToSubUnit.count { it.status.ifBlank { "موجود" } == status } }
     }
     val subUnitCounts = remember(serialsList.toList(), subUnitOptions) {
         subUnitOptions.associateWith { option -> serialsList.count { it.subUnit == option } }
@@ -535,51 +542,37 @@ fun ItemUnitSerialTrackingScreen(
             }
 
             // Filter tabs show live counts for both status and sub-unit.
-            Text("الفرز حسب الحالة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                item {
-                    FilterChip(
-                        selected = statusFilter == null,
-                        onClick = { statusFilter = null },
-                        label = { Text("الكل (${serialsList.size})") },
-                        modifier = Modifier.testTag("serial_status_filter_all")
-                    )
-                }
-                items(statusOptions) { option ->
-                    FilterChip(
-                        selected = statusFilter == option,
-                        onClick = { statusFilter = if (statusFilter == option) null else option },
-                        label = { Text("$option (${statusCounts[option] ?: 0})") },
-                        modifier = Modifier.testTag("serial_status_filter_$option")
-                    )
-                }
-            }
-
+            // Select a sub-unit first so the status list and counts reflect it.
             Text("الفرز حسب الوحدة الفرعية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 item {
-                    FilterChip(
-                        selected = subUnitFilter == null,
-                        onClick = { subUnitFilter = null },
+                    FilterChip(selected = subUnitFilter == null, onClick = { subUnitFilter = null; statusFilter = null },
                         label = { Text("الكل (${serialsList.size})") },
-                        modifier = Modifier.testTag("serial_subunit_filter_all")
-                    )
+                        modifier = Modifier.testTag("serial_subunit_filter_all"))
                 }
                 item {
-                    FilterChip(
-                        selected = subUnitFilter == "__NONE__",
-                        onClick = { subUnitFilter = if (subUnitFilter == "__NONE__") null else "__NONE__" },
+                    FilterChip(selected = subUnitFilter == "__NONE__", onClick = { subUnitFilter = if (subUnitFilter == "__NONE__") null else "__NONE__"; statusFilter = null },
                         label = { Text("بدون وحدة ($noSubUnitCount)") },
-                        modifier = Modifier.testTag("serial_subunit_filter_none")
-                    )
+                        modifier = Modifier.testTag("serial_subunit_filter_none"))
                 }
                 items(subUnitOptions) { option ->
-                    FilterChip(
-                        selected = subUnitFilter == option,
-                        onClick = { subUnitFilter = if (subUnitFilter == option) null else option },
+                    FilterChip(selected = subUnitFilter == option, onClick = { subUnitFilter = if (subUnitFilter == option) null else option; statusFilter = null },
                         label = { Text("$option (${subUnitCounts[option] ?: 0})") },
-                        modifier = Modifier.testTag("serial_subunit_filter_$option")
-                    )
+                        modifier = Modifier.testTag("serial_subunit_filter_$option"))
+                }
+            }
+
+            Text("الفرز حسب الحالة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                item {
+                    FilterChip(selected = statusFilter == null, onClick = { statusFilter = null },
+                        label = { Text("الكل (${serialsScopedToSubUnit.size})") },
+                        modifier = Modifier.testTag("serial_status_filter_all"))
+                }
+                items(visibleStatusOptions) { option ->
+                    FilterChip(selected = statusFilter == option, onClick = { statusFilter = if (statusFilter == option) null else option },
+                        label = { Text("$option (${statusCounts[option] ?: 0})") },
+                        modifier = Modifier.testTag("serial_status_filter_$option"))
                 }
             }
 

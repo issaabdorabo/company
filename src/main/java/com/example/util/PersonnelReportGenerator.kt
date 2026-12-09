@@ -203,6 +203,8 @@ object PersonnelReportGenerator {
         landscape: Boolean,
         totalsEnabled: Boolean = true,
         totalPeopleCount: Int = rows.size,
+        columnWidths: List<Float> = emptyList(),
+        totalLabelSpan: Int = 1,
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
@@ -210,7 +212,12 @@ object PersonnelReportGenerator {
         val pageHeight = if (landscape) 595f else 842f
         val margin = 22f
         val usableWidth = pageWidth - margin * 2
-        val columnWidth = usableWidth / headers.size.coerceAtLeast(1)
+        val requestedWidths = headers.indices.map { index ->
+            columnWidths.getOrNull(index)?.takeIf { it.isFinite() && it > 0f } ?: 100f
+        }
+        val requestedWidthSum = requestedWidths.sum().coerceAtLeast(1f)
+        val pageColumnWidths = requestedWidths.map { it / requestedWidthSum * usableWidth }
+        fun columnRight(index: Int): Float = pageWidth - margin - pageColumnWidths.take(index).sum()
         val document = PdfDocument()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val timestamp = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
@@ -237,7 +244,7 @@ object PersonnelReportGenerator {
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
             headers.forEachIndexed { index, label ->
-                val right = pageWidth - margin - index * columnWidth - 3f
+                val right = columnRight(index) - 3f
                 c.drawText(label.take(26), right, top + 4f, paint)
             }
             paint.color = Color.rgb(203, 213, 225)
@@ -316,6 +323,10 @@ object PersonnelReportGenerator {
             paint.textSize = 8f
             paint.typeface = Typeface.DEFAULT
             c.drawText("ورقة $pageNumber", pageWidth / 2f, pageHeight - 11f, paint)
+            paint.textAlign = Paint.Align.RIGHT
+            paint.textSize = 7.5f
+            paint.color = Color.GRAY
+            c.drawText("تطوير البرنامج: عيسى عبدربه", pageWidth - margin, pageHeight - 11f, paint)
             document.finishPage(page!!)
             page = null
             canvas = null
@@ -353,9 +364,17 @@ object PersonnelReportGenerator {
 
         startPage()
         rows.forEachIndexed { rowIndex, row ->
+            val totalLabelIndex = if (row.any { it.startsWith("الإجمالي") }) row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 } else null
+            val mergedTotalSpan = if (totalLabelIndex != null) totalLabelSpan.coerceIn(1, headers.size - totalLabelIndex) else 1
             val cells = headers.indices.map { index ->
                 paint.textSize = bodyTextSize
-                wrapText(row.getOrNull(index).orEmpty(), (columnWidth - 8f).coerceAtLeast(18f))
+                when {
+                    totalLabelIndex != null && index > totalLabelIndex && index < totalLabelIndex + mergedTotalSpan -> emptyList()
+                    else -> {
+                        val width = if (index == totalLabelIndex) pageColumnWidths.drop(index).take(mergedTotalSpan).sum() else pageColumnWidths[index]
+                        wrapText(row.getOrNull(index).orEmpty(), (width - 8f).coerceAtLeast(18f))
+                    }
+                }
             }
             val maxLines = cells.maxOfOrNull { it.size } ?: 1
             val rowHeight = maxLines * lineSpacing + rowPadding * 2f + 8f
@@ -377,15 +396,18 @@ object PersonnelReportGenerator {
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
             cells.forEachIndexed { columnIndex, lines ->
-                val columnRight = pageWidth - margin - columnIndex * columnWidth
-                val textRight = columnRight - 4f
-                val columnLeft = columnRight - columnWidth + 4f
-                c.save()
-                c.clipRect(columnLeft, y - 4f, columnRight - 1f, y + rowHeight - 3f)
-                lines.forEachIndexed { lineIndex, line ->
-                    c.drawText(line, textRight, y + rowPadding + bodyTextSize + lineIndex * lineSpacing, paint)
+                if (totalLabelIndex == null || columnIndex <= totalLabelIndex || columnIndex >= totalLabelIndex + mergedTotalSpan) {
+                    val columnRight = columnRight(columnIndex)
+                    val width = if (columnIndex == totalLabelIndex) pageColumnWidths.drop(columnIndex).take(mergedTotalSpan).sum() else pageColumnWidths[columnIndex]
+                    val textRight = columnRight - 4f
+                    val columnLeft = columnRight - width + 4f
+                    c.save()
+                    c.clipRect(columnLeft, y - 4f, columnRight - 1f, y + rowHeight - 3f)
+                    lines.forEachIndexed { lineIndex, line ->
+                        c.drawText(line, textRight, y + rowPadding + bodyTextSize + lineIndex * lineSpacing, paint)
+                    }
+                    c.restore()
                 }
-                c.restore()
             }
             paint.color = Color.rgb(226, 232, 240)
             c.drawLine(margin, y + rowHeight - 4f, pageWidth - margin, y + rowHeight - 4f, paint)

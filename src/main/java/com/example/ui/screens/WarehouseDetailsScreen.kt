@@ -430,15 +430,6 @@ fun WarehouseDetailsScreen(
                                 modifier = Modifier.weight(1f),
                                 onClick = openWarehouseTransfer
                             )
-                            WarehouseHeaderActionButton(
-                                label = "تقرير المخزن",
-                                icon = Icons.Default.PictureAsPdf,
-                                containerColor = InfoBlue,
-                                testTag = "warehouse_report_export_btn",
-                                compact = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = openWarehouseReport
-                            )
                         }
                     }
                 } else {
@@ -472,15 +463,6 @@ fun WarehouseDetailsScreen(
                             compact = false,
                             modifier = Modifier.weight(1f),
                             onClick = openWarehouseTransfer
-                        )
-                        WarehouseHeaderActionButton(
-                            label = "تقرير المخزن",
-                            icon = Icons.Default.PictureAsPdf,
-                            containerColor = InfoBlue,
-                            testTag = "warehouse_report_export_btn",
-                            compact = false,
-                            modifier = Modifier.weight(1.1f),
-                            onClick = openWarehouseReport
                         )
                     }
                 }

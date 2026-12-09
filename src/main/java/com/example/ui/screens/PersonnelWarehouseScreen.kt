@@ -290,6 +290,19 @@ fun PersonnelWarehouseScreen(
     var selectedStatus by remember { mutableStateOf<String?>(null) }
     var selectedSubUnit by remember { mutableStateOf<String?>(null) }
     var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
+    val mainUnitScopedRecords = remember(records, selectedMainUnit) {
+        if (selectedMainUnit == null) records else records.filter { it.mainUnit == selectedMainUnit }
+    }
+    val availableSubUnitsForMain = remember(mainUnitScopedRecords) {
+        mainUnitScopedRecords.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val subUnitScopedRecords = remember(mainUnitScopedRecords, selectedSubUnit) {
+        if (selectedSubUnit == null) mainUnitScopedRecords else mainUnitScopedRecords.filter { it.subUnit == selectedSubUnit }
+    }
+    val availableStatusesForScope = remember(subUnitScopedRecords, selectedMainUnit, selectedSubUnit) {
+        if (selectedMainUnit == null && selectedSubUnit == null) personStatuses
+        else subUnitScopedRecords.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
     val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
     var showSortFilters by remember { mutableStateOf(true) }
     var editorRecord by remember { mutableStateOf<PersonnelRecord?>(null) }
@@ -569,6 +582,8 @@ fun PersonnelWarehouseScreen(
                                         onClick = {
                                             selectedMainUnit = null
                                             selectedSubUnit = null
+                                            selectedStatus = null
+                                            selectedArmedStatus = null
                                             scope.launch { personnelListState.animateScrollToItem(0) }
                                         },
                                         label = { Text("الكل", fontSize = 11.sp) }
@@ -581,6 +596,8 @@ fun PersonnelWarehouseScreen(
                                         onClick = {
                                             selectedMainUnit = if (selectedMainUnit == unit) null else unit
                                             selectedSubUnit = null
+                                            selectedStatus = null
+                                            selectedArmedStatus = null
                                             scope.launch { personnelListState.animateScrollToItem(0) }
                                         },
                                         label = { Text("$unit (${records.count { it.mainUnit == unit }})", fontSize = 11.sp, maxLines = 1) }
@@ -598,10 +615,10 @@ fun PersonnelWarehouseScreen(
                                         onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
                                         label = { Text("الكل", fontSize = 11.sp) })
                                 }
-                                items(personStatuses) { status ->
+                                items(availableStatusesForScope) { status ->
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
                                         onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("$status (${records.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
+                                        label = { Text("$status (${subUnitScopedRecords.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
                                 }
                             }
                         }
@@ -612,13 +629,13 @@ fun PersonnelWarehouseScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
                                 item {
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedSubUnit == null,
-                                        onClick = { selectedSubUnit = null; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                        onClick = { selectedSubUnit = null; selectedStatus = null; selectedArmedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
                                         label = { Text("الكل", fontSize = 11.sp) })
                                 }
-                                items((records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() + subUnits).distinct()) { unit ->
+                                items(availableSubUnitsForMain) { unit ->
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedSubUnit == unit,
-                                        onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("$unit (${records.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) })
+                                        onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit; selectedStatus = null; selectedArmedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                        label = { Text("$unit (${mainUnitScopedRecords.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) })
                                 }
                             }
                         }
@@ -635,7 +652,7 @@ fun PersonnelWarehouseScreen(
                                 items(listOf("مسلح", "غير مسلح")) { armed ->
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedArmedStatus == armed,
                                         onClick = { selectedArmedStatus = if (selectedArmedStatus == armed) null else armed; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text(armed, fontSize = 11.sp, maxLines = 1) })
+                                        label = { Text("$armed (${subUnitScopedRecords.count { it.armedStatus == armed }})", fontSize = 11.sp, maxLines = 1) })
                                 }
                             }
                         }
@@ -898,18 +915,18 @@ private fun PersonnelRecordCard(
         Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(person.personNumber, fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text(person.personNumber, fontWeight = FontWeight.ExtraBold, color = Color(0xFF2563EB))
                     if (person.rank.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
-                        Text(person.rank, style = MaterialTheme.typography.bodySmall, color = Color(0xFF166534), fontWeight = FontWeight.Bold)
+                        Text(person.rank, style = MaterialTheme.typography.bodySmall, color = Color(0xFF166534), fontWeight = FontWeight.ExtraBold)
                     }
                     Spacer(Modifier.width(7.dp))
                     Text(
                         person.personName,
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
                 }
@@ -928,21 +945,21 @@ private fun PersonnelRecordCard(
                 maxLines = 1
             )
             val unitAndStatus = buildAnnotatedString {
-                withStyle(SpanStyle(color = Color.Black)) {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
                     append("الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}")
                 }
                 if (person.personStatus.isNotBlank()) {
                     append(" • حالة الفرد: ")
                     withStyle(SpanStyle(
-                        color = if (person.personStatus == "موجود") Color.Black else Color(0xFFB91C1C),
+                        color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.onSurface else Color(0xFFB91C1C),
                         fontWeight = FontWeight.Bold
                     )) { append(person.personStatus) }
                 }
                 if (person.personStatus != "موجود" && person.statusDate.isNotBlank()) {
-                    withStyle(SpanStyle(color = Color.Black)) { append(" • التاريخ: ${person.statusDate}") }
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) { append(" • التاريخ: ${person.statusDate}") }
                 }
                 if (person.notes.isNotBlank()) {
-                    withStyle(SpanStyle(color = Color.Black)) {
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
                         append(if (person.notes.length > 38) "\nملاحظة: " else " • ملاحظة: ")
                         append(person.notes)
                     }

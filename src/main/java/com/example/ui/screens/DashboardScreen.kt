@@ -371,124 +371,6 @@ fun DashboardScreen(
         }
 
 
-        // 6. Inventory Distribution Inside Selected Warehouse by Items (animated bars)
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "تفاصيل أصناف المخزن المحدد",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(snapshot.warehouses) { w ->
-                            FilterChip(
-                                selected = selectedWarehouseFilterId == w.id,
-                                onClick = { selectedWarehouseFilterId = w.id },
-                                label = { Text(w.name) }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val itemsInWarehouse = snapshot.warehouseItemStocks
-                        .filter { it.warehouseId == selectedWarehouseFilterId && it.currentStock > 0.001 }
-
-                    if (itemsInWarehouse.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "لا يوجد بضائع أو رصيد مسجل في هذا المخزن حالياً",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        val maxQty = itemsInWarehouse.maxOfOrNull { it.currentStock } ?: 1.0
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsInWarehouse.forEach { stockItem ->
-                                val targetProgress = (stockItem.currentStock / maxQty).toFloat().coerceIn(0f, 1f)
-                                val animatedRatio by animateFloatAsState(
-                                    targetValue = targetProgress * animProgress,
-                                    animationSpec = tween(durationMillis = 700),
-                                    label = "wh_item_ratio"
-                                )
-                                val barTint = when {
-                                    stockItem.isOutOfStock -> DangerRed
-                                    stockItem.isLowStock -> WarningOrange
-                                    else -> MaterialTheme.colorScheme.secondary
-                                }
-
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                            RoundedCornerShape(10.dp)
-                                        )
-                                        .padding(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = stockItem.itemName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${stockItem.currentStock.toInt()} ${stockItem.itemUnit}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = barTint
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(8.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.surface)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(animatedRatio)
-                                                .fillMaxHeight()
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(barTint.copy(alpha = 0.7f), barTint)
-                                                    )
-                                                )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // 7. Recent Operations Feed
         item {
             Card(
@@ -545,6 +427,12 @@ private fun DailyUserActivityCard(
     currentDeviceName: String
 ) {
     val visibleLogs = if (isMainDevice) logs else logs.filter { it.deviceName == currentDeviceName }
+    var selectedActorName by remember(isMainDevice) { mutableStateOf<String?>(null) }
+    val actorNames = remember(visibleLogs) { visibleLogs.map { it.actorName.trim() }.filter { it.isNotBlank() }.distinct().sorted() }
+    LaunchedEffect(actorNames) { if (selectedActorName != null && selectedActorName !in actorNames) selectedActorName = null }
+    val activityLogs = remember(visibleLogs, selectedActorName) {
+        if (isMainDevice && selectedActorName != null) visibleLogs.filter { it.actorName.trim() == selectedActorName } else visibleLogs
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(isMainDevice) {
         while (isMainDevice) {
@@ -555,7 +443,7 @@ private fun DailyUserActivityCard(
     val registeredDevices = if (isMainDevice) linkedDevices.filter { it.isClaimed && !it.isKicked } else emptyList()
     val online = registeredDevices.filter { it.lastSeenAt > 0L && now - it.lastSeenAt < 40_000L }
     val dayFormat = remember { SimpleDateFormat("MM/dd", Locale.getDefault()) }
-    val days = remember(visibleLogs) {
+    val days = remember(activityLogs) {
         val calendar = java.util.Calendar.getInstance()
         calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
         calendar.set(java.util.Calendar.MINUTE, 0)
@@ -566,7 +454,7 @@ private fun DailyUserActivityCard(
             day.add(java.util.Calendar.DAY_OF_YEAR, -offset)
             val start = day.timeInMillis
             val end = start + 86_400_000L
-            val dayLogs = visibleLogs.filter { it.timestamp in start until end }
+            val dayLogs = activityLogs.filter { it.timestamp in start until end }
             Triple(dayFormat.format(java.util.Date(start)), dayLogs.size, dayLogs.map { it.actorName }.filter { it.isNotBlank() }.distinct().size)
         }
     }
@@ -584,6 +472,19 @@ private fun DailyUserActivityCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         color = SuccessGreen, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium
                     )
+                }
+            }
+            if (isMainDevice) {
+                Text("عرض النشاط حسب المستخدم", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    item {
+                        FilterChip(selected = selectedActorName == null, onClick = { selectedActorName = null },
+                            label = { Text("جميع المستخدمين (${visibleLogs.size})", fontSize = 11.sp) })
+                    }
+                    items(actorNames) { actor ->
+                        FilterChip(selected = selectedActorName == actor, onClick = { selectedActorName = if (selectedActorName == actor) null else actor },
+                            label = { Text("$actor (${visibleLogs.count { it.actorName.trim() == actor }})", fontSize = 11.sp, maxLines = 1) })
+                    }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
@@ -2242,20 +2143,17 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
             } else {
                 val plotHeight = 104.dp
                 val grouped = chartDimension != "mainUnit"
-                val labelHeight = if (grouped) 82.dp else 42.dp
+                val labelHeight = 44.dp
                 val groupWidths = chartData.map { group ->
                     if (grouped) (group.bars.size * 25 + 8).coerceAtLeast(58) else 62
                 }
                 val chartContentWidth = groupWidths.sum().coerceAtLeast(260).dp
                 val chartContentHeight = 12.dp + plotHeight + labelHeight
                 val chartPalette = listOf(
-                    MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.secondary,
-                    MaterialTheme.colorScheme.tertiary,
-                    SuccessGreen,
-                    InfoBlue,
-                    WarningOrange,
-                    DangerRed
+                    Color(0xFF1D4ED8), Color(0xFF16A34A), Color(0xFFF97316),
+                    Color(0xFF9333EA), Color(0xFF0891B2), Color(0xFFDC2626),
+                    Color(0xFFCA8A04), Color(0xFFDB2777), Color(0xFF4D7C0F),
+                    Color(0xFF0F766E), Color(0xFF7C3AED), Color(0xFFB91C1C)
                 )
                 val chartGridColor = MaterialTheme.colorScheme.outlineVariant
                 if (grouped) {
@@ -2340,30 +2238,15 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                                 }
                                             }
                                         }
-                                        if (grouped) {
-                                            Box(
-                                                modifier = Modifier.fillMaxWidth().height(labelHeight),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    group.categoryLabel,
-                                                    modifier = Modifier.width(labelHeight).rotate(-90f),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                )
-                                            }
-                                        } else {
-                                            Text(
-                                                group.categoryLabel,
-                                                modifier = Modifier.fillMaxWidth().height(labelHeight).padding(horizontal = 2.dp),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                            )
-                                        }
+                                        Text(
+                                            group.categoryLabel,
+                                            modifier = Modifier.fillMaxWidth().height(labelHeight).padding(horizontal = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 2,
+                                            softWrap = true,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
                                     }
                                 }
                             }
@@ -2380,7 +2263,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Column(modifier = Modifier.weight(1f).padding(start = 7.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(start = 9.dp, bottom = 5.dp)) {
                     Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${filtered.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
@@ -2545,7 +2428,9 @@ private fun AnimatedWarehouseBarChartCard(
     var subUnitsMenuExpanded by remember { mutableStateOf(false) }
 
     val chartWarehouses = remember(warehouses, selectedWarehouseIds) {
-        warehouses.filter { it.id in selectedWarehouseIds }
+        warehouses.filter { it.id in selectedWarehouseIds &&
+            !it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+        }
     }
     val activeSubUnitFilter = selectedSubUnits.isNotEmpty()
     val activeStatusFilter = selectedStatuses.isNotEmpty()

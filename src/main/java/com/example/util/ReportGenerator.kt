@@ -65,13 +65,21 @@ object ReportGenerator {
         val subUnitQuantities: Map<String, Double> = emptyMap(),
         val isTotalRow: Boolean = false,
         val totalLabelColumnId: String? = null,
-        val totalLabelEntityName: String? = null
+        val totalLabelEntityName: String? = null,
+        val totalColumnIds: Set<String> = setOf("stock", "total_quantity", "min_stock", "price", "total_value", "warehouse", "beneficiary", "receiver", "disburser", "sub_unit"),
+        val totalLabelSpan: Int = 1
     )
 
     fun appendTotalsRow(
         rows: List<ReportRowData>,
         labelColumn: ReportColumn?,
-        labelEntityName: String? = null
+        labelEntityName: String? = null,
+        includedTotalColumns: Set<ReportColumn> = setOf(
+            ReportColumn.CURRENT_STOCK, ReportColumn.TOTAL_QUANTITY, ReportColumn.MIN_STOCK,
+            ReportColumn.PURCHASE_PRICE, ReportColumn.TOTAL_VALUE, ReportColumn.WAREHOUSE,
+            ReportColumn.BENEFICIARY, ReportColumn.RECEIVER, ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
+        ),
+        totalLabelSpan: Int = 1
     ): List<ReportRowData> {
         val sourceRows = rows.filterNot { it.isTotalRow }
         if (sourceRows.isEmpty()) return sourceRows
@@ -97,7 +105,9 @@ object ReportGenerator {
             subUnitQuantities = sumDimension { it.subUnitQuantities },
             isTotalRow = true,
             totalLabelColumnId = label.id,
-            totalLabelEntityName = labelEntityName
+            totalLabelEntityName = labelEntityName,
+            totalColumnIds = includedTotalColumns.map { it.id }.toSet(),
+            totalLabelSpan = totalLabelSpan.coerceAtLeast(1)
         )
         return sourceRows + totalRow
     }
@@ -107,6 +117,7 @@ object ReportGenerator {
             if (row.totalLabelColumnId == column.id && row.totalLabelEntityName == null) {
                 return "الإجمالي"
             }
+            if (column.id !in row.totalColumnIds) return ""
             return when (column) {
                 ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
                 ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
@@ -148,6 +159,7 @@ object ReportGenerator {
         ) {
             return "الإجمالي"
         }
+        if (row.isTotalRow && column.id !in row.totalColumnIds) return ""
         val values = when (column) {
             ReportColumn.WAREHOUSE -> row.warehouseQuantities
             ReportColumn.RECEIVER -> row.receiverQuantities
@@ -181,6 +193,8 @@ object ReportGenerator {
         columnDisplayModes: Map<ReportColumn, String> = emptyMap(),
         columnEntityValues: Map<ReportColumn, List<String>> = emptyMap(),
         pageOrientation: PageOrientation = PageOrientation.PORTRAIT,
+        columnWidths: Map<ReportColumn, Int> = emptyMap(),
+        totalLabelSpan: Int = 1,
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         val pdfDocument = PdfDocument()
@@ -227,7 +241,7 @@ object ReportGenerator {
         val pdfCols = mutableListOf<PdfColDef>()
         for (col in baseColumns) {
             val colTitle = customColumnTitles[col] ?: col.titleAr
-            val weight = when (col) {
+            val weight = columnWidths[col]?.takeIf { it > 0 }?.toFloat() ?: when (col) {
                 ReportColumn.SERIAL -> 0.5f
                 ReportColumn.ITEM_NAME -> 2.4f
                 ReportColumn.ITEM_UNIT -> 0.8f
@@ -243,7 +257,7 @@ object ReportGenerator {
             val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
             if (dedicatedValues.isNotEmpty()) {
                 dedicatedValues.forEach { entityName ->
-                    pdfCols.add(PdfColDef(column = col, title = entityName, weight = 1.0f) { row, _ ->
+                    pdfCols.add(PdfColDef(column = col, title = entityName, weight = weight) { row, _ ->
                         reportDimensionCellText(row, col, entityName)
                     })
                 }
@@ -256,7 +270,7 @@ object ReportGenerator {
         }
         if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
             entityColumns.forEach { entityName ->
-                pdfCols.add(PdfColDef(column = null, title = entityName, weight = 1.0f) { row, _ ->
+                pdfCols.add(PdfColDef(column = ReportColumn.BENEFICIARY, title = entityName, weight = columnWidths[ReportColumn.BENEFICIARY]?.toFloat() ?: 1.0f) { row, _ ->
                     reportDimensionCellText(row, ReportColumn.BENEFICIARY, entityName)
                 })
             }
@@ -295,16 +309,27 @@ object ReportGenerator {
         val bodyStartY = tableTop + headerHeight
         val bodyHeight = tableBottom - bodyStartY
 
-        data class PdfRowLayout(val rowIndex: Int, val cellLines: List<List<String>>, val lineCount: Int)
+        data class PdfRowLayout(val rowIndex: Int, val cellLines: List<List<String>>, val lineCount: Int, val totalLabelIndex: Int?, val totalLabelSpan: Int)
         data class PdfRowSlice(val layout: PdfRowLayout, val startLine: Int, val lineCount: Int, val height: Float)
 
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         val rowLayouts = rows.mapIndexed { rowIndex, row ->
+            val labelIndex = if (row.isTotalRow) pdfCols.indices.firstOrNull { index ->
+                val column = pdfCols[index]
+                column.column?.id == row.totalLabelColumnId &&
+                    (row.totalLabelEntityName == null || column.title == row.totalLabelEntityName)
+            } else null
+            val labelSpan = if (labelIndex != null) row.totalLabelSpan.coerceIn(1, pdfCols.size - labelIndex) else 1
             val cellLines = pdfCols.mapIndexed { colIndex, col ->
-                wrapToColumn(col.getValue(row, rowIndex), colWidths[colIndex] - 8f)
+                if (labelIndex != null && colIndex > labelIndex && colIndex < labelIndex + labelSpan) {
+                    emptyList()
+                } else {
+                    val width = if (labelIndex == colIndex) colWidths.drop(colIndex).take(labelSpan).sum() else colWidths[colIndex]
+                    wrapToColumn(col.getValue(row, rowIndex), width - 8f)
+                }
             }
-            PdfRowLayout(rowIndex, cellLines, (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1))
+            PdfRowLayout(rowIndex, cellLines, (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1), labelIndex, labelSpan)
         }
 
         // Split very tall rows too, so their content is never discarded at a page boundary.
@@ -382,13 +407,11 @@ object ReportGenerator {
             paint.textSize = 9.5f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textAlign = Paint.Align.RIGHT
-            var cumRightX = pageWidth - margin
             pdfCols.forEachIndexed { index, _ ->
-                val rightX = cumRightX - 4f
+                val rightX = pageWidth - margin - colWidths.take(index).sum() - 4f
                 headerLines[index].forEachIndexed { lineIndex, line ->
                     canvas.drawText(line, rightX, tableTop + lineIndex * 10f, paint)
                 }
-                cumRightX -= colWidths[index]
             }
         }
 
@@ -408,16 +431,24 @@ object ReportGenerator {
                 }
                 paint.color = Color.rgb(30, 41, 59)
                 paint.textAlign = Paint.Align.RIGHT
-                var cumRightRowX = pageWidth - margin
                 pdfCols.forEachIndexed { index, _ ->
-                    val rightX = cumRightRowX - 4f
-                    slice.layout.cellLines.getOrNull(index).orEmpty()
-                        .drop(slice.startLine)
-                        .take(slice.lineCount)
-                        .forEachIndexed { lineIndex, line ->
-                            canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
-                        }
-                    cumRightRowX -= colWidths[index]
+                    val labelIndex = slice.layout.totalLabelIndex
+                    val labelSpan = slice.layout.totalLabelSpan
+                    if (labelIndex == null || index <= labelIndex || index >= labelIndex + labelSpan) {
+                        val rightEdge = pageWidth - margin - colWidths.take(index).sum()
+                        val width = if (labelIndex == index) colWidths.drop(index).take(labelSpan).sum() else colWidths[index]
+                        val rightX = rightEdge - 4f
+                        val leftX = rightEdge - width + 4f
+                        canvas.save()
+                        canvas.clipRect(leftX, currentY - 4f, rightEdge - 1f, currentY + slice.height - 3f)
+                        slice.layout.cellLines.getOrNull(index).orEmpty()
+                            .drop(slice.startLine)
+                            .take(slice.lineCount)
+                            .forEachIndexed { lineIndex, line ->
+                                canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
+                            }
+                        canvas.restore()
+                    }
                 }
                 paint.color = Color.rgb(226, 232, 240)
                 canvas.drawLine(margin, currentY + slice.height - 3f, pageWidth - margin, currentY + slice.height - 3f, paint)
