@@ -1527,7 +1527,7 @@ fun ReportsScreen(
                                     appUserName = appUserName,
                                     orgName = orgName,
                                     rows = reportRowsForOutput,
-                                    selectedColumns = selectedColumns.toSet(),
+                                    selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
@@ -1560,7 +1560,7 @@ fun ReportsScreen(
                                     appUserName = appUserName,
                                     orgName = orgName,
                                     rows = reportRowsForOutput,
-                                    selectedColumns = selectedColumns.toSet(),
+                                    selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
@@ -1592,7 +1592,7 @@ fun ReportsScreen(
                                     warehouseName = selectedWarehouseTitle,
                                     appUserName = appUserName,
                                     rows = reportRowsForOutput,
-                                    selectedColumns = selectedColumns.toSet(),
+                                    selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
                                     entityColumns = activeEntityCols,
                                     columnDisplayModes = mapOf(
                                         ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
@@ -1803,7 +1803,7 @@ fun ReportsScreen(
                                                 )
                                                 Text(
                                                     text = displayVal,
-                                                    modifier = Modifier.width(130.dp).padding(horizontal = 4.dp),
+                                                    modifier = Modifier.width((columnWidths[col] ?: 130).dp).padding(horizontal = 4.dp),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     softWrap = true,
                                                     maxLines = 4
@@ -1813,7 +1813,7 @@ fun ReportsScreen(
                                             activeWarehouseCols.forEach { name ->
                                                 Text(
                                                     ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.WAREHOUSE, name),
-                                                    modifier = Modifier.width(110.dp).padding(horizontal = 4.dp),
+                                                    modifier = Modifier.width((columnWidths[col] ?: 110).dp).padding(horizontal = 4.dp),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
                                                     softWrap = true
@@ -1823,7 +1823,7 @@ fun ReportsScreen(
                                             activeReceiverCols.forEach { name ->
                                                 Text(
                                                     ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.RECEIVER, name),
-                                                    modifier = Modifier.width(105.dp).padding(horizontal = 4.dp),
+                                                    modifier = Modifier.width((columnWidths[col] ?: 105).dp).padding(horizontal = 4.dp),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
                                                     softWrap = true
@@ -1833,7 +1833,7 @@ fun ReportsScreen(
                                             activeDisburserCols.forEach { name ->
                                                 Text(
                                                     ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.DISBURSER, name),
-                                                    modifier = Modifier.width(105.dp).padding(horizontal = 4.dp),
+                                                    modifier = Modifier.width((columnWidths[col] ?: 105).dp).padding(horizontal = 4.dp),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
                                                     softWrap = true
@@ -1843,32 +1843,14 @@ fun ReportsScreen(
                                             activeSubUnitCols.forEach { name ->
                                                 Text(
                                                     ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.SUB_UNIT, name),
-                                                    modifier = Modifier.width(95.dp).padding(horizontal = 4.dp),
+                                                    modifier = Modifier.width((columnWidths[col] ?: 95).dp).padding(horizontal = 4.dp),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
                                                     softWrap = true
                                                 )
                                             }
                                         } else {
-                                            val colWidth = when (col) {
-                                                ReportGenerator.ReportColumn.SERIAL -> 48.dp
-                                                ReportGenerator.ReportColumn.VOUCHER_NUMBER -> 110.dp
-                                                ReportGenerator.ReportColumn.SERIAL_NUMBER -> 125.dp
-                                                ReportGenerator.ReportColumn.ITEM_STATUS -> 85.dp
-                                                ReportGenerator.ReportColumn.SUB_UNIT -> 95.dp
-                                                ReportGenerator.ReportColumn.ITEM_NAME -> 160.dp
-                                                ReportGenerator.ReportColumn.ITEM_UNIT -> 65.dp
-                                                ReportGenerator.ReportColumn.WAREHOUSE -> if (warehouseDisplayMode == "VERTICAL") 86.dp else 130.dp
-                                                ReportGenerator.ReportColumn.BENEFICIARY -> 130.dp
-                                                ReportGenerator.ReportColumn.RECEIVER -> if (receiverDisplayMode == "VERTICAL") 76.dp else 110.dp
-                                                ReportGenerator.ReportColumn.DISBURSER -> if (disburserDisplayMode == "VERTICAL") 76.dp else 110.dp
-                                                ReportGenerator.ReportColumn.VOUCHER_DATE -> 95.dp
-                                                ReportGenerator.ReportColumn.CURRENT_STOCK -> 80.dp
-                                                ReportGenerator.ReportColumn.TOTAL_QUANTITY -> 95.dp
-                                                ReportGenerator.ReportColumn.MIN_STOCK -> 75.dp
-                                                ReportGenerator.ReportColumn.PURCHASE_PRICE -> 80.dp
-                                                ReportGenerator.ReportColumn.TOTAL_VALUE -> 90.dp
-                                            }
+                                            val colWidth = (columnWidths[col] ?: 110).dp
                                             val text = if (
                                                 col == ReportGenerator.ReportColumn.SUB_UNIT &&
                                                 subUnitDisplayMode == "VERTICAL" &&
