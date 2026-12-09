@@ -1731,22 +1731,38 @@ fun ReportsScreen(
                             ) {
                                 activeCols.forEach { col ->
                                     if (selectedHeaderColumn == col) {
-                                        Row(
-                                            modifier = Modifier.width((columnWidths[col] ?: 110).dp).horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        // Two compact rows keep move/resize controls visible at the 48dp minimum width.
+                                        Column(
+                                            modifier = Modifier.width((columnWidths[col] ?: 110).dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            IconButton(onClick = { resizeReportColumn(col, -8) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(19.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                Box(
+                                                    modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, -8) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                                }
+                                                Box(
+                                                    modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, 8) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                }
                                             }
-                                            IconButton(onClick = { moveReportColumn(col, -1) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(19.dp))
-                                            }
-                                            IconButton(onClick = { moveReportColumn(col, 1) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(19.dp))
-                                            }
-                                            IconButton(onClick = { resizeReportColumn(col, 8) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(19.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                Box(
+                                                    modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, -1) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
+                                                }
+                                                Box(
+                                                    modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, 1) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
+                                                }
                                             }
                                         }
                                     }
