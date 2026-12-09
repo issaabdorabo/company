@@ -141,7 +141,15 @@ fun TransactionsScreen(
     val orgName by viewModel.orgName.collectAsState()
     val linkedDevices by viewModel.linkedSubDevices.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
+    val devicePermissions by viewModel.devicePermissions.collectAsState()
     val currentDeviceName by viewModel.deviceName.collectAsState()
+
+    val allowedCategoriesByWarehouse = remember(devicePermissions, isMainDevice) {
+        if (isMainDevice || devicePermissions.isMainDevice) emptyMap()
+        else devicePermissions.warehousePermissions
+            .filter { it.canView && it.restrictItemCategories }
+            .associate { it.warehouseId to it.visibleItemCategories.toSet() }
+    }
     val activeTransactionDeviceNames = linkedDevices
         .filter { it.isClaimed && !it.isKicked }
         .map { it.deviceName.trim() }
@@ -448,6 +456,7 @@ fun TransactionsScreen(
             suppliers = suppliers,
             parties = parties,
             stockMap = stockMap,
+            allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
@@ -479,6 +488,7 @@ fun TransactionsScreen(
             suppliers = suppliers,
             parties = parties,
             stockMap = stockMap,
+            allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
