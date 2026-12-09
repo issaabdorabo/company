@@ -1963,11 +1963,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+        val itemNames = targetItemIds.mapNotNull { itemId ->
+            items.value.firstOrNull { it.id == itemId }?.name?.trim()?.takeIf { it.isNotBlank() }
+        }.distinct()
+        val itemNamesText = itemNames.joinToString("، ")
+        val resolvedNotificationTitle = if (itemNamesText.isNotBlank() && itemNames.none { notificationTitle.contains(it, ignoreCase = true) }) {
+            "$notificationTitle: $itemNamesText"
+        } else notificationTitle
+        val resolvedNotificationDetails = if (itemNamesText.isNotBlank() && itemNames.none { notificationDetails.contains(it, ignoreCase = true) }) {
+            "$notificationDetails • الأصناف: $itemNamesText"
+        } else notificationDetails
         val propagationOperationType = if (deletedWarehouseIds.isNotEmpty()) "DELETE_WAREHOUSE"
         else action?.name ?: "GENERAL"
         notificationManager.notifyOperation(
-            title = notificationTitle,
-            details = notificationDetails,
+            title = resolvedNotificationTitle,
+            details = resolvedNotificationDetails,
             isRemoteSubDeviceAlert = false
         )
         // Global catalogue/unit/category changes are stored as shared entities. For a
@@ -1995,7 +2005,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     actorName = actorName,
                     deviceName = actorDevice,
                     operationType = action?.name ?: "GENERAL",
-                    title = notificationTitle,
+                    title = resolvedNotificationTitle,
                     details = notificationDetails
                 )
             )
@@ -2021,7 +2031,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         deletedWarehouseNames = deletedWarehouseNames,
                         deletedAdjustmentIds = deletedAdjustmentIds,
                         title = notificationTitle,
-                        details = notificationDetails,
+                        details = resolvedNotificationDetails,
                         actorName = actorName,
                         deviceName = actorDevice
                     )
@@ -3243,7 +3253,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationTitle = notifTitle,
                     notificationDetails = notifDetails,
                     warehouseIds = warehouseIds,
-                    targetItemIds = if (isAdjustment) items.map { it.itemId }.toSet() else emptySet(),
+                    targetItemIds = items.map { it.itemId }.toSet(),
                     targetVoucherIds = setOf(savedVoucherId),
                     supabaseOnly = !isAdjustment,
                     cloudAuditViaVoucherEvent = isAdjustment
@@ -3349,7 +3359,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationTitle = notifTitle,
                     notificationDetails = notifDetails,
                     warehouseIds = scopedWarehouseIds,
-                    targetItemIds = if (isAdjustment || preserveStock) itemIds else emptySet(),
+                    targetItemIds = itemIds,
                     targetVoucherIds = setOf(voucherId),
                     supabaseOnly = !isAdjustment,
                     cloudAuditViaVoucherEvent = isAdjustment,
