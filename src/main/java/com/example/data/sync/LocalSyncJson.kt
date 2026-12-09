@@ -39,6 +39,10 @@ object LocalSyncJson {
                     put("canEdit", grant.canEdit)
                     put("canEditInventory", grant.canEditInventory)
                     put("canDeleteItem", grant.canDeleteItem)
+                    put("restrictItemCategories", grant.restrictItemCategories)
+                    put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
+                    put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
+                    put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
                 })
             }
         })
@@ -79,7 +83,15 @@ object LocalSyncJson {
                         canReports = g.optBoolean("canReports", false),
                         canEdit = g.optBoolean("canEdit", false),
                         canEditInventory = g.optBoolean("canEditInventory", g.optBoolean("canEdit", false)),
-                        canDeleteItem = g.optBoolean("canDeleteItem", g.optBoolean("canEdit", false))
+                        canDeleteItem = g.optBoolean("canDeleteItem", g.optBoolean("canEdit", false)),
+                        restrictItemCategories = g.optBoolean("restrictItemCategories", false),
+                        visibleItemCategories = g.optJSONArray("visibleItemCategories")?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                        }.orEmpty(),
+                        restrictPersonnelMainUnits = g.optBoolean("restrictPersonnelMainUnits", false),
+                        visiblePersonnelMainUnits = g.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                        }.orEmpty()
                     ))
                 }
             }
