@@ -174,7 +174,9 @@ fun VoucherFormDialog(
         val categoryAllowedItems = items.filter { item ->
             categoryWhitelist == null || item.category.ifBlank { "عام" } in categoryWhitelist
         }
-        if (voucherType == VoucherType.INWARD) {
+        if (sourceWarehouseId == null && allowedCategoriesByWarehouse.isNotEmpty()) {
+            emptyList()
+        } else if (voucherType == VoucherType.INWARD) {
             categoryAllowedItems
         } else if (sourceWarehouseId == null) {
             emptyList()
