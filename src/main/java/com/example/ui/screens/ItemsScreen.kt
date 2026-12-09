@@ -3006,13 +3006,54 @@ private fun HierarchicalUnitFormDialog(
         mutableStateOf(formatCapacity(initialUnit?.smallerUnitCapacity ?: 1.0))
     }
     var error by remember { mutableStateOf("") }
+    val initialUnitDraft = remember(initialUnit) {
+        listOf(hasMedium.toString(), largeName, mediumName, mediumCountText, smallName, smallCountText, capacityText)
+    }
+    val currentUnitDraft = listOf(hasMedium.toString(), largeName, mediumName, mediumCountText, smallName, smallCountText, capacityText)
+    val hasUnsavedUnitChanges = initialUnitDraft != currentUnitDraft
+    var showUnsavedUnitConfirm by remember { mutableStateOf(false) }
+    fun requestCloseUnit() {
+        if (hasUnsavedUnitChanges) showUnsavedUnitConfirm = true else onDismiss()
+    }
 
     val mCountPreview = if (hasMedium) (mediumCountText.toDoubleOrNull() ?: 0.0) else 1.0
     val sCountPreview = smallCountText.toDoubleOrNull() ?: 0.0
     val totalPreview = mCountPreview * sCountPreview
 
+    fun saveUnitChanges() {
+        if (largeName.isBlank()) {
+            error = "يرجى إدخال اسم الوحدة الكبيرة"
+            return
+        }
+        val medVal = if (hasMedium) (mediumCountText.toDoubleOrNull() ?: 0.0) else 0.0
+        if (hasMedium && mediumName.isBlank()) {
+            error = "يرجى إدخال اسم الوحدة المتوسطة"
+            return
+        }
+        if (hasMedium && medVal <= 0.0) {
+            error = "يرجى إدخال عدد الوحدات المتوسطة في الكبيرة"
+            return
+        }
+        if (smallName.isBlank()) {
+            error = "يرجى إدخال اسم الوحدة الصغرى"
+            return
+        }
+        val smallCnt = smallCountText.toDoubleOrNull() ?: 0.0
+        if (smallCnt <= 0.0) {
+            error = "يرجى إدخال عدد الوحدات الصغرى بشكل صحيح"
+            return
+        }
+        val capVal = capacityText.toDoubleOrNull() ?: 0.0
+        if (capVal <= 0.0) {
+            error = "يرجى إدخال سعة الوحدة الصغرى"
+            return
+        }
+        onSave(largeName.trim(), hasMedium, mediumName.trim(), medVal, smallName.trim(), smallCnt, capVal)
+    }
+    BackHandler(enabled = true) { requestCloseUnit() }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestCloseUnit() },
         title = {
             Text(
                 text = if (initialUnit == null) "إضافة وحدة قياس جديدة" else "تعديل وحدة القياس",
@@ -3139,43 +3180,28 @@ private fun HierarchicalUnitFormDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    if (largeName.isBlank()) {
-                        error = "يرجى إدخال اسم الوحدة الكبيرة"
-                        return@Button
-                    }
-                    val medVal = if (hasMedium) (mediumCountText.toDoubleOrNull() ?: 0.0) else 0.0
-                    if (hasMedium && mediumName.isBlank()) {
-                        error = "يرجى إدخال اسم الوحدة المتوسطة"
-                        return@Button
-                    }
-                    if (hasMedium && medVal <= 0.0) {
-                        error = "يرجى إدخال عدد الوحدات المتوسطة في الكبيرة"
-                        return@Button
-                    }
-                    if (smallName.isBlank()) {
-                        error = "يرجى إدخال اسم الوحدة الصغرى"
-                        return@Button
-                    }
-                    val smallCnt = smallCountText.toDoubleOrNull() ?: 0.0
-                    if (smallCnt <= 0.0) {
-                        error = "يرجى إدخال عدد الوحدات الصغرى بشكل صحيح"
-                        return@Button
-                    }
-                    val capVal = capacityText.toDoubleOrNull() ?: 0.0
-                    if (capVal <= 0.0) {
-                        error = "يرجى إدخال سعة الوحدة الصغرى"
-                        return@Button
-                    }
-                    onSave(largeName.trim(), hasMedium, mediumName.trim(), medVal, smallName.trim(), smallCnt, capVal)
-                },
+                onClick = { saveUnitChanges() },
                 modifier = Modifier.testTag("save_hierarchical_unit_btn")
             ) { Text("حفظ") }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) { Text("إلغاء") }
+            OutlinedButton(onClick = { requestCloseUnit() }) { Text("رجوع") }
         }
     )
+    if (showUnsavedUnitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedUnitConfirm = false },
+            title = { Text("تعديلات الوحدة غير محفوظة") },
+            text = { Text("هل تريد حفظ تعديلات وحدة القياس قبل الخروج؟") },
+            confirmButton = { Button(onClick = { showUnsavedUnitConfirm = false; saveUnitChanges() }) { Text("حفظ والخروج") } },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showUnsavedUnitConfirm = false; onDismiss() }) { Text("خروج دون حفظ") }
+                    TextButton(onClick = { showUnsavedUnitConfirm = false }) { Text("متابعة التعديل") }
+                }
+            }
+        )
+    }
 }
 
 @Composable
