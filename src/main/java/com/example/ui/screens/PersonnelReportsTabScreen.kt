@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -67,7 +72,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val personnelReportColumnTitles = linkedMapOf(
+    "sequence" to "الترقيم التسلسلي",
     "personNumber" to "رقم الفرد",
+    "rank" to "الرتبة",
     "personName" to "اسم الفرد",
     "mainUnit" to "الوحدة الرئيسية",
     "subUnit" to "الوحدة الفرعية",
@@ -89,6 +96,7 @@ private val personnelReportSortKeys = listOf(
 
 private fun personnelReportField(person: PersonnelRecord, key: String): String = when (key) {
     "personNumber" -> person.personNumber
+    "rank" -> person.rank
     "personName" -> person.personName
     "mainUnit" -> person.mainUnit
     "subUnit" -> person.subUnit
@@ -176,8 +184,19 @@ fun PersonnelReportsTabScreen(
     val canSaveArmingOnly = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true
     val armingOnly = !canSaveAllColumns && canSaveArmingOnly
 
+    val columnOrder = remember {
+        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+    }
     val selectedColumns = remember {
-        mutableStateListOf("personNumber", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+    }
+    var selectedHeaderKey by remember { mutableStateOf<String?>(null) }
+    val columnWidths = remember {
+        mutableStateMapOf<String, Int>().apply {
+            put("sequence", 64); put("personNumber", 88); put("rank", 82); put("personName", 124)
+            put("mainUnit", 124); put("subUnit", 124); put("personStatus", 112); put("statusDate", 112)
+            put("armedStatus", 112); put("weaponNumber", 96); put("notes", 150)
+        }
     }
     val selectedMainUnits = remember { mutableStateListOf<String>() }
     val selectedSubUnits = remember { mutableStateListOf<String>() }
@@ -198,8 +217,8 @@ fun PersonnelReportsTabScreen(
     var pendingFile by remember { mutableStateOf<File?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
 
-    val limitedColumns = listOf("personNumber", "personName", "armedStatus", "weaponNumber", "notes")
-    val activeColumns = if (armingOnly) limitedColumns else selectedColumns.toList()
+    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "notes")
+    val activeColumns = if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns }
     val activePivot = pivotColumns.filter { it in activeColumns }
     val filtered = remember(records, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
         val matching = records.filter { person ->
