@@ -135,10 +135,31 @@ fun ItemsScreen(
     var doubleConfirmStep by remember { mutableIntStateOf(0) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
-    val itemsList = snapshot?.itemStockInfos ?: emptyList()
+    val allItemsList = snapshot?.itemStockInfos ?: emptyList()
     val warehouses = snapshot?.warehouses ?: emptyList()
     val warehouseItemStocks = snapshot?.warehouseItemStocks ?: emptyList()
+    val isMainDevice by viewModel.isMainDevice.collectAsState()
+    val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val visibleCategoryGrants = remember(devicePermissions) {
+        devicePermissions.warehousePermissions.filter { it.canView }
+    }
+    val hasCategoryRestrictions = !isMainDevice && !devicePermissions.isMainDevice &&
+        visibleCategoryGrants.any { it.restrictItemCategories }
+    val canSeeUnrestrictedWarehouse = visibleCategoryGrants.any { !it.restrictItemCategories } ||
+        (devicePermissions.canViewAllWarehouses && visibleCategoryGrants.isEmpty())
+    val allowedItemCategories = remember(visibleCategoryGrants) {
+        visibleCategoryGrants.filter { it.restrictItemCategories }
+            .flatMap { it.visibleItemCategories }.toSet()
+    }
+    val itemsList = remember(allItemsList, hasCategoryRestrictions, canSeeUnrestrictedWarehouse, allowedItemCategories) {
+        if (!hasCategoryRestrictions || canSeeUnrestrictedWarehouse) allItemsList
+        else allItemsList.filter { (it.item.category.ifBlank { "عام" }) in allowedItemCategories }
+    }
     val categoriesFromDb by viewModel.categories.collectAsState()
+    val visibleCategoriesFromDb = remember(categoriesFromDb, hasCategoryRestrictions, canSeeUnrestrictedWarehouse, allowedItemCategories) {
+        if (!hasCategoryRestrictions || canSeeUnrestrictedWarehouse) categoriesFromDb
+        else categoriesFromDb.filter { it.name in allowedItemCategories }
+    }
     val unitsFromDb by viewModel.units.collectAsState()
     val smallerUnitsFromDb by viewModel.smallerUnits.collectAsState()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
@@ -213,8 +234,8 @@ fun ItemsScreen(
         return
     }
 
-    val categories = remember(categoriesFromDb) {
-        listOf("الكل") + categoriesFromDb.map { it.name }.filter { it.isNotBlank() }.distinct()
+    val categories = remember(visibleCategoriesFromDb) {
+        listOf("الكل") + visibleCategoriesFromDb.map { it.name }.filter { it.isNotBlank() }.distinct()
     }
 
     val filteredItems = remember(itemsList, searchQuery, selectedCategory) {
