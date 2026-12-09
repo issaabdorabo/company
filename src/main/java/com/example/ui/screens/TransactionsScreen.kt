@@ -150,6 +150,7 @@ fun TransactionsScreen(
             .filter { it.canView && it.restrictItemCategories }
             .associate { it.warehouseId to it.visibleItemCategories.toSet() }
     }
+    val categoryByItemId = remember(items) { items.associate { it.id to it.category.ifBlank { "عام" } } }
     val activeTransactionDeviceNames = linkedDevices
         .filter { it.isClaimed && !it.isKicked }
         .map { it.deviceName.trim() }
@@ -182,11 +183,34 @@ fun TransactionsScreen(
         map
     }
 
-    val filteredVouchers = remember(vouchers, selectedTypeFilter, selectedWarehouseFilterId, selectedDeviceFilter, searchQuery, isMainDevice, currentDeviceName) {
-        vouchers.filter { vWithItems ->
+    val filteredVouchers = remember(
+        vouchers, selectedTypeFilter, selectedWarehouseFilterId, selectedDeviceFilter,
+        searchQuery, isMainDevice, currentDeviceName, devicePermissions,
+        allowedCategoriesByWarehouse, categoryByItemId
+    ) {
+        vouchers.mapNotNull { original ->
+            val voucher = original.voucher
+            val involvedWarehouseIds = if (selectedWarehouseFilterId != null) {
+                listOf(selectedWarehouseFilterId)
+            } else {
+                listOf(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
+            }
+            val accessibleWarehouseIds = involvedWarehouseIds.filter { warehouseId ->
+                devicePermissions.canViewAllWarehouses ||
+                    isMainDevice ||
+                    devicePermissions.isMainDevice ||
+                    devicePermissions.warehousePermissions.any { it.warehouseId == warehouseId && it.canView }
+            }
+            val visibleLines = original.items.filter { line ->
+                val category = categoryByItemId[line.itemId] ?: "عام"
+                accessibleWarehouseIds.any { warehouseId ->
+                    val whitelist = allowedCategoriesByWarehouse[warehouseId]
+                    whitelist == null || category in whitelist
+                }
+            }
+            if (visibleLines.isEmpty()) null else original.copy(items = visibleLines)
+        }.filter { vWithItems ->
             val v = vWithItems.voucher
-            // Linked devices must see all authorized workspace operations, including
-            // inward, disbursement and transfer vouchers created by the main device.
             val matchesType = selectedTypeFilter == null || v.voucherType == selectedTypeFilter
             val matchesWarehouse = selectedWarehouseFilterId == null ||
                 v.sourceWarehouseId == selectedWarehouseFilterId ||
