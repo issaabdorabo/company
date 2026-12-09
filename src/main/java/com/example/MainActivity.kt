@@ -533,6 +533,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     },
                                     linkedSubDevices = linkedSubDevices,
                                     isMainDevice = isMainDevice,
+                                    devicePermissions = devicePermissions,
                                     currentDeviceName = currentDeviceName,
                                     isCloudConnected = isCloudConnected,
                                     isSyncing = isSyncingNow,
