@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -948,27 +949,41 @@ fun PersonnelReportsTabScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         if (selectedHeaderKey == key) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                IconButton(
-                                                    onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) - 8).coerceAtLeast(56) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(19.dp)) }
-                                                IconButton(
-                                                    onClick = { moveColumn(key, -1) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود إلى اليسار", modifier = Modifier.size(19.dp)) }
-                                                IconButton(
-                                                    onClick = { moveColumn(key, 1) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود إلى اليمين", modifier = Modifier.size(19.dp)) }
-                                                IconButton(
-                                                    onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) + 8).coerceAtMost(280) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(19.dp)) }
+                                            // Keep every control visible even at the minimum column width.
+                                            // Only the long-pressed column owns this compact two-row toolbar.
+                                            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable {
+                                                            columnWidths[key] = ((columnWidths[key] ?: 124) - 8).coerceAtLeast(56)
+                                                        },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable {
+                                                            columnWidths[key] = ((columnWidths[key] ?: 124) + 8).coerceAtMost(280)
+                                                        },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveColumn(key, -1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود إلى اليسار", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveColumn(key, 1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود إلى اليمين", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
                                             }
                                         }
                                         Text(
