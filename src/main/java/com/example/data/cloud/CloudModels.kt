@@ -23,7 +23,11 @@ data class WarehousePermission(
     val canCorrectPersonnelExcel: Boolean = false,
     val canCorrectPersonnelArmingExcel: Boolean = false,
     val canSavePersonnelReports: Boolean = false,
-    val canSavePersonnelArmingReports: Boolean = false
+    val canSavePersonnelArmingReports: Boolean = false,
+    val restrictItemCategories: Boolean = false,
+    val visibleItemCategories: List<String> = emptyList(),
+    val restrictPersonnelMainUnits: Boolean = false,
+    val visiblePersonnelMainUnits: List<String> = emptyList()
 )
 
 data class DevicePermissions(
