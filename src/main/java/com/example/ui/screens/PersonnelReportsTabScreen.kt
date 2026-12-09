@@ -464,13 +464,15 @@ fun PersonnelReportsTabScreen(
                 val header = reportData.first[index]
                 header !in pivotHeaders && !header.startsWith("إجمالي")
             } ?: 0
+            fun totalForColumn(index: Int): String {
+                val sum = sourceRows.sumOf { row -> row.getOrNull(index)?.toDoubleOrNull() ?: 0.0 }
+                return if (sum % 1.0 == 0.0) sum.toLong().toString() else "%.2f".format(sum)
+            }
             val totalRow = reportData.first.mapIndexed { index, header ->
                 when {
+                    index == totalLabelIndex && summaryMode && header in pivotHeaders -> "الإجمالي: ${totalForColumn(index)}"
                     index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
-                    summaryMode && (header in pivotHeaders || header.startsWith("إجمالي")) -> {
-                        val sum = sourceRows.sumOf { row -> row.getOrNull(index)?.toDoubleOrNull() ?: 0.0 }
-                        if (sum % 1.0 == 0.0) sum.toLong().toString() else "%.2f".format(sum)
-                    }
+                    summaryMode && (header in pivotHeaders || header.startsWith("إجمالي")) -> totalForColumn(index)
                     else -> ""
                 }
             }
