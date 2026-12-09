@@ -675,7 +675,7 @@ fun PersonnelWarehouseScreen(
                 if (showBackToTop) {
                     FloatingActionButton(
                         onClick = { scope.launch { personnelListState.animateScrollToItem(0) } },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(46.dp),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).size(46.dp),
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
