@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
+import com.google.firebase.auth.FirebaseAuth
 import com.example.data.preferences.SavedReportTemplate
 import com.example.data.repository.StockSnapshot
 import com.example.ui.theme.DangerRed
@@ -213,7 +214,7 @@ fun ReportsScreen(
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var savedTemplates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
-    val templateOwnerKey = appUserName.trim().ifBlank { "local" }
+    val templateOwnerKey = FirebaseAuth.getInstance().currentUser?.uid ?: appUserName.trim().ifBlank { "local" }
 
     LaunchedEffect(templateOwnerKey) {
         savedTemplates = runCatching { viewModel.getSavedReportTemplates(templateOwnerKey, "inventory") }.getOrDefault(emptyList())
