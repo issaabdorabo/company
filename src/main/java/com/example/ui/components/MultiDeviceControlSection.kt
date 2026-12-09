@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +42,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1013,34 +1016,93 @@ private fun WarehousePermissionsEditor(
                     Text(if (warehouseExpanded) "▴" else "▾", color = MaterialTheme.colorScheme.primary)
                 }
                 if (warehouseExpanded) {
-                if (!allWarehouses) {
-                    PermissionSwitchRow("إظهار هذا المخزن", current.canView) { enabled ->
-                        val updated = current.copy(canView = enabled)
-                        onGrantsChange((grants.filterNot { it.warehouseId == warehouse.id } + updated))
+                    if (!allWarehouses) {
+                        PermissionSwitchRow("إظهار هذا المخزن", current.canView) { enabled ->
+                            val updated = current.copy(canView = enabled)
+                            onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
+                        }
                     }
-                }
-                val visible = allWarehouses || current.canView
-                fun update(transform: (WarehousePermission) -> WarehousePermission) {
-                    val updated = transform(current).copy(canView = visible)
-                    onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
-                }
-                PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
-                PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
-                PermissionSwitchRow("التحويل المخزني", current.canTransfer) { enabled -> update { it.copy(canTransfer = enabled) } }
-                PermissionSwitchRow("تعديل الأرصدة والتعديلات المخزنية", current.canAdjust) { enabled -> update { it.copy(canAdjust = enabled) } }
-                PermissionSwitchRow("التعديلات العامة داخل المخزن", current.canEdit) { enabled -> update { it.copy(canEdit = enabled) } }
-                PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
-                PermissionSwitchRow("إضافة صنف موجود من الدليل إلى هذا المخزن فقط", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
-                PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
-                PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled -> update { it.copy(canDeleteWarehouse = enabled) } }
-                PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
-                Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("إضافة وتعديل وحذف سجلات الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
-                PermissionSwitchRow("إدخال وتعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
-                PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
-                PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
-                PermissionSwitchRow("حفظ تقارير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
-                PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
+                    val visible = allWarehouses || current.canView
+                    fun update(transform: (WarehousePermission) -> WarehousePermission) {
+                        val updated = transform(current).copy(canView = visible)
+                        onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
+                    }
+                    val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+                    if (isPersonnelWarehouse) {
+                        Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("إضافة وتعديل وحذف سجلات الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
+                        PermissionSwitchRow("إدخال وتعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
+                        PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
+                        PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
+                        PermissionSwitchRow("حفظ تقارير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
+                        PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
+                        PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
+                            update { it.copy(restrictPersonnelMainUnits = enabled) }
+                        }
+                        if (current.restrictPersonnelMainUnits) {
+                            Text("الوحدات الرئيسية المسموح بعرضها", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(personnelMainUnits) { unit ->
+                                    FilterChip(
+                                        selected = unit in current.visiblePersonnelMainUnits,
+                                        onClick = {
+                                            update {
+                                                val next = if (unit in it.visiblePersonnelMainUnits) {
+                                                    it.visiblePersonnelMainUnits - unit
+                                                } else {
+                                                    it.visiblePersonnelMainUnits + unit
+                                                }
+                                                it.copy(visiblePersonnelMainUnits = next)
+                                            }
+                                        },
+                                        label = { Text(unit, fontSize = 11.sp, maxLines = 1) }
+                                    )
+                                }
+                            }
+                            if (current.visiblePersonnelMainUnits.isEmpty()) {
+                                Text("لم تُحدد وحدات؛ لن تظهر سجلات أي وحدة رئيسية لهذا المستخدم.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    } else {
+                        Text("صلاحيات عمليات المخزون", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
+                        PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
+                        PermissionSwitchRow("التحويل المخزني", current.canTransfer) { enabled -> update { it.copy(canTransfer = enabled) } }
+                        PermissionSwitchRow("تعديل الأرصدة والتعديلات المخزنية", current.canAdjust) { enabled -> update { it.copy(canAdjust = enabled) } }
+                        PermissionSwitchRow("التعديلات العامة داخل المخزن", current.canEdit) { enabled -> update { it.copy(canEdit = enabled) } }
+                        PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
+                        PermissionSwitchRow("إضافة صنف موجود من الدليل إلى هذا المخزن فقط", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
+                        PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
+                        PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled -> update { it.copy(canDeleteWarehouse = enabled) } }
+                        PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
+                        PermissionSwitchRow("تقييد تبويبات الأصناف والعمليات على فئات محددة", current.restrictItemCategories) { enabled ->
+                            update { it.copy(restrictItemCategories = enabled) }
+                        }
+                        if (current.restrictItemCategories) {
+                            Text("الفئات المسموح بعرض أصنافها وحركاتها", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(itemCategories) { category ->
+                                    FilterChip(
+                                        selected = category in current.visibleItemCategories,
+                                        onClick = {
+                                            update {
+                                                val next = if (category in it.visibleItemCategories) {
+                                                    it.visibleItemCategories - category
+                                                } else {
+                                                    it.visibleItemCategories + category
+                                                }
+                                                it.copy(visibleItemCategories = next)
+                                            }
+                                        },
+                                        label = { Text(category, fontSize = 11.sp, maxLines = 1) }
+                                    )
+                                }
+                            }
+                            if (current.visibleItemCategories.isEmpty()) {
+                                Text("لم تُحدد فئات؛ لن تظهر أصناف أو حركات لهذا المخزن.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
                 }
             }
         }
