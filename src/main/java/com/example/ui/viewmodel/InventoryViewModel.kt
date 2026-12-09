@@ -2227,7 +2227,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             notifyAndPropagate(
                 action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "إضافة صنف لمخزن",
+                notificationTitle = "إضافة الصنف: $itemName إلى مخزن",
                 notificationDetails = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}",
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
@@ -2264,7 +2264,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "حذف صنف من مخزن",
+                notificationTitle = "حذف الصنف: $itemName من مخزن",
                 notificationDetails = "تم إزالة ($itemName) نهائياً من ($warehouseName)",
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
@@ -2289,7 +2289,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _userMessage.emit("تم تحديث حد إعادة الطلب الخاص بالمخزن")
             notifyAndPropagate(
                 action = DeviceAction.ADJUST_STOCK,
-                notificationTitle = "تحديث حد إعادة الطلب",
+                notificationTitle = "تحديث حد إعادة الطلب للصنف: $itemName",
                 notificationDetails = "تم تعديل حد الطلب للصنف ($itemName) إلى ${customMinStock.toInt()}",
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
