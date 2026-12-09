@@ -107,6 +107,7 @@ fun VoucherFormDialog(
     suppliers: List<Supplier> = emptyList(),
     parties: List<WarehouseParty> = emptyList(),
     stockMap: Map<Pair<Long, Long>, Double> = emptyMap(),
+    allowedCategoriesByWarehouse: Map<Long, Set<String>> = emptyMap(),
     serialRecords: List<ItemUnitSerialRecord> = emptyList(),
     preselectedLineItems: List<VoucherItem>? = null,
     onAddNewBeneficiary: ((Beneficiary, (Long) -> Unit) -> Unit)? = null,
@@ -168,9 +169,13 @@ fun VoucherFormDialog(
 
     // Inward orders can select from the full catalogue. Disbursement and
     // warehouse-transfer orders are limited to items physically in the source.
-    val eligibleItems = remember(items, stockMap, sourceWarehouseId, voucherType, initialV, initialVoucherWithItems, preselectedLineItems) {
+    val eligibleItems = remember(items, stockMap, sourceWarehouseId, voucherType, initialV, initialVoucherWithItems, preselectedLineItems, allowedCategoriesByWarehouse) {
+        val categoryWhitelist = sourceWarehouseId?.let { allowedCategoriesByWarehouse[it] }
+        val categoryAllowedItems = items.filter { item ->
+            categoryWhitelist == null || item.category.ifBlank { "عام" } in categoryWhitelist
+        }
         if (voucherType == VoucherType.INWARD) {
-            items
+            categoryAllowedItems
         } else if (sourceWarehouseId == null) {
             emptyList()
         } else {
@@ -178,14 +183,14 @@ fun VoucherFormDialog(
                 initialVoucherWithItems?.items?.map { it.itemId }.orEmpty().toSet()
             } else emptySet()
             val preselectedIds = preselectedLineItems?.map { it.itemId }?.toSet().orEmpty()
-            items.filter { item ->
+            categoryAllowedItems.filter { item ->
                 (stockMap[Pair(sourceWarehouseId!!, item.id)] ?: 0.0) > 0.0001 ||
                     item.id in existingIds || item.id in preselectedIds
             }
         }
     }
     val voucherCategories = remember(eligibleItems) {
-        eligibleItems.map { it.category.ifBlank { "بدون تصنيف" } }.distinct().sorted()
+        eligibleItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
     var selectedVoucherCategory by remember(items) { mutableStateOf("الكل") }
     LaunchedEffect(voucherCategories, selectedVoucherCategory) {
@@ -195,7 +200,7 @@ fun VoucherFormDialog(
     }
     val categoryEligibleItems = remember(eligibleItems, selectedVoucherCategory) {
         if (selectedVoucherCategory == "الكل") eligibleItems
-        else eligibleItems.filter { it.category.ifBlank { "بدون تصنيف" } == selectedVoucherCategory }
+        else eligibleItems.filter { it.category.ifBlank { "عام" } == selectedVoucherCategory }
     }
 
     var notes by remember { mutableStateOf(initialV?.notes ?: "") }
