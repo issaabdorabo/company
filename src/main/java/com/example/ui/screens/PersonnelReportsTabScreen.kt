@@ -174,8 +174,15 @@ fun PersonnelReportsTabScreen(
             it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
         }
     }
-    val records = remember(allRecords, personnelWarehouse?.id) {
-        personnelWarehouse?.let { warehouse -> allRecords.filter { it.warehouseId == warehouse.id } }.orEmpty()
+    val records = remember(allRecords, personnelWarehouse?.id, devicePermissions, isMainDevice) {
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
+        personnelWarehouse?.let { warehouse ->
+            allRecords.filter { person ->
+                person.warehouseId == warehouse.id &&
+                    (isMainDevice || devicePermissions.isMainDevice || grant?.restrictPersonnelMainUnits != true ||
+                        person.mainUnit in grant.visiblePersonnelMainUnits)
+            }
+        }.orEmpty()
     }
     val options = remember(allOptions, personnelWarehouse?.id) {
         allOptions.filter { it.warehouseId == personnelWarehouse?.id }
