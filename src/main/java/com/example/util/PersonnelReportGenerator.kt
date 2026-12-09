@@ -352,7 +352,7 @@ object PersonnelReportGenerator {
                 startPage()
             }
             val c = canvas!!
-            val isTotalRow = row.firstOrNull()?.startsWith("الإجمالي") == true
+            val isTotalRow = row.any { it.startsWith("الإجمالي") }
             if (isTotalRow) {
                 paint.color = Color.rgb(219, 234, 254)
                 c.drawRect(margin, y - 8f, pageWidth - margin, y + rowHeight - 4f, paint)
