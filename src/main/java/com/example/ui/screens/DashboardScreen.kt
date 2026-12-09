@@ -187,21 +187,39 @@ fun DashboardScreen(
     val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouseId) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouseId }
     }
-    val visiblePersonnelRecords = remember(personnelRecords, personnelWarehouseId, personnelWarehouseGrant, isMainDevice, devicePermissions.isMainDevice) {
+    val restrictPersonnelMainUnits = !isMainDevice && !devicePermissions.isMainDevice &&
+        personnelWarehouseGrant?.restrictPersonnelMainUnits == true
+    val allowedPersonnelMainUnits = remember(personnelWarehouseGrant, restrictPersonnelMainUnits) {
+        if (restrictPersonnelMainUnits) personnelWarehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet()
+        else emptySet()
+    }
+    val visiblePersonnelRecords = remember(
+        personnelRecords, personnelWarehouseId, allowedPersonnelMainUnits, restrictPersonnelMainUnits
+    ) {
         personnelRecords.filter { record ->
             record.warehouseId == personnelWarehouseId &&
-                (isMainDevice || devicePermissions.isMainDevice ||
-                    personnelWarehouseGrant?.restrictPersonnelMainUnits != true ||
-                    record.mainUnit in personnelWarehouseGrant.visiblePersonnelMainUnits)
+                (!restrictPersonnelMainUnits || record.mainUnit in allowedPersonnelMainUnits)
         }
     }
-    val visiblePersonnelLookupOptions = remember(personnelLookupOptions, personnelWarehouseId, personnelWarehouseGrant, isMainDevice, devicePermissions.isMainDevice) {
-        personnelLookupOptions.filter { option ->
-            option.warehouseId == personnelWarehouseId &&
-                (option.optionType != "MAIN_UNIT" ||
-                    isMainDevice || devicePermissions.isMainDevice ||
-                    personnelWarehouseGrant?.restrictPersonnelMainUnits != true ||
-                    option.name in personnelWarehouseGrant.visiblePersonnelMainUnits)
+    val visiblePersonnelLookupOptions = remember(
+        personnelLookupOptions, personnelWarehouseId, visiblePersonnelRecords,
+        allowedPersonnelMainUnits, restrictPersonnelMainUnits
+    ) {
+        val warehouseOptions = personnelLookupOptions.filter { it.warehouseId == personnelWarehouseId }
+        if (!restrictPersonnelMainUnits) warehouseOptions else {
+            val visibleSubUnits = visiblePersonnelRecords.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
+            val visibleStatuses = visiblePersonnelRecords.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
+            val visibleRanks = visiblePersonnelRecords.map { it.rank }.filter { it.isNotBlank() }.toSet()
+            warehouseOptions.filter { option ->
+                when (option.optionType) {
+                    "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                    "SUB_UNIT" -> option.name in visibleSubUnits
+                    "PERSON_STATUS" -> option.name in visibleStatuses
+                    "RANK" -> option.name in visibleRanks
+                    "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                    else -> false
+                }
+            }
         }
     }
 
@@ -2229,7 +2247,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     if (grouped) (group.bars.size * 25 + 8).coerceAtLeast(58) else 62
                 }
                 val chartContentWidth = groupWidths.sum().coerceAtLeast(260).dp
-                val chartContentHeight = 12.dp + plotHeight + 4.dp + labelHeight
+                val chartContentHeight = 12.dp + plotHeight + labelHeight
                 val chartPalette = listOf(
                     MaterialTheme.colorScheme.primary,
                     MaterialTheme.colorScheme.secondary,
@@ -2267,7 +2285,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())) {
                         Box(modifier = Modifier.width(chartContentWidth).fillMaxHeight()) {
-                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = labelHeight + 4.dp)) {
+                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = labelHeight)) {
                                 chartAxisTicks.forEach { tick ->
                                     val y = size.height * (chartAxisMaximum - tick).toFloat() / chartAxisMaximum.toFloat()
                                     drawLine(
@@ -2362,7 +2380,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(start = 7.dp)) {
                     Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${filtered.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
