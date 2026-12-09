@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -100,6 +102,7 @@ fun ReportsScreen(
     onShowInventoryReports: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val reportScope = rememberCoroutineScope()
     val appUserName by viewModel.userName.collectAsState()
     val orgName by viewModel.orgName.collectAsState()
     var reportHeaderSettings by remember(context) {
@@ -2168,16 +2171,13 @@ fun ReportsScreen(
                     onClick = {
                         val name = templateName.trim()
                         val payload = buildInventoryTemplatePayload()
-                        androidx.compose.runtime.LaunchedEffect(Unit) {}
                         // Save in the user's private templates list.
-                        viewModel.let { model ->
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                        reportScope.launch {
                                 runCatching {
                                     model.saveReportTemplate(templateOwnerKey, "inventory", name, payload)
                                     savedTemplates = model.getSavedReportTemplates(templateOwnerKey, "inventory")
                                     showSaveTemplateDialog = false
                                 }
-                            }
                         }
                     }
                 ) { Text("حفظ") }
@@ -2213,7 +2213,7 @@ fun ReportsScreen(
                                         OutlinedButton(
                                             modifier = Modifier.weight(1f),
                                             onClick = {
-                                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                                reportScope.launch {
                                                     viewModel.deleteReportTemplate(templateOwnerKey, "inventory", template.name)
                                                     savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
                                                 }
