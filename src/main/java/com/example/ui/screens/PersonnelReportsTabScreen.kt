@@ -89,7 +89,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val personnelReportColumnTitles = linkedMapOf(
-    "sequence" to "الترقيم التسلسلي",
+    "sequence" to "م",
     "personNumber" to "رقم الفرد",
     "rank" to "الرتبة",
     "personName" to "اسم الفرد",
@@ -249,6 +249,7 @@ fun PersonnelReportsTabScreen(
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var templates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
+    var pendingDeleteTemplate by remember { mutableStateOf<SavedReportTemplate?>(null) }
     val templateOwnerKey = FirebaseAuth.getInstance().currentUser?.uid ?: userName.trim().ifBlank { "local" }
     var summaryMode by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(true) }
@@ -411,7 +412,7 @@ fun PersonnelReportsTabScreen(
             val headers = buildList {
                 activeColumns.forEach { key ->
                     if (key == "sequence") {
-                        add("الترقيم التسلسلي")
+                        add("م")
                     } else if (key in activePivot) {
                         pivotValuesByKey[key].orEmpty().forEach { value -> add(value) }
                     } else {
@@ -449,6 +450,37 @@ fun PersonnelReportsTabScreen(
             }
             headers to rows
         }
+    }
+
+    val reportRowsWithTotals = remember(reportData, totalsEnabled, summaryMode, activePivot, filtered) {
+        val sourceRows = reportData.second
+        if (!totalsEnabled || sourceRows.isEmpty()) {
+            sourceRows
+        } else {
+            val pivotHeaders = activePivot.flatMap { key ->
+                filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct()
+            }.toSet()
+            val totalLabelIndex = reportData.first.indices.firstOrNull { index ->
+                val header = reportData.first[index]
+                header !in pivotHeaders && !header.startsWith("إجمالي")
+            } ?: 0
+            val totalRow = reportData.first.mapIndexed { index, header ->
+                when {
+                    index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
+                    summaryMode && (header in pivotHeaders || header.startsWith("إجمالي")) -> {
+                        val sum = sourceRows.sumOf { row -> row.getOrNull(index)?.toDoubleOrNull() ?: 0.0 }
+                        if (sum % 1.0 == 0.0) sum.toLong().toString() else "%.2f".format(sum)
+                    }
+                    else -> ""
+                }
+            }
+            sourceRows + listOf(totalRow)
+        }
+    }
+    val reportRowsForPreview = remember(reportRowsWithTotals, totalsEnabled) {
+        if (totalsEnabled && reportRowsWithTotals.size > 20) {
+            reportRowsWithTotals.take(20) + reportRowsWithTotals.last()
+        } else reportRowsWithTotals.take(20)
     }
 
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
@@ -522,9 +554,9 @@ fun PersonnelReportsTabScreen(
                             title = title.ifBlank { "تقرير البشرية" },
                             userName = userName.ifBlank { "مستخدم التطبيق" },
                             headers = reportData.first,
-                            rows = reportData.second,
+                            rows = reportRowsWithTotals,
                             landscape = landscape,
-                            totalsEnabled = totalsEnabled && !summaryMode,
+                            totalsEnabled = false,
                             totalPeopleCount = filtered.size,
                             headerSettings = reportHeaderSettings
                         )
@@ -564,7 +596,7 @@ fun PersonnelReportsTabScreen(
                                 headers = reportData.first,
                                 rows = reportData.second,
                                 landscape = landscape,
-                                totalsEnabled = totalsEnabled,
+                                totalsEnabled = false,
                                 totalPeopleCount = filtered.size,
                                 headerSettings = reportHeaderSettings
                             )
@@ -613,30 +645,12 @@ fun PersonnelReportsTabScreen(
             }
             Text("${filtered.size} سجل", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
-        OutlinedTextField(
-            value = title,
-            onValueChange = { title = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("عنوان التقرير") }
-        )
         ReportHeaderSettingsEditor(
             settings = reportHeaderSettings,
             onSettingsChange = { reportHeaderSettings = it },
             organizationName = organizationName,
             reportTitle = title
         )
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(
-                modifier = Modifier.weight(1f),
-                onClick = { templateName = ""; showSaveTemplateDialog = true }
-            ) { Text("حفظ طريقة التقرير", fontSize = 11.sp) }
-            OutlinedButton(
-                modifier = Modifier.weight(1f),
-                onClick = { showTemplatesDialog = true }
-            ) { Text("الطرق المحفوظة (${templates.size})", fontSize = 11.sp) }
-        }
 
                 PersonnelReportFilterRow("الوحدة الرئيسية", mainUnits, selectedMainUnits) { toggleFilter(selectedMainUnits, it) }
         PersonnelReportFilterRow("الوحدة الفرعية", subUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
@@ -787,17 +801,89 @@ fun PersonnelReportsTabScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            FilterChip(modifier = Modifier.height(32.dp), selected = landscape, onClick = { landscape = true }, label = { Text("ورقة عرضية") })
-            FilterChip(modifier = Modifier.height(32.dp), selected = !landscape, onClick = { landscape = false }, label = { Text("ورقة طولية") })
-
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = { templateName = ""; showSaveTemplateDialog = true },
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)
+                    ) { Text("حفظ طريقة التقرير", fontSize = 11.sp) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = { showTemplatesDialog = true },
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)
+                    ) { Text("الطرق المحفوظة (${templates.size})", fontSize = 11.sp) }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    FilterChip(
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        selected = landscape,
+                        onClick = { landscape = true },
+                        label = { Text("ورقة عرضية", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        selected = !landscape,
+                        onClick = { landscape = false },
+                        label = { Text("ورقة طولية", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        selected = totalsEnabled,
+                        onClick = { totalsEnabled = !totalsEnabled },
+                        label = { Text("سطر الإجمالي", fontSize = 11.sp) }
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
+                        onClick = { previewReportPdf() },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("معاينة", fontSize = 11.sp)
+                    }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
+                        onClick = { exportReport(asPdf = true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("PDF", fontSize = 11.sp)
+                    }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
+                        onClick = { exportReport(asPdf = false) },
+                        colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
+                    ) {
+                        Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Excel", fontSize = 11.sp)
+                    }
+                }
+                if (!canSaveAllColumns && !canSaveArmingOnly) {
+                    Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
 
         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
             Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("معاينة التقرير", fontWeight = FontWeight.Bold)
-                    Text("${reportData.second.size} صف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${reportRowsWithTotals.size} صف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (reportData.first.isEmpty()) {
                     Text("اختر عموداً واحداً على الأقل لعرض المعاينة.", style = MaterialTheme.typography.bodySmall)
@@ -828,8 +914,8 @@ fun PersonnelReportsTabScreen(
                                             ) {
                                                 IconButton(
                                                     onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) - 8).coerceAtLeast(56) },
-                                                    modifier = Modifier.height(22.dp).width(22.dp)
-                                                ) { Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.width(14.dp).height(14.dp)) }
+                                                    modifier = Modifier.size(30.dp)
+                                                ) { Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(19.dp)) }
                                                 IconButton(
                                                     onClick = { moveColumn(key, -1) },
                                                     modifier = Modifier.height(22.dp).width(22.dp)
@@ -860,10 +946,12 @@ fun PersonnelReportsTabScreen(
                                     }
                                 }
                             }
-                            reportData.second.take(20).forEachIndexed { index, row ->
+                            reportRowsForPreview.forEachIndexed { index, row ->
+                                val isTotalRow = totalsEnabled && index == reportRowsWithTotals.lastIndex
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
-                                        .background(if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                        .combinedClickable(onClick = {}, onLongClick = { selectedHeaderKey = null })
+                                        .background(if (isTotalRow) MaterialTheme.colorScheme.secondaryContainer else if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                                         .padding(vertical = 7.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -873,6 +961,8 @@ fun PersonnelReportsTabScreen(
                                             value.ifBlank { "—" },
                                             modifier = Modifier.width((columnWidths[key] ?: 124).dp).padding(horizontal = 4.dp),
                                             style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (isTotalRow) FontWeight.Bold else FontWeight.Normal,
+                                            textAlign = TextAlign.Center,
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -882,64 +972,14 @@ fun PersonnelReportsTabScreen(
                             }
                         }
                     }
-                    if (reportData.second.size > 20) {
+                    if (reportRowsWithTotals.size > 21) {
                         Text("تظهر أول 20 صفاً في المعاينة؛ سيُحفظ التقرير كاملاً.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            FilterChip(
-                modifier = Modifier.height(32.dp),
-                selected = summaryMode || totalsEnabled,
-                enabled = !summaryMode,
-                onClick = { totalsEnabled = !totalsEnabled },
-                label = { Text(if (summaryMode) "الإجماليات ضمن الأعمدة" else "سطر إجمالي") }
-            )
-        }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Button(
-                modifier = Modifier.weight(1f),
-                enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
-                onClick = { previewReportPdf() },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
-            ) {
-                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(3.dp))
-                Text("معاينة", fontSize = 11.sp)
-            }
-            Button(
-                modifier = Modifier.weight(1f),
-                enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
-                onClick = { exportReport(asPdf = true) },
-                colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
-            ) {
-                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(3.dp))
-                Text("PDF", fontSize = 11.sp)
-            }
-            Button(
-                modifier = Modifier.weight(1f),
-                enabled = reportData.first.isNotEmpty() && (canSaveAllColumns || canSaveArmingOnly),
-                onClick = { exportReport(asPdf = false) },
-                colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 9.dp)
-            ) {
-                Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(3.dp))
-                Text("Excel", fontSize = 11.sp)
-            }
-        }
-        if (!canSaveAllColumns && !canSaveArmingOnly) {
-            Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
     }
 
     if (showSaveTemplateDialog) {
@@ -1002,12 +1042,7 @@ fun PersonnelReportsTabScreen(
                                         ) { Text("تطبيق") }
                                         OutlinedButton(
                                             modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                scope.launch {
-                                                    viewModel.deleteReportTemplate(templateOwnerKey, "personnel", template.name)
-                                                    templates = viewModel.getSavedReportTemplates(templateOwnerKey, "personnel")
-                                                }
-                                            }
+                                            onClick = { pendingDeleteTemplate = template }
                                         ) { Text("حذف") }
                                     }
                                 }
@@ -1017,6 +1052,27 @@ fun PersonnelReportsTabScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showTemplatesDialog = false }) { Text("إغلاق") } }
+        )
+    }
+
+    pendingDeleteTemplate?.let { template ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTemplate = null },
+            title = { Text("تأكيد حذف طريقة التقرير") },
+            text = { Text("هل تريد حذف الطريقة المحفوظة «${template.name}»؟") },
+            confirmButton = {
+                Button(onClick = {
+                    val name = template.name
+                    pendingDeleteTemplate = null
+                    scope.launch {
+                        runCatching {
+                            viewModel.deleteReportTemplate(templateOwnerKey, "personnel", name)
+                            templates = viewModel.getSavedReportTemplates(templateOwnerKey, "personnel")
+                        }.onFailure { saveError = it.localizedMessage ?: "تعذر حذف طريقة التقرير" }
+                    }
+                }) { Text("تأكيد الحذف") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeleteTemplate = null }) { Text("إلغاء") } }
         )
     }
 
