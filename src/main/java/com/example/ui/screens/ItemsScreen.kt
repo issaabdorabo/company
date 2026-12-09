@@ -167,6 +167,13 @@ fun ItemsScreen(
     val parties by viewModel.parties.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
 
+    val allowedCategoriesByWarehouse = remember(devicePermissions, isMainDevice) {
+        if (isMainDevice || devicePermissions.isMainDevice) emptyMap()
+        else devicePermissions.warehousePermissions
+            .filter { it.canView && it.restrictItemCategories }
+            .associate { it.warehouseId to it.visibleItemCategories.toSet() }
+    }
+
     // Full-screen overlay when opening serial tracking from ItemCard dropdown
     serialTrackingTarget?.let { (warehouse, itemStock) ->
         ItemUnitSerialTrackingScreen(
@@ -567,6 +574,7 @@ fun ItemsScreen(
                 suppliers = suppliers,
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
+                allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
                 serialRecords = serialRecords,
                 onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
                 onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
@@ -610,6 +618,7 @@ fun ItemsScreen(
                 suppliers = suppliers,
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
+                allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
                 serialRecords = serialRecords,
                 onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
                 onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
