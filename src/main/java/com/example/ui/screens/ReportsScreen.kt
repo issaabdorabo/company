@@ -285,6 +285,10 @@ fun ReportsScreen(
         }
     }
 
+    fun resizeReportColumn(column: ReportGenerator.ReportColumn, delta: Int) {
+        columnWidths[column] = ((columnWidths[column] ?: 110) + delta).coerceIn(48, 280)
+    }
+
     fun buildInventoryTemplatePayload(): String = JSONObject().apply {
         put("reportCategory", selectedReportCategory)
         put("searchVoucherNumber", searchVoucherNumber)
@@ -1699,11 +1703,34 @@ fun ReportsScreen(
                                     .padding(vertical = 8.dp, horizontal = 4.dp)
                             ) {
                                 activeCols.forEach { col ->
+                                    if (selectedHeaderColumn == col) {
+                                        Row(
+                                            modifier = Modifier.width((columnWidths[col] ?: 110).dp),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = { resizeReportColumn(col, -8) }, modifier = Modifier.size(22.dp)) {
+                                                Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(13.dp))
+                                            }
+                                            IconButton(onClick = { moveReportColumn(col, -1) }, modifier = Modifier.size(22.dp)) {
+                                                Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(13.dp))
+                                            }
+                                            IconButton(onClick = { moveReportColumn(col, 1) }, modifier = Modifier.size(22.dp)) {
+                                                Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(13.dp))
+                                            }
+                                            IconButton(onClick = { resizeReportColumn(col, 8) }, modifier = Modifier.size(22.dp)) {
+                                                Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(13.dp))
+                                            }
+                                        }
+                                    }
                                     if (col == ReportGenerator.ReportColumn.BENEFICIARY && activeEntityCols.isNotEmpty()) {
                                         activeEntityCols.forEach { entName ->
                                             Text(
                                                 text = entName,
-                                                modifier = Modifier.width(130.dp).padding(horizontal = 4.dp),
+                                                modifier = Modifier.width((columnWidths[col] ?: 130).dp).combinedClickable(
+                                                    onClick = { selectedHeaderColumn = null },
+                                                    onLongClick = { selectedHeaderColumn = col }
+                                                ).padding(horizontal = 4.dp),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1712,36 +1739,21 @@ fun ReportsScreen(
                                             )
                                         }
                                     } else if (col == ReportGenerator.ReportColumn.WAREHOUSE && activeWarehouseCols.isNotEmpty()) {
-                                        activeWarehouseCols.forEach { name -> Text(name, modifier = Modifier.width(110.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
+                                        activeWarehouseCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 110).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
                                     } else if (col == ReportGenerator.ReportColumn.RECEIVER && activeReceiverCols.isNotEmpty()) {
-                                        activeReceiverCols.forEach { name -> Text(name, modifier = Modifier.width(105.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
+                                        activeReceiverCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 105).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
                                     } else if (col == ReportGenerator.ReportColumn.DISBURSER && activeDisburserCols.isNotEmpty()) {
-                                        activeDisburserCols.forEach { name -> Text(name, modifier = Modifier.width(105.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
+                                        activeDisburserCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 105).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
                                     } else if (col == ReportGenerator.ReportColumn.SUB_UNIT && activeSubUnitCols.isNotEmpty()) {
-                                        activeSubUnitCols.forEach { name -> Text(name, modifier = Modifier.width(95.dp).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
+                                        activeSubUnitCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 95).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
                                     } else {
-                                        val colWidth = when (col) {
-                                            ReportGenerator.ReportColumn.SERIAL -> 48.dp
-                                            ReportGenerator.ReportColumn.VOUCHER_NUMBER -> 110.dp
-                                            ReportGenerator.ReportColumn.SERIAL_NUMBER -> 125.dp
-                                            ReportGenerator.ReportColumn.ITEM_STATUS -> 85.dp
-                                            ReportGenerator.ReportColumn.SUB_UNIT -> 95.dp
-                                            ReportGenerator.ReportColumn.ITEM_NAME -> 160.dp
-                                            ReportGenerator.ReportColumn.ITEM_UNIT -> 65.dp
-                                            ReportGenerator.ReportColumn.WAREHOUSE -> if (warehouseDisplayMode == "VERTICAL") 86.dp else 130.dp
-                                            ReportGenerator.ReportColumn.BENEFICIARY -> 130.dp
-                                            ReportGenerator.ReportColumn.RECEIVER -> if (receiverDisplayMode == "VERTICAL") 76.dp else 110.dp
-                                            ReportGenerator.ReportColumn.DISBURSER -> if (disburserDisplayMode == "VERTICAL") 76.dp else 110.dp
-                                            ReportGenerator.ReportColumn.VOUCHER_DATE -> 95.dp
-                                            ReportGenerator.ReportColumn.CURRENT_STOCK -> 80.dp
-                                            ReportGenerator.ReportColumn.TOTAL_QUANTITY -> 95.dp
-                                            ReportGenerator.ReportColumn.MIN_STOCK -> 75.dp
-                                            ReportGenerator.ReportColumn.PURCHASE_PRICE -> 80.dp
-                                            ReportGenerator.ReportColumn.TOTAL_VALUE -> 90.dp
-                                        }
+                                        val colWidth = (columnWidths[col] ?: 110).dp
                                         Text(
                                             text = col.titleAr,
-                                            modifier = Modifier.width(colWidth).padding(horizontal = 4.dp),
+                                            modifier = Modifier.width(colWidth).combinedClickable(
+                                                onClick = { selectedHeaderColumn = null },
+                                                onLongClick = { selectedHeaderColumn = col }
+                                            ).padding(horizontal = 4.dp),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1755,7 +1767,10 @@ fun ReportsScreen(
                                     activeEntityCols.forEach { entName ->
                                         Text(
                                             text = entName,
-                                            modifier = Modifier.width(130.dp).padding(horizontal = 4.dp),
+                                            modifier = Modifier.width((columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp).combinedClickable(
+                                                onClick = { selectedHeaderColumn = null },
+                                                onLongClick = { selectedHeaderColumn = ReportGenerator.ReportColumn.BENEFICIARY }
+                                            ).padding(horizontal = 4.dp),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2174,8 +2189,8 @@ fun ReportsScreen(
                         // Save in the user's private templates list.
                         reportScope.launch {
                                 runCatching {
-                                    model.saveReportTemplate(templateOwnerKey, "inventory", name, payload)
-                                    savedTemplates = model.getSavedReportTemplates(templateOwnerKey, "inventory")
+                                    viewModel.saveReportTemplate(templateOwnerKey, "inventory", name, payload)
+                                    savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
                                     showSaveTemplateDialog = false
                                 }
                         }
