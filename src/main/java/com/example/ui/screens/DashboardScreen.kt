@@ -85,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1924,6 +1925,8 @@ private fun HealthStatPill(label: String, color: Color) {
     }
 }
 
+private data class PersonnelChartBar(val mainUnit: String, val categoryLabel: String, val value: Int)
+
 @Composable
 private fun PersonnelComparisonCard(
     snapshot: StockSnapshot,
@@ -1964,12 +1967,12 @@ private fun PersonnelComparisonCard(
             }.map { it.name } + records.map { it.personStatus }
         ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
     }
-    val armedOptions = listOf("مسلح", "غير مسلح")
 
     var selectedMainUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     val mainUnitScopedRecords = remember(records, selectedMainUnits) {
         if (selectedMainUnits.isEmpty()) records else records.filter { it.mainUnit in selectedMainUnits }
     }
@@ -1980,14 +1983,30 @@ private fun PersonnelComparisonCard(
     LaunchedEffect(filteredSubUnitOptions) {
         selectedSubUnits = selectedSubUnits.intersect(filteredSubUnitOptions.toSet())
     }
+    val mainAndSubUnitScopedRecords = remember(mainUnitScopedRecords, selectedSubUnits) {
+        if (selectedSubUnits.isEmpty()) mainUnitScopedRecords
+        else mainUnitScopedRecords.filter { it.subUnit in selectedSubUnits }
+    }
+    val filteredStatusOptions = remember(mainAndSubUnitScopedRecords) {
+        mainAndSubUnitScopedRecords.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    LaunchedEffect(filteredStatusOptions) {
+        selectedStatuses = selectedStatuses.intersect(filteredStatusOptions.toSet())
+    }
+    val mainSubAndStatusScopedRecords = remember(mainAndSubUnitScopedRecords, selectedStatuses) {
+        if (selectedStatuses.isEmpty()) mainAndSubUnitScopedRecords
+        else mainAndSubUnitScopedRecords.filter { it.personStatus in selectedStatuses }
+    }
+    val filteredArmedOptions = remember(mainSubAndStatusScopedRecords) {
+        mainSubAndStatusScopedRecords.map { it.armedStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    LaunchedEffect(filteredArmedOptions) {
+        selectedArmedStatuses = selectedArmedStatuses.intersect(filteredArmedOptions.toSet())
+    }
 
-    val filtered = remember(records, selectedMainUnits, selectedSubUnits, selectedStatuses, selectedArmedStatuses) {
-        records.filter { person ->
-            (selectedMainUnits.isEmpty() || person.mainUnit in selectedMainUnits) &&
-                (selectedSubUnits.isEmpty() || person.subUnit in selectedSubUnits) &&
-                (selectedStatuses.isEmpty() || person.personStatus in selectedStatuses) &&
-                (selectedArmedStatuses.isEmpty() || person.armedStatus in selectedArmedStatuses)
-        }
+    val filtered = remember(mainSubAndStatusScopedRecords, selectedArmedStatuses) {
+        if (selectedArmedStatuses.isEmpty()) mainSubAndStatusScopedRecords
+        else mainSubAndStatusScopedRecords.filter { it.armedStatus in selectedArmedStatuses }
     }
     val presentCount = filtered.count { it.personStatus == "موجود" }
     val outsideTotal = remember(filtered) { calculatePersonnelOutsideTotal(filtered) }
@@ -2003,25 +2022,38 @@ private fun PersonnelComparisonCard(
     var showChartLabels by remember { mutableStateOf(true) }
     val chartTitle = chartDimensions.firstOrNull { it.first == chartDimension }?.second ?: "الوحدة الرئيسية"
     val chartData = remember(filtered, chartDimension) {
-        filtered.groupingBy { person ->
-            when (chartDimension) {
-                "subUnit" -> person.subUnit.ifBlank { "غير محددة" }
-                "personStatus" -> person.personStatus.ifBlank { "غير محددة" }
-                "armedStatus" -> person.armedStatus.ifBlank { "غير محدد" }
-                else -> person.mainUnit.ifBlank { "غير محددة" }
-            }
-        }.eachCount().entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        if (chartDimension == "mainUnit") {
+            filtered.groupingBy { it.mainUnit.ifBlank { "غير محددة" } }.eachCount()
+                .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .map { PersonnelChartBar(mainUnit = it.key, categoryLabel = it.key, value = it.value) }
+        } else {
+            filtered.groupBy { it.mainUnit.ifBlank { "غير محددة" } }
+                .toSortedMap()
+                .flatMap { (mainUnit, unitRecords) ->
+                    unitRecords.groupingBy { person ->
+                        when (chartDimension) {
+                            "subUnit" -> person.subUnit.ifBlank { "غير محددة" }
+                            "personStatus" -> person.personStatus.ifBlank { "غير محددة" }
+                            else -> person.armedStatus.ifBlank { "غير محدد" }
+                        }
+                    }.eachCount().entries.sortedBy { it.key }
+                        .map { PersonnelChartBar(mainUnit = mainUnit, categoryLabel = it.key, value = it.value) }
+                }
+        }
     }
     val chartMaximum = chartData.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
+    val chartAxisStep = kotlin.math.ceil(chartMaximum / 4.0).toInt().coerceAtLeast(1)
+    val chartAxisMaximum = chartAxisStep * 4
+    val chartAxisTicks = (4 downTo 0).map { it * chartAxisStep }
+    val chartMainUnits = chartData.map { it.mainUnit }.distinct()
 
-    val personnelChartPdfLauncher = rememberLauncherForActivityResult(
+val personnelChartPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri: Uri? ->
         if (uri != null) {
             val pdfRows = chartData.map { entry ->
                 WarehouseComparisonPdfRow(
-                    itemName = entry.key,
+                    itemName = if (chartDimension == "mainUnit") entry.categoryLabel else "${entry.categoryLabel} • ${entry.mainUnit}",
                     quantities = listOf(entry.value.toDouble())
                 )
             }
@@ -2111,11 +2143,11 @@ private fun PersonnelComparisonCard(
                         label = { Text("الكل") }
                     )
                 }
-                items(statusOptions) { value ->
+                items(filteredStatusOptions) { value ->
                     FilterChip(
                         selected = value in selectedStatuses,
                         onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
-                        label = { Text("$value (${records.count { it.personStatus == value }})") }
+                        label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.personStatus == value }})") }
                     )
                 }
             }
@@ -2129,11 +2161,11 @@ private fun PersonnelComparisonCard(
                         label = { Text("الكل") }
                     )
                 }
-                items(armedOptions) { value ->
+                items(filteredArmedOptions) { value ->
                     FilterChip(
                         selected = value in selectedArmedStatuses,
                         onClick = { selectedArmedStatuses = if (value in selectedArmedStatuses) selectedArmedStatuses - value else selectedArmedStatuses + value },
-                        label = { Text("$value (${records.count { it.armedStatus == value }})") }
+                        label = { Text("$value (${mainSubAndStatusScopedRecords.count { it.armedStatus == value }})") }
                     )
                 }
             }
@@ -2173,9 +2205,10 @@ private fun PersonnelComparisonCard(
                 Text("لا توجد سجلات لعرض الرسم البياني.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val chartPlotHeight = 104.dp
-                val chartRegionHeight = 116.dp
-                val chartContentHeight = 154.dp
-                val chartWidth = (chartData.size * 62).coerceAtLeast(260).dp
+                val isGroupedChart = chartDimension != "mainUnit"
+                val chartLabelHeight = if (isGroupedChart) 82.dp else 42.dp
+                val chartContentHeight = 116.dp + chartLabelHeight
+                val chartWidth = (chartData.size * 62 + chartMainUnits.size * (if (isGroupedChart) 12 else 0)).coerceAtLeast(260).dp
                 val chartPalette = listOf(
                     MaterialTheme.colorScheme.primary,
                     MaterialTheme.colorScheme.secondary,
@@ -2186,6 +2219,18 @@ private fun PersonnelComparisonCard(
                     DangerRed
                 )
                 val chartGridColor = MaterialTheme.colorScheme.outlineVariant
+                if (isGroupedChart) {
+                    LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(chartMainUnits) { unit ->
+                            val color = chartPalette[chartMainUnits.indexOf(unit) % chartPalette.size]
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                                Spacer(Modifier.width(4.dp))
+                                Text(unit, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().height(chartContentHeight),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -2195,24 +2240,15 @@ private fun PersonnelComparisonCard(
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End
                     ) {
-                        for (tick in 4 downTo 0) {
-                            Text(
-                                (chartMaximum * tick / 4).toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
+                        chartAxisTicks.forEach { tick ->
+                            Text(tick.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())
-                    ) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())) {
                         Box(modifier = Modifier.width(chartWidth).fillMaxHeight()) {
-                            Canvas(
-                                modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = 38.dp)
-                            ) {
-                                for (tick in 0..4) {
-                                    val y = size.height * tick / 4f
+                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = chartLabelHeight)) {
+                                chartAxisTicks.forEach { tick ->
+                                    val y = size.height * (chartAxisMaximum - tick).toFloat() / chartAxisMaximum.toFloat()
                                     drawLine(
                                         color = chartGridColor,
                                         start = Offset(0f, y),
@@ -2227,16 +2263,12 @@ private fun PersonnelComparisonCard(
                                 verticalAlignment = Alignment.Top
                             ) {
                                 chartData.forEachIndexed { index, entry ->
-                                    val barColor = chartPalette[index % chartPalette.size]
-                                    val barHeight = (entry.value.toFloat() / chartMaximum.toFloat() * chartPlotHeight.value).coerceAtLeast(1f).dp
-                                    Column(
-                                        modifier = Modifier.width(58.dp).height(chartContentHeight),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth().height(chartRegionHeight),
-                                            contentAlignment = Alignment.BottomCenter
-                                        ) {
+                                    if (isGroupedChart && index > 0 && chartData[index - 1].mainUnit != entry.mainUnit) Spacer(Modifier.width(10.dp))
+                                    val colorIndex = chartMainUnits.indexOf(entry.mainUnit).coerceAtLeast(0)
+                                    val barColor = chartPalette[colorIndex % chartPalette.size]
+                                    val barHeight = (entry.value.toFloat() / chartAxisMaximum.toFloat() * chartPlotHeight.value).coerceAtLeast(1f).dp
+                                    Column(modifier = Modifier.width(58.dp).height(chartContentHeight), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Box(modifier = Modifier.fillMaxWidth().height(116.dp), contentAlignment = Alignment.BottomCenter) {
                                             Box(
                                                 modifier = Modifier.width(30.dp).height(barHeight)
                                                     .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
@@ -2245,8 +2277,7 @@ private fun PersonnelComparisonCard(
                                             if (showChartLabels) {
                                                 Text(
                                                     entry.value.toString(),
-                                                    modifier = Modifier.align(Alignment.TopCenter)
-                                                        .offset(y = (100.dp - barHeight - 13.dp).coerceAtLeast(0.dp)),
+                                                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (100.dp - barHeight - 13.dp).coerceAtLeast(0.dp)),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Black,
                                                     color = barColor,
@@ -2254,15 +2285,27 @@ private fun PersonnelComparisonCard(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            entry.key,
-                                            modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 2,
-                                            minLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                        )
+                                        if (isGroupedChart) {
+                                            Box(modifier = Modifier.fillMaxWidth().height(chartLabelHeight), contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    entry.categoryLabel,
+                                                    modifier = Modifier.width(82.dp).rotate(-90f),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                entry.categoryLabel,
+                                                modifier = Modifier.fillMaxWidth().height(chartLabelHeight).padding(horizontal = 2.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                            )
+                                        }
                                     }
                                 }
                             }
