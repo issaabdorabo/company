@@ -187,13 +187,21 @@ fun PersonnelReportsTabScreen(
     val options = remember(allOptions, personnelWarehouse?.id) {
         allOptions.filter { it.warehouseId == personnelWarehouse?.id }
     }
-    val mainUnits = remember(records, options) {
+    val mainUnits = remember(records, options, devicePermissions, isMainDevice) {
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
         (options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } + records.map { it.mainUnit })
-            .filter { it.isNotBlank() }.distinct().sorted()
+            .filter { unit ->
+                unit.isNotBlank() &&
+                    (isMainDevice || devicePermissions.isMainDevice || grant?.restrictPersonnelMainUnits != true ||
+                        unit in grant.visiblePersonnelMainUnits)
+            }.distinct().sorted()
     }
-    val subUnits = remember(records, options) {
-        (options.filter { it.optionType == "SUB_UNIT" }.map { it.name } + records.map { it.subUnit })
-            .filter { it.isNotBlank() }.distinct().sorted()
+    val subUnits = remember(records, options, devicePermissions, isMainDevice) {
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
+        val allowedMainUnitRestriction = !isMainDevice && !devicePermissions.isMainDevice && grant?.restrictPersonnelMainUnits == true
+        val optionsForVisibleUnits = if (allowedMainUnitRestriction) records.map { it.subUnit }
+            else options.filter { it.optionType == "SUB_UNIT" }.map { it.name } + records.map { it.subUnit }
+        optionsForVisibleUnits.filter { it.isNotBlank() }.distinct().sorted()
     }
     val statuses = remember(records, options) {
         (options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus })
@@ -777,13 +785,7 @@ fun PersonnelReportsTabScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FilterChip(modifier = Modifier.height(32.dp), selected = landscape, onClick = { landscape = true }, label = { Text("ورقة عرضية") })
             FilterChip(modifier = Modifier.height(32.dp), selected = !landscape, onClick = { landscape = false }, label = { Text("ورقة طولية") })
-            FilterChip(
-                modifier = Modifier.height(32.dp),
-                selected = summaryMode || totalsEnabled,
-                enabled = !summaryMode,
-                onClick = { totalsEnabled = !totalsEnabled },
-                label = { Text(if (summaryMode) "الإجماليات ضمن الأعمدة" else "سطر إجمالي") }
-            )
+
         }
 
         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
@@ -880,6 +882,16 @@ fun PersonnelReportsTabScreen(
                     }
                 }
             }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            FilterChip(
+                modifier = Modifier.height(32.dp),
+                selected = summaryMode || totalsEnabled,
+                enabled = !summaryMode,
+                onClick = { totalsEnabled = !totalsEnabled },
+                label = { Text(if (summaryMode) "الإجماليات ضمن الأعمدة" else "سطر إجمالي") }
+            )
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
