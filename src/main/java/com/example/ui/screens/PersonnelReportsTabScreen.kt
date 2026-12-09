@@ -247,13 +247,17 @@ fun PersonnelReportsTabScreen(
             val headers = activeColumns.map { key ->
                 headerOverrides[key]?.takeIf { it.isNotBlank() } ?: personnelReportColumnTitles[key].orEmpty()
             }
-            val rows = filtered.map { person -> activeColumns.map { key -> personnelReportField(person, key) } }
+            val rows = filtered.mapIndexed { index, person ->
+                activeColumns.map { key ->
+                    if (key == "sequence") (index + 1).toString() else personnelReportField(person, key)
+                }
+            }
             headers to rows
         } else {
             val pivotValuesByKey = activePivot.associateWith { key ->
                 filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().sorted()
             }
-            val groupKeys = activeColumns.filterNot { it in activePivot }
+            val groupKeys = activeColumns.filterNot { it in activePivot || it == "sequence" }
             val groups = if (groupKeys.isEmpty()) {
                 listOf(emptyList<String>() to filtered)
             } else {
@@ -268,7 +272,9 @@ fun PersonnelReportsTabScreen(
 
             val headers = buildList {
                 activeColumns.forEach { key ->
-                    if (key in activePivot) {
+                    if (key == "sequence") {
+                        add("الترقيم التسلسلي")
+                    } else if (key in activePivot) {
                         pivotValuesByKey[key].orEmpty().forEach { value -> add(value) }
                     } else {
                         add(headerOverrides[key]?.takeIf { it.isNotBlank() } ?: personnelReportColumnTitles[key].orEmpty())
@@ -277,13 +283,15 @@ fun PersonnelReportsTabScreen(
                     }
                 }
                 if (summaryPresent) add("إجمالي الموجود")
-                if (summaryOutside) add("إجمالي الحالات غير الموجودة")
+                if (summaryOutside) add("إجمالي الخارج")
             }
-            val rows = groups.map { (groupValues, groupRecords) ->
+            val rows = groups.mapIndexed { rowIndex, (groupValues, groupRecords) ->
                 val first = groupRecords.firstOrNull()
                 buildList {
                     activeColumns.forEach { key ->
-                        if (key in activePivot) {
+                        if (key == "sequence") {
+                            add((rowIndex + 1).toString())
+                        } else if (key in activePivot) {
                             pivotValuesByKey[key].orEmpty().forEach { value ->
                                 add(groupRecords.count { personnelReportField(it, key) == value }.toString())
                             }
@@ -486,7 +494,7 @@ fun PersonnelReportsTabScreen(
                             "mainUnitTotal" to "إجمالي الوحدة الرئيسية",
                             "subUnitTotal" to "إجمالي الوحدة الفرعية",
                             "presentTotal" to "إجمالي الموجود",
-                            "outsideTotal" to "إجمالي الحالات غير الموجودة"
+                            "outsideTotal" to "إجمالي الخارج"
                         )
                         summaryOptions.chunked(2).forEach { pair ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
