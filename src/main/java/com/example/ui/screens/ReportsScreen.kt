@@ -260,7 +260,7 @@ fun ReportsScreen(
                     val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                     val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                     for (itm in vWithItems.items) {
-                        if (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) {
+                        if (!itemFilterIsActive || itm.itemId in filteredReportItemIds) {
                             val warehouseMovement = when (targetType) {
                                 VoucherType.INWARD -> mapOf(destinationName to itm.quantity)
                                 VoucherType.DISBURSEMENT -> mapOf(sourceName to -itm.quantity)
@@ -306,7 +306,7 @@ fun ReportsScreen(
                             val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                             val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                             for (itm in vWithItems.items) {
-                                if (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) {
+                                if (!itemFilterIsActive || itm.itemId in filteredReportItemIds) {
                                     val direction = when (v.voucherType) {
                                         VoucherType.INWARD -> "وارد (+)"
                                         VoucherType.DISBURSEMENT -> "منصرف (-)"
