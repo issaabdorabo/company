@@ -111,6 +111,7 @@ fun ReportsScreen(
     val selectedDisbursers = remember { mutableStateListOf<String>() }
     val selectedBeneficiaryEntities = remember { mutableStateListOf<String>() }
     val selectedItemIds = remember { mutableStateListOf<Long>() }
+    val selectedCategoryNames = remember { mutableStateListOf<String>() }
 
     // Multi-entity layout display mode: HORIZONTAL (single unified column) vs VERTICAL (dedicated column per entity)
     var entitiesDisplayMode by remember { mutableStateOf("HORIZONTAL") }
@@ -122,6 +123,7 @@ fun ReportsScreen(
     var showDisburserFilterDialog by remember { mutableStateOf(false) }
     var showBeneficiaryFilterDialog by remember { mutableStateOf(false) }
     var showItemFilterDialog by remember { mutableStateOf(false) }
+    var showCategoryFilterDialog by remember { mutableStateOf(false) }
 
     // Selected columns filter
     val selectedColumns = remember {
@@ -144,7 +146,29 @@ fun ReportsScreen(
         visibleWarehouses.filter { warehouse -> devicePermissions.warehousePermissions.any { it.warehouseId == warehouse.id && it.canView && it.canReports } }
     }
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
-    val allItems = snapshot?.items ?: emptyList()
+
+    // Report filter choices must come only from item/warehouse pairs in warehouses
+    // where this device has both view and report access.
+    val reportItemIds = (snapshot?.warehouseItemStocks ?: emptyList())
+        .asSequence()
+        .filter { it.warehouseId in reportWarehouseIds }
+        .map { it.itemId }
+        .toSet()
+    val allItems = (snapshot?.items ?: emptyList()).filter { it.id in reportItemIds }
+    val availableReportCategories = allItems
+        .map { it.category.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .sorted()
+    val effectiveSelectedCategories = selectedCategoryNames.filter { it in availableReportCategories }.toSet()
+    val effectiveSelectedItemIds = selectedItemIds.filter { selectedId -> allItems.any { it.id == selectedId } }.toSet()
+    val itemFilterIsActive = effectiveSelectedCategories.isNotEmpty() || effectiveSelectedItemIds.isNotEmpty()
+    val filteredReportItemIds = allItems.asSequence()
+        .filter { effectiveSelectedCategories.isEmpty() || it.category.trim() in effectiveSelectedCategories }
+        .filter { effectiveSelectedItemIds.isEmpty() || it.id in effectiveSelectedItemIds }
+        .map { it.id }
+        .toSet()
+
     val allVouchers = (snapshot?.vouchers ?: emptyList()).filter { v ->
         (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in reportWarehouseIds) &&
             (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in reportWarehouseIds)
@@ -169,6 +193,8 @@ fun ReportsScreen(
         selectedDisbursers.toList(),
         selectedBeneficiaryEntities.toList(),
         selectedItemIds.toList(),
+        selectedCategoryNames.toList(),
+        reportWarehouseIds,
         entitiesDisplayMode,
         warehouseDisplayMode,
         receiverDisplayMode,
@@ -188,7 +214,7 @@ fun ReportsScreen(
                 val rawStocks = (snapshot?.warehouseItemStocks ?: emptyList()).filter { it.warehouseId in reportWarehouseIds }
                 val filteredStocks = rawStocks.filter { itemStock ->
                     val matchesWarehouse = selectedWarehouseIds.isEmpty() || selectedWarehouseIds.contains(itemStock.warehouseId)
-                    val matchesItem = selectedItemIds.isEmpty() || selectedItemIds.contains(itemStock.itemId)
+                    val matchesItem = !itemFilterIsActive || itemStock.itemId in filteredReportItemIds
                     val matchesCategoryState = when (selectedReportCategory) {
                         "OUT_OF_STOCK" -> itemStock.currentStock <= 0.0001
                         "LOW_STOCK" -> itemStock.currentStock > 0 && itemStock.currentStock <= itemStock.minStockLevel
@@ -260,7 +286,7 @@ fun ReportsScreen(
                     val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                     val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                     for (itm in vWithItems.items) {
-                        if (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) {
+                        if (!itemFilterIsActive || itm.itemId in filteredReportItemIds) {
                             val warehouseMovement = when (targetType) {
                                 VoucherType.INWARD -> mapOf(destinationName to itm.quantity)
                                 VoucherType.DISBURSEMENT -> mapOf(sourceName to -itm.quantity)
@@ -306,7 +332,7 @@ fun ReportsScreen(
                             val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                             val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                             for (itm in vWithItems.items) {
-                                if (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) {
+                                if (!itemFilterIsActive || itm.itemId in filteredReportItemIds) {
                                     val direction = when (v.voucherType) {
                                         VoucherType.INWARD -> "وارد (+)"
                                         VoucherType.DISBURSEMENT -> "منصرف (-)"
@@ -577,7 +603,7 @@ fun ReportsScreen(
                         )
                     }
 
-                    // Advanced Multi-Selection Filter Buttons (المخازن، الموردين، المستلمين، القائمين بالصرف، الجهات، الأصناف)
+                    // Advanced Multi-Selection Filter Buttons (المخازن، الفئات، الجهات، الأصناف)
                     Text("اختيار متعدد للمخازن والجهات:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -590,6 +616,15 @@ fun ReportsScreen(
                         ) {
                             val count = selectedWarehouseIds.size
                             Text(if (count == 0) "المخازن (الكل)" else "المخازن ($count)", fontSize = 10.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { showCategoryFilterDialog = true },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            val count = effectiveSelectedCategories.size
+                            Text(if (count == 0) "الفئات (الكل)" else "الفئات ($count)", fontSize = 10.sp)
                         }
 
                         OutlinedButton(
@@ -606,7 +641,7 @@ fun ReportsScreen(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            val count = selectedItemIds.size
+                            val count = effectiveSelectedItemIds.size
                             Text(if (count == 0) "الأصناف" else "الأصناف ($count)", fontSize = 10.sp)
                         }
                     }
@@ -1212,6 +1247,16 @@ fun ReportsScreen(
         )
     }
 
+    // Category options are derived from report-visible items, not the global catalogue.
+    if (showCategoryFilterDialog) {
+        MultiSelectDialog(
+            title = "اختيار فئة أو أكثر للتقرير",
+            allItems = availableReportCategories,
+            selectedItems = selectedCategoryNames,
+            onDismiss = { showCategoryFilterDialog = false }
+        )
+    }
+
     // Items Multi-Selection Dialog
     if (showItemFilterDialog) {
         AlertDialog(
@@ -1219,7 +1264,9 @@ fun ReportsScreen(
             title = { Text("اختيار صنف واحد أو أكثر للتقرير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    allItems.forEach { itm ->
+                    allItems
+                        .filter { effectiveSelectedCategories.isEmpty() || it.category.trim() in effectiveSelectedCategories }
+                        .forEach { itm ->
                         val isChecked = selectedItemIds.contains(itm.id)
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable {
