@@ -379,14 +379,14 @@ fun PersonnelReportsTabScreen(
         templates = runCatching { viewModel.getSavedReportTemplates(templateOwnerKey, "personnel") }.getOrDefault(emptyList())
     }
 
-    val reportData = remember(
+    val reportData: Pair<List<String>, List<List<String>>> = remember(
         filtered, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), headerOverrides
     ) {
         if (!summaryMode) {
             val headers = activeColumns.map { key ->
                 headerOverrides[key]?.takeIf { it.isNotBlank() } ?: personnelReportColumnTitles[key].orEmpty()
             }
-            val rows = filtered.mapIndexed { index, person ->
+            val rows: List<List<String>> = filtered.mapIndexed { index, person ->
                 activeColumns.map { key ->
                     if (key == "sequence") (index + 1).toString() else personnelReportField(person, key)
                 }
@@ -424,9 +424,9 @@ fun PersonnelReportsTabScreen(
                 if (summaryPresent) add("إجمالي الموجود")
                 if (summaryOutside) add("إجمالي الخارج")
             }
-            val rows = groups.mapIndexed { rowIndex, (groupValues, groupRecords) ->
+            val rows: List<List<String>> = groups.mapIndexed { rowIndex, (groupValues, groupRecords) ->
                 val first = groupRecords.firstOrNull()
-                buildList {
+                buildList<String> {
                     activeColumns.forEach { key ->
                         if (key == "sequence") {
                             add((rowIndex + 1).toString())
@@ -470,8 +470,8 @@ fun PersonnelReportsTabScreen(
             if (summaryMode && "outsideTotal" in selectedSummaryColumns) add("personStatus")
         }.take(reportData.first.size)
     }
-    val reportRowsWithTotals = remember(reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys) {
-        val sourceRows = reportData.second
+    val reportRowsWithTotals: List<List<String>> = remember(reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys) {
+        val sourceRows: List<List<String>> = reportData.second
         if (!totalsEnabled || sourceRows.isEmpty()) {
             sourceRows
         } else {
@@ -488,7 +488,7 @@ fun PersonnelReportsTabScreen(
             }
             val presentCount = filtered.count { it.personStatus == "موجود" }
             val outsideCount = filtered.size - presentCount
-            val totalRow = reportData.first.mapIndexed { index, header ->
+            val totalRow: List<String> = reportData.first.mapIndexed { index, header ->
                 val key = reportPreviewColumnKeys.getOrNull(index).orEmpty()
                 when {
                     index == totalLabelIndex && summaryMode && header in pivotHeaders -> "الإجمالي: ${totalForColumn(index)}"
@@ -506,7 +506,7 @@ fun PersonnelReportsTabScreen(
             sourceRows + listOf(totalRow)
         }
     }
-    val reportRowsForPreview = remember(reportRowsWithTotals, totalsEnabled) {
+    val reportRowsForPreview: List<List<String>> = remember(reportRowsWithTotals, totalsEnabled) {
         if (totalsEnabled && reportRowsWithTotals.size > 20) {
             reportRowsWithTotals.take(20) + reportRowsWithTotals.last()
         } else reportRowsWithTotals.take(20)
