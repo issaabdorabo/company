@@ -24,6 +24,12 @@ import java.util.UUID
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_settings")
 
+data class SavedReportTemplate(
+    val name: String,
+    val payload: String,
+    val updatedAt: Long
+)
+
 class UserPreferencesManager(private val context: Context) {
     companion object {
         val KEY_THEME = stringPreferencesKey("app_theme")
@@ -77,6 +83,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_LAST_CLOUD_BACKUP_NAME = stringPreferencesKey("last_cloud_backup_name")
         val KEY_AUTO_BACKUP_NEEDS_CONSENT = booleanPreferencesKey("auto_backup_needs_consent")
         val KEY_SAVED_CLOUD_EMAILS_JSON = stringPreferencesKey("saved_cloud_emails_json")
+        val KEY_REPORT_TEMPLATES_JSON = stringPreferencesKey("report_templates_json")
     }
 
     val themeFlow: Flow<AppTheme> = context.dataStore.data.map { prefs ->
@@ -791,6 +798,65 @@ class UserPreferencesManager(private val context: Context) {
             }
         }
     } catch (_: Exception) { emptyList() }
+
+    suspend fun getSavedReportTemplates(ownerKey: String, reportType: String): List<SavedReportTemplate> {
+        val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
+        val bucket = "$normalizedOwner::$reportType"
+        val root = runCatching {
+            JSONObject(context.dataStore.data.first()[KEY_REPORT_TEMPLATES_JSON] ?: "{}")
+        }.getOrElse { JSONObject() }
+        val rows = root.optJSONArray(bucket) ?: JSONArray()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val name = row.optString("name").trim()
+                val payload = row.optString("payload")
+                if (name.isNotBlank() && payload.isNotBlank()) {
+                    add(SavedReportTemplate(name, payload, row.optLong("updatedAt", 0L)))
+                }
+            }
+        }.sortedByDescending { it.updatedAt }
+    }
+
+    suspend fun saveReportTemplate(ownerKey: String, reportType: String, name: String, payload: String) {
+        val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
+        val bucket = "$normalizedOwner::$reportType"
+        val cleanName = name.trim()
+        require(cleanName.isNotBlank()) { "أدخل اسماً لطريقة التقرير" }
+        require(payload.isNotBlank()) { "لا توجد إعدادات لحفظها" }
+        context.dataStore.edit { prefs ->
+            val root = runCatching { JSONObject(prefs[KEY_REPORT_TEMPLATES_JSON] ?: "{}") }.getOrElse { JSONObject() }
+            val rows = root.optJSONArray(bucket) ?: JSONArray()
+            val updated = JSONArray()
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                if (!row.optString("name").equals(cleanName, ignoreCase = true)) updated.put(row)
+            }
+            updated.put(JSONObject().apply {
+                put("name", cleanName)
+                put("payload", payload)
+                put("updatedAt", System.currentTimeMillis())
+            })
+            root.put(bucket, updated)
+            prefs[KEY_REPORT_TEMPLATES_JSON] = root.toString()
+        }
+    }
+
+    suspend fun deleteReportTemplate(ownerKey: String, reportType: String, name: String) {
+        val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
+        val bucket = "$normalizedOwner::$reportType"
+        context.dataStore.edit { prefs ->
+            val root = runCatching { JSONObject(prefs[KEY_REPORT_TEMPLATES_JSON] ?: "{}") }.getOrElse { JSONObject() }
+            val rows = root.optJSONArray(bucket) ?: JSONArray()
+            val updated = JSONArray()
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                if (!row.optString("name").equals(name.trim(), ignoreCase = true)) updated.put(row)
+            }
+            root.put(bucket, updated)
+            prefs[KEY_REPORT_TEMPLATES_JSON] = root.toString()
+        }
+    }
 
     private fun parseSavedEmails(json: String): List<String> {
         return try {
