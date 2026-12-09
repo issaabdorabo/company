@@ -230,19 +230,37 @@ fun PersonnelWarehouseScreen(
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allRecords by viewModel.personnelRecords.collectAsState()
     val allOptions by viewModel.personnelLookupOptions.collectAsState()
-    val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice) {
-        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
-        allRecords.filter { person ->
-            person.warehouseId == warehouse.id &&
-                (isMainDevice || devicePermissions.isMainDevice || grant?.restrictPersonnelMainUnits != true ||
-                    person.mainUnit in grant.visiblePersonnelMainUnits)
-        }.sortedBy { it.personNumber.lowercase() }
-    }
-    val options = remember(allOptions, warehouse.id) {
-        allOptions.filter { it.warehouseId == warehouse.id }
-    }
     val warehouseGrant = remember(devicePermissions, warehouse.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+    }
+    val restrictVisibleMainUnits = !isMainDevice && !devicePermissions.isMainDevice &&
+        warehouseGrant?.restrictPersonnelMainUnits == true
+    val allowedPersonnelMainUnits = remember(warehouseGrant, restrictVisibleMainUnits) {
+        if (restrictVisibleMainUnits) warehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet() else emptySet()
+    }
+    val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice, allowedPersonnelMainUnits) {
+        allRecords.filter { person ->
+            person.warehouseId == warehouse.id &&
+                (!restrictVisibleMainUnits || person.mainUnit in allowedPersonnelMainUnits)
+        }.sortedBy { it.personNumber.lowercase() }
+    }
+    val options = remember(allOptions, warehouse.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits) {
+        val warehouseOptions = allOptions.filter { it.warehouseId == warehouse.id }
+        if (!restrictVisibleMainUnits) warehouseOptions else {
+            val visibleSubUnits = records.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
+            val visibleStatuses = records.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
+            val visibleRanks = records.map { it.rank }.filter { it.isNotBlank() }.toSet()
+            warehouseOptions.filter { option ->
+                when (option.optionType) {
+                    "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                    "SUB_UNIT" -> option.name in visibleSubUnits
+                    "PERSON_STATUS" -> option.name in visibleStatuses
+                    "RANK" -> option.name in visibleRanks
+                    "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                    else -> false
+                }
+            }
+        }
     }
     val canManagePersonnel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canAddPersonnel == true
     val canEditPersonnelArming = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canEditPersonnelArming == true
@@ -251,23 +269,20 @@ fun PersonnelWarehouseScreen(
     val canSavePersonnelReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true
     val canSavePersonnelArmingReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true
     val mainUnits = (
-        options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
-            records.map { it.mainUnit }
-    ).filter { unit ->
-        unit.isNotBlank() &&
-            (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.restrictPersonnelMainUnits != true ||
-                unit in warehouseGrant.visiblePersonnelMainUnits)
-    }.distinct().sorted()
+        if (restrictVisibleMainUnits) allowedPersonnelMainUnits.toList()
+        else options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } + records.map { it.mainUnit }
+    ).filter { it.isNotBlank() }.distinct().sorted()
     val subUnits = (
-        options.filter { it.optionType == "SUB_UNIT" }.map { it.name } +
-            records.map { it.subUnit }
+        if (restrictVisibleMainUnits) records.map { it.subUnit }
+        else options.filter { it.optionType == "SUB_UNIT" }.map { it.name } + records.map { it.subUnit }
     ).filter { it.isNotBlank() }.distinct().sorted()
     val personStatuses = (
-        options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } +
-            records.map { it.personStatus }
+        if (restrictVisibleMainUnits) records.map { it.personStatus }
+        else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus }
     ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
     val ranks = (
-        options.filter { it.optionType == "RANK" }.map { it.name } + records.map { it.rank }
+        if (restrictVisibleMainUnits) records.map { it.rank }
+        else options.filter { it.optionType == "RANK" }.map { it.name } + records.map { it.rank }
     ).filter { it.isNotBlank() }.distinct().sorted()
 
     var searchQuery by remember { mutableStateOf("") }
