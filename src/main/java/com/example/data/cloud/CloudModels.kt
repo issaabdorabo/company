@@ -57,7 +57,7 @@ data class DevicePermissions(
                     it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
                     it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
-                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports
+                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports || it.restrictItemCategories || it.restrictPersonnelMainUnits
             }
 }
 
