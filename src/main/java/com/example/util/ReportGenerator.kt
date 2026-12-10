@@ -425,11 +425,20 @@ object ReportGenerator {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
 
             slices.forEach { slice ->
-                if (slice.layout.rowIndex % 2 == 1) {
+                // currentY is the text baseline; each slice occupies one exact,
+                // non-overlapping rectangle from baseline - 9pt through its height.
+                val rowTop = currentY - 9f
+                val rowBottom = rowTop + slice.height
+                val isTotalRow = rows.getOrNull(slice.layout.rowIndex)?.isTotalRow == true
+                if (isTotalRow) {
+                    paint.color = Color.rgb(219, 234, 254)
+                    canvas.drawRect(margin, rowTop, pageWidth - margin, rowBottom, paint)
+                } else if (slice.layout.rowIndex % 2 == 1) {
                     paint.color = Color.rgb(248, 250, 252)
-                    canvas.drawRect(margin, currentY - 10f, pageWidth - margin, currentY + slice.height - 3f, paint)
+                    canvas.drawRect(margin, rowTop, pageWidth - margin, rowBottom, paint)
                 }
                 paint.color = Color.rgb(30, 41, 59)
+                paint.typeface = if (isTotalRow) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
                 paint.textAlign = Paint.Align.RIGHT
                 pdfCols.forEachIndexed { index, _ ->
                     val labelIndex = slice.layout.totalLabelIndex
@@ -440,7 +449,7 @@ object ReportGenerator {
                         val rightX = rightEdge - 4f
                         val leftX = rightEdge - width + 4f
                         canvas.save()
-                        canvas.clipRect(leftX, currentY - 4f, rightEdge - 1f, currentY + slice.height - 3f)
+                        canvas.clipRect(leftX, rowTop, rightEdge - 1f, rowBottom)
                         slice.layout.cellLines.getOrNull(index).orEmpty()
                             .drop(slice.startLine)
                             .take(slice.lineCount)
@@ -450,8 +459,8 @@ object ReportGenerator {
                         canvas.restore()
                     }
                 }
-                paint.color = Color.rgb(226, 232, 240)
-                canvas.drawLine(margin, currentY + slice.height - 3f, pageWidth - margin, currentY + slice.height - 3f, paint)
+                paint.color = Color.rgb(203, 213, 225)
+                canvas.drawLine(margin, rowBottom, pageWidth - margin, rowBottom, paint)
                 currentY += slice.height
             }
 
