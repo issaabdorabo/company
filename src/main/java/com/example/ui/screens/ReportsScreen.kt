@@ -86,6 +86,7 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
+import com.example.util.ExcelWorkbookWriter
 import com.example.util.PersonnelReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
