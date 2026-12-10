@@ -597,23 +597,6 @@ fun PersonnelWarehouseScreen(
                             }
                         }
                     }
-                    item(key = "personnel_status_filter") {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
-                                item {
-                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == null,
-                                        onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("الكل", fontSize = 11.sp) })
-                                }
-                                items(availableStatusesForScope) { status ->
-                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
-                                        onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("$status (${subUnitScopedRecords.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
-                                }
-                            }
-                        }
-                    }
                     item(key = "personnel_subunit_filter") {
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text("الوحدة الفرعية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -627,6 +610,23 @@ fun PersonnelWarehouseScreen(
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedSubUnit == unit,
                                         onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit; selectedStatus = null; selectedArmedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
                                         label = { Text("$unit (${mainUnitScopedRecords.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) })
+                                }
+                            }
+                        }
+                    }
+                    item(key = "personnel_status_filter") {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
+                                item {
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == null,
+                                        onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                        label = { Text("الكل", fontSize = 11.sp) })
+                                }
+                                items(availableStatusesForScope) { status ->
+                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
+                                        onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                        label = { Text("$status (${subUnitScopedRecords.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
                                 }
                             }
                         }
