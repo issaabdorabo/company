@@ -86,6 +86,7 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
+import com.example.util.PersonnelReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
 import java.io.File
@@ -154,6 +155,8 @@ fun ReportsScreen(
     val selectedSerialStatuses = remember { mutableStateListOf<String>() }
     val selectedSerialSubUnits = remember { mutableStateListOf<String>() }
     val selectedFuelTypes = remember { mutableStateListOf("بترول", "ديزل") }
+    var fuelSortColumn by remember { mutableStateOf("warehouse") }
+    var fuelSortAscending by remember { mutableStateOf(true) }
     var showReportTotals by remember { mutableStateOf(true) }
     val selectedTotalColumns = remember {
         mutableStateListOf(
@@ -994,6 +997,57 @@ fun ReportsScreen(
             }
         }
         rows.sortedWith(compareBy({ it.warehouseName }, { it.itemName }, { it.subUnit }))
+    }
+    val sortedFuelReportRows = remember(fuelReportRows, fuelSortColumn, fuelSortAscending) {
+        val comparator = when (fuelSortColumn) {
+            "item" -> compareBy<FuelReportLine> { it.itemName.lowercase(Locale.getDefault()) }
+            "subUnit" -> compareBy<FuelReportLine> { it.subUnit.lowercase(Locale.getDefault()) }
+            else -> compareBy<FuelReportLine> { it.warehouseName.lowercase(Locale.getDefault()) }
+        }
+        if (fuelSortAscending) fuelReportRows.sortedWith(comparator)
+        else fuelReportRows.sortedWith(comparator.reversed())
+    }
+    fun buildFuelReportTable(): Pair<List<String>, List<List<String>>> {
+        val headers = buildList {
+            add("م")
+            add("المخزن")
+            add("الصنف / الآلية")
+            add("الوحدة الفرعية")
+            add("عدد الآليات")
+            add("نوع الوقود")
+            add("سعة الخزان (لتر)")
+            if ("بترول" in selectedFuelTypes) add("بترول (لتر)")
+            if ("ديزل" in selectedFuelTypes) add("ديزل (لتر)")
+        }
+        val rows = sortedFuelReportRows.mapIndexed { index, row ->
+            buildList {
+                add((index + 1).toString())
+                add(row.warehouseName)
+                add(row.itemName)
+                add(row.subUnit)
+                add("%.0f".format(row.machineCount))
+                add(row.fuelType)
+                add("%.1f".format(row.tankCapacityLiters))
+                if ("بترول" in selectedFuelTypes) add(if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "")
+                if ("ديزل" in selectedFuelTypes) add(if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "")
+            }
+        }.toMutableList()
+        if (showReportTotals && rows.isNotEmpty()) {
+            val petrol = sortedFuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
+            val diesel = sortedFuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
+            rows.add(buildList {
+                add("الإجمالي")
+                add("")
+                add("")
+                add("")
+                add("%.0f".format(sortedFuelReportRows.sumOf { it.machineCount }))
+                add("")
+                add("")
+                if ("بترول" in selectedFuelTypes) add("%.1f".format(petrol))
+                if ("ديزل" in selectedFuelTypes) add("%.1f".format(diesel))
+            })
+        }
+        headers to rows
     }
 
     // Dynamic title based on report category
