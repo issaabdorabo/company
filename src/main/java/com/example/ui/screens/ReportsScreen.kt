@@ -1503,7 +1503,8 @@ fun ReportsScreen(
                                             .padding(vertical = 9.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("الإجمالي", modifier = Modifier.width(183.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                        Text("الإجمالي", modifier = Modifier.width(143.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                        Text("—", modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall)
                                         Text("—", modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall)
                                         Text("%.0f".format(totalMachines), modifier = Modifier.width(82.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
                                         Text("—", modifier = Modifier.width(85.dp), style = MaterialTheme.typography.bodySmall)
