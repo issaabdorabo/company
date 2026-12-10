@@ -270,8 +270,7 @@ fun PersonnelReportsTabScreen(
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
     val selectedTotalColumnIndices = remember { mutableStateListOf<Int>() }
-    var totalLabelSpan by remember { mutableStateOf(1) }
-    var totalLabelStartIndex by remember { mutableStateOf(-1) }
+    val totalLabelSpan = 2
     var showHeaderEditors by remember { mutableStateOf(false) }
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingFile by remember { mutableStateOf<File?>(null) }
@@ -316,8 +315,7 @@ fun PersonnelReportsTabScreen(
         put("landscape", landscape)
         put("totalsEnabled", totalsEnabled)
         put("totalColumnIndices", JSONArray(selectedTotalColumnIndices.toList()))
-        put("totalLabelSpan", totalLabelSpan)
-        put("totalLabelStartIndex", totalLabelStartIndex)
+        put("totalLabelSpan", 2)
         put("selectedColumns", JSONArray(selectedColumns.toList()))
         put("columnOrder", JSONArray(columnOrder.toList()))
         put("selectedMainUnits", JSONArray(selectedMainUnits.toList()))
@@ -356,8 +354,7 @@ fun PersonnelReportsTabScreen(
         summaryMode = json.optBoolean("summaryMode", false)
         landscape = json.optBoolean("landscape", true)
         totalsEnabled = json.optBoolean("totalsEnabled", true)
-        totalLabelSpan = json.optInt("totalLabelSpan", 1).coerceAtLeast(1)
-        totalLabelStartIndex = json.optInt("totalLabelStartIndex", -1)
+        // The totals label is always merged across the first two report columns.
         selectedTotalColumnIndices.clear()
         val restoredTotalIndices = json.optJSONArray("totalColumnIndices") ?: JSONArray()
         selectedTotalColumnIndices.addAll((0 until restoredTotalIndices.length()).map { restoredTotalIndices.optInt(it, -1) }.filter { it >= 0 })
@@ -527,26 +524,10 @@ fun PersonnelReportsTabScreen(
         selectedTotalColumnIndices.clear()
         selectedTotalColumnIndices.addAll(retained.ifEmpty { numericTotalColumnIndices })
     }
-    val totalLabelColumnIndices = remember(reportData.first) {
-        reportData.first.indices.filter { index -> reportData.first.getOrNull(index) != "م" }
-    }
-    val defaultTotalLabelIndex = remember(reportData.first, activePivot, filtered) {
-        val pivotHeaders = activePivot.flatMap { key ->
-            filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct()
-        }.toSet()
-        reportData.first.indices.firstOrNull { index ->
-            val header = reportData.first[index]
-            header != "م" && header !in pivotHeaders && !header.startsWith("إجمالي")
-        } ?: 0
-    }
-    val effectiveTotalLabelIndex = totalLabelStartIndex.takeIf { it in totalLabelColumnIndices } ?: defaultTotalLabelIndex
-    val totalLabelMaximumSpan = (reportData.first.size - effectiveTotalLabelIndex).coerceAtLeast(1)
-    LaunchedEffect(totalLabelMaximumSpan) {
-        totalLabelSpan = totalLabelSpan.coerceIn(1, totalLabelMaximumSpan)
-    }
+    val effectiveTotalLabelIndex = 0
     val reportRowsWithTotals: List<List<String>> = remember(
         reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys,
-        selectedTotalColumnIndices.toList(), effectiveTotalLabelIndex, totalLabelSpan
+        selectedTotalColumnIndices.toList()
     ) {
         val sourceRows: List<List<String>> = reportData.second
         if (!totalsEnabled || sourceRows.isEmpty()) {
@@ -566,6 +547,7 @@ fun PersonnelReportsTabScreen(
                 val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
                 when {
                     index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
+                    index == 1 -> ""
                     index !in selectedTotalColumnIndices -> ""
                     summaryMode && header == "إجمالي الوحدة الرئيسية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الوحدة الفرعية" -> filtered.size.toString()
@@ -957,26 +939,6 @@ fun PersonnelReportsTabScreen(
                     )
                 }
                 if (totalsEnabled && reportData.first.isNotEmpty()) {
-                    Text("اختر العمود الذي تبدأ عنده كلمة «الإجمالي»", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        items(totalLabelColumnIndices) { columnIndex ->
-                            FilterChip(
-                                selected = effectiveTotalLabelIndex == columnIndex,
-                                onClick = {
-                                    totalLabelStartIndex = columnIndex
-                                    totalLabelSpan = totalLabelSpan.coerceAtMost((reportData.first.size - columnIndex).coerceAtLeast(1))
-                                },
-                                label = { Text(reportData.first.getOrNull(columnIndex).orEmpty(), fontSize = 10.sp, maxLines = 1) }
-                            )
-                        }
-                    }
-                    Text("دمج كلمة «الإجمالي» عبر أعمدة متجاورة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        items((1..totalLabelMaximumSpan).toList()) { span ->
-                            FilterChip(selected = totalLabelSpan == span, onClick = { totalLabelSpan = span },
-                                label = { Text("$span عمود", fontSize = 10.sp) })
-                        }
-                    }
                     Text("إظهار مجموع الأعمدة التالية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         items(numericTotalColumnIndices) { columnIndex ->
