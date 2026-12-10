@@ -170,6 +170,7 @@ fun ReportsScreen(
         )
     }
     var totalLabelSpan by remember { mutableStateOf(1) }
+    var selectedTotalLabelColumn by remember { mutableStateOf<ReportGenerator.ReportColumn?>(null) }
 
     // Multi-entity layout display mode: HORIZONTAL (single unified column) vs VERTICAL (dedicated column per entity)
     var entitiesDisplayMode by remember { mutableStateOf("HORIZONTAL") }
@@ -345,6 +346,7 @@ fun ReportsScreen(
         put("showReportTotals", showReportTotals)
         put("totalColumns", JSONArray(selectedTotalColumns.map { it.name }))
         put("totalLabelSpan", totalLabelSpan)
+        put("totalLabelColumn", selectedTotalLabelColumn?.name.orEmpty())
         put("orientation", reportPageOrientation.name)
         put("selectedColumns", JSONArray(selectedColumns.map { it.name }))
         put("columnOrder", JSONArray(columnOrder.map { it.name }))
@@ -400,6 +402,9 @@ fun ReportsScreen(
             })
         }
         totalLabelSpan = json.optInt("totalLabelSpan", 1).coerceAtLeast(1)
+        selectedTotalLabelColumn = json.optString("totalLabelColumn").takeIf { it.isNotBlank() }?.let { name ->
+            runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull()
+        }
         reportPageOrientation = runCatching {
             ReportGenerator.PageOrientation.valueOf(json.optString("orientation", ReportGenerator.PageOrientation.PORTRAIT.name))
         }.getOrDefault(ReportGenerator.PageOrientation.PORTRAIT)
@@ -807,7 +812,7 @@ fun ReportsScreen(
         })
     }
 
-    val reportTotalLabelColumn = columnOrder.firstOrNull { column ->
+    val defaultReportTotalLabelColumn = columnOrder.firstOrNull { column ->
         selectedColumns.contains(column) && column !in setOf(
             ReportGenerator.ReportColumn.CURRENT_STOCK,
             ReportGenerator.ReportColumn.TOTAL_QUANTITY,
@@ -816,6 +821,8 @@ fun ReportsScreen(
             ReportGenerator.ReportColumn.TOTAL_VALUE
         )
     } ?: columnOrder.firstOrNull { it in selectedColumns }
+    val reportTotalLabelColumn = selectedTotalLabelColumn?.takeIf { it in selectedColumns }
+        ?: defaultReportTotalLabelColumn
 
     val reportPreviewVisibleColumnCount = columnOrder.filter { it in selectedColumns }.sumOf { column ->
         when (column) {
@@ -835,8 +842,21 @@ fun ReportsScreen(
         entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1 &&
         ReportGenerator.ReportColumn.BENEFICIARY !in selectedColumns
     ) selectedBeneficiaryEntities.size else 0
-    LaunchedEffect(reportPreviewVisibleColumnCount) {
-        totalLabelSpan = totalLabelSpan.coerceIn(1, reportPreviewVisibleColumnCount.coerceAtLeast(1))
+    val reportTotalLabelStartIndex = columnOrder.filter { it in selectedColumns }
+        .takeWhile { it != reportTotalLabelColumn }
+        .sumOf { column ->
+            when (column) {
+                ReportGenerator.ReportColumn.BENEFICIARY -> if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.size else 1
+                ReportGenerator.ReportColumn.WAREHOUSE -> if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) selectedWarehouseIds.size else 1
+                ReportGenerator.ReportColumn.RECEIVER -> if (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) selectedReceivers.size else 1
+                ReportGenerator.ReportColumn.DISBURSER -> if (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) selectedDisbursers.size else 1
+                ReportGenerator.ReportColumn.SUB_UNIT -> if (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1) selectedSerialSubUnits.size else 1
+                else -> 1
+            }
+        }
+    val totalLabelMaximumSpan = (reportPreviewVisibleColumnCount - reportTotalLabelStartIndex).coerceAtLeast(1)
+    LaunchedEffect(totalLabelMaximumSpan) {
+        totalLabelSpan = totalLabelSpan.coerceIn(1, totalLabelMaximumSpan)
     }
 
     val reportTotalLabelEntityName = when (reportTotalLabelColumn) {
@@ -1604,9 +1624,19 @@ fun ReportsScreen(
                         )
                     }
                     if (showReportTotals) {
-                        Text("دمج كلمة «الإجمالي» عبر أعمدة المعاينة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text("اختر العمود الذي تبدأ عنده كلمة «الإجمالي»", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            items((1..reportPreviewVisibleColumnCount.coerceAtLeast(1)).toList()) { span ->
+                            items(columnOrder.filter { it in selectedColumns }) { column ->
+                                FilterChip(
+                                    selected = reportTotalLabelColumn == column,
+                                    onClick = { selectedTotalLabelColumn = column },
+                                    label = { Text(column.titleAr, fontSize = 10.sp, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Text("دمج كلمة «الإجمالي» عبر أعمدة متجاورة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            items((1..totalLabelMaximumSpan).toList()) { span ->
                                 FilterChip(selected = totalLabelSpan == span, onClick = { totalLabelSpan = span },
                                     label = { Text("$span عمود", fontSize = 10.sp) })
                             }
