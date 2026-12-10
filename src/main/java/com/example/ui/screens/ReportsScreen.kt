@@ -827,16 +827,16 @@ fun ReportsScreen(
         candidates.filter { column ->
             sortedReportData.any { row ->
                 when (column) {
-                    ReportGenerator.ReportColumn.CURRENT_STOCK -> row.quantity != 0.0
-                    ReportGenerator.ReportColumn.TOTAL_QUANTITY -> row.totalQuantity != 0.0
-                    ReportGenerator.ReportColumn.MIN_STOCK -> row.minStockLevel != 0.0
-                    ReportGenerator.ReportColumn.PURCHASE_PRICE -> row.unitPrice != 0.0
-                    ReportGenerator.ReportColumn.TOTAL_VALUE -> row.totalValue != 0.0
-                    ReportGenerator.ReportColumn.WAREHOUSE -> row.warehouseQuantities.values.any { it != 0.0 }
-                    ReportGenerator.ReportColumn.BENEFICIARY -> row.entityQuantities.values.any { it != 0.0 } || (row.beneficiaryName.isNotBlank() && row.quantity != 0.0)
-                    ReportGenerator.ReportColumn.RECEIVER -> row.receiverQuantities.values.any { it != 0.0 }
-                    ReportGenerator.ReportColumn.DISBURSER -> row.disburserQuantities.values.any { it != 0.0 }
-                    ReportGenerator.ReportColumn.SUB_UNIT -> row.subUnitQuantities.values.any { it != 0.0 }
+                    ReportGenerator.ReportColumn.CURRENT_STOCK,
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                    ReportGenerator.ReportColumn.MIN_STOCK,
+                    ReportGenerator.ReportColumn.PURCHASE_PRICE,
+                    ReportGenerator.ReportColumn.TOTAL_VALUE -> true
+                    ReportGenerator.ReportColumn.WAREHOUSE -> row.warehouseQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.BENEFICIARY -> row.entityQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.RECEIVER -> row.receiverQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.DISBURSER -> row.disburserQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.SUB_UNIT -> row.subUnitQuantities.isNotEmpty()
                     else -> false
                 }
             }
