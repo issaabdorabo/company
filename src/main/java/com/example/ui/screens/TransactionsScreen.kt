@@ -195,8 +195,10 @@ fun TransactionsScreen(
             } else {
                 listOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
             }
+            val legacyGlobalWarehouseAccess = devicePermissions.canViewAllWarehouses &&
+                devicePermissions.warehousePermissions.isEmpty()
             val accessibleWarehouseIds = involvedWarehouseIds.filter { warehouseId ->
-                devicePermissions.canViewAllWarehouses ||
+                legacyGlobalWarehouseAccess ||
                     isMainDevice ||
                     devicePermissions.isMainDevice ||
                     devicePermissions.warehousePermissions.any { it.warehouseId == warehouseId && it.canView }

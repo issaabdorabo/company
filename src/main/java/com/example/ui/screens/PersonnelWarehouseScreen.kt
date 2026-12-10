@@ -248,23 +248,27 @@ fun PersonnelWarehouseScreen(
         }.sortedBy { it.personNumber.lowercase() }
     }
     val options = remember(allOptions, warehouse.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
-        if (!canViewPersonnelWarehouse) emptyList() else {
+        if (!canViewPersonnelWarehouse) {
+            emptyList()
+        } else {
             val warehouseOptions = allOptions.filter { it.warehouseId == warehouse.id }
-            if (!restrictVisibleMainUnits) warehouseOptions else {
-            val visibleSubUnits = records.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
-            val visibleStatuses = records.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
-            val visibleRanks = records.map { it.rank }.filter { it.isNotBlank() }.toSet()
-            warehouseOptions.filter { option ->
-                when (option.optionType) {
-                    "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
-                    "SUB_UNIT" -> option.name in visibleSubUnits
-                    "PERSON_STATUS" -> option.name in visibleStatuses
-                    "RANK" -> option.name in visibleRanks
-                    "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
-                    else -> false
+            if (!restrictVisibleMainUnits) {
+                warehouseOptions
+            } else {
+                val visibleSubUnits = records.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
+                val visibleStatuses = records.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
+                val visibleRanks = records.map { it.rank }.filter { it.isNotBlank() }.toSet()
+                warehouseOptions.filter { option ->
+                    when (option.optionType) {
+                        "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                        "SUB_UNIT" -> option.name in visibleSubUnits
+                        "PERSON_STATUS" -> option.name in visibleStatuses
+                        "RANK" -> option.name in visibleRanks
+                        "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                        else -> false
+                    }
                 }
             }
-        }
         }
     }
     val canManagePersonnel = canViewPersonnelWarehouse &&
