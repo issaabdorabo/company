@@ -310,6 +310,7 @@ fun PersonnelWarehouseScreen(
     var recordToDelete by remember { mutableStateOf<PersonnelRecord?>(null) }
     var showLookupDialog by remember { mutableStateOf(false) }
     var excelMode by remember { mutableStateOf("IMPORT") }
+    var showExcelHeadersDialog by remember { mutableStateOf(false) }
     var pendingCorrection by remember { mutableStateOf<PendingPersonnelExcelCorrection?>(null) }
     val selectedCorrectionFields = remember { mutableStateListOf<String>() }
     var excelError by remember { mutableStateOf<String?>(null) }
@@ -491,7 +492,7 @@ fun PersonnelWarehouseScreen(
                     OutlinedButton(
                         onClick = {
                             excelMode = "IMPORT"
-                            excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                            showExcelHeadersDialog = true
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
@@ -507,7 +508,7 @@ fun PersonnelWarehouseScreen(
                     OutlinedButton(
                         onClick = {
                             excelMode = "CORRECT"
-                            excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                            showExcelHeadersDialog = true
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
@@ -840,6 +841,71 @@ fun PersonnelWarehouseScreen(
         )
     }
 
+    if (showExcelHeadersDialog) {
+        val isCorrection = excelMode == "CORRECT"
+        val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
+        val armingProperties = setOf("armedStatus", "weaponNumber")
+        AlertDialog(
+            onDismissRequest = { showExcelHeadersDialog = false },
+            title = { Text(if (isCorrection) "أعمدة ملف تصحيح البشرية" else "أعمدة ملف استيراد البشرية") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("اكتب أسماء الأعمدة في الصف الأول من ملف Excel كما تظهر أدناه تماماً، دون تغيير أو اختصار.")
+                    personnelExcelColumns.forEach { (header, property) ->
+                        val rule = when {
+                            header == "رقم الفرد" -> "إلزامي"
+                            isCorrection && property in armingProperties ->
+                                if (canCorrectPersonnelArmingExcel) "مسموح للتصحيح" else "غير متاح بهذه الصلاحية"
+                            isCorrection ->
+                                if (canCorrectPersonnelExcel) "مسموح للتصحيح" else "غير متاح بهذه الصلاحية"
+                            header == "الرتبة" -> "اختياري"
+                            header in armingHeaders && !canEditPersonnelArming -> "اختياري"
+                            else -> "إلزامي"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(header, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                rule,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when {
+                                    rule == "إلزامي" -> MaterialTheme.colorScheme.primary
+                                    rule.startsWith("غير متاح") -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        if (isCorrection) {
+                            "للتصحيح: عمود «رقم الفرد» إلزامي للمطابقة، وأضف عموداً واحداً على الأقل من الحقول المسموح لك بتصحيحها. لن تتغير الحقول التي لم تحددها في الشاشة التالية."
+                        } else {
+                            "للاستيراد: يجب أن تتطابق أسماء الأعمدة الإلزامية حرفياً. «الرتبة» اختيارية، وحقلا التسليح اختياريان عندما لا تملك صلاحية تعديل التسليح."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("الملف المدعوم: Excel بصيغة ‎.xlsx", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showExcelHeadersDialog = false
+                    excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                }) { Text("اختيار ملف Excel") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExcelHeadersDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (pendingCorrection != null) {
         val pending = pendingCorrection!!
         AlertDialog(
@@ -1058,17 +1124,18 @@ private fun PersonnelEditorDialog(
                     )
                 }
                 item {
-                    if (ranks.isNotEmpty()) {
-                        PersonnelChoiceField("الرتبة", rank, ranks, Icons.Default.MilitaryTech, canManagePersonnel) { rank = it }
-                    } else {
-                        OutlinedTextField(
-                            value = rank,
-                            onValueChange = { rank = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = canManagePersonnel,
-                            singleLine = true,
-                            label = { Text("الرتبة") },
-                            leadingIcon = { Icon(Icons.Default.MilitaryTech, contentDescription = null) }
+                    PersonnelChoiceField(
+                        "الرتبة",
+                        rank,
+                        ranks,
+                        Icons.Default.MilitaryTech,
+                        enabled = canManagePersonnel && ranks.isNotEmpty()
+                    ) { rank = it }
+                    if (ranks.isEmpty()) {
+                        Text(
+                            "لا توجد رتب محفوظة بعد. أضف الرتب أولاً من «إدارة القوائم».",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

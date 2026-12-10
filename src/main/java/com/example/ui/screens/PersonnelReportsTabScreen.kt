@@ -300,7 +300,7 @@ fun PersonnelReportsTabScreen(
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
     val selectedTotalColumnIndices = remember { mutableStateListOf<Int>() }
-    val totalLabelSpan = 2
+    val totalLabelSpan = 1
     var showHeaderEditors by remember { mutableStateOf(false) }
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingFile by remember { mutableStateOf<File?>(null) }
@@ -345,7 +345,7 @@ fun PersonnelReportsTabScreen(
         put("landscape", landscape)
         put("totalsEnabled", totalsEnabled)
         put("totalColumnIndices", JSONArray(selectedTotalColumnIndices.toList()))
-        put("totalLabelSpan", 2)
+        put("totalLabelSpan", 1)
         put("selectedColumns", JSONArray(selectedColumns.toList()))
         put("columnOrder", JSONArray(columnOrder.toList()))
         put("selectedMainUnits", JSONArray(selectedMainUnits.toList()))
@@ -546,15 +546,22 @@ fun PersonnelReportsTabScreen(
             if (summaryMode && "outsideTotal" in selectedSummaryColumns) add("personStatus")
         }.take(reportData.first.size)
     }
-    val numericTotalColumnIndices = remember(reportData.first, reportData.second) {
-        reportData.first.indices.filter { index -> reportData.second.any { row -> row.getOrNull(index)?.toDoubleOrNull() != null } }
+    val numericTotalColumnIndices = remember(reportData.first, reportData.second, reportPreviewColumnKeys) {
+        val identifierColumns = setOf("sequence", "personNumber", "weaponNumber")
+        reportData.first.indices.filter { index ->
+            val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
+            key !in identifierColumns && reportData.second.any { row -> row.getOrNull(index)?.toDoubleOrNull() != null }
+        }
     }
     LaunchedEffect(numericTotalColumnIndices) {
         val retained = selectedTotalColumnIndices.filter { it in numericTotalColumnIndices }
         selectedTotalColumnIndices.clear()
         selectedTotalColumnIndices.addAll(retained.ifEmpty { numericTotalColumnIndices })
     }
-    val effectiveTotalLabelIndex = 0
+    val sequenceColumnIndex = reportPreviewColumnKeys.indexOfFirst {
+        it.substringBefore('\u001F') == "sequence"
+    }
+    val effectiveTotalLabelIndex = reportPreviewColumnKeys.indices.firstOrNull { it != sequenceColumnIndex } ?: 0
     val reportRowsWithTotals: List<List<String>> = remember(
         reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys,
         selectedTotalColumnIndices.toList()
@@ -576,8 +583,8 @@ fun PersonnelReportsTabScreen(
             val totalRow: List<String> = reportData.first.mapIndexed { index, header ->
                 val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
                 when {
+                    index == sequenceColumnIndex -> ""
                     index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
-                    index == 1 -> ""
                     index !in selectedTotalColumnIndices -> ""
                     summaryMode && header == "إجمالي الوحدة الرئيسية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الوحدة الفرعية" -> filtered.size.toString()

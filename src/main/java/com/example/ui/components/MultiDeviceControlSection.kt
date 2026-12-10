@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
@@ -129,6 +130,7 @@ fun MultiDeviceControlSection(
     var requestToApprove by remember { mutableStateOf<CloudJoinRequest?>(null) }
     var requestToReject by remember { mutableStateOf<CloudJoinRequest?>(null) }
     var deviceToKick by remember { mutableStateOf<LinkedSubDevice?>(null) }
+    var deviceToDelete by remember { mutableStateOf<LinkedSubDevice?>(null) }
 
 
     // Refresh the visible last-seen labels while the device list is open.
@@ -509,7 +511,8 @@ fun MultiDeviceControlSection(
                                 )
                             },
                             onKick = { deviceToKick = slot },
-                            onReactivate = { viewModel.reactivateSubDevice(slot.id) }
+                            onReactivate = { viewModel.reactivateSubDevice(slot.id) },
+                            onDelete = { deviceToDelete = slot }
                         )
                     }
                 }
@@ -839,6 +842,20 @@ fun MultiDeviceControlSection(
         )
     }
 
+    deviceToDelete?.let { target ->
+        SimpleConfirmDialog(
+            title = "حذف الجهاز المرتبط",
+            message = "سيتم إيقاف عضوية الجهاز في Supabase أولاً ثم إزالة بطاقته من هذه القائمة. سيبقى سجل الإلغاء محفوظاً لدى الخادم لمنع إعادة الوصول دون موافقة جديدة.",
+            confirmButtonText = "حذف الجهاز",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteSubDeviceSlot(target.id)
+                deviceToDelete = null
+            },
+            onDismiss = { deviceToDelete = null }
+        )
+    }
+
     requestToReject?.let { request ->
         SimpleConfirmDialog(
             title = "رفض طلب الانضمام",
@@ -896,7 +913,8 @@ private fun SubDeviceManagementCard(
     currentTimeMillis: Long,
     onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
-    onReactivate: () -> Unit
+    onReactivate: () -> Unit,
+    onDelete: () -> Unit
 ) {
     var canBackup by remember(slot.id) { mutableStateOf(slot.canBackup) }
     var canViewAll by remember(slot.id) { mutableStateOf(slot.canViewAllWarehouses) }
@@ -959,6 +977,12 @@ private fun SubDeviceManagementCard(
                         OutlinedButton(onClick = onReactivate, modifier = Modifier.testTag("reactivate_device_btn_${slot.id}"), shape = RoundedCornerShape(8.dp)) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("إعادة الربط", fontSize = 11.sp)
                         }
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(36.dp).testTag("delete_linked_device_btn_${slot.id}")
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "حذف الجهاز ${slot.deviceName}", tint = DangerRed)
                     }
                 }
             }

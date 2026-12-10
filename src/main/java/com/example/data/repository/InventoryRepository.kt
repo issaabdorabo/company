@@ -287,7 +287,7 @@ class InventoryRepository(
         optionType: String,
         name: String
     ): Long = withContext(Dispatchers.IO) {
-        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
+        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "RANK", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
         val clean = name.trim()
         require(clean.isNotBlank()) { "أدخل اسم الخيار" }
         val existing = personnelLookupOptionDao.getForWarehouseList(warehouseId)
@@ -311,6 +311,7 @@ class InventoryRepository(
                 "MAIN_UNIT" -> record.mainUnit.equals(normalized, ignoreCase = true)
                 "SUB_UNIT" -> record.subUnit.equals(normalized, ignoreCase = true)
                 "PERSON_STATUS" -> record.personStatus.equals(normalized, ignoreCase = true)
+                "RANK" -> record.rank.equals(normalized, ignoreCase = true)
                 else -> false
             }
         }

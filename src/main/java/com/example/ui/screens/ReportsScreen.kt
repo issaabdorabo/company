@@ -2026,47 +2026,54 @@ fun ReportsScreen(
                                     .padding(vertical = 8.dp, horizontal = 4.dp)
                             ) {
                                 activeCols.forEach { col ->
-                                    if (selectedHeaderColumn == col) {
-                                        // Two compact rows keep move/resize controls visible at the 48dp minimum width.
+                                    val colWidth = (columnWidths[col] ?: 110).dp
+                                    val expandedNames = when (col) {
+                                        ReportGenerator.ReportColumn.BENEFICIARY -> activeEntityCols
+                                        ReportGenerator.ReportColumn.WAREHOUSE -> activeWarehouseCols
+                                        ReportGenerator.ReportColumn.RECEIVER -> activeReceiverCols
+                                        ReportGenerator.ReportColumn.DISBURSER -> activeDisburserCols
+                                        ReportGenerator.ReportColumn.SUB_UNIT -> activeSubUnitCols
+                                        else -> emptyList()
+                                    }
+                                    val headerNames = expandedNames.ifEmpty { listOf(col.titleAr) }
+                                    headerNames.forEachIndexed { headerIndex, headerName ->
                                         Column(
-                                            modifier = Modifier.width((columnWidths[col] ?: 110).dp),
+                                            modifier = Modifier.width(colWidth),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                                Box(
-                                                    modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, -8) },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                            if (selectedHeaderColumn == col && headerIndex == 0) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, -8) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, 8) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
-                                                Box(
-                                                    modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, 8) },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, -1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, 1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
                                             }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                                Box(
-                                                    modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, -1) },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
-                                                }
-                                                Box(
-                                                    modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, 1) },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (col == ReportGenerator.ReportColumn.BENEFICIARY && activeEntityCols.isNotEmpty()) {
-                                        activeEntityCols.forEach { entName ->
                                             Text(
-                                                text = entName,
-                                                modifier = Modifier.width((columnWidths[col] ?: 130).dp).combinedClickable(
+                                                text = headerName,
+                                                modifier = Modifier.fillMaxWidth().combinedClickable(
                                                     onClick = { selectedHeaderColumn = null },
                                                     onLongClick = { selectedHeaderColumn = col }
                                                 ).padding(horizontal = 4.dp),
@@ -2077,45 +2084,46 @@ fun ReportsScreen(
                                                 maxLines = 2
                                             )
                                         }
-                                    } else if (col == ReportGenerator.ReportColumn.WAREHOUSE && activeWarehouseCols.isNotEmpty()) {
-                                        activeWarehouseCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 110).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else if (col == ReportGenerator.ReportColumn.RECEIVER && activeReceiverCols.isNotEmpty()) {
-                                        activeReceiverCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 105).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else if (col == ReportGenerator.ReportColumn.DISBURSER && activeDisburserCols.isNotEmpty()) {
-                                        activeDisburserCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 105).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else if (col == ReportGenerator.ReportColumn.SUB_UNIT && activeSubUnitCols.isNotEmpty()) {
-                                        activeSubUnitCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 95).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else {
-                                        val colWidth = (columnWidths[col] ?: 110).dp
-                                        Text(
-                                            text = col.titleAr,
-                                            modifier = Modifier.width(colWidth).combinedClickable(
-                                                onClick = { selectedHeaderColumn = null },
-                                                onLongClick = { selectedHeaderColumn = col }
-                                            ).padding(horizontal = 4.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            softWrap = true,
-                                            maxLines = 2
-                                        )
                                     }
                                 }
 
                                 if (activeEntityCols.isNotEmpty() && activeCols.none { it == ReportGenerator.ReportColumn.BENEFICIARY }) {
-                                    activeEntityCols.forEach { entName ->
-                                        Text(
-                                            text = entName,
-                                            modifier = Modifier.width((columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp).combinedClickable(
-                                                onClick = { selectedHeaderColumn = null },
-                                                onLongClick = { selectedHeaderColumn = ReportGenerator.ReportColumn.BENEFICIARY }
-                                            ).padding(horizontal = 4.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            softWrap = true,
-                                            maxLines = 2
-                                        )
+                                    activeEntityCols.forEachIndexed { index, entName ->
+                                        Column(
+                                            modifier = Modifier.width((columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            if (selectedHeaderColumn == ReportGenerator.ReportColumn.BENEFICIARY && index == 0) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(Modifier.size(24.dp).clickable { resizeReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, -8) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(Modifier.size(24.dp).clickable { resizeReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, 8) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(Modifier.size(24.dp).clickable { moveReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, -1) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(Modifier.size(24.dp).clickable { moveReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, 1) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = entName,
+                                                modifier = Modifier.fillMaxWidth().combinedClickable(
+                                                    onClick = { selectedHeaderColumn = null },
+                                                    onLongClick = { selectedHeaderColumn = ReportGenerator.ReportColumn.BENEFICIARY }
+                                                ).padding(horizontal = 4.dp),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                softWrap = true,
+                                                maxLines = 2
+                                            )
+                                        }
                                     }
                                 }
                             }

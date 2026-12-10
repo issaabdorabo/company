@@ -9,6 +9,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.PersonnelRecord
 import com.example.data.model.SmallerUnit
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
@@ -70,6 +71,37 @@ class InventoryRulesAndLookupTest {
         val query = normalizeWarehouseSmartSearch("وحده 2")
         assertTrue(note.contains(query))
         assertEquals("الرقم المميز 2", normalizeWarehouseSmartSearch("الرقم المميّز ٢"))
+    }
+
+    @Test
+    fun personnelRankOptions_areSavedAndCannotBeDeletedWhileInUse() = runBlocking {
+        val warehouseId = repo.ensurePersonnelWarehouse()
+        val rankId = repo.savePersonnelLookupOption(warehouseId, "RANK", "رقيب")
+        assertEquals(rankId, repo.savePersonnelLookupOption(warehouseId, "RANK", " رقيب "))
+
+        val rankOption = repo.allPersonnelLookupOptions.first().first { it.id == rankId }
+        assertEquals("رقيب", rankOption.name)
+
+        val person = repo.savePersonnelRecord(
+            PersonnelRecord(
+                warehouseId = warehouseId,
+                personNumber = "P-001",
+                personName = "فرد اختبار",
+                rank = "رقيب"
+            )
+        )
+        var deletionWasBlocked = false
+        try {
+            repo.deletePersonnelLookupOption(rankOption)
+        } catch (_: IllegalArgumentException) {
+            deletionWasBlocked = true
+        }
+        assertTrue(deletionWasBlocked)
+        assertTrue(repo.allPersonnelLookupOptions.first().any { it.id == rankId })
+
+        repo.deletePersonnelRecord(person.id)
+        repo.deletePersonnelLookupOption(rankOption)
+        assertFalse(repo.allPersonnelLookupOptions.first().any { it.id == rankId })
     }
 
     @Test

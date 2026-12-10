@@ -29,7 +29,7 @@ object ExcelWorkbookWriter {
             headers.indices.map { index -> row.getOrNull(index).orEmpty() }
         }
         val detectedTotalRows = normalizedRows.mapIndexedNotNull { index, row ->
-            if (index in totalRowIndices || row.firstOrNull().orEmpty().startsWith("الإجمالي")) index else null
+            if (index in totalRowIndices || row.any { it.startsWith("الإجمالي") }) index else null
         }.toSet()
 
         val widths = headers.indices.map { index ->

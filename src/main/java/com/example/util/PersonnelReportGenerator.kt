@@ -39,7 +39,7 @@ object PersonnelReportGenerator {
             headerSettings.reportTitle.trim().ifBlank { title }
         } else title
         val totalRows = rows.mapIndexedNotNull { index, row ->
-            index.takeIf { row.firstOrNull().orEmpty().startsWith("الإجمالي") }
+            index.takeIf { row.any { it.startsWith("الإجمالي") } }
         }.toSet()
         return ExcelWorkbookWriter.create(
             context = context,
@@ -47,7 +47,7 @@ object PersonnelReportGenerator {
             headers = headers,
             rows = rows,
             totalRowIndices = totalRows,
-            mergeTotalLabelAcrossFirstTwoColumns = true
+            mergeTotalLabelAcrossFirstTwoColumns = false
         )
     }
 
@@ -65,7 +65,7 @@ object PersonnelReportGenerator {
             headerSettings.reportTitle.trim().ifBlank { title }
         } else title
         val totalRows = rows.mapIndexedNotNull { index, row ->
-            index.takeIf { row.firstOrNull().orEmpty().startsWith("الإجمالي") }
+            index.takeIf { row.any { it.startsWith("الإجمالي") } }
         }.toSet()
         return ExcelWorkbookWriter.create(
             context = context,
@@ -73,7 +73,7 @@ object PersonnelReportGenerator {
             headers = headers,
             rows = rows,
             totalRowIndices = totalRows,
-            mergeTotalLabelAcrossFirstTwoColumns = true
+            mergeTotalLabelAcrossFirstTwoColumns = false
         )
     }
 

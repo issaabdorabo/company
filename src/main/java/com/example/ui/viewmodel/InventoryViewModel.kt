@@ -1744,6 +1744,56 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Removes a linked-device card only after server-side access has been revoked.
+     * The revoked server record is retained to prevent an old installation from
+     * regaining access when its local device card is deleted.
+     */
+    fun deleteSubDeviceSlot(slotId: String) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("حذف الأجهزة المرتبطة متاح للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+            val target = current.firstOrNull { it.id == slotId } ?: return@launch
+
+            if (!target.isKicked) {
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                if (workspaceId.isBlank()) {
+                    _lastSyncError.value = "هوية مساحة العمل في Supabase غير موجودة"
+                    _userMessage.emit("تعذر حذف ${target.deviceName}: ${_lastSyncError.value}")
+                    return@launch
+                }
+                try {
+                    cloudOperationRepository.revokeWorkspaceMember(workspaceId, slotId)
+                } catch (error: Exception) {
+                    _lastSyncError.value = error.localizedMessage ?: "تعذر إيقاف الجهاز في Supabase"
+                    _userMessage.emit("لم يتم حذف ${target.deviceName}: ${_lastSyncError.value}")
+                    return@launch
+                }
+            }
+
+            current.removeAll { it.id == slotId }
+            preferences.saveLinkedSubDevices(current)
+            preferences.incrementSyncRevision()
+            repository.recordOperation(OperationAuditLog(
+                actorName = userName.value.ifBlank { "المسؤول" },
+                deviceName = "الجهاز الرئيسي",
+                operationType = "DELETE_DEVICE",
+                title = "حذف جهاز مرتبط",
+                details = "تمت إزالة بطاقة الجهاز ${target.deviceName} من قائمة الأجهزة بعد ضمان إيقاف عضويته السحابية"
+            ))
+            notificationManager.notifyOperation(
+                "حذف جهاز مرتبط",
+                "تم حذف ${target.deviceName} من قائمة الأجهزة",
+                false
+            )
+            _lastSyncError.value = null
+            _userMessage.emit("تم حذف ${target.deviceName} من قائمة الأجهزة وإيقاف وصوله السحابي")
+        }
+    }
+
     fun pairWithMainDevice(
         hostAddress: String,
         workspaceCodeInput: String,
@@ -4197,13 +4247,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onAllowed: () -> Unit
     ) {
         val action = if (armingOnly) DeviceAction.SAVE_PERSONNEL_ARMING_REPORT else DeviceAction.SAVE_PERSONNEL_REPORT
-        runAuthorizedAction(
+        val deniedMessage = if (armingOnly) {
+            "لا تملك صلاحية حفظ تقرير التسليح"
+        } else {
+            "لا تملك صلاحية حفظ تقارير البشرية"
+        }
+        // Reports are rendered entirely on-device. Check the cached device grant locally
+        // so preview, PDF and Excel export remain available without an Internet connection.
+        checkPermission(
             action = action,
             warehouseIds = setOf(warehouseId),
-            deniedMessage = if (armingOnly) "لا تملك صلاحية حفظ تقرير التسليح" else "لا تملك صلاحية حفظ تقارير البشرية"
-        ) {
-            onAllowed()
-        }
+            onDenied = { viewModelScope.launch { _userMessage.emit(deniedMessage) } },
+            onAllowed = onAllowed
+        )
     }
 
     fun savePersonnelLookupOption(
