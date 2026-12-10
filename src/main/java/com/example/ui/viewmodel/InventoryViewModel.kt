@@ -2397,6 +2397,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                 actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
             )
+            // Keep serialized-unit records in step with the locally committed stock balance.
+            // This is deliberately done before any cloud notification so offline stock increases
+            // cannot leave the item with a higher balance but missing unit rows.
+            if (item?.hasSerialNumbers == true && newQuantity > currentQuantity + 0.0001) {
+                val reconciliation = repository.ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = newQuantity.toInt().coerceAtLeast(0)
+                )
+                if (reconciliation.changed) {
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_SERIALS,
+                        notificationTitle = "إضافة وحدات تسلسلية للصنف: $itemName",
+                        notificationDetails = "تم إنشاء ${reconciliation.records.size} وحدة تسلسلية لتطابق الرصيد المحلي الجديد",
+                        warehouseIds = setOf(warehouseId),
+                        targetItemIds = setOf(itemId)
+                    )
+                }
+            }
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = adjustmentVoucherId,
                 operationType = "ADJUST_STOCK",
