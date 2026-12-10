@@ -252,6 +252,36 @@ fun PersonnelReportsTabScreen(
     val selectedSubUnits = remember { mutableStateListOf<String>() }
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
+
+    val recordsScopedToMainUnits = remember(records, selectedMainUnits.toList()) {
+        if (selectedMainUnits.isEmpty()) records
+        else records.filter { it.mainUnit in selectedMainUnits }
+    }
+    val availableSubUnits = remember(recordsScopedToMainUnits) {
+        recordsScopedToMainUnits.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    LaunchedEffect(availableSubUnits) {
+        val retained = selectedSubUnits.filter { it in availableSubUnits }
+        if (retained != selectedSubUnits.toList()) {
+            selectedSubUnits.clear()
+            selectedSubUnits.addAll(retained)
+        }
+    }
+    val recordsScopedToMainAndSubUnits = remember(recordsScopedToMainUnits, selectedSubUnits.toList()) {
+        if (selectedSubUnits.isEmpty()) recordsScopedToMainUnits
+        else recordsScopedToMainUnits.filter { it.subUnit in selectedSubUnits }
+    }
+    val availablePersonStatuses = remember(recordsScopedToMainAndSubUnits, selectedMainUnits.toList(), selectedSubUnits.toList(), statuses) {
+        if (selectedMainUnits.isEmpty() && selectedSubUnits.isEmpty()) statuses
+        else recordsScopedToMainAndSubUnits.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    LaunchedEffect(availablePersonStatuses) {
+        val retained = selectedStatuses.filter { it in availablePersonStatuses }
+        if (retained != selectedStatuses.toList()) {
+            selectedStatuses.clear()
+            selectedStatuses.addAll(retained)
+        }
+    }
     val pivotColumns = remember { mutableStateListOf<String>() }
     val pivotColumnOrders = remember { mutableStateMapOf<String, List<String>>() }
     val selectedSummaryColumns = remember {
@@ -756,8 +786,8 @@ fun PersonnelReportsTabScreen(
         )
 
                 PersonnelReportFilterRow("الوحدة الرئيسية", mainUnits, selectedMainUnits) { toggleFilter(selectedMainUnits, it) }
-        PersonnelReportFilterRow("الوحدة الفرعية", subUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
-        PersonnelReportFilterRow("حالة الفرد", statuses, selectedStatuses) { toggleFilter(selectedStatuses, it) }
+        PersonnelReportFilterRow("الوحدة الفرعية", availableSubUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
+        PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses, selectedStatuses) { toggleFilter(selectedStatuses, it) }
         PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
 
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
