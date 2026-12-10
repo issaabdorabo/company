@@ -1939,7 +1939,7 @@ private fun WarehouseReportExportDialog(
                             orgName = orgName,
                             headerSettings = reportHeaderSettings
                         )
-                        ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة تقرير المخزن Excel")
+                        ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة تقرير المخزن Excel")
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
