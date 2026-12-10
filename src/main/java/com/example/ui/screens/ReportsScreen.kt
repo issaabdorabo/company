@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -95,6 +97,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -159,6 +163,39 @@ fun ReportsScreen(
     var fuelSortColumn by remember { mutableStateOf("warehouse") }
     var fuelSortAscending by remember { mutableStateOf(true) }
     var showReportTotals by remember { mutableStateOf(true) }
+    var pendingExcelExport by remember { mutableStateOf<File?>(null) }
+    val excelSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        val source = pendingExcelExport
+        if (uri != null && source != null) {
+            reportScope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            source.inputStream().use { input -> input.copyTo(output) }
+                        } ?: error("تعذر فتح ملف Excel للحفظ")
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "تم حفظ ملف Excel", Toast.LENGTH_SHORT).show()
+                    runCatching {
+                        ReportGenerator.viewFile(context, source, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    }.onFailure {
+                        ReportGenerator.shareFile(
+                            context, source,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "فتح تقرير Excel باستخدام تطبيق"
+                        )
+                    }
+                }.onFailure {
+                    Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ ملف Excel", Toast.LENGTH_LONG).show()
+                }
+                pendingExcelExport = null
+            }
+        } else {
+            pendingExcelExport = null
+        }
+    }
     val selectedTotalColumns = remember {
         mutableStateListOf(
             ReportGenerator.ReportColumn.CURRENT_STOCK,
@@ -1580,12 +1617,8 @@ fun ReportsScreen(
                                         }.toSet(),
                                         mergeTotalLabelAcrossFirstTwoColumns = true
                                     )
-                                    ReportGenerator.shareFile(
-                                        context,
-                                        file,
-                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                        "فتح أو حفظ تقرير الوقود Excel"
-                                    )
+                                    pendingExcelExport = file
+                                    excelSaveLauncher.launch(file.name)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
@@ -1860,7 +1893,8 @@ fun ReportsScreen(
                                     headerSettings = reportHeaderSettings
                                 )
                                 Toast.makeText(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
-                                ReportGenerator.shareFile(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة تقرير إكسل")
+                                pendingExcelExport = file
+                                excelSaveLauncher.launch(file.name)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                             modifier = Modifier.weight(1f).testTag("export_excel_btn"),
