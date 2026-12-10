@@ -247,9 +247,6 @@ fun MainApp(viewModel: InventoryViewModel) {
             // The reserved personnel warehouse is part of the owner's workspace,
             // so create it during normal startup even before the user opens Warehouses.
             viewModel.ensurePersonnelWarehouse()
-            // Old builds stored these grants locally but omitted them from Supabase.
-            // Republish the main device's saved filters so paired devices inherit them.
-            viewModel.syncStoredSubDevicePermissions()
         }
     }
 

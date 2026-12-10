@@ -1651,42 +1651,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         cloudOperationRepository.saveWarehousePermissions(workspaceId, userId, grants)
     }
 
-    /**
-     * Repair permission payloads written by older builds: filters existed in local
-     * preferences but were omitted from Supabase. Republish them once on main startup.
-     */
-    fun syncStoredSubDevicePermissions() {
-        if (!isMainDevice.value) return
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                SupabaseAuthClient.awaitInitialization()
-                if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return@launch
-                if (preferences.getSupabaseWorkspaceId().isBlank()) return@launch
-
-                preferences.getLinkedSubDevicesSnapshot()
-                    .filter { device ->
-                        device.isClaimed && !device.isKicked && !device.wasUnlinked &&
-                            device.id.matches(Regex("^[0-9a-fA-F-]{36}$"))
-                    }
-                    .forEach { device ->
-                        try {
-                            persistSubDeviceWarehousePermissions(device.id, device.toPermissions())
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            _lastSyncError.value =
-                                "تعذر تحديث صلاحيات ${device.deviceName}: ${error.localizedMessage ?: "خطأ في الاتصال"}"
-                        }
-                    }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                _lastSyncError.value =
-                    "تعذرت مزامنة صلاحيات الأجهزة المرتبطة: ${error.localizedMessage ?: "خطأ غير معروف"}"
-            }
-        }
-    }
-
     fun updateSubDevicePermissions(
         slotId: String,
         canAddItems: Boolean,
