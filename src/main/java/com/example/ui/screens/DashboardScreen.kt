@@ -2263,7 +2263,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Column(modifier = Modifier.weight(1f).padding(start = 9.dp, bottom = 5.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp, bottom = 9.dp)) {
                     Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${filtered.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
@@ -2400,7 +2400,9 @@ private fun AnimatedWarehouseBarChartCard(
     val categories = remember(snapshot.items) {
         snapshot.items.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
-    val warehouses = snapshot.warehouses
+    val warehouses = remember(snapshot.warehouses) {
+        snapshot.warehouses.filterNot { it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) }
+    }
     val serialRecords = remember(snapshot.serialRecords) {
         snapshot.serialRecords.filter { it.disbursedVoucherId == null }
     }
@@ -2418,8 +2420,8 @@ private fun AnimatedWarehouseBarChartCard(
     }
     var fuelMode by remember { mutableStateOf(false) }
     var selectedFuelType by remember { mutableStateOf("بترول") }
-    var selectedWarehouseIds by remember(snapshot.warehouses) {
-        mutableStateOf(snapshot.warehouses.map { it.id }.toSet())
+    var selectedWarehouseIds by remember(warehouses) {
+        mutableStateOf(warehouses.map { it.id }.toSet())
     }
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -2428,9 +2430,7 @@ private fun AnimatedWarehouseBarChartCard(
     var subUnitsMenuExpanded by remember { mutableStateOf(false) }
 
     val chartWarehouses = remember(warehouses, selectedWarehouseIds) {
-        warehouses.filter { it.id in selectedWarehouseIds &&
-            !it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
-        }
+        warehouses.filter { it.id in selectedWarehouseIds }
     }
     val activeSubUnitFilter = selectedSubUnits.isNotEmpty()
     val activeStatusFilter = selectedStatuses.isNotEmpty()
