@@ -415,7 +415,7 @@ fun PersonnelReportsTabScreen(
         } else {
             selectedTotalColumnIndices.forEach { selectedTotalColumnModes[it] = "SUM" }
         }
-        totalColumnModesInitialized = restoredModes != null || selectedTotalColumnIndices.isNotEmpty()
+        totalColumnModesInitialized = json.has("totalColumnIndices") || restoredModes != null
 
         fun strings(key: String): List<String> {
             val array = json.optJSONArray(key) ?: JSONArray()

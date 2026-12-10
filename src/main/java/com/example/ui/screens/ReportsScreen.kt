@@ -200,7 +200,7 @@ fun ReportsScreen(
         }
     }
     val selectedTotalModes = remember {
-        mutableStateMapOf<ReportGenerator.ReportColumn, String>().apply {
+        mutableStateMapOf<String, String>().apply {
             listOf(
                 ReportGenerator.ReportColumn.CURRENT_STOCK,
                 ReportGenerator.ReportColumn.TOTAL_QUANTITY,
@@ -212,14 +212,14 @@ fun ReportsScreen(
                 ReportGenerator.ReportColumn.RECEIVER,
                 ReportGenerator.ReportColumn.DISBURSER,
                 ReportGenerator.ReportColumn.SUB_UNIT
-            ).forEach { put(it, "SUM") }
+            ).forEach { put(it.id, "SUM") }
         }
     }
-    var expandedTotalColumnMenu by remember { mutableStateOf<ReportGenerator.ReportColumn?>(null) }
+    var expandedTotalColumnMenu by remember { mutableStateOf<String?>(null) }
     val totalLabelSpan = 2
 
-    fun setInventoryTotalMode(column: ReportGenerator.ReportColumn, mode: String) {
-        selectedTotalModes[column] = mode
+    fun setInventoryTotalMode(columnKey: String, mode: String) {
+        selectedTotalModes[columnKey] = mode
         expandedTotalColumnMenu = null
     }
 
@@ -414,9 +414,9 @@ fun ReportsScreen(
         put("selectedSerialSubUnits", JSONArray(selectedSerialSubUnits.toList()))
         put("selectedFuelTypes", JSONArray(selectedFuelTypes.toList()))
         put("showReportTotals", showReportTotals)
-        put("totalColumns", JSONArray(selectedTotalModes.filterValues { it != "HIDDEN" }.keys.map { it.name }))
+        put("totalColumns", JSONArray(selectedTotalModes.filterValues { it != "HIDDEN" }.keys.toList()))
         put("totalColumnModes", JSONObject().apply {
-            selectedTotalModes.forEach { (column, mode) -> put(column.name, mode) }
+            selectedTotalModes.forEach { (columnKey, mode) -> put(columnKey, mode) }
         })
         put("totalLabelSpan", 2)
         put("orientation", reportPageOrientation.name)
@@ -468,14 +468,13 @@ fun ReportsScreen(
         selectedFuelTypes.clear(); selectedFuelTypes.addAll(strings("selectedFuelTypes"))
         showReportTotals = json.optBoolean("showReportTotals", true)
         selectedTotalModes.clear()
-        val legacyTotalColumns = strings("totalColumns").mapNotNull { name ->
-            runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull()
+        val legacyTotalColumns = strings("totalColumns").map { key ->
+            runCatching { ReportGenerator.ReportColumn.valueOf(key).id }.getOrElse { key }
         }
         val restoredTotalModes = json.optJSONObject("totalColumnModes")
         if (restoredTotalModes != null) {
-            restoredTotalModes.keys().forEach { name ->
-                val column = runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull()
-                if (column != null) selectedTotalModes[column] = restoredTotalModes.optString(name, "HIDDEN")
+            restoredTotalModes.keys().forEach { key ->
+                selectedTotalModes[key] = restoredTotalModes.optString(key, "HIDDEN")
             }
         } else {
             legacyTotalColumns.forEach { selectedTotalModes[it] = "SUM" }
@@ -910,7 +909,7 @@ fun ReportsScreen(
                     ReportGenerator.ReportColumn.PURCHASE_PRICE,
                     ReportGenerator.ReportColumn.TOTAL_VALUE -> true
                     ReportGenerator.ReportColumn.WAREHOUSE -> row.warehouseQuantities.isNotEmpty()
-                    ReportGenerator.ReportColumn.BENEFICIARY -> row.entityQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.BENEFICIARY -> row.entityQuantities.isNotEmpty() || row.beneficiaryName.isNotBlank()
                     ReportGenerator.ReportColumn.RECEIVER -> row.receiverQuantities.isNotEmpty()
                     ReportGenerator.ReportColumn.DISBURSER -> row.disburserQuantities.isNotEmpty()
                     ReportGenerator.ReportColumn.SUB_UNIT -> row.subUnitQuantities.isNotEmpty()
@@ -954,6 +953,63 @@ fun ReportsScreen(
         else -> null
     }
 
+    data class TotalColumnTab(
+        val key: String,
+        val title: String,
+        val column: ReportGenerator.ReportColumn,
+        val supportsMath: Boolean
+    )
+    val totalColumnTabs = buildList {
+        columnOrder.filter { it in selectedColumns }.forEach { column ->
+            val expandedNames = when (column) {
+                ReportGenerator.ReportColumn.BENEFICIARY ->
+                    if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
+                ReportGenerator.ReportColumn.WAREHOUSE ->
+                    if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) {
+                        selectedWarehouseIds.mapNotNull { id -> warehouses.firstOrNull { it.id == id }?.name }
+                    } else emptyList()
+                ReportGenerator.ReportColumn.RECEIVER ->
+                    if (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) selectedReceivers.toList() else emptyList()
+                ReportGenerator.ReportColumn.DISBURSER ->
+                    if (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) selectedDisbursers.toList() else emptyList()
+                ReportGenerator.ReportColumn.SUB_UNIT ->
+                    if (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1) selectedSerialSubUnits.toList() else emptyList()
+                else -> emptyList()
+            }
+            if (expandedNames.isNotEmpty()) {
+                expandedNames.forEach { name ->
+                    add(TotalColumnTab("${column.id}::${name}", name, column, column in numericTotalColumnOptions))
+                }
+            } else {
+                add(TotalColumnTab(column.id, column.titleAr, column, column in numericTotalColumnOptions))
+            }
+        }
+        if (entitiesDisplayMode == "VERTICAL" &&
+            selectedBeneficiaryEntities.size > 1 &&
+            ReportGenerator.ReportColumn.BENEFICIARY !in selectedColumns
+        ) {
+            selectedBeneficiaryEntities.forEach { name ->
+                add(
+                    TotalColumnTab(
+                        "${ReportGenerator.ReportColumn.BENEFICIARY.id}::${name}",
+                        name,
+                        ReportGenerator.ReportColumn.BENEFICIARY,
+                        ReportGenerator.ReportColumn.BENEFICIARY in numericTotalColumnOptions
+                    )
+                )
+            }
+        }
+    }
+    LaunchedEffect(totalColumnTabs) {
+        totalColumnTabs.forEach { tab ->
+            if (tab.key !in selectedTotalModes) {
+                selectedTotalModes[tab.key] = if (tab.supportsMath) {
+                    selectedTotalModes[tab.column.id] ?: "SUM"
+                } else "HIDDEN"
+            }
+        }
+    }
+
     val reportRowsForOutput = remember(
         sortedReportData,
         showReportTotals,
@@ -968,7 +1024,7 @@ fun ReportsScreen(
                 labelColumn = reportTotalLabelColumn,
                 labelEntityName = reportTotalLabelEntityName,
                 totalLabelSpan = totalLabelSpan,
-                aggregationModes = selectedTotalModes.filterKeys { it in selectedColumns }.toMap()
+                aggregationModes = selectedTotalModes.toMap()
             )
         } else {
             sortedReportData
@@ -1802,36 +1858,35 @@ fun ReportsScreen(
                     if (showReportTotals) {
                         Text("اختر إعداد الإجمالي لكل عمود ظاهر في المعاينة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            items(columnOrder.filter { it in selectedColumns }) { column ->
-                                val mode = selectedTotalModes[column] ?: "HIDDEN"
-                                val supportsMath = column in numericTotalColumnOptions
+                            items(totalColumnTabs, key = { it.key }) { tab ->
+                                val mode = selectedTotalModes[tab.key] ?: "HIDDEN"
                                 Box {
                                     FilterChip(
                                         selected = mode != "HIDDEN",
-                                        onClick = { expandedTotalColumnMenu = column },
-                                        label = { Text(column.titleAr, fontSize = 10.sp, maxLines = 1) }
+                                        onClick = { expandedTotalColumnMenu = tab.key },
+                                        label = { Text(tab.title, fontSize = 10.sp, maxLines = 1) }
                                     )
                                     DropdownMenu(
-                                        expanded = expandedTotalColumnMenu == column,
+                                        expanded = expandedTotalColumnMenu == tab.key,
                                         onDismissRequest = { expandedTotalColumnMenu = null }
                                     ) {
                                         DropdownMenuItem(
                                             text = { Text("إظهار الإجمالي") },
-                                            enabled = supportsMath,
-                                            onClick = { setInventoryTotalMode(column, "SUM") }
+                                            enabled = tab.supportsMath,
+                                            onClick = { setInventoryTotalMode(tab.key, "SUM") }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("إظهار عدد الأصناف") },
-                                            onClick = { setInventoryTotalMode(column, "COUNT") }
+                                            onClick = { setInventoryTotalMode(tab.key, "COUNT") }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("إظهار المتوسط الحسابي") },
-                                            enabled = supportsMath,
-                                            onClick = { setInventoryTotalMode(column, "AVERAGE") }
+                                            enabled = tab.supportsMath,
+                                            onClick = { setInventoryTotalMode(tab.key, "AVERAGE") }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("إخفاء الإجمالي") },
-                                            onClick = { setInventoryTotalMode(column, "HIDDEN") }
+                                            onClick = { setInventoryTotalMode(tab.key, "HIDDEN") }
                                         )
                                     }
                                 }

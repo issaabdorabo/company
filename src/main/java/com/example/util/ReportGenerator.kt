@@ -82,14 +82,14 @@ object ReportGenerator {
             ReportColumn.BENEFICIARY, ReportColumn.RECEIVER, ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
         ),
         totalLabelSpan: Int = 1,
-        aggregationModes: Map<ReportColumn, String> = emptyMap()
+        aggregationModes: Map<String, String> = emptyMap()
     ): List<ReportRowData> {
         val sourceRows = rows.filterNot { it.isTotalRow }
         if (sourceRows.isEmpty()) return sourceRows
 
         val modes = if (aggregationModes.isEmpty()) {
-            includedTotalColumns.associateWith { "SUM" }
-        } else aggregationModes.filterValues { it != "HIDDEN" }
+            includedTotalColumns.associate { it.id to "SUM" }
+        } else aggregationModes
 
         fun scalarValues(column: ReportColumn): List<Double> = sourceRows.map { row ->
             when (column) {
@@ -135,34 +135,55 @@ object ReportGenerator {
             else -> null
         }
 
-        val aggregateValues = linkedMapOf<String, Map<String, Double>>()
-        modes.forEach { (column, mode) ->
-            val dimensionColumn = column in setOf(
-                ReportColumn.WAREHOUSE, ReportColumn.BENEFICIARY, ReportColumn.RECEIVER,
-                ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
-            )
-            if (dimensionColumn) {
+        val dimensionColumns = setOf(
+            ReportColumn.WAREHOUSE, ReportColumn.BENEFICIARY, ReportColumn.RECEIVER,
+            ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
+        )
+        val numericColumns = setOf(
+            ReportColumn.CURRENT_STOCK, ReportColumn.TOTAL_QUANTITY, ReportColumn.MIN_STOCK,
+            ReportColumn.PURCHASE_PRICE, ReportColumn.TOTAL_VALUE
+        )
+        val aggregateValues = linkedMapOf<String, MutableMap<String, Double>>()
+        val configuredColumnIds = modes.keys.map { it.substringBefore("::") }.distinct()
+
+        configuredColumnIds.forEach { columnId ->
+            val column = ReportColumn.values().firstOrNull { it.id == columnId } ?: return@forEach
+            val baseMode = modes[column.id]
+            if (column in dimensionColumns) {
                 val names = sourceRows.flatMap { dimensionValues(it, column).keys }.distinct()
-                aggregateValues[column.id] = names.mapNotNull { name ->
-                    val values = sourceRows.mapNotNull { dimensionValues(it, column)[name] }
-                    combine(values, mode)?.let { name to it }
-                }.toMap()
-            } else if (column in setOf(
-                    ReportColumn.CURRENT_STOCK, ReportColumn.TOTAL_QUANTITY, ReportColumn.MIN_STOCK,
-                    ReportColumn.PURCHASE_PRICE, ReportColumn.TOTAL_VALUE
-                )) {
-                combine(scalarValues(column), mode)?.let { aggregateValues[column.id] = mapOf("" to it) }
-            } else if (mode == "COUNT") {
-                aggregateValues[column.id] = mapOf(
-                    "" to sourceRows.count { textValue(it, column).isNotBlank() }.toDouble()
-                )
+                val valuesByName = aggregateValues.getOrPut(column.id) { linkedMapOf() }
+                names.forEach { name ->
+                    val mode = modes["${column.id}::${name}"] ?: baseMode ?: "HIDDEN"
+                    if (mode != "HIDDEN") {
+                        val values = sourceRows.mapNotNull { dimensionValues(it, column)[name] }
+                        combine(values, mode)?.let { valuesByName[name] = it }
+                    }
+                }
+                if (baseMode != null && baseMode != "HIDDEN") {
+                    // One horizontal dimension column represents the per-row combined quantity;
+                    // vertical layouts use the per-entity values stored above.
+                    val rowValues = sourceRows.mapNotNull { row ->
+                        dimensionValues(row, column).values.takeIf { it.isNotEmpty() }?.sum()
+                    }
+                    combine(rowValues, baseMode)?.let { valuesByName[""] = it }
+                }
+            } else {
+                val mode = baseMode ?: return@forEach
+                if (mode == "HIDDEN") return@forEach
+                val value = when {
+                    column in numericColumns -> combine(scalarValues(column), mode)
+                    mode == "COUNT" -> sourceRows.count { textValue(it, column).isNotBlank() }.toDouble()
+                    else -> null
+                }
+                if (value != null) aggregateValues.getOrPut(column.id) { linkedMapOf() }[""] = value
             }
         }
 
         val totalQuantity = sourceRows.sumOf { it.quantity }
         val totalValue = sourceRows.sumOf { it.totalValue }
         val label = labelColumn ?: ReportColumn.SERIAL
-        val visibleModes = modes.mapKeys { it.key.id }
+        val visibleColumnIds = modes.filterValues { it != "HIDDEN" }
+            .keys.map { it.substringBefore("::") }.toSet()
         val totalRow = ReportRowData(
             quantity = totalQuantity,
             totalQuantity = sourceRows.sumOf { it.totalQuantity },
@@ -172,10 +193,10 @@ object ReportGenerator {
             isTotalRow = true,
             totalLabelColumnId = label.id,
             totalLabelEntityName = labelEntityName,
-            totalColumnIds = visibleModes.keys,
+            totalColumnIds = visibleColumnIds,
             totalLabelSpan = totalLabelSpan.coerceAtLeast(1),
-            totalAggregationModes = visibleModes,
-            totalAggregateValues = aggregateValues
+            totalAggregationModes = modes,
+            totalAggregateValues = aggregateValues.mapValues { it.value.toMap() }
         )
         return sourceRows + totalRow
     }
@@ -192,11 +213,10 @@ object ReportGenerator {
                 return "الإجمالي"
             }
             if (column.id !in row.totalColumnIds) return ""
-            val mode = row.totalAggregationModes[column.id]
-            if (mode != null) {
-                val value = row.totalAggregateValues[column.id]?.get("") ?: return ""
-                return formatAggregateValue(value, mode)
-            }
+            val mode = row.totalAggregationModes[column.id] ?: return ""
+            if (mode == "HIDDEN") return ""
+            val value = row.totalAggregateValues[column.id]?.get("") ?: return ""
+            return formatAggregateValue(value, mode)
             return when (column) {
                 ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
                 ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
@@ -240,11 +260,12 @@ object ReportGenerator {
         }
         if (row.isTotalRow && column.id !in row.totalColumnIds) return ""
         if (row.isTotalRow) {
-            val mode = row.totalAggregationModes[column.id]
-            if (mode != null) {
-                val value = row.totalAggregateValues[column.id]?.get(entityName) ?: return "-"
-                return formatAggregateValue(value, mode)
-            }
+            val mode = row.totalAggregationModes["${column.id}::${entityName}"]
+                ?: row.totalAggregationModes[column.id]
+                ?: return "-"
+            if (mode == "HIDDEN") return "-"
+            val value = row.totalAggregateValues[column.id]?.get(entityName) ?: return "-"
+            return formatAggregateValue(value, mode)
         }
         val values = when (column) {
             ReportColumn.WAREHOUSE -> row.warehouseQuantities

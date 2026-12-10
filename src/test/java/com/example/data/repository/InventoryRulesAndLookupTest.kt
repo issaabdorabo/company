@@ -105,6 +105,42 @@ class InventoryRulesAndLookupTest {
     }
 
     @Test
+    fun serialStockIncrease_canCreateBlankSerialUnitsLocallyWithoutCloud() = runBlocking {
+        val warehouseId = repo.insertWarehouse(Warehouse(name = "مخزن الوحدات التسلسلية", managerName = "أمين"))
+        val itemId = repo.insertItem(
+            Item(
+                name = "جهاز تسلسلي",
+                unit = "وحدة",
+                hasSerialNumbers = true,
+                openingStock = 0.0
+            )
+        )
+
+        val adjustmentId = repo.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = 3.0,
+            reasonNote = "إضافة وحدات أثناء عدم توفر الإنترنت",
+            actorName = "اختبار محلي",
+            actorDeviceName = "جهاز الاختبار"
+        )
+        assertTrue(adjustmentId != null)
+
+        val reconciliation = repo.ensureSerialUnitsForStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            expectedCount = 3
+        )
+        val savedUnits = repo.getSerialsList(warehouseId, itemId)
+
+        assertTrue(reconciliation.changed)
+        assertEquals(3, reconciliation.records.size)
+        assertEquals(3, savedUnits.size)
+        assertTrue(savedUnits.all { it.serialNumber.isBlank() && it.status == "موجود" })
+        assertEquals(listOf(1, 2, 3), savedUnits.map { it.unitIndex })
+    }
+
+    @Test
     fun category_editAndDelete_blockedWhenUsed_allowedWhenUnused() = runBlocking {
         val unusedId = repo.insertCategory(ItemCategory(name = "تصنيف فارغ"))
         val usedId = repo.insertCategory(ItemCategory(name = "أجهزة شبكات"))
