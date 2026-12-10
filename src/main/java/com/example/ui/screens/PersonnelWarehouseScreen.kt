@@ -501,15 +501,6 @@ fun PersonnelWarehouseScreen(
                         Text("استيراد Excel", fontSize = 12.sp, maxLines = 1)
                     }
                 }
-                OutlinedButton(
-                    onClick = onOpenPersonnelReports,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
-                ) {
-                    Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("التقرير", fontSize = 12.sp, maxLines = 1)
-                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                 if (canCorrectPersonnelExcel || canCorrectPersonnelArmingExcel) {
