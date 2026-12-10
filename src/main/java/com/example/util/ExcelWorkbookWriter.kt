@@ -24,6 +24,7 @@ object ExcelWorkbookWriter {
         val file = File(reportsDir, "report_" + System.currentTimeMillis() + ".xlsx")
         val columnCount = headers.size
         val lastColumn = columnName(columnCount)
+        val sequenceColumnIndex = headers.indexOfFirst { it.trim() == "م" }
         val normalizedRows = rows.map { row ->
             headers.indices.map { index -> row.getOrNull(index).orEmpty() }
         }
@@ -69,7 +70,7 @@ object ExcelWorkbookWriter {
                     }
                     val style = when {
                         isTotal -> 5
-                        columnIndex == 0 -> 3
+                        columnIndex == sequenceColumnIndex -> 3
                         else -> 4
                     }
                     append(cellXml(cellReference(columnIndex, rowNumber), value, style))
@@ -77,16 +78,19 @@ object ExcelWorkbookWriter {
                 append("</row>")
             }
             append("</sheetData>")
-            val mergeRanges = mutableListOf("A1:" + lastColumn + "1")
+            val mergeRanges = mutableListOf<String>()
+            if (columnCount > 1) mergeRanges.add("A1:" + lastColumn + "1")
             if (mergeTotalLabelAcrossFirstTwoColumns && columnCount > 1) {
                 detectedTotalRows.forEach { index ->
                     val rowNumber = index + 3
                     mergeRanges.add("A" + rowNumber + ":B" + rowNumber)
                 }
             }
-            append("<mergeCells count=\"").append(mergeRanges.size).append("\">")
-            mergeRanges.forEach { range -> append("<mergeCell ref=\"").append(range).append("\"/>") }
-            append("</mergeCells>")
+            if (mergeRanges.isNotEmpty()) {
+                append("<mergeCells count=\"").append(mergeRanges.size).append("\">")
+                mergeRanges.forEach { range -> append("<mergeCell ref=\"").append(range).append("\"/>") }
+                append("</mergeCells>")
+            }
             append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/>")
             append("</worksheet>")
         }
