@@ -167,30 +167,20 @@ object PersonnelReportGenerator {
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
-        val directory = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(directory, "personnel_${System.currentTimeMillis()}.csv")
-        fun escape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
-        file.writeText(
-            buildString {
-                append('\uFEFF')
-                val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
-                val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
-                val effectiveDate = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
-                    ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
-                if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) append(escape(effectiveOrganization)).append('\n')
-                if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) append(escape(effectiveTitle)).append('\n')
-                if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) append(escape("تاريخ التقرير: $effectiveDate")).append('\n')
-                append(escape("المستخدم: $userName")).append("\n\n")
-                append(headers.joinToString(",") { escape(it) }).append('\n')
-                rows.forEach { row ->
-                    append(headers.indices.joinToString(",") { index ->
-                        escape(row.getOrNull(index).orEmpty())
-                    }).append('\n')
-                }
-            },
-            Charsets.UTF_8
+        val effectiveTitle = if (headerSettings.customizationEnabled) {
+            headerSettings.reportTitle.trim().ifBlank { title }
+        } else title
+        val totalRows = rows.mapIndexedNotNull { index, row ->
+            index.takeIf { row.firstOrNull().orEmpty().startsWith("الإجمالي") }
+        }.toSet()
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = effectiveTitle,
+            headers = headers,
+            rows = rows,
+            totalRowIndices = totalRows,
+            mergeTotalLabelAcrossFirstTwoColumns = true
         )
-        return file
     }
 
     fun generatePdf(
