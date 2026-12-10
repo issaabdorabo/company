@@ -1224,7 +1224,7 @@ private fun SingleVoucherExportDialog(
                             rows = reportRows,
                             selectedColumns = buildSelectedColumns()
                         )
-                        ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة السند Excel")
+                        ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة السند Excel")
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
