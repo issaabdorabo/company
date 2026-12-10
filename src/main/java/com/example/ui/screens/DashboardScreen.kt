@@ -223,6 +223,35 @@ fun DashboardScreen(
         }
     }
 
+    val dashboardCategoryAccess = remember(
+        snapshot.warehouses, snapshot.items, snapshot.warehouseItemStocks, devicePermissions, isMainDevice
+    ) {
+        val grants = devicePermissions.warehousePermissions.filter { it.canView }.associateBy { it.warehouseId }
+        val globalAccess = isMainDevice || devicePermissions.isMainDevice ||
+            (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+        val allowedWarehouseIds = if (globalAccess) {
+            snapshot.warehouses.map { it.id }.toSet()
+        } else {
+            grants.keys
+        }
+        val categoryByItemId = snapshot.items.associate { it.id to it.category.ifBlank { "عام" } }
+        val allowedPairs = snapshot.warehouseItemStocks.asSequence()
+            .filter { it.warehouseId in allowedWarehouseIds }
+            .filter { stock ->
+                if (globalAccess) true
+                else {
+                    val grant = grants[stock.warehouseId]
+                    grant != null && (!grant.restrictItemCategories ||
+                        (categoryByItemId[stock.itemId] ?: stock.category.ifBlank { "عام" }) in grant.visibleItemCategories)
+                }
+            }
+            .map { it.warehouseId to it.itemId }
+            .toSet()
+        allowedWarehouseIds to allowedPairs
+    }
+    val dashboardVisibleWarehouseIds = dashboardCategoryAccess.first
+    val dashboardVisibleWarehouseItemPairs = dashboardCategoryAccess.second
+
     val entryAnim = remember { Animatable(0f) }
     LaunchedEffect(
         snapshot.items.size,
@@ -355,6 +384,8 @@ fun DashboardScreen(
                     AnimatedWarehouseBarChartCard(
                         snapshot = snapshot,
                         animProgress = animProgress,
+                        visibleWarehouseIds = dashboardVisibleWarehouseIds,
+                        visibleWarehouseItemPairs = dashboardVisibleWarehouseItemPairs,
                         onNavigateToWarehouses = onNavigateToWarehouses
                     )
                 } else {
@@ -2393,18 +2424,29 @@ private data class WarehouseComparisonPdfRow(
 private fun AnimatedWarehouseBarChartCard(
     snapshot: StockSnapshot,
     animProgress: Float,
+    visibleWarehouseIds: Set<Long>,
+    visibleWarehouseItemPairs: Set<Pair<Long, Long>>,
     onNavigateToWarehouses: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val categories = remember(snapshot.items) {
-        snapshot.items.map { it.category.ifBlank { "عام" } }.distinct().sorted()
+    val visibleItems = remember(snapshot.items, visibleWarehouseItemPairs) {
+        val permittedItemIds = visibleWarehouseItemPairs.map { it.second }.toSet()
+        snapshot.items.filter { it.id in permittedItemIds }
     }
-    val warehouses = remember(snapshot.warehouses) {
-        snapshot.warehouses.filterNot { it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) }
+    val categories = remember(visibleItems) {
+        visibleItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
-    val serialRecords = remember(snapshot.serialRecords) {
-        snapshot.serialRecords.filter { it.disbursedVoucherId == null }
+    val warehouses = remember(snapshot.warehouses, visibleWarehouseIds) {
+        snapshot.warehouses.filter {
+            it.id in visibleWarehouseIds &&
+                !it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+        }
+    }
+    val serialRecords = remember(snapshot.serialRecords, visibleWarehouseItemPairs) {
+        snapshot.serialRecords.filter {
+            it.disbursedVoucherId == null && (it.warehouseId to it.itemId) in visibleWarehouseItemPairs
+        }
     }
     val subUnitOptions = remember(serialRecords) {
         (listOf("__NONE__") + serialRecords.map { it.subUnit.ifBlank { "__NONE__" } })
@@ -2415,7 +2457,7 @@ private fun AnimatedWarehouseBarChartCard(
         serialRecords.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
     }
 
-    var selectedCategory by remember(snapshot.items) {
+    var selectedCategory by remember(categories) {
         mutableStateOf(categories.firstOrNull() ?: "عام")
     }
     var fuelMode by remember { mutableStateOf(false) }
@@ -2439,8 +2481,10 @@ private fun AnimatedWarehouseBarChartCard(
     val serialsByPair = remember(serialRecords) {
         serialRecords.groupBy { it.warehouseId to it.itemId }
     }
-    val stockByPair = remember(snapshot.warehouseItemStocks) {
-        snapshot.warehouseItemStocks.associate { (it.warehouseId to it.itemId) to it.currentStock }
+    val stockByPair = remember(snapshot.warehouseItemStocks, visibleWarehouseItemPairs) {
+        snapshot.warehouseItemStocks
+            .filter { (it.warehouseId to it.itemId) in visibleWarehouseItemPairs }
+            .associate { (it.warehouseId to it.itemId) to it.currentStock }
     }
 
     fun selectedSerialsFor(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> {
@@ -2471,15 +2515,15 @@ private fun AnimatedWarehouseBarChartCard(
         return stock * item.fuelTankCapacity
     }
 
-    val candidateItems = remember(snapshot.items, selectedCategory, fuelMode, serialRecords) {
+    val candidateItems = remember(visibleItems, selectedCategory, fuelMode, serialRecords) {
         if (fuelMode) {
-            snapshot.items.filter { item ->
+            visibleItems.filter { item ->
                 item.fuelTankCapacity > 0.0 ||
                     serialRecords.any { it.itemId == item.id && (it.fuelTankCapacityOverride ?: 0.0) > 0.0 } ||
                     item.category.equals("آليات", ignoreCase = true)
             }.sortedBy { it.name.lowercase(Locale.getDefault()) }
         } else {
-            snapshot.items.filter { it.category.ifBlank { "عام" } == selectedCategory }
+            visibleItems.filter { it.category.ifBlank { "عام" } == selectedCategory }
                 .sortedBy { it.name.lowercase(Locale.getDefault()) }
         }
     }
