@@ -1085,7 +1085,7 @@ fun ReportsScreen(
                 if ("ديزل" in selectedFuelTypes) add("%.1f".format(diesel))
             })
         }
-        headers to rows
+        return headers to rows
     }
 
     // Dynamic title based on report category
