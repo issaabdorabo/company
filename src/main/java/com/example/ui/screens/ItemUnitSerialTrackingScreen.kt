@@ -1952,7 +1952,7 @@ private fun ItemSerialsExportDialog(
                             orgName = orgName,
                             headerSettings = reportHeaderSettings
                         )
-                        ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة ترقيم الوحدات Excel")
+                        ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة ترقيم الوحدات Excel")
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
