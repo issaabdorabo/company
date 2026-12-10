@@ -30,7 +30,6 @@ object ExcelWorkbookWriter {
         val detectedTotalRows = normalizedRows.mapIndexedNotNull { index, row ->
             if (index in totalRowIndices || row.firstOrNull().orEmpty().startsWith("الإجمالي")) index else null
         }.toSet()
-        val totalRowNumbers = detectedTotalRows.map { it + 3 }
 
         val widths = headers.indices.map { index ->
             val longest = (listOf(headers[index]) + normalizedRows.map { it[index] })
@@ -65,6 +64,9 @@ object ExcelWorkbookWriter {
                 val isTotal = index in detectedTotalRows
                 append("<row r=\"").append(rowNumber).append("\" ht=\"23\" customHeight=\"1\">")
                 row.forEachIndexed { columnIndex, value ->
+                    if (isTotal && mergeTotalLabelAcrossFirstTwoColumns && columnCount > 1 && columnIndex == 1) {
+                        return@forEachIndexed
+                    }
                     val style = when {
                         isTotal -> 5
                         columnIndex == 0 -> 3
