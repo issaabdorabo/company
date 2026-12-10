@@ -1418,6 +1418,15 @@ fun ReportsScreen(
                             Checkbox(checked = showReportTotals, onCheckedChange = { showReportTotals = it })
                             Text("إظهار صف الإجمالي أسفل آخر آلية")
                         }
+                        Text("فرز الأصناف حسب", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                            FilterChip(selected = fuelSortColumn == "warehouse", onClick = { fuelSortColumn = "warehouse" }, label = { Text("المخزن") })
+                            FilterChip(selected = fuelSortColumn == "item", onClick = { fuelSortColumn = "item" }, label = { Text("الصنف") })
+                            FilterChip(selected = fuelSortColumn == "subUnit", onClick = { fuelSortColumn = "subUnit" }, label = { Text("الوحدة الفرعية") })
+                            TextButton(onClick = { fuelSortAscending = !fuelSortAscending }) {
+                                Text(if (fuelSortAscending) "تصاعدي ↑" else "تنازلي ↓")
+                            }
+                        }
                         Text(
                             "الفلاتر الحالية للمخازن والأصناف والوحدات الفرعية تنطبق على هذا التقرير أيضاً.",
                             style = MaterialTheme.typography.labelSmall,
@@ -1426,12 +1435,12 @@ fun ReportsScreen(
 
                         if (selectedFuelTypes.isEmpty()) {
                             Text("اختر البترول أو الديزل أو كليهما.")
-                        } else if (fuelReportRows.isEmpty()) {
+                        } else if (sortedFuelReportRows.isEmpty()) {
                             Text("لا توجد آليات مطابقة للفلاتر المحددة أو لم تُدخل بيانات نوع الوقود وسعة الخزان للأصناف.")
                         } else {
-                            val totalMachines = fuelReportRows.sumOf { it.machineCount }
-                            val petrolTotal = fuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
-                            val dieselTotal = fuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
+                            val totalMachines = sortedFuelReportRows.sumOf { it.machineCount }
+                            val petrolTotal = sortedFuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
+                            val dieselTotal = sortedFuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
                             val tableScroll = rememberScrollState()
                             Column(
                                 modifier = Modifier
@@ -1444,6 +1453,7 @@ fun ReportsScreen(
                                         .padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Text("م", modifier = Modifier.width(38.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     Text("المخزن", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     Text("الصنف / الآلية", modifier = Modifier.width(145.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     Text("الوحدة الفرعية", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
@@ -1456,13 +1466,14 @@ fun ReportsScreen(
                                         Text("ديزل (لتر)", modifier = Modifier.width(95.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
-                                fuelReportRows.forEachIndexed { index, row ->
+                                sortedFuelReportRows.forEachIndexed { index, row ->
                                     Row(
                                         modifier = Modifier
                                             .background(if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                                             .padding(vertical = 8.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Text((index + 1).toString(), modifier = Modifier.width(38.dp), style = MaterialTheme.typography.bodySmall)
                                         Text(row.warehouseName, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
                                         Text(row.itemName, modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, softWrap = true)
                                         Text(row.subUnit, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
@@ -1491,8 +1502,7 @@ fun ReportsScreen(
                                             .padding(vertical = 9.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("الإجمالي", modifier = Modifier.width(105.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
-                                        Text("—", modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall)
+                                        Text("الإجمالي", modifier = Modifier.width(183.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
                                         Text("—", modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall)
                                         Text("%.0f".format(totalMachines), modifier = Modifier.width(82.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
                                         Text("—", modifier = Modifier.width(85.dp), style = MaterialTheme.typography.bodySmall)
@@ -1506,38 +1516,77 @@ fun ReportsScreen(
                                 }
                             }
 
+                            val fuelTable = buildFuelReportTable()
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val file = PersonnelReportGenerator.generatePdf(
+                                            context = context,
+                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
+                                            title = dynamicReportTitle,
+                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
+                                            headers = fuelTable.first,
+                                            rows = fuelTable.second,
+                                            landscape = true,
+                                            totalsEnabled = false,
+                                            totalPeopleCount = sortedFuelReportRows.size,
+                                            totalLabelSpan = 2,
+                                            headerSettings = reportHeaderSettings
+                                        )
+                                        ReportGenerator.viewFile(context, file, "application/pdf")
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("معاينة PDF")
+                                }
+                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val file = PersonnelReportGenerator.generatePdf(
+                                            context = context,
+                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
+                                            title = dynamicReportTitle,
+                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
+                                            headers = fuelTable.first,
+                                            rows = fuelTable.second,
+                                            landscape = true,
+                                            totalsEnabled = false,
+                                            totalPeopleCount = sortedFuelReportRows.size,
+                                            totalLabelSpan = 2,
+                                            headerSettings = reportHeaderSettings
+                                        )
+                                        ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة تقرير الوقود PDF")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("حفظ PDF")
+                                }
+                            }
                             Button(
                                 onClick = {
-                                    val csv = buildString {
-                                        val headers = mutableListOf("المخزن", "الصنف", "الوحدة الفرعية", "عدد الآليات", "سعة الخزان (لتر)")
-                                        if ("بترول" in selectedFuelTypes) headers.add("بترول (لتر)")
-                                        if ("ديزل" in selectedFuelTypes) headers.add("ديزل (لتر)")
-                                        appendLine(headers.joinToString(";"))
-                                        fuelReportRows.forEach { row ->
-                                            val cells = mutableListOf(
-                                                row.warehouseName,
-                                                row.itemName,
-                                                row.subUnit,
-                                                "%.0f".format(row.machineCount),
-                                                "%.1f".format(row.tankCapacityLiters)
-                                            )
-                                            if ("بترول" in selectedFuelTypes) cells.add(if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "")
-                                            if ("ديزل" in selectedFuelTypes) cells.add(if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "")
-                                            appendLine(cells.joinToString(";") { "\"" + it.replace("\"", "\"\"") + "\"" })
-                                        }
-                                        if (showReportTotals) {
-                                            val totals = mutableListOf("الإجمالي", "", "", "%.0f".format(totalMachines), "")
-                                            if ("بترول" in selectedFuelTypes) totals.add("%.1f".format(petrolTotal))
-                                            if ("ديزل" in selectedFuelTypes) totals.add("%.1f".format(dieselTotal))
-                                            appendLine(totals.joinToString(";"))
-                                        }
-                                    }
-                                    val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-                                    val file = File(dir, "machinery_fuel_report_${System.currentTimeMillis()}.csv")
-                                    file.writeText("\uFEFF" + csv, Charsets.UTF_8)
-                                    ReportGenerator.shareFile(context, file, "text/csv", "مشاركة تقرير الوقود")
+                                    val file = ExcelWorkbookWriter.create(
+                                        context = context,
+                                        title = dynamicReportTitle,
+                                        headers = fuelTable.first,
+                                        rows = fuelTable.second,
+                                        totalRowIndices = fuelTable.second.indices.filter { index ->
+                                            fuelTable.second[index].firstOrNull().orEmpty().startsWith("الإجمالي")
+                                        }.toSet(),
+                                        mergeTotalLabelAcrossFirstTwoColumns = true
+                                    )
+                                    ReportGenerator.shareFile(
+                                        context,
+                                        file,
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "فتح أو حفظ تقرير الوقود Excel"
+                                    )
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
                             ) {
                                 Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
