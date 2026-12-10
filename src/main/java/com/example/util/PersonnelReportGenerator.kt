@@ -35,126 +35,20 @@ object PersonnelReportGenerator {
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
-        val directory = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(directory, "personnel_${System.currentTimeMillis()}.xlsx")
-
-        fun xmlEscape(value: String): String = value
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&apos;")
-
-        fun columnName(index: Int): String {
-            var value = index + 1
-            val result = StringBuilder()
-            while (value > 0) {
-                val remainder = (value - 1) % 26
-                result.insert(0, ('A'.code + remainder).toChar())
-                value = (value - 1) / 26
-            }
-            return result.toString()
-        }
-
-        val reportDate = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
-            ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
-        val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
-        val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
-        val allRows = buildList {
-            if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) add(listOf(effectiveOrganization))
-            if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) add(listOf(effectiveTitle))
-            if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) add(listOf("تاريخ التقرير: $reportDate"))
-            add(listOf("المستخدم: $userName"))
-            add(emptyList())
-            add(headers)
-            rows.forEach { add(it) }
-            if (totalsEnabled) {
-                val totalRow = if (summaryMode && headers.size > 1) {
-                    List(headers.size) { index ->
-                        when {
-                            index == 0 -> "الإجمالي"
-                            index == headers.lastIndex -> totalPeopleCount.toString()
-                            else -> ""
-                        }
-                    }
-                } else if (headers.size > 1) {
-                    List(headers.size) { index ->
-                        when (index) {
-                            0 -> "إجمالي الأفراد"
-                            1 -> totalPeopleCount.toString()
-                            else -> ""
-                        }
-                    }
-                } else {
-                    listOf("إجمالي الأفراد: $totalPeopleCount")
-                }
-                add(totalRow)
-            }
-        }
-
-        val sheetXml = buildString {
-            append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-            append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
-            append("""<sheetViews><sheetView workbookViewId="0" rightToLeft="1" showGridLines="1"/></sheetViews>""")
-            append("""<sheetFormatPr defaultRowHeight="20"/><sheetData>""")
-            allRows.forEachIndexed { rowIndex, row ->
-                val rowNumber = rowIndex + 1
-                append("""<row r="${rowNumber}">""")
-                row.forEachIndexed { columnIndex, value ->
-                    if (value.isNotEmpty()) {
-                        val cellReference = columnName(columnIndex) + rowNumber
-                        append("""<c r="${cellReference}" t="inlineStr"><is><t xml:space="preserve">""")
-                        append(xmlEscape(value))
-                        append("""</t></is></c>""")
-                    }
-                }
-                append("</row>")
-            }
-            append("</sheetData></worksheet>")
-        }
-
-        val entries = linkedMapOf(
-            "[Content_Types].xml" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-                  <Default Extension="xml" ContentType="application/xml"/>
-                  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-                  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-                </Types>
-            """.trimIndent(),
-            "_rels/.rels" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-                </Relationships>
-            """.trimIndent(),
-            "xl/workbook.xml" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-                  <bookViews><workbookView/></bookViews>
-                  <sheets><sheet name="تقرير البشرية" sheetId="1" r:id="rId1"/></sheets>
-                </workbook>
-            """.trimIndent(),
-            "xl/_rels/workbook.xml.rels" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-                </Relationships>
-            """.trimIndent(),
-            "xl/worksheets/sheet1.xml" to sheetXml
+        val effectiveTitle = if (headerSettings.customizationEnabled) {
+            headerSettings.reportTitle.trim().ifBlank { title }
+        } else title
+        val totalRows = rows.mapIndexedNotNull { index, row ->
+            index.takeIf { row.firstOrNull().orEmpty().startsWith("الإجمالي") }
+        }.toSet()
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = effectiveTitle,
+            headers = headers,
+            rows = rows,
+            totalRowIndices = totalRows,
+            mergeTotalLabelAcrossFirstTwoColumns = true
         )
-
-        FileOutputStream(file).use { fileStream ->
-            ZipOutputStream(fileStream).use { zip ->
-                entries.forEach { (name, content) ->
-                    zip.putNextEntry(ZipEntry(name))
-                    zip.write(content.toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
-                }
-            }
-        }
-        return file
     }
 
     fun generateExcelCompatibleCsv(
