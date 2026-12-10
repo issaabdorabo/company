@@ -229,7 +229,10 @@ object PersonnelReportGenerator {
         val tableBottom = pageHeight - footerHeight
         val bodyTextSize = if (headers.size > 8) 7.2f else 8.5f
         val rowPadding = 7f
-        val lineSpacing = bodyTextSize * 1.45f
+        paint.textSize = bodyTextSize
+        val bodyFontMetrics = paint.fontMetrics
+        val lineSpacing = maxOf(bodyTextSize * 1.5f, bodyFontMetrics.descent - bodyFontMetrics.ascent + 2f)
+        val firstLineBaselineOffset = rowPadding - bodyFontMetrics.ascent
         var pageNumber = 0
         var page: PdfDocument.Page? = null
         var canvas: Canvas? = null
@@ -386,10 +389,10 @@ object PersonnelReportGenerator {
             val isTotalRow = row.any { it.startsWith("الإجمالي") }
             if (isTotalRow) {
                 paint.color = Color.rgb(219, 234, 254)
-                c.drawRect(margin, y - 8f, pageWidth - margin, y + rowHeight - 4f, paint)
+                c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
             } else if (rowIndex % 2 == 1) {
                 paint.color = Color.rgb(248, 250, 252)
-                c.drawRect(margin, y - 8f, pageWidth - margin, y + rowHeight - 4f, paint)
+                c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
             }
             paint.color = Color.rgb(30, 41, 59)
             paint.typeface = if (isTotalRow) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
@@ -402,15 +405,15 @@ object PersonnelReportGenerator {
                     val textRight = columnRight - 4f
                     val columnLeft = columnRight - width + 4f
                     c.save()
-                    c.clipRect(columnLeft, y - 4f, columnRight - 1f, y + rowHeight - 3f)
+                    c.clipRect(columnLeft, y, columnRight - 1f, y + rowHeight)
                     lines.forEachIndexed { lineIndex, line ->
-                        c.drawText(line, textRight, y + rowPadding + bodyTextSize + lineIndex * lineSpacing, paint)
+                        c.drawText(line, textRight, y + firstLineBaselineOffset + lineIndex * lineSpacing, paint)
                     }
                     c.restore()
                 }
             }
             paint.color = Color.rgb(226, 232, 240)
-            c.drawLine(margin, y + rowHeight - 4f, pageWidth - margin, y + rowHeight - 4f, paint)
+            c.drawLine(margin, y + rowHeight, pageWidth - margin, y + rowHeight, paint)
             y += rowHeight
         }
         if (totalsEnabled && rows.isNotEmpty()) {
@@ -419,7 +422,7 @@ object PersonnelReportGenerator {
                 startPage()
             }
             paint.color = Color.rgb(226, 232, 240)
-            canvas!!.drawRect(margin, y - 6f, pageWidth - margin, y + 21f, paint)
+            canvas!!.drawRect(margin, y, pageWidth - margin, y + 26f, paint)
             paint.color = Color.rgb(15, 23, 42)
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = bodyTextSize
