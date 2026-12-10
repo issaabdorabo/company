@@ -42,6 +42,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -300,7 +302,20 @@ fun PersonnelReportsTabScreen(
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
     val selectedTotalColumnIndices = remember { mutableStateListOf<Int>() }
-    val totalLabelSpan = 1
+    val selectedTotalColumnModes = remember { mutableStateMapOf<Int, String>() }
+    var totalColumnModesInitialized by remember { mutableStateOf(false) }
+    var expandedTotalColumnMenu by remember { mutableStateOf<Int?>(null) }
+    val totalLabelSpan = 2
+
+    fun setPersonnelTotalMode(columnIndex: Int, mode: String) {
+        selectedTotalColumnModes[columnIndex] = mode
+        if (mode == "SUM") {
+            if (columnIndex !in selectedTotalColumnIndices) selectedTotalColumnIndices.add(columnIndex)
+        } else {
+            selectedTotalColumnIndices.remove(columnIndex)
+        }
+        expandedTotalColumnMenu = null
+    }
     var showHeaderEditors by remember { mutableStateOf(false) }
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingFile by remember { mutableStateOf<File?>(null) }
@@ -345,7 +360,10 @@ fun PersonnelReportsTabScreen(
         put("landscape", landscape)
         put("totalsEnabled", totalsEnabled)
         put("totalColumnIndices", JSONArray(selectedTotalColumnIndices.toList()))
-        put("totalLabelSpan", 1)
+        put("totalColumnModes", JSONObject().apply {
+            selectedTotalColumnModes.forEach { (index, mode) -> put(index.toString(), mode) }
+        })
+        put("totalLabelSpan", 2)
         put("selectedColumns", JSONArray(selectedColumns.toList()))
         put("columnOrder", JSONArray(columnOrder.toList()))
         put("selectedMainUnits", JSONArray(selectedMainUnits.toList()))
@@ -384,10 +402,21 @@ fun PersonnelReportsTabScreen(
         summaryMode = json.optBoolean("summaryMode", false)
         landscape = json.optBoolean("landscape", true)
         totalsEnabled = json.optBoolean("totalsEnabled", true)
-        // The totals label is always merged across the first two report columns.
+        // Older templates stored only the set of columns that displayed a sum.
         selectedTotalColumnIndices.clear()
         val restoredTotalIndices = json.optJSONArray("totalColumnIndices") ?: JSONArray()
         selectedTotalColumnIndices.addAll((0 until restoredTotalIndices.length()).map { restoredTotalIndices.optInt(it, -1) }.filter { it >= 0 })
+        selectedTotalColumnModes.clear()
+        val restoredModes = json.optJSONObject("totalColumnModes")
+        if (restoredModes != null) {
+            restoredModes.keys().forEach { key ->
+                key.toIntOrNull()?.let { index -> selectedTotalColumnModes[index] = restoredModes.optString(key, "HIDDEN") }
+            }
+        } else {
+            selectedTotalColumnIndices.forEach { selectedTotalColumnModes[it] = "SUM" }
+        }
+        totalColumnModesInitialized = restoredModes != null || selectedTotalColumnIndices.isNotEmpty()
+
         fun strings(key: String): List<String> {
             val array = json.optJSONArray(key) ?: JSONArray()
             return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
@@ -553,18 +582,31 @@ fun PersonnelReportsTabScreen(
             key !in identifierColumns && reportData.second.any { row -> row.getOrNull(index)?.toDoubleOrNull() != null }
         }
     }
-    LaunchedEffect(numericTotalColumnIndices) {
-        val retained = selectedTotalColumnIndices.filter { it in numericTotalColumnIndices }
-        selectedTotalColumnIndices.clear()
-        selectedTotalColumnIndices.addAll(retained.ifEmpty { numericTotalColumnIndices })
+    LaunchedEffect(reportData.first, numericTotalColumnIndices) {
+        if (!totalColumnModesInitialized) {
+            reportData.first.indices.forEach { index ->
+                selectedTotalColumnModes[index] = if (index in numericTotalColumnIndices) "SUM" else "HIDDEN"
+            }
+            selectedTotalColumnIndices.clear()
+            selectedTotalColumnIndices.addAll(numericTotalColumnIndices)
+            totalColumnModesInitialized = true
+        } else {
+            reportData.first.indices.forEach { index ->
+                if (index !in selectedTotalColumnModes) {
+                    selectedTotalColumnModes[index] = if (index in numericTotalColumnIndices) "SUM" else "HIDDEN"
+                }
+            }
+            selectedTotalColumnModes.keys.toList().filter { it !in reportData.first.indices }.forEach {
+                selectedTotalColumnModes.remove(it)
+            }
+            selectedTotalColumnIndices.clear()
+            selectedTotalColumnIndices.addAll(selectedTotalColumnModes.filterValues { it == "SUM" }.keys)
+        }
     }
-    val sequenceColumnIndex = reportPreviewColumnKeys.indexOfFirst {
-        it.substringBefore('\u001F') == "sequence"
-    }
-    val effectiveTotalLabelIndex = reportPreviewColumnKeys.indices.firstOrNull { it != sequenceColumnIndex } ?: 0
+    val effectiveTotalLabelIndex = 0
     val reportRowsWithTotals: List<List<String>> = remember(
         reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys,
-        selectedTotalColumnIndices.toList()
+        selectedTotalColumnModes.toMap(), totalLabelSpan
     ) {
         val sourceRows: List<List<String>> = reportData.second
         if (!totalsEnabled || sourceRows.isEmpty()) {
@@ -575,24 +617,34 @@ fun PersonnelReportsTabScreen(
             }.toSet()
             val totalLabelIndex = effectiveTotalLabelIndex
             fun totalForColumn(index: Int): String {
-                val sum = sourceRows.sumOf { row -> row.getOrNull(index)?.toDoubleOrNull() ?: 0.0 }
+                val values = sourceRows.mapNotNull { it.getOrNull(index)?.toDoubleOrNull() }
+                val sum = values.sum()
                 return if (sum % 1.0 == 0.0) sum.toLong().toString() else "%.2f".format(sum)
+            }
+            fun averageForColumn(index: Int): String {
+                val values = sourceRows.mapNotNull { it.getOrNull(index)?.toDoubleOrNull() }
+                return values.takeIf { it.isNotEmpty() }?.average()?.let { "%.2f".format(it) }.orEmpty()
             }
             val presentCount = filtered.count { it.personStatus == "موجود" }
             val outsideCount = filtered.size - presentCount
             val totalRow: List<String> = reportData.first.mapIndexed { index, header ->
                 val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
+                val mode = selectedTotalColumnModes[index] ?: "HIDDEN"
                 when {
-                    index == sequenceColumnIndex -> ""
-                    index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
-                    index !in selectedTotalColumnIndices -> ""
+                    index == totalLabelIndex -> "الإجمالي"
+                    index in (totalLabelIndex + 1) until (totalLabelIndex + totalLabelSpan) -> ""
+                    mode == "HIDDEN" -> ""
+                    mode == "COUNT" -> sourceRows.count { !it.getOrNull(index).isNullOrBlank() }.toString()
+                    mode == "AVERAGE" && index in numericTotalColumnIndices -> averageForColumn(index)
+                    mode != "SUM" -> ""
                     summaryMode && header == "إجمالي الوحدة الرئيسية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الوحدة الفرعية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الموجود" -> presentCount.toString()
                     summaryMode && header == "إجمالي الخارج" -> outsideCount.toString()
                     summaryMode && key in activePivot && header in pivotHeaders ->
                         filtered.count { personnelReportField(it, key) == header }.toString()
-                    else -> totalForColumn(index)
+                    index in numericTotalColumnIndices -> totalForColumn(index)
+                    else -> ""
                 }
             }
             sourceRows + listOf(totalRow)
@@ -991,17 +1043,40 @@ fun PersonnelReportsTabScreen(
                     )
                 }
                 if (totalsEnabled && reportData.first.isNotEmpty()) {
-                    Text("إظهار مجموع الأعمدة التالية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text("اختر إعداد الإجمالي لكل عمود", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        items(numericTotalColumnIndices) { columnIndex ->
-                            FilterChip(
-                                selected = columnIndex in selectedTotalColumnIndices,
-                                onClick = {
-                                    if (columnIndex in selectedTotalColumnIndices) selectedTotalColumnIndices.remove(columnIndex)
-                                    else selectedTotalColumnIndices.add(columnIndex)
-                                },
-                                label = { Text(reportData.first.getOrNull(columnIndex).orEmpty(), fontSize = 10.sp, maxLines = 1) }
-                            )
+                        items(reportData.first.indices.toList()) { columnIndex ->
+                            val mode = selectedTotalColumnModes[columnIndex] ?: "HIDDEN"
+                            Box {
+                                FilterChip(
+                                    selected = mode != "HIDDEN",
+                                    onClick = { expandedTotalColumnMenu = columnIndex },
+                                    label = { Text(reportData.first.getOrNull(columnIndex).orEmpty(), fontSize = 10.sp, maxLines = 1) }
+                                )
+                                DropdownMenu(
+                                    expanded = expandedTotalColumnMenu == columnIndex,
+                                    onDismissRequest = { expandedTotalColumnMenu = null }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("إظهار المجموع") },
+                                        enabled = columnIndex in numericTotalColumnIndices,
+                                        onClick = { setPersonnelTotalMode(columnIndex, "SUM") }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("إظهار عدد الأفراد") },
+                                        onClick = { setPersonnelTotalMode(columnIndex, "COUNT") }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("إظهار المتوسط الحسابي") },
+                                        enabled = columnIndex in numericTotalColumnIndices,
+                                        onClick = { setPersonnelTotalMode(columnIndex, "AVERAGE") }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("إخفاء الإجمالي") },
+                                        onClick = { setPersonnelTotalMode(columnIndex, "HIDDEN") }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

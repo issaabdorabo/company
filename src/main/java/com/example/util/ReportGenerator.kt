@@ -67,7 +67,9 @@ object ReportGenerator {
         val totalLabelColumnId: String? = null,
         val totalLabelEntityName: String? = null,
         val totalColumnIds: Set<String> = setOf("stock", "total_quantity", "min_stock", "price", "total_value", "warehouse", "beneficiary", "receiver", "disburser", "sub_unit"),
-        val totalLabelSpan: Int = 1
+        val totalLabelSpan: Int = 1,
+        val totalAggregationModes: Map<String, String> = emptyMap(),
+        val totalAggregateValues: Map<String, Map<String, Double>> = emptyMap()
     )
 
     fun appendTotalsRow(
@@ -79,37 +81,109 @@ object ReportGenerator {
             ReportColumn.PURCHASE_PRICE, ReportColumn.TOTAL_VALUE, ReportColumn.WAREHOUSE,
             ReportColumn.BENEFICIARY, ReportColumn.RECEIVER, ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
         ),
-        totalLabelSpan: Int = 1
+        totalLabelSpan: Int = 1,
+        aggregationModes: Map<ReportColumn, String> = emptyMap()
     ): List<ReportRowData> {
         val sourceRows = rows.filterNot { it.isTotalRow }
         if (sourceRows.isEmpty()) return sourceRows
 
-        fun sumDimension(selector: (ReportRowData) -> Map<String, Double>): Map<String, Double> =
-            sourceRows.flatMap { selector(it).entries }
-                .groupBy { it.key }
-                .mapValues { (_, values) -> values.sumOf { it.value } }
+        val modes = if (aggregationModes.isEmpty()) {
+            includedTotalColumns.associateWith { "SUM" }
+        } else aggregationModes.filterValues { it != "HIDDEN" }
+
+        fun scalarValues(column: ReportColumn): List<Double> = sourceRows.map { row ->
+            when (column) {
+                ReportColumn.CURRENT_STOCK -> row.quantity
+                ReportColumn.TOTAL_QUANTITY -> row.totalQuantity
+                ReportColumn.MIN_STOCK -> row.minStockLevel
+                ReportColumn.PURCHASE_PRICE -> row.unitPrice
+                ReportColumn.TOTAL_VALUE -> row.totalValue
+                else -> 0.0
+            }
+        }
+
+        fun textValue(row: ReportRowData, column: ReportColumn): String = when (column) {
+            ReportColumn.SERIAL -> "1"
+            ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
+            ReportColumn.ITEM_NAME -> row.itemName
+            ReportColumn.SERIAL_NUMBER -> row.serialNumber
+            ReportColumn.SUB_UNIT -> row.subUnit
+            ReportColumn.ITEM_STATUS -> row.itemStatus
+            ReportColumn.ITEM_UNIT -> row.itemUnit
+            ReportColumn.WAREHOUSE -> row.warehouseName
+            ReportColumn.BENEFICIARY -> row.beneficiaryName
+            ReportColumn.RECEIVER -> row.receiverName
+            ReportColumn.DISBURSER -> row.disburserName
+            ReportColumn.VOUCHER_DATE -> row.voucherDate
+            else -> ""
+        }
+
+        fun dimensionValues(row: ReportRowData, column: ReportColumn): Map<String, Double> = when (column) {
+            ReportColumn.WAREHOUSE -> row.warehouseQuantities
+            ReportColumn.BENEFICIARY -> if (row.entityQuantities.isNotEmpty()) row.entityQuantities
+                else if (row.beneficiaryName.isNotBlank()) mapOf(row.beneficiaryName to row.quantity) else emptyMap()
+            ReportColumn.RECEIVER -> row.receiverQuantities
+            ReportColumn.DISBURSER -> row.disburserQuantities
+            ReportColumn.SUB_UNIT -> row.subUnitQuantities
+            else -> emptyMap()
+        }
+
+        fun combine(values: List<Double>, mode: String): Double? = when (mode) {
+            "SUM" -> values.sum()
+            "COUNT" -> values.size.toDouble()
+            "AVERAGE" -> values.takeIf { it.isNotEmpty() }?.average()
+            else -> null
+        }
+
+        val aggregateValues = linkedMapOf<String, Map<String, Double>>()
+        modes.forEach { (column, mode) ->
+            val dimensionColumn = column in setOf(
+                ReportColumn.WAREHOUSE, ReportColumn.BENEFICIARY, ReportColumn.RECEIVER,
+                ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
+            )
+            if (dimensionColumn) {
+                val names = sourceRows.flatMap { dimensionValues(it, column).keys }.distinct()
+                aggregateValues[column.id] = names.mapNotNull { name ->
+                    val values = sourceRows.mapNotNull { dimensionValues(it, column)[name] }
+                    combine(values, mode)?.let { name to it }
+                }.toMap()
+            } else if (column in setOf(
+                    ReportColumn.CURRENT_STOCK, ReportColumn.TOTAL_QUANTITY, ReportColumn.MIN_STOCK,
+                    ReportColumn.PURCHASE_PRICE, ReportColumn.TOTAL_VALUE
+                )) {
+                combine(scalarValues(column), mode)?.let { aggregateValues[column.id] = mapOf("" to it) }
+            } else if (mode == "COUNT") {
+                aggregateValues[column.id] = mapOf(
+                    "" to sourceRows.count { textValue(it, column).isNotBlank() }.toDouble()
+                )
+            }
+        }
 
         val totalQuantity = sourceRows.sumOf { it.quantity }
         val totalValue = sourceRows.sumOf { it.totalValue }
         val label = labelColumn ?: ReportColumn.SERIAL
+        val visibleModes = modes.mapKeys { it.key.id }
         val totalRow = ReportRowData(
             quantity = totalQuantity,
             totalQuantity = sourceRows.sumOf { it.totalQuantity },
             minStockLevel = sourceRows.sumOf { it.minStockLevel },
             unitPrice = if (totalQuantity != 0.0) totalValue / totalQuantity else 0.0,
             totalValue = totalValue,
-            entityQuantities = sumDimension { it.entityQuantities },
-            warehouseQuantities = sumDimension { it.warehouseQuantities },
-            receiverQuantities = sumDimension { it.receiverQuantities },
-            disburserQuantities = sumDimension { it.disburserQuantities },
-            subUnitQuantities = sumDimension { it.subUnitQuantities },
             isTotalRow = true,
             totalLabelColumnId = label.id,
             totalLabelEntityName = labelEntityName,
-            totalColumnIds = includedTotalColumns.map { it.id }.toSet(),
-            totalLabelSpan = totalLabelSpan.coerceAtLeast(1)
+            totalColumnIds = visibleModes.keys,
+            totalLabelSpan = totalLabelSpan.coerceAtLeast(1),
+            totalAggregationModes = visibleModes,
+            totalAggregateValues = aggregateValues
         )
         return sourceRows + totalRow
+    }
+
+    private fun formatAggregateValue(value: Double, mode: String): String = when (mode) {
+        "COUNT" -> "%.0f".format(value)
+        "AVERAGE" -> "%.2f".format(value)
+        else -> if (value % 1.0 == 0.0) value.toLong().toString() else "%.2f".format(value)
     }
 
     fun reportCellText(row: ReportRowData, column: ReportColumn, rowIndex: Int): String {
@@ -118,6 +192,11 @@ object ReportGenerator {
                 return "الإجمالي"
             }
             if (column.id !in row.totalColumnIds) return ""
+            val mode = row.totalAggregationModes[column.id]
+            if (mode != null) {
+                val value = row.totalAggregateValues[column.id]?.get("") ?: return ""
+                return formatAggregateValue(value, mode)
+            }
             return when (column) {
                 ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
                 ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
@@ -160,6 +239,13 @@ object ReportGenerator {
             return "الإجمالي"
         }
         if (row.isTotalRow && column.id !in row.totalColumnIds) return ""
+        if (row.isTotalRow) {
+            val mode = row.totalAggregationModes[column.id]
+            if (mode != null) {
+                val value = row.totalAggregateValues[column.id]?.get(entityName) ?: return "-"
+                return formatAggregateValue(value, mode)
+            }
+        }
         val values = when (column) {
             ReportColumn.WAREHOUSE -> row.warehouseQuantities
             ReportColumn.RECEIVER -> row.receiverQuantities

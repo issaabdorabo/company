@@ -47,7 +47,7 @@ object PersonnelReportGenerator {
             headers = headers,
             rows = rows,
             totalRowIndices = totalRows,
-            mergeTotalLabelAcrossFirstTwoColumns = false
+            mergeTotalLabelAcrossFirstTwoColumns = true
         )
     }
 
@@ -73,7 +73,7 @@ object PersonnelReportGenerator {
             headers = headers,
             rows = rows,
             totalRowIndices = totalRows,
-            mergeTotalLabelAcrossFirstTwoColumns = false
+            mergeTotalLabelAcrossFirstTwoColumns = true
         )
     }
 

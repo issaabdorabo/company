@@ -49,6 +49,8 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -122,6 +124,7 @@ fun ReportsScreen(
     val parties by viewModel.parties.collectAsState()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val isMainDevice by viewModel.isMainDevice.collectAsState()
     val itemStatuses by viewModel.itemStatuses.collectAsState()
     val serialSubUnits by viewModel.serialSubUnits.collectAsState()
     val allSerialRecords by viewModel.serialRecords.collectAsState()
@@ -196,21 +199,29 @@ fun ReportsScreen(
             pendingExcelExport = null
         }
     }
-    val selectedTotalColumns = remember {
-        mutableStateListOf(
-            ReportGenerator.ReportColumn.CURRENT_STOCK,
-            ReportGenerator.ReportColumn.TOTAL_QUANTITY,
-            ReportGenerator.ReportColumn.MIN_STOCK,
-            ReportGenerator.ReportColumn.PURCHASE_PRICE,
-            ReportGenerator.ReportColumn.TOTAL_VALUE,
-            ReportGenerator.ReportColumn.WAREHOUSE,
-            ReportGenerator.ReportColumn.BENEFICIARY,
-            ReportGenerator.ReportColumn.RECEIVER,
-            ReportGenerator.ReportColumn.DISBURSER,
-            ReportGenerator.ReportColumn.SUB_UNIT
-        )
+    val selectedTotalModes = remember {
+        mutableStateMapOf<ReportGenerator.ReportColumn, String>().apply {
+            listOf(
+                ReportGenerator.ReportColumn.CURRENT_STOCK,
+                ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                ReportGenerator.ReportColumn.MIN_STOCK,
+                ReportGenerator.ReportColumn.PURCHASE_PRICE,
+                ReportGenerator.ReportColumn.TOTAL_VALUE,
+                ReportGenerator.ReportColumn.WAREHOUSE,
+                ReportGenerator.ReportColumn.BENEFICIARY,
+                ReportGenerator.ReportColumn.RECEIVER,
+                ReportGenerator.ReportColumn.DISBURSER,
+                ReportGenerator.ReportColumn.SUB_UNIT
+            ).forEach { put(it, "SUM") }
+        }
     }
+    var expandedTotalColumnMenu by remember { mutableStateOf<ReportGenerator.ReportColumn?>(null) }
     val totalLabelSpan = 2
+
+    fun setInventoryTotalMode(column: ReportGenerator.ReportColumn, mode: String) {
+        selectedTotalModes[column] = mode
+        expandedTotalColumnMenu = null
+    }
 
     // Multi-entity layout display mode: HORIZONTAL (single unified column) vs VERTICAL (dedicated column per entity)
     var entitiesDisplayMode by remember { mutableStateOf("HORIZONTAL") }
@@ -281,14 +292,25 @@ fun ReportsScreen(
     }
 
     val visibleWarehouses = snapshot?.warehouses ?: emptyList()
-    val warehouses = if (devicePermissions.isMainDevice || (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())) {
+    val warehouses = if (isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    ) {
         visibleWarehouses
     } else {
-        visibleWarehouses.filter { warehouse -> devicePermissions.warehousePermissions.any { it.warehouseId == warehouse.id && it.canView && it.canReports } }
+        visibleWarehouses.filter { warehouse ->
+            devicePermissions.warehousePermissions.any {
+                it.warehouseId == warehouse.id && it.canView && it.canReports
+            }
+        }
     }
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
-    val globalReportAccess = devicePermissions.isMainDevice ||
+    val globalReportAccess = isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    // Use the catalogue's current item category as the source of truth; stock snapshot
+    // category fields may be stale after an item is reclassified.
+    val snapshotCategoryByItemId = (snapshot?.items ?: emptyList()).associate {
+        it.id to it.category.ifBlank { "عام" }
+    }
     val reportWarehouseItemPairs = (snapshot?.warehouseItemStocks ?: emptyList())
         .asSequence()
         .filter { it.warehouseId in reportWarehouseIds }
@@ -297,9 +319,9 @@ fun ReportsScreen(
                 true
             } else {
                 val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == stock.warehouseId }
+                val actualCategory = snapshotCategoryByItemId[stock.itemId] ?: stock.category.ifBlank { "عام" }
                 grant?.canView == true && grant.canReports &&
-                    (!grant.restrictItemCategories ||
-                        stock.category.ifBlank { "عام" } in grant.visibleItemCategories)
+                    (!grant.restrictItemCategories || actualCategory in grant.visibleItemCategories)
             }
         }
         .map { it.warehouseId to it.itemId }
@@ -311,6 +333,14 @@ fun ReportsScreen(
     }
     val allItemCategories = remember(allItems) {
         allItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
+    }
+    LaunchedEffect(snapshot, warehouses, reportItemIds, allItemCategories) {
+        if (snapshot != null) {
+            val allowedWarehouseIds = warehouses.map { it.id }.toSet()
+            selectedWarehouseIds.retainAll { it in allowedWarehouseIds }
+            selectedItemIds.retainAll { it in reportItemIds }
+            selectedItemCategories.retainAll { it in allItemCategories }
+        }
     }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
     val reportSerialRecords = allSerialRecords.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
@@ -384,7 +414,10 @@ fun ReportsScreen(
         put("selectedSerialSubUnits", JSONArray(selectedSerialSubUnits.toList()))
         put("selectedFuelTypes", JSONArray(selectedFuelTypes.toList()))
         put("showReportTotals", showReportTotals)
-        put("totalColumns", JSONArray(selectedTotalColumns.map { it.name }))
+        put("totalColumns", JSONArray(selectedTotalModes.filterValues { it != "HIDDEN" }.keys.map { it.name }))
+        put("totalColumnModes", JSONObject().apply {
+            selectedTotalModes.forEach { (column, mode) -> put(column.name, mode) }
+        })
         put("totalLabelSpan", 2)
         put("orientation", reportPageOrientation.name)
         put("selectedColumns", JSONArray(selectedColumns.map { it.name }))
@@ -434,11 +467,18 @@ fun ReportsScreen(
         selectedSerialSubUnits.clear(); selectedSerialSubUnits.addAll(strings("selectedSerialSubUnits"))
         selectedFuelTypes.clear(); selectedFuelTypes.addAll(strings("selectedFuelTypes"))
         showReportTotals = json.optBoolean("showReportTotals", true)
-        if (json.has("totalColumns")) {
-            selectedTotalColumns.clear()
-            selectedTotalColumns.addAll(strings("totalColumns").mapNotNull { name ->
-                runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull()
-            })
+        selectedTotalModes.clear()
+        val legacyTotalColumns = strings("totalColumns").mapNotNull { name ->
+            runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull()
+        }
+        val restoredTotalModes = json.optJSONObject("totalColumnModes")
+        if (restoredTotalModes != null) {
+            restoredTotalModes.keys().forEach { name ->
+                val column = runCatching { ReportGenerator.ReportColumn.valueOf(name) }.getOrNull()
+                if (column != null) selectedTotalModes[column] = restoredTotalModes.optString(name, "HIDDEN")
+            }
+        } else {
+            legacyTotalColumns.forEach { selectedTotalModes[it] = "SUM" }
         }
         // Totals label position and merge span are fixed to the first two columns.
         reportPageOrientation = runCatching {
@@ -879,10 +919,12 @@ fun ReportsScreen(
             }
         }
     }
-    LaunchedEffect(numericTotalColumnOptions) {
-        val retained = selectedTotalColumns.filter { it in numericTotalColumnOptions }
-        selectedTotalColumns.clear()
-        selectedTotalColumns.addAll(retained.ifEmpty { numericTotalColumnOptions })
+    LaunchedEffect(numericTotalColumnOptions, selectedColumns.toList()) {
+        selectedColumns.forEach { column ->
+            if (column !in selectedTotalModes) {
+                selectedTotalModes[column] = if (column in numericTotalColumnOptions) "SUM" else "HIDDEN"
+            }
+        }
     }
     val reportTotalLabelColumn = columnOrder.firstOrNull { it in selectedColumns }
         ?: ReportGenerator.ReportColumn.SERIAL
@@ -917,7 +959,7 @@ fun ReportsScreen(
         showReportTotals,
         reportTotalLabelColumn,
         reportTotalLabelEntityName,
-        selectedTotalColumns.toList(),
+        selectedTotalModes.toMap(),
         totalLabelSpan
     ) {
         if (showReportTotals) {
@@ -925,8 +967,8 @@ fun ReportsScreen(
                 rows = sortedReportData,
                 labelColumn = reportTotalLabelColumn,
                 labelEntityName = reportTotalLabelEntityName,
-                includedTotalColumns = selectedTotalColumns.toSet(),
-                totalLabelSpan = totalLabelSpan
+                totalLabelSpan = totalLabelSpan,
+                aggregationModes = selectedTotalModes.filterKeys { it in selectedColumns }.toMap()
             )
         } else {
             sortedReportData
@@ -1758,29 +1800,41 @@ fun ReportsScreen(
                         )
                     }
                     if (showReportTotals) {
-                        Text("إظهار مجموع الأعمدة المحددة في صف الإجمالي", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        val totalColumnOptions = listOf(
-                            ReportGenerator.ReportColumn.CURRENT_STOCK,
-                            ReportGenerator.ReportColumn.TOTAL_QUANTITY,
-                            ReportGenerator.ReportColumn.MIN_STOCK,
-                            ReportGenerator.ReportColumn.PURCHASE_PRICE,
-                            ReportGenerator.ReportColumn.TOTAL_VALUE,
-                            ReportGenerator.ReportColumn.WAREHOUSE,
-                            ReportGenerator.ReportColumn.BENEFICIARY,
-                            ReportGenerator.ReportColumn.RECEIVER,
-                            ReportGenerator.ReportColumn.DISBURSER,
-                            ReportGenerator.ReportColumn.SUB_UNIT
-                        )
+                        Text("اختر إعداد الإجمالي لكل عمود ظاهر في المعاينة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            items(numericTotalColumnOptions) { column ->
-                                FilterChip(
-                                    selected = column in selectedTotalColumns,
-                                    onClick = {
-                                        if (column in selectedTotalColumns) selectedTotalColumns.remove(column)
-                                        else selectedTotalColumns.add(column)
-                                    },
-                                    label = { Text(column.titleAr, fontSize = 10.sp) }
-                                )
+                            items(columnOrder.filter { it in selectedColumns }) { column ->
+                                val mode = selectedTotalModes[column] ?: "HIDDEN"
+                                val supportsMath = column in numericTotalColumnOptions
+                                Box {
+                                    FilterChip(
+                                        selected = mode != "HIDDEN",
+                                        onClick = { expandedTotalColumnMenu = column },
+                                        label = { Text(column.titleAr, fontSize = 10.sp, maxLines = 1) }
+                                    )
+                                    DropdownMenu(
+                                        expanded = expandedTotalColumnMenu == column,
+                                        onDismissRequest = { expandedTotalColumnMenu = null }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("إظهار الإجمالي") },
+                                            enabled = supportsMath,
+                                            onClick = { setInventoryTotalMode(column, "SUM") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("إظهار عدد الأصناف") },
+                                            onClick = { setInventoryTotalMode(column, "COUNT") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("إظهار المتوسط الحسابي") },
+                                            enabled = supportsMath,
+                                            onClick = { setInventoryTotalMode(column, "AVERAGE") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("إخفاء الإجمالي") },
+                                            onClick = { setInventoryTotalMode(column, "HIDDEN") }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

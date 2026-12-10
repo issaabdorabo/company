@@ -857,8 +857,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    private fun hasValidatedInternetConnection(): Boolean {
+        val activeNetwork = connectivityManager?.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     private fun isTransientCloudFailure(error: Throwable): Boolean {
-        val message = (error.message ?: error.toString()).lowercase()
+        val causes = generateSequence(error) { it.cause }.toList()
+        if (causes.any { it is java.io.IOException }) return true
+        val message = causes.joinToString(" ") { it.message.orEmpty() }.lowercase()
         return listOf(
             "timeout", "timed out", "network", "offline", "connection", "unreachable",
             "unknownhost", "unknown host", "unable to resolve host", "socket",
@@ -913,19 +922,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             )
             viewModelScope.launch {
                 try {
-                    try {
-                        val cloudVerified = withTimeoutOrNull(2_500L) {
-                            verifySupabaseWarehousePermission(action, warehouseIds)
-                            true
+                    if (!hasValidatedInternetConnection()) {
+                        // A serial-unit stock increase is a local Room transaction followed by
+                        // durable outbox events. Do not make its success depend on a cloud preflight.
+                        _lastSyncError.value = "لا يوجد اتصال بالإنترنت؛ تم السماح بالعملية وفق الصلاحية المحلية وستتم المزامنة عند عودة الاتصال."
+                    } else {
+                        try {
+                            val cloudVerified = withTimeoutOrNull(2_500L) {
+                                verifySupabaseWarehousePermission(action, warehouseIds)
+                                true
+                            }
+                            if (cloudVerified == null) {
+                                _lastSyncError.value = "الاتصال بطيء؛ تم اعتماد الصلاحية المحلية مؤقتاً وحفظ العملية للمزامنة عند عودة الاتصال."
+                            }
+                        } catch (cloudError: Exception) {
+                            // Transient cloud failures must not block an operation that passed
+                            // the local permission check; its durable event is revalidated on sync.
+                            if (!isTransientCloudFailure(cloudError)) throw cloudError
+                            _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
                         }
-                        if (cloudVerified == null) {
-                            _lastSyncError.value = "الاتصال بطيء؛ تم اعتماد الصلاحية المحلية مؤقتاً وحفظ العملية للمزامنة عند عودة الاتصال."
-                        }
-                    } catch (cloudError: Exception) {
-                        // Offline work is allowed only after the local grant check above.
-                        // Supabase revalidates the event before accepting the durable event when connectivity returns.
-                        if (!isTransientCloudFailure(cloudError)) throw cloudError
-                        _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
                     }
                     operation()
                 } catch (error: Exception) {
