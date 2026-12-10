@@ -75,6 +75,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1096,6 +1097,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             val p = row.permissions
                             fun flag(key: String, default: Boolean = false) =
                                 p[key]?.let { runCatching { it.toString().toBooleanStrict() }.getOrNull() } ?: default
+                            fun stringList(key: String): List<String> =
+                                p[key]?.let { value ->
+                                    runCatching {
+                                        kotlinx.serialization.json.Json.decodeFromString<List<String>>(value.toString())
+                                    }.getOrDefault(emptyList())
+                                }.orEmpty().filter { it.isNotBlank() }
                             WarehousePermission(
                                 warehouseId = row.localId,
                                 canView = flag("canView", true),
@@ -1114,7 +1121,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canCorrectPersonnelExcel = flag("canCorrectPersonnelExcel"),
                                 canCorrectPersonnelArmingExcel = flag("canCorrectPersonnelArmingExcel"),
                                 canSavePersonnelReports = flag("canSavePersonnelReports"),
-                                canSavePersonnelArmingReports = flag("canSavePersonnelArmingReports")
+                                canSavePersonnelArmingReports = flag("canSavePersonnelArmingReports"),
+                                restrictItemCategories = flag("restrictItemCategories"),
+                                visibleItemCategories = stringList("visibleItemCategories"),
+                                restrictPersonnelMainUnits = flag("restrictPersonnelMainUnits"),
+                                visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits")
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -1303,7 +1314,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
                             canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
                             canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
-                            canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
+                            canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false,
+                            restrictItemCategories = configured?.restrictItemCategories ?: false,
+                            visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
+                            restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
+                            visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty()
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
@@ -1329,6 +1344,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                         put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
+                        put("restrictItemCategories", kotlinx.serialization.json.JsonPrimitive(grant.restrictItemCategories))
+                        put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                        put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
+                        put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
@@ -1581,7 +1600,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
                     canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
                     canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
-                    canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
+                    canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false,
+                    restrictItemCategories = configured?.restrictItemCategories ?: false,
+                    visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
+                    restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
+                    visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty()
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1610,6 +1633,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canCorrectPersonnelArmingExcel", kotlinx.serialization.json.JsonPrimitive(grant.canCorrectPersonnelArmingExcel))
                 put("canSavePersonnelReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelReports))
                 put("canSavePersonnelArmingReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelArmingReports))
+                put("restrictItemCategories", kotlinx.serialization.json.JsonPrimitive(grant.restrictItemCategories))
+                put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
+                put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
@@ -1622,6 +1649,42 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         cloudOperationRepository.saveWarehousePermissions(workspaceId, userId, grants)
+    }
+
+    /**
+     * Repair permission payloads written by older builds: filters existed in local
+     * preferences but were omitted from Supabase. Republish them once on main startup.
+     */
+    fun syncStoredSubDevicePermissions() {
+        if (!isMainDevice.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                SupabaseAuthClient.awaitInitialization()
+                if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return@launch
+                if (preferences.getSupabaseWorkspaceId().isBlank()) return@launch
+
+                preferences.getLinkedSubDevicesSnapshot()
+                    .filter { device ->
+                        device.isClaimed && !device.isKicked && !device.wasUnlinked &&
+                            device.id.matches(Regex("^[0-9a-fA-F-]{36}$"))
+                    }
+                    .forEach { device ->
+                        try {
+                            persistSubDeviceWarehousePermissions(device.id, device.toPermissions())
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            _lastSyncError.value =
+                                "تعذر تحديث صلاحيات ${device.deviceName}: ${error.localizedMessage ?: "خطأ في الاتصال"}"
+                        }
+                    }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _lastSyncError.value =
+                    "تعذرت مزامنة صلاحيات الأجهزة المرتبطة: ${error.localizedMessage ?: "خطأ غير معروف"}"
+            }
+        }
     }
 
     fun updateSubDevicePermissions(

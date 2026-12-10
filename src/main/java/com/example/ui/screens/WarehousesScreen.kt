@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.AppNavigationGuard
 import com.example.data.model.Item
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
@@ -88,7 +89,8 @@ import kotlinx.coroutines.launch
 fun WarehousesScreen(
     viewModel: InventoryViewModel,
     snapshot: StockSnapshot?,
-    onOpenPersonnelReports: () -> Unit = {}
+    onOpenPersonnelReports: () -> Unit = {},
+    onNavigationGuardChanged: (AppNavigationGuard?) -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
@@ -156,7 +158,8 @@ fun WarehousesScreen(
                 warehouse = currentWarehouseForDetails,
                 viewModel = viewModel,
                 snapshot = snapshot,
-                onBack = { selectedWarehouseForDetails = null }
+                onBack = { selectedWarehouseForDetails = null },
+                onNavigationGuardChanged = onNavigationGuardChanged
             )
         }
         return

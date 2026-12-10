@@ -75,6 +75,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,6 +83,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -99,6 +101,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.AppNavigationGuard
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.DuplicateSerialGroup
@@ -132,7 +135,8 @@ fun ItemUnitSerialTrackingScreen(
     viewModel: InventoryViewModel,
     onBack: () -> Unit,
     onDisburseSelected: (List<ItemUnitSerialRecord>) -> Unit,
-    onTransferSelected: (List<ItemUnitSerialRecord>) -> Unit
+    onTransferSelected: (List<ItemUnitSerialRecord>) -> Unit,
+    onNavigationGuardChanged: (AppNavigationGuard?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -172,6 +176,9 @@ fun ItemUnitSerialTrackingScreen(
         mutableStateOf<List<ItemUnitSerialRecord>>(emptyList())
     }
     var showUnsavedChangesDialog by remember(warehouse.id, itemStock.itemId) { mutableStateOf(false) }
+    var pendingExternalNavigation by remember(warehouse.id, itemStock.itemId) {
+        mutableStateOf<(() -> Unit)?>(null)
+    }
 
     // DB-backed status options merged with any status values on loaded records
     val statusOptions = remember(dbStatuses, serialsList.toList()) {
@@ -243,14 +250,38 @@ fun ItemUnitSerialTrackingScreen(
 
     val hasUnsavedSerialChanges = !isLoadingSerials && serialsList.toList() != savedSerialsSnapshot
 
+    fun continueRequestedExit() {
+        val pending = pendingExternalNavigation
+        pendingExternalNavigation = null
+        if (pending != null) pending() else onBack()
+    }
+
     fun requestSerialScreenExit() {
         if (hasUnsavedSerialChanges) showUnsavedChangesDialog = true
         else onBack()
     }
 
+    // Keep the editor's dirty state available to the app shell before top-level navigation.
+    val externalNavigationGuard: AppNavigationGuard = remember(hasUnsavedSerialChanges) {
+        { continueNavigation: () -> Unit ->
+            if (hasUnsavedSerialChanges) {
+                pendingExternalNavigation = continueNavigation
+                showUnsavedChangesDialog = true
+            } else {
+                continueNavigation()
+            }
+        }
+    }
+    SideEffect { onNavigationGuardChanged(externalNavigationGuard) }
+    DisposableEffect(Unit) {
+        onDispose { onNavigationGuardChanged(null) }
+    }
+
     BackHandler {
-        if (showUnsavedChangesDialog) showUnsavedChangesDialog = false
-        else requestSerialScreenExit()
+        if (showUnsavedChangesDialog) {
+            showUnsavedChangesDialog = false
+            pendingExternalNavigation = null
+        } else requestSerialScreenExit()
     }
 
     val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter) {
@@ -349,6 +380,7 @@ fun ItemUnitSerialTrackingScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             CenterAlignedTopAppBar(
+                expandedHeight = 112.dp,
                 title = {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -741,7 +773,10 @@ fun ItemUnitSerialTrackingScreen(
 
     if (showUnsavedChangesDialog) {
         AlertDialog(
-            onDismissRequest = { showUnsavedChangesDialog = false },
+            onDismissRequest = {
+                showUnsavedChangesDialog = false
+                pendingExternalNavigation = null
+            },
             title = { Text("توجد تعديلات غير محفوظة") },
             text = {
                 Text("عدّلت بيانات الأرقام التسلسلية أو الوحدات أو الحالات أو الوقود ولم تحفظها. هل تريد حفظ التعديلات قبل الخروج؟")
@@ -753,7 +788,7 @@ fun ItemUnitSerialTrackingScreen(
                             val saved = saveCurrentSerials()
                             if (saved != null) {
                                 showUnsavedChangesDialog = false
-                                onBack()
+                                continueRequestedExit()
                             }
                         }
                     }
@@ -764,10 +799,13 @@ fun ItemUnitSerialTrackingScreen(
                     TextButton(
                         onClick = {
                             showUnsavedChangesDialog = false
-                            onBack()
+                            continueRequestedExit()
                         }
                     ) { Text("خروج دون حفظ") }
-                    TextButton(onClick = { showUnsavedChangesDialog = false }) {
+                    TextButton(onClick = {
+                        showUnsavedChangesDialog = false
+                        pendingExternalNavigation = null
+                    }) {
                         Text("متابعة التعديل")
                     }
                 }
@@ -1249,6 +1287,8 @@ private fun UnitSerialCard(
     val serialInputScope = rememberCoroutineScope()
     val notesInteractionSource = remember { MutableInteractionSource() }
     val fuelCapacityInteractionSource = remember { MutableInteractionSource() }
+    val serialNumberInteractionSource = remember { MutableInteractionSource() }
+    val statusDateInteractionSource = remember { MutableInteractionSource() }
 
     val statusColor = when (serialRecord.status) {
         "موجود" -> SuccessGreen
@@ -1379,15 +1419,13 @@ private fun UnitSerialCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                BasicTextField(
                     value = serialRecord.serialNumber,
                     onValueChange = { entered ->
                         onUpdate(serialRecord.copy(serialNumber = normalizeSerialDigits(entered)))
                     },
-                    label = { Text("الرقم المميز / السيريال", fontSize = 11.sp) },
-                    placeholder = { Text("SN-000$unitNumber", fontSize = 10.sp) },
                     modifier = Modifier
-                        .width(160.dp)
+                        .width(190.dp)
                         .height(56.dp)
                         .bringIntoViewRequester(serialBringIntoViewRequester)
                         .onFocusChanged { state ->
@@ -1401,7 +1439,25 @@ private fun UnitSerialCard(
                         .testTag("serial_number_input_$unitNumber"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                    interactionSource = serialNumberInteractionSource,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    decorationBox = { innerTextField ->
+                        OutlinedTextFieldDefaults.DecorationBox(
+                            value = serialRecord.serialNumber,
+                            innerTextField = innerTextField,
+                            enabled = true,
+                            singleLine = true,
+                            visualTransformation = VisualTransformation.None,
+                            interactionSource = serialNumberInteractionSource,
+                            label = { Text("الرقم المميز / السيريال", fontSize = 11.sp) },
+                            placeholder = { Text("SN-000$unitNumber", fontSize = 10.sp) },
+                            contentPadding = PaddingValues(start = 4.dp, top = 3.dp, end = 4.dp, bottom = 1.dp)
+                        )
+                    }
                 )
                 // Main device manages the options; every linked user can select a value.
                                                 Box(modifier = Modifier.width(126.dp)) {
@@ -1580,19 +1636,35 @@ private fun UnitSerialCard(
                                                         }
                                                     }
                 if (serialRecord.status.ifBlank { "موجود" } != "موجود") {
-                    OutlinedTextField(
+                    BasicTextField(
                         value = serialRecord.statusDate,
                         onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
-                        label = { Text("تاريخ الحالة", fontSize = 11.sp) },
-                        placeholder = { Text("yyyy/MM/dd", fontSize = 10.sp) },
-                        modifier = Modifier.width(142.dp).height(56.dp).testTag("serial_status_date_$unitNumber"),
-                        trailingIcon = {
-                            IconButton(onClick = { showStatusDatePicker = true }) {
-                                Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
-                            }
-                        },
+                        modifier = Modifier.width(172.dp).height(56.dp).testTag("serial_status_date_$unitNumber"),
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                        interactionSource = statusDateInteractionSource,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        decorationBox = { innerTextField ->
+                            OutlinedTextFieldDefaults.DecorationBox(
+                                value = serialRecord.statusDate,
+                                innerTextField = innerTextField,
+                                enabled = true,
+                                singleLine = true,
+                                visualTransformation = VisualTransformation.None,
+                                interactionSource = statusDateInteractionSource,
+                                label = { Text("تاريخ الحالة", fontSize = 11.sp) },
+                                placeholder = { Text("yyyy/MM/dd", fontSize = 10.sp) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showStatusDatePicker = true }) {
+                                        Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
+                                    }
+                                },
+                                contentPadding = PaddingValues(start = 4.dp, top = 3.dp, end = 2.dp, bottom = 1.dp)
+                            )
+                        }
                     )
                 }
                 BasicTextField(

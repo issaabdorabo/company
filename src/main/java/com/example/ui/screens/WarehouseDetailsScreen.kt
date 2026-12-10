@@ -91,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.AppNavigationGuard
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.Item
 import com.example.data.model.ItemUnitSerialRecord
@@ -139,7 +140,8 @@ fun WarehouseDetailsScreen(
     warehouse: Warehouse,
     viewModel: InventoryViewModel,
     snapshot: StockSnapshot?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigationGuardChanged: (AppNavigationGuard?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -161,7 +163,10 @@ fun WarehouseDetailsScreen(
     }
     val restrictCategories = !isMainDevice && !devicePermissions.isMainDevice &&
         warehouseGrant?.restrictItemCategories == true
-    val visibleCategories = remember(warehouseGrant) { warehouseGrant?.visibleItemCategories.orEmpty().toSet() }
+    val visibleCategories = remember(warehouseGrant) {
+        warehouseGrant?.visibleItemCategories.orEmpty()
+            .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
@@ -293,6 +298,7 @@ fun WarehouseDetailsScreen(
             itemStock = currentTargetItem,
             viewModel = viewModel,
             onBack = { selectedItemForSerials = null },
+            onNavigationGuardChanged = onNavigationGuardChanged,
             onDisburseSelected = { selectedRecords ->
                 preselectedLineItemsForDisbursement = selectedRecords.map { rec ->
                     VoucherItem(
