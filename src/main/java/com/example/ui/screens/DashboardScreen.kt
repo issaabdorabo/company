@@ -187,37 +187,43 @@ fun DashboardScreen(
     val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouseId) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouseId }
     }
-    val restrictPersonnelMainUnits = !isMainDevice && !devicePermissions.isMainDevice &&
-        personnelWarehouseGrant?.restrictPersonnelMainUnits == true
+    val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
+        personnelWarehouseGrant?.canView == true
+    val restrictPersonnelMainUnits = canViewPersonnelWarehouse && !isMainDevice &&
+        !devicePermissions.isMainDevice && personnelWarehouseGrant?.restrictPersonnelMainUnits == true
     val allowedPersonnelMainUnits = remember(personnelWarehouseGrant, restrictPersonnelMainUnits) {
         if (restrictPersonnelMainUnits) personnelWarehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet()
         else emptySet()
     }
     val visiblePersonnelRecords = remember(
-        personnelRecords, personnelWarehouseId, allowedPersonnelMainUnits, restrictPersonnelMainUnits
+        personnelRecords, personnelWarehouseId, allowedPersonnelMainUnits,
+        restrictPersonnelMainUnits, canViewPersonnelWarehouse
     ) {
-        personnelRecords.filter { record ->
+        if (!canViewPersonnelWarehouse) emptyList() else personnelRecords.filter { record ->
             record.warehouseId == personnelWarehouseId &&
                 (!restrictPersonnelMainUnits || record.mainUnit in allowedPersonnelMainUnits)
         }
     }
     val visiblePersonnelLookupOptions = remember(
         personnelLookupOptions, personnelWarehouseId, visiblePersonnelRecords,
-        allowedPersonnelMainUnits, restrictPersonnelMainUnits
+        allowedPersonnelMainUnits, restrictPersonnelMainUnits, canViewPersonnelWarehouse
     ) {
-        val warehouseOptions = personnelLookupOptions.filter { it.warehouseId == personnelWarehouseId }
-        if (!restrictPersonnelMainUnits) warehouseOptions else {
-            val visibleSubUnits = visiblePersonnelRecords.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
-            val visibleStatuses = visiblePersonnelRecords.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
-            val visibleRanks = visiblePersonnelRecords.map { it.rank }.filter { it.isNotBlank() }.toSet()
-            warehouseOptions.filter { option ->
-                when (option.optionType) {
-                    "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
-                    "SUB_UNIT" -> option.name in visibleSubUnits
-                    "PERSON_STATUS" -> option.name in visibleStatuses
-                    "RANK" -> option.name in visibleRanks
-                    "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
-                    else -> false
+        if (!canViewPersonnelWarehouse) emptyList() else {
+            val warehouseOptions = personnelLookupOptions.filter { it.warehouseId == personnelWarehouseId }
+            if (!restrictPersonnelMainUnits) warehouseOptions else {
+                val visibleSubUnits = visiblePersonnelRecords.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
+                val visibleStatuses = visiblePersonnelRecords.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
+                val visibleRanks = visiblePersonnelRecords.map { it.rank }.filter { it.isNotBlank() }.toSet()
+                warehouseOptions.filter { option ->
+                    when (option.optionType) {
+                        "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                        "SUB_UNIT" -> option.name in visibleSubUnits
+                        "PERSON_STATUS" -> option.name in visibleStatuses
+                        "RANK" -> option.name in visibleRanks
+                        "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                        else -> false
+                    }
                 }
             }
         }
@@ -347,12 +353,14 @@ fun DashboardScreen(
             )
         }
 
-        item {
-            PersonnelOutsideHealthCard(
-                snapshot = snapshot,
-                personnelRecords = visiblePersonnelRecords,
-                personnelLookupOptions = visiblePersonnelLookupOptions
-            )
+        if (canViewPersonnelWarehouse) {
+            item {
+                PersonnelOutsideHealthCard(
+                    snapshot = snapshot,
+                    personnelRecords = visiblePersonnelRecords,
+                    personnelLookupOptions = visiblePersonnelLookupOptions
+                )
+            }
         }
 
         // Daily activity follows the stock-health indicator for faster access.
@@ -389,14 +397,23 @@ fun DashboardScreen(
                         onNavigateToWarehouses = onNavigateToWarehouses
                     )
                 } else {
-                    PersonnelComparisonCard(
-                        snapshot = snapshot,
-                        personnelRecords = visiblePersonnelRecords,
-                        personnelLookupOptions = visiblePersonnelLookupOptions,
-                        canSavePersonnelReports = canSavePersonnelReports,
-                        onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
-                        onNavigateToWarehouses = onNavigateToWarehouses
-                    )
+                    if (canViewPersonnelWarehouse) {
+                        PersonnelComparisonCard(
+                            snapshot = snapshot,
+                            personnelRecords = visiblePersonnelRecords,
+                            personnelLookupOptions = visiblePersonnelLookupOptions,
+                            canSavePersonnelReports = canSavePersonnelReports,
+                            onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
+                            onNavigateToWarehouses = onNavigateToWarehouses
+                        )
+                    } else {
+                        Text(
+                            "لا تملك صلاحية عرض مخزن البشرية.",
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         }

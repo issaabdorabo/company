@@ -233,20 +233,24 @@ fun PersonnelWarehouseScreen(
     val warehouseGrant = remember(devicePermissions, warehouse.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
     }
-    val restrictVisibleMainUnits = !isMainDevice && !devicePermissions.isMainDevice &&
-        warehouseGrant?.restrictPersonnelMainUnits == true
+    val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
+        warehouseGrant?.canView == true
+    val restrictVisibleMainUnits = canViewPersonnelWarehouse && !isMainDevice &&
+        !devicePermissions.isMainDevice && warehouseGrant?.restrictPersonnelMainUnits == true
     val allowedPersonnelMainUnits = remember(warehouseGrant, restrictVisibleMainUnits) {
         if (restrictVisibleMainUnits) warehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet() else emptySet()
     }
-    val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice, allowedPersonnelMainUnits) {
-        allRecords.filter { person ->
+    val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
+        if (!canViewPersonnelWarehouse) emptyList() else allRecords.filter { person ->
             person.warehouseId == warehouse.id &&
                 (!restrictVisibleMainUnits || person.mainUnit in allowedPersonnelMainUnits)
         }.sortedBy { it.personNumber.lowercase() }
     }
-    val options = remember(allOptions, warehouse.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits) {
-        val warehouseOptions = allOptions.filter { it.warehouseId == warehouse.id }
-        if (!restrictVisibleMainUnits) warehouseOptions else {
+    val options = remember(allOptions, warehouse.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
+        if (!canViewPersonnelWarehouse) emptyList() else {
+            val warehouseOptions = allOptions.filter { it.warehouseId == warehouse.id }
+            if (!restrictVisibleMainUnits) warehouseOptions else {
             val visibleSubUnits = records.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
             val visibleStatuses = records.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
             val visibleRanks = records.map { it.rank }.filter { it.isNotBlank() }.toSet()
@@ -261,13 +265,20 @@ fun PersonnelWarehouseScreen(
                 }
             }
         }
+        }
     }
-    val canManagePersonnel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canAddPersonnel == true
-    val canEditPersonnelArming = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canEditPersonnelArming == true
-    val canCorrectPersonnelExcel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelExcel == true
-    val canCorrectPersonnelArmingExcel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelArmingExcel == true
-    val canSavePersonnelReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true
-    val canSavePersonnelArmingReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true
+    val canManagePersonnel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canAddPersonnel == true)
+    val canEditPersonnelArming = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canEditPersonnelArming == true)
+    val canCorrectPersonnelExcel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelExcel == true)
+    val canCorrectPersonnelArmingExcel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelArmingExcel == true)
+    val canSavePersonnelReports = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
+    val canSavePersonnelArmingReports = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val mainUnits = (
         if (restrictVisibleMainUnits) allowedPersonnelMainUnits.toList()
         else options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } + records.map { it.mainUnit }

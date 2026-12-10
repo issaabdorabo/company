@@ -116,9 +116,26 @@ fun WarehousesScreen(
 
     val warehouses = snapshot?.warehouses ?: emptyList()
     val allCatalogItems = snapshot?.items ?: emptyList()
-    val filteredWarehouses = remember(warehouses, searchQuery) {
-        if (searchQuery.isBlank()) warehouses
-        else warehouses.filter {
+    val globalWarehouseVisibility = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    val visibleWarehouseIds = remember(warehouses, devicePermissions, globalWarehouseVisibility) {
+        if (globalWarehouseVisibility) warehouses.map { it.id }.toSet()
+        else devicePermissions.warehousePermissions.filter { it.canView }.map { it.warehouseId }.toSet()
+    }
+    val visibleWarehouses = remember(warehouses, visibleWarehouseIds) {
+        warehouses.filter { it.id in visibleWarehouseIds }
+    }
+    LaunchedEffect(visibleWarehouseIds) {
+        selectedWarehouseForDetails?.let { selected ->
+            if (selected.id !in visibleWarehouseIds) selectedWarehouseForDetails = null
+        }
+        warehouseForDirectItemAdd?.let { selected ->
+            if (selected.id !in visibleWarehouseIds) warehouseForDirectItemAdd = null
+        }
+    }
+    val filteredWarehouses = remember(visibleWarehouses, searchQuery) {
+        if (searchQuery.isBlank()) visibleWarehouses
+        else visibleWarehouses.filter {
             it.name.contains(searchQuery, ignoreCase = true) ||
             it.location.contains(searchQuery, ignoreCase = true) ||
             it.managerName.contains(searchQuery, ignoreCase = true)
