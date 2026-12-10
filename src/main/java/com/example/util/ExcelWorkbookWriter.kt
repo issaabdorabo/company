@@ -1,0 +1,215 @@
+package com.example.util
+
+import android.content.Context
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * A small OOXML writer so reports are real .xlsx workbooks without a large
+ * third-party spreadsheet runtime dependency.
+ */
+object ExcelWorkbookWriter {
+    fun create(
+        context: Context,
+        title: String,
+        headers: List<String>,
+        rows: List<List<String>>,
+        totalRowIndices: Set<Int> = emptySet(),
+        mergeTotalLabelAcrossFirstTwoColumns: Boolean = true
+    ): File {
+        require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
+        val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+        val file = File(reportsDir, "report_" + System.currentTimeMillis() + ".xlsx")
+        val columnCount = headers.size
+        val lastColumn = columnName(columnCount)
+        val normalizedRows = rows.map { row ->
+            headers.indices.map { index -> row.getOrNull(index).orEmpty() }
+        }
+        val detectedTotalRows = normalizedRows.mapIndexedNotNull { index, row ->
+            if (index in totalRowIndices || row.firstOrNull().orEmpty().startsWith("الإجمالي")) index else null
+        }.toSet()
+        val totalRowNumbers = detectedTotalRows.map { it + 3 }
+
+        val widths = headers.indices.map { index ->
+            val longest = (listOf(headers[index]) + normalizedRows.map { it[index] })
+                .maxOfOrNull { it.length } ?: 12
+            longest.coerceIn(10, 34).toDouble() + 2.0
+        }
+
+        val worksheet = buildString {
+            append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+            append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">")
+            append("<dimension ref=\"A1:").append(lastColumn).append(normalizedRows.size + 2).append("\"/>")
+            append("<sheetViews><sheetView workbookViewId=\"0\" rightToLeft=\"1\" showGridLines=\"0\"/></sheetViews>")
+            append("<sheetFormatPr defaultRowHeight=\"20\"/>")
+            append("<cols>")
+            widths.forEachIndexed { index, width ->
+                val col = index + 1
+                append("<col min=\"").append(col).append("\" max=\"").append(col)
+                    .append("\" width=\"").append(width).append("\" customWidth=\"1\"/>")
+            }
+            append("</cols><sheetData>")
+            append("<row r=\"1\" ht=\"30\" customHeight=\"1\">")
+            append(inlineCell("A1", title, 1))
+            append("</row>")
+            append("<row r=\"2\" ht=\"26\" customHeight=\"1\">")
+            headers.forEachIndexed { index, header ->
+                val style = if (index == 0) 3 else 2
+                append(inlineCell(cellReference(index, 2), header, style))
+            }
+            append("</row>")
+            normalizedRows.forEachIndexed { index, row ->
+                val rowNumber = index + 3
+                val isTotal = index in detectedTotalRows
+                append("<row r=\"").append(rowNumber).append("\" ht=\"23\" customHeight=\"1\">")
+                row.forEachIndexed { columnIndex, value ->
+                    val style = when {
+                        isTotal -> 5
+                        columnIndex == 0 -> 3
+                        else -> 4
+                    }
+                    append(cellXml(cellReference(columnIndex, rowNumber), value, style))
+                }
+                append("</row>")
+            }
+            append("</sheetData>")
+            val mergeRanges = mutableListOf("A1:" + lastColumn + "1")
+            if (mergeTotalLabelAcrossFirstTwoColumns && columnCount > 1) {
+                detectedTotalRows.forEach { index ->
+                    val rowNumber = index + 3
+                    mergeRanges.add("A" + rowNumber + ":B" + rowNumber)
+                }
+            }
+            append("<mergeCells count=\"").append(mergeRanges.size).append("\">")
+            mergeRanges.forEach { range -> append("<mergeCell ref=\"").append(range).append("\"/>") }
+            append("</mergeCells>")
+            append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/>")
+            append("</worksheet>")
+        }
+
+        ZipOutputStream(FileOutputStream(file)).use { zip ->
+            writeEntry(zip, "[Content_Types].xml", contentTypesXml())
+            writeEntry(zip, "_rels/.rels", rootRelationshipsXml())
+            writeEntry(zip, "xl/workbook.xml", workbookXml())
+            writeEntry(zip, "xl/_rels/workbook.xml.rels", workbookRelationshipsXml())
+            writeEntry(zip, "xl/styles.xml", stylesXml())
+            writeEntry(zip, "xl/worksheets/sheet1.xml", worksheet)
+        }
+        return file
+    }
+
+    private fun inlineCell(reference: String, value: String, style: Int): String {
+        return "<c r=\"" + reference + "\" s=\"" + style + "\" t=\"inlineStr\"><is><t xml:space=\"preserve\">" +
+            xmlEscape(value) + "</t></is></c>"
+    }
+
+    private fun cellXml(reference: String, value: String, style: Int): String {
+        val normalized = normalizeDigits(value.trim())
+        val number = normalized.toDoubleOrNull()
+        if (number != null && normalized.matches(Regex("[-+]?[0-9]+(\\.[0-9]+)?"))) {
+            return "<c r=\"" + reference + "\" s=\"" + style + "\"><v>" + normalized + "</v></c>"
+        }
+        return inlineCell(reference, value, style)
+    }
+
+    private fun normalizeDigits(value: String): String {
+        val arabic = "٠١٢٣٤٥٦٧٨٩"
+        val persian = "۰۱۲۳۴۵۶۷۸۹"
+        return buildString(value.length) {
+            value.forEach { ch ->
+                when {
+                    ch in arabic -> append(('0'.code + arabic.indexOf(ch)).toChar())
+                    ch in persian -> append(('0'.code + persian.indexOf(ch)).toChar())
+                    ch == '٫' -> append('.')
+                    else -> append(ch)
+                }
+            }
+        }
+    }
+
+    private fun cellReference(columnIndex: Int, rowNumber: Int): String =
+        columnName(columnIndex + 1) + rowNumber
+
+    private fun columnName(columnNumber: Int): String {
+        var number = columnNumber
+        val result = StringBuilder()
+        while (number > 0) {
+            val remainder = (number - 1) % 26
+            result.append(('A'.code + remainder).toChar())
+            number = (number - 1) / 26
+        }
+        return result.reverse().toString()
+    }
+
+    private fun xmlEscape(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&apos;")
+
+    private fun writeEntry(zip: ZipOutputStream, name: String, value: String) {
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(value.toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+
+    private fun contentTypesXml(): String =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+            "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+            "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+            "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
+            "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+            "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" +
+            "</Types>"
+
+    private fun rootRelationshipsXml(): String =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>" +
+            "</Relationships>"
+
+    private fun workbookXml(): String =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
+            "<bookViews><workbookView/></bookViews><sheets><sheet name=\"التقرير\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+
+    private fun workbookRelationshipsXml(): String =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+            "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>" +
+            "</Relationships>"
+
+    private fun stylesXml(): String =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
+            "<fonts count=\"3\">" +
+            "<font><sz val=\"11\"/><name val=\"Calibri\"/><family val=\"2\"/></font>" +
+            "<font><b/><sz val=\"16\"/><name val=\"Calibri\"/><family val=\"2\"/></font>" +
+            "<font><b/><sz val=\"11\"/><name val=\"Calibri\"/><family val=\"2\"/></font>" +
+            "</fonts>" +
+            "<fills count=\"3\">" +
+            "<fill><patternFill patternType=\"none\"/></fill>" +
+            "<fill><patternFill patternType=\"gray125\"/></fill>" +
+            "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDDEBF7\"/><bgColor indexed=\"64\"/></patternFill></fill>" +
+            "</fills>" +
+            "<borders count=\"2\">" +
+            "<border><left/><right/><top/><bottom/><diagonal/></border>" +
+            "<border><left style=\"thin\"><color rgb=\"FF9FBAD0\"/></left><right style=\"thin\"><color rgb=\"FF9FBAD0\"/></right><top style=\"thin\"><color rgb=\"FF9FBAD0\"/></top><bottom style=\"thin\"><color rgb=\"FF9FBAD0\"/></bottom><diagonal/></border>" +
+            "</borders>" +
+            "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
+            "<cellXfs count=\"6\">" +
+            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+            "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
+            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
+            "</cellXfs>" +
+            "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>" +
+            "</styleSheet>"
+}
