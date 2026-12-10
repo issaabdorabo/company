@@ -1857,8 +1857,8 @@ fun ReportsScreen(
                                     orgName = orgName,
                                     headerSettings = reportHeaderSettings
                                 )
-                                Toast.makeText(context, "تم تصدير ملف إكسل CSV بنجاح", Toast.LENGTH_SHORT).show()
-                                ReportGenerator.shareFile(context, file, "text/csv", "مشاركة تقرير إكسل")
+                                Toast.makeText(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
+                                ReportGenerator.shareFile(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة تقرير إكسل")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                             modifier = Modifier.weight(1f).testTag("export_excel_btn"),
