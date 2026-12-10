@@ -572,90 +572,51 @@ object ReportGenerator {
         orgName: String = "",
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
-        val reportsDir = File(context.cacheDir, "reports")
-        if (!reportsDir.exists()) reportsDir.mkdirs()
-
-        val fileName = "report_${System.currentTimeMillis()}.csv"
-        val file = File(reportsDir, fileName)
-
+        require(selectedColumns.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val orderedBase = columnOrder ?: ReportColumn.values().toList()
         val baseColumns = orderedBase.filter { selectedColumns.contains(it) }
-
-        val sb = StringBuilder()
-        // UTF-8 BOM for Microsoft Excel Arabic rendering
-        sb.append("\uFEFF")
-
-        // Metadata Header mirrors PDF: hiding the editor restores the basic headings.
-        fun csvEscape(value: String) = value.replace("\"", "\"\"")
-        val useCustomHeaders = headerSettings.customizationEnabled
-        val organizationHeader = if (useCustomHeaders) {
-            headerSettings.organizationName.trim().ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
-        } else orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" }
-        val reportHeader = if (useCustomHeaders) headerSettings.reportTitle.trim().ifBlank { title } else title
-        val reportDateTime = if (useCustomHeaders) {
-            headerSettings.reportDateTime.trim().ifBlank { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date()) }
-        } else SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
-        if (!useCustomHeaders || headerSettings.showOrganizationName) {
-            sb.append("\"${csvEscape(organizationHeader)}\"\n")
-        }
-        if (!useCustomHeaders || headerSettings.showReportTitle) {
-            sb.append("\"${csvEscape(reportHeader)}\"\n")
-        }
-        if (!useCustomHeaders || headerSettings.showReportDateTime) {
-            sb.append("\"تاريخ التقرير والوقت:\",\"${csvEscape(reportDateTime)}\"\n")
-        }
-        sb.append("\"المستخدم:\",\"$appUserName\"\n")
-        val dateFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
-        sb.append("\"تاريخ الاستخراج:\",\"${dateFormat.format(Date())}\"\n")
-        sb.append("\"المطور:\",\"طور بواسطة عيسى عبدربه 771438740\"\n\n")
-
-        // Column headers
         val excelHeaders = mutableListOf<String>()
-        for (col in baseColumns) {
-            val titleText = customColumnTitles[col] ?: col.titleAr
-            val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
-            if (dedicatedValues.isNotEmpty()) {
-                for (ent in dedicatedValues) excelHeaders.add("\"$ent\"")
-            } else {
-                excelHeaders.add("\"$titleText\"")
-            }
+        baseColumns.forEach { column ->
+            val customTitle = customColumnTitles[column] ?: column.titleAr
+            val dimensionValues = if (column == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[column].orEmpty()
+            if (dimensionValues.isNotEmpty()) excelHeaders.addAll(dimensionValues)
+            else excelHeaders.add(customTitle)
         }
-        if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
-            for (ent in entityColumns) {
-                excelHeaders.add("\"$ent\"")
-            }
+        if (entityColumns.isNotEmpty() && ReportColumn.BENEFICIARY !in baseColumns) {
+            excelHeaders.addAll(entityColumns)
         }
-        sb.append(excelHeaders.joinToString(","))
-        sb.append("\n")
 
-        // Data rows
-        rows.forEachIndexed { index, row ->
-            val rowValues = mutableListOf<String>()
-            for (col in baseColumns) {
-                val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
-                if (dedicatedValues.isNotEmpty()) {
-                    for (ent in dedicatedValues) {
-                        val valStr = reportDimensionCellText(row, col, ent)
-                        rowValues.add("\"${valStr.replace("\"", "\"\"")}\"")
+        val excelRows = rows.mapIndexed { rowIndex, row ->
+            buildList {
+                baseColumns.forEach { column ->
+                    val dimensionValues = if (column == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[column].orEmpty()
+                    if (dimensionValues.isNotEmpty()) {
+                        dimensionValues.forEach { entity ->
+                            add(reportDimensionCellText(row, column, entity))
+                        }
+                    } else {
+                        add(reportCellText(row, column, rowIndex).let { formatColumnValue(column, it, columnDisplayModes) })
                     }
-                } else {
-                    val raw = reportCellText(row, col, index)
-                        .let { formatColumnValue(col, it, columnDisplayModes) }
-                    rowValues.add("\"${raw.replace("\"", "\"\"")}\"")
+                }
+                if (entityColumns.isNotEmpty() && ReportColumn.BENEFICIARY !in baseColumns) {
+                    entityColumns.forEach { entity ->
+                        add(reportDimensionCellText(row, ReportColumn.BENEFICIARY, entity))
+                    }
                 }
             }
-            if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
-                for (ent in entityColumns) {
-                    val valStr = reportDimensionCellText(row, ReportColumn.BENEFICIARY, ent)
-                    rowValues.add("\"${valStr.replace("\"", "\"\"")}\"")
-                }
-            }
-            sb.append(rowValues.joinToString(","))
-            sb.append("\n")
         }
-
-        file.writeText(sb.toString(), Charsets.UTF_8)
-        return file
+        val totalRows = rows.mapIndexedNotNull { index, row -> index.takeIf { row.isTotalRow } }.toSet()
+        val effectiveTitle = if (headerSettings.customizationEnabled) {
+            headerSettings.reportTitle.trim().ifBlank { title }
+        } else title
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = effectiveTitle,
+            headers = excelHeaders,
+            rows = excelRows,
+            totalRowIndices = totalRows,
+            mergeTotalLabelAcrossFirstTwoColumns = true
+        )
     }
 
     fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
