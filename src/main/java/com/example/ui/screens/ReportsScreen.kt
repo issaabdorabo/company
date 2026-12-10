@@ -920,8 +920,8 @@ fun ReportsScreen(
     }
     LaunchedEffect(numericTotalColumnOptions, selectedColumns.toList()) {
         selectedColumns.forEach { column ->
-            if (column !in selectedTotalModes) {
-                selectedTotalModes[column] = if (column in numericTotalColumnOptions) "SUM" else "HIDDEN"
+            if (column.id !in selectedTotalModes) {
+                selectedTotalModes[column.id] = if (column in numericTotalColumnOptions) "SUM" else "HIDDEN"
             }
         }
     }
