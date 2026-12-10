@@ -624,6 +624,21 @@ fun PersonnelReportsTabScreen(
                             source.inputStream().use { input -> input.copyTo(output) }
                         } ?: error("تعذر فتح ملف Excel للحفظ")
                     }
+                }.onSuccess {
+                    runCatching {
+                        ReportGenerator.viewFile(
+                            context,
+                            source,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        )
+                    }.onFailure {
+                        ReportGenerator.shareFile(
+                            context,
+                            source,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "فتح تقرير البشرية باستخدام تطبيق Excel"
+                        )
+                    }
                 }.onFailure { saveError = it.localizedMessage ?: "تعذر حفظ Excel" }
                 pendingFile = null
             }
