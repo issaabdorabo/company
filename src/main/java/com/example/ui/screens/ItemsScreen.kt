@@ -105,6 +105,10 @@ import com.example.ui.viewmodel.DeviceAction
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.example.util.SerialUnitExcelRow
+import com.example.util.SerialUnitXlsxImporter
 import java.io.File
 import java.io.FileOutputStream
 
@@ -131,6 +135,15 @@ fun ItemsScreen(
     var transferTargetWarehouse by remember { mutableStateOf<Warehouse?>(null) }
     var preselectedTransferLines by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
     var serialReturnTarget by remember { mutableStateOf<Pair<Warehouse, WarehouseItemStock>?>(null) }
+    var pendingSerialExcelRows by remember { mutableStateOf<List<SerialUnitExcelRow>?>(null) }
+    var serialExcelError by remember { mutableStateOf<String?>(null) }
+    val serialExcelLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) coroutineScope.launch {
+            runCatching { withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri) } }
+                .onSuccess { pendingSerialExcelRows = it }
+                .onFailure { serialExcelError = it.localizedMessage ?: "تعذر قراءة ملف Excel" }
+        }
+    }
 
     // Deletion states
     var itemToDelete by remember { mutableStateOf<Item?>(null) }
@@ -352,6 +365,13 @@ fun ItemsScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            if (isMainDevice) {
+                OutlinedButton(
+                    onClick = { serialExcelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("استيراد وحدات الأصناف من Excel") }
+            }
 
             // Categories Filter Bar
             LazyRow(
@@ -652,6 +672,56 @@ fun ItemsScreen(
                 }
             )
         }
+    }
+
+    pendingSerialExcelRows?.let { rows ->
+        AlertDialog(
+            onDismissRequest = { pendingSerialExcelRows = null },
+            title = { Text("تأكيد استيراد وحدات الأصناف") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("تمت قراءة ${rows.size} وحدة من الملف.")
+                    rows.groupBy { it.mainUnit to it.itemName }.forEach { (group, groupedRows) ->
+                        Text("${group.second} — مخزن ${group.first}: ${groupedRows.size} وحدة", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("سيتم زيادة رصيد كل صنف في المخزن المحدد وإضافة تفاصيل وحداته التسلسلية.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val selectedRows = rows
+                    pendingSerialExcelRows = null
+                    coroutineScope.launch {
+                        val groups = selectedRows.groupBy { it.mainUnit.trim().lowercase() to it.itemName.trim().lowercase() }
+                        val errors = mutableListOf<String>()
+                        var imported = 0
+                        for ((key, groupedRows) in groups) {
+                            val warehouse = warehouses.firstOrNull { it.name.trim().equals(key.first, true) }
+                            val item = allItemsList.firstOrNull { it.item.name.trim().equals(key.second, true) }?.item
+                            if (warehouse == null || item == null || !item.hasSerialNumbers) {
+                                errors += "${groupedRows.first().itemName} / ${groupedRows.first().mainUnit}: الصنف أو المخزن غير معروف أو الصنف لا يدعم الترقيم"
+                                continue
+                            }
+                            val details = groupedRows.map {
+                                com.example.data.model.ItemUnitSerialRecord(
+                                    warehouseId = warehouse.id, itemId = item.id, unitIndex = 0,
+                                    serialNumber = it.serialNumber, subUnit = it.subUnit,
+                                    statusDate = it.statusDate, notes = it.notes
+                                )
+                            }
+                            runCatching { viewModel.importSerialUnitDetails(warehouse.id, item.id, details) }
+                                .onSuccess { imported += it.size }
+                                .onFailure { errors += "${item.name} / ${warehouse.name}: ${it.localizedMessage}" }
+                        }
+                        Toast.makeText(context, if (errors.isEmpty()) "تم استيراد $imported وحدة بنجاح" else "تم استيراد $imported وحدة، وتعذر استيراد ${errors.size} مجموعة: ${errors.first()}", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("بدء الاستيراد") }
+            },
+            dismissButton = { TextButton(onClick = { pendingSerialExcelRows = null }) { Text("إلغاء") } }
+        )
+    }
+    serialExcelError?.let { message ->
+        AlertDialog(onDismissRequest = { serialExcelError = null }, title = { Text("خطأ في ملف Excel") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { serialExcelError = null }) { Text("إغلاق") } })
     }
 
     // Single Delete Dialog

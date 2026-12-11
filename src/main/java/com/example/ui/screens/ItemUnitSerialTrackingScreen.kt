@@ -5,6 +5,8 @@ import android.content.Context
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -87,6 +89,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.example.util.SerialUnitXlsxImporter
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -212,6 +217,41 @@ fun ItemUnitSerialTrackingScreen(
     var addSerialCountText by remember { mutableStateOf("1") }
     var addSerialCountError by remember { mutableStateOf("") }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
+    val serialExcelLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) coroutineScope.launch {
+            runCatching { withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri) } }
+                .onSuccess { rows ->
+                    val matching = rows.filter { it.mainUnit.trim().equals(warehouse.name.trim(), true) && it.itemName.trim().equals(itemStock.itemName.trim(), true) }
+                    if (matching.isEmpty()) {
+                        Toast.makeText(context, "لا توجد صفوف تطابق الصنف والمخزن الحاليين في الملف", Toast.LENGTH_LONG).show()
+                    } else if (matching.size != rows.size) {
+                        Toast.makeText(context, "تم تجاهل صفوف لا تخص الصنف أو المخزن الحالي", Toast.LENGTH_LONG).show()
+                        importSerialRows(matching)
+                    } else importSerialRows(matching)
+                }
+                .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر قراءة ملف Excel", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    fun importSerialRows(rows: List<com.example.util.SerialUnitExcelRow>) {
+        coroutineScope.launch {
+            runCatching {
+                val details = rows.map {
+                    ItemUnitSerialRecord(
+                        warehouseId = warehouse.id, itemId = itemStock.itemId, unitIndex = 0,
+                        serialNumber = it.serialNumber, subUnit = it.subUnit,
+                        statusDate = it.statusDate, notes = it.notes
+                    )
+                }
+                viewModel.importSerialUnitDetails(warehouse.id, itemStock.itemId, details)
+            }.onSuccess {
+                serialReloadToken += 1
+                Toast.makeText(context, "تم استيراد ${it.size} وحدة للصنف بنجاح", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, it.localizedMessage ?: "تعذر استيراد الوحدات", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     fun loadDuplicateSerialNumbers() {
         coroutineScope.launch {
@@ -424,6 +464,11 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 },
                 actions = {
+                    if (isMainDevice) {
+                        IconButton(onClick = { serialExcelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) }) {
+                            Icon(Icons.Default.TableChart, contentDescription = "استيراد وحدات من Excel", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     IconButton(
                         onClick = {
                             viewModel.checkPermission(

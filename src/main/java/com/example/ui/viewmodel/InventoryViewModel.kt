@@ -4592,6 +4592,60 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return saved
     }
 
+    /** Main-device-only Excel import: increase stock, create stable unit rows, then fill their details. */
+    suspend fun importSerialUnitDetails(
+        warehouseId: Long,
+        itemId: Long,
+        details: List<ItemUnitSerialRecord>
+    ): List<ItemUnitSerialRecord> {
+        check(isMainDevice.value) { "استيراد الوحدات من Excel متاح للمستخدم الرئيسي فقط" }
+        require(details.isNotEmpty()) { "لا توجد وحدات صالحة للاستيراد" }
+        val item = items.value.firstOrNull { it.id == itemId }
+            ?: throw IllegalArgumentException("الصنف المحدد غير موجود")
+        require(item.hasSerialNumbers) { "الصنف «${item.name}» لا يدعم الأرقام التسلسلية" }
+        val current = repository.getWarehouseItemStockQty(warehouseId, itemId)
+        require(kotlin.math.abs(current - current.toInt()) < 0.0001) { "رصيد الصنف يجب أن يكون عدداً صحيحاً قبل استيراد الوحدات" }
+        val target = current + details.size
+        val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+        val adjustmentId = repository.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = target,
+            reasonNote = "استيراد تفاصيل الوحدات من ملف Excel",
+            actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+            actorDeviceName = "الجهاز الرئيسي"
+        )
+        val reconciliation = repository.ensureSerialUnitsForStock(
+            warehouseId = warehouseId, itemId = itemId, expectedCount = target.toInt()
+        )
+        val blankRows = reconciliation.records.sortedBy { it.unitIndex }.takeLast(details.size)
+        require(blankRows.size == details.size) { "تعذر تجهيز سجلات الوحدات الجديدة للصنف «${item.name}»" }
+        val completed = blankRows.zip(details).map { (record, detail) ->
+            record.copy(
+                serialNumber = detail.serialNumber.trim(),
+                subUnit = detail.subUnit.trim(),
+                statusDate = detail.statusDate.trim(),
+                notes = detail.notes.trim()
+            )
+        }
+        val saved = saveSerialsAndGet(completed)
+        val voucherQueued = queueGeneratedStockVoucher(
+            voucherId = adjustmentId,
+            operationType = "ADJUST_STOCK",
+            title = "استيراد وحدات للصنف: ${item.name}",
+            details = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName) للصنف (${item.name}) من Excel"
+        )
+        notifyAndPropagate(
+            action = DeviceAction.ADJUST_STOCK,
+            cloudAuditViaVoucherEvent = voucherQueued,
+            notificationTitle = "استيراد وحدات للصنف: ${item.name}",
+            notificationDetails = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName)",
+            warehouseIds = setOf(warehouseId),
+            targetItemIds = setOf(itemId)
+        )
+        return saved
+    }
+
     private suspend fun queueSerialChangesAndAudit(changes: List<SerialRecordChange>) {
         if (changes.isEmpty()) return
         val serials = changes.map { it.after }
