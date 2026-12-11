@@ -281,6 +281,8 @@ fun ReportsScreen(
         }
     }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var showMatrixReportMenu by remember { mutableStateOf(false) }
+    var showMatrixReportDialog by remember { mutableStateOf(false) }
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var savedTemplates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
@@ -1219,6 +1221,20 @@ fun ReportsScreen(
             TabRow(selectedTabIndex = 0) {
                 Tab(selected = true, onClick = {}, text = { Text("تقارير المخزون") })
                 Tab(selected = false, onClick = onOpenPersonnelReports, text = { Text("البشرية") })
+            }
+        }        if (isMainDevice || devicePermissions.isMainDevice) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("النماذج الخاصة", fontWeight = FontWeight.Bold)
+                        Box {
+                            OutlinedButton(onClick = { showMatrixReportMenu = true }) { Text("النموذج الأول — تقرير جرد المخازن") }
+                            DropdownMenu(expanded = showMatrixReportMenu, onDismissRequest = { showMatrixReportMenu = false }) {
+                                DropdownMenuItem(text = { Text("النموذج الأول") }, onClick = { showMatrixReportMenu = false; showMatrixReportDialog = true })
+                            }
+                        }
+                    }
+                }
             }
         }
         // Shared configurable header controls; its preview updates as the settings change.
@@ -2638,6 +2654,19 @@ fun ReportsScreen(
         )
     }
 
+    if (showMatrixReportDialog && (isMainDevice || devicePermissions.isMainDevice)) {
+        WarehouseMatrixReportDialog(
+            viewModel = viewModel,
+            warehouses = warehouses,
+            items = allItems,
+            stocks = snapshot?.warehouseItemStocks.orEmpty().filter { it.warehouseId in reportWarehouseIds },
+            serials = reportSerialRecords,
+            categories = allItemCategories,
+            statuses = serialStatusOptions,
+            ownerKey = templateOwnerKey,
+            onDismiss = { showMatrixReportDialog = false }
+        )
+    }
 }
 
 @Composable

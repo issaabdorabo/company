@@ -175,6 +175,8 @@ fun ItemsScreen(
     val allItemsList = snapshot?.itemStockInfos ?: emptyList()
     val warehouses = snapshot?.warehouses ?: emptyList()
     val warehouseItemStocks = snapshot?.warehouseItemStocks ?: emptyList()
+    val configuredItemStatuses by viewModel.itemStatuses.collectAsState()
+    val configuredSerialSubUnits by viewModel.serialSubUnits.collectAsState()
     val serialExcelItems = remember(allItemsList) {
         allItemsList.map { it.item }.distinctBy { it.id }
             .filter { it.hasSerialNumbers }
@@ -239,6 +241,16 @@ fun ItemsScreen(
                             return@forEach
                         }
                         val item = itemMatches.single()
+                        val normalizedSubUnit = SerialUnitXlsxImporter.normalizeNameForMatching(row.subUnit)
+                        if (normalizedSubUnit.isNotBlank() && configuredSerialSubUnits.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedSubUnit }) {
+                            issues += rowLabel + ": الوحدة الفرعية «" + row.subUnit + "» غير مطابقة لقائمة الوحدات الفرعية في التطبيق."
+                            return@forEach
+                        }
+                        val normalizedStatus = SerialUnitXlsxImporter.normalizeNameForMatching(row.status)
+                        if (configuredItemStatuses.isNotEmpty() && configuredItemStatuses.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedStatus }) {
+                            issues += rowLabel + ": الحالة «" + row.status + "» غير مطابقة لقائمة الحالات في التطبيق."
+                            return@forEach
+                        }
                         if (!item.hasSerialNumbers) {
                             issues += rowLabel + ": الصنف «" + item.name + "» لا يدعم الوحدات ذات الأرقام التسلسلية."
                             return@forEach
@@ -943,6 +955,7 @@ fun ItemsScreen(
                             entry.item.name + " — مخزن " + entry.warehouse.name +
                                 " — الرقم المميز: " + entry.row.serialNumber.ifBlank { "فارغ" } +
                                 " — الوحدة الفرعية: " + entry.row.subUnit.ifBlank { "—" } +
+                                " — الحالة: " + entry.row.status.ifBlank { "موجود" } +
                                 " — التاريخ: " + entry.row.statusDate.ifBlank { "—" } +
                                 " — الملاحظة: " + entry.row.notes.ifBlank { "—" },
                             style = MaterialTheme.typography.bodySmall
@@ -983,6 +996,7 @@ fun ItemsScreen(
                                             unitIndex = 0,
                                             serialNumber = entry.row.serialNumber.trim(),
                                             subUnit = entry.row.subUnit.trim(),
+                                            status = entry.row.status.trim().ifBlank { "موجود" },
                                             statusDate = entry.row.statusDate.trim(),
                                             notes = entry.row.notes.trim()
                                         )

@@ -9,6 +9,7 @@ data class SerialUnitExcelRow(
     val itemName: String,
     val serialNumber: String,
     val subUnit: String,
+    val status: String,
     val mainUnit: String,
     val statusDate: String,
     val notes: String,
@@ -17,7 +18,7 @@ data class SerialUnitExcelRow(
 
 /** Reads serial-unit rows from the shared XLSX reader and validates the agreed column names. */
 object SerialUnitXlsxImporter {
-    val requiredHeaders = listOf("الصنف", "الرقم المميز", "الوحدة الفرعية", "الوحدة الرئيسية", "التاريخ", "الملاحظة")
+    val requiredHeaders = listOf("الصنف", "الرقم المميز", "الوحدة الفرعية", "الحالة", "الوحدة الرئيسية", "التاريخ", "الملاحظة")
 
     /** Normalize Arabic catalogue and warehouse names for robust matching. */
     fun normalizeNameForMatching(value: String): String {
@@ -54,10 +55,11 @@ object SerialUnitXlsxImporter {
             val item = cell("الصنف")
             val serial = cell("الرقم المميز")
             val subUnit = cell("الوحدة الفرعية")
+            val status = cell("الحالة").ifBlank { "موجود" }
             val main = cell("الوحدة الرئيسية")
             val date = cell("التاريخ")
             val notes = cell("الملاحظة")
-            if (listOf(item, serial, subUnit, main, date, notes).all { it.isBlank() }) {
+            if (listOf(item, serial, subUnit, status, main, date, notes).all { it.isBlank() }) {
                 return@mapIndexedNotNull null
             }
             // Blank serial numbers are valid; missing item/warehouse names are reported per row
@@ -66,6 +68,7 @@ object SerialUnitXlsxImporter {
                 itemName = item,
                 serialNumber = serial,
                 subUnit = subUnit,
+                status = status,
                 mainUnit = main,
                 statusDate = normalizeDate(date),
                 notes = notes,
