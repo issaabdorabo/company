@@ -118,6 +118,7 @@ fun ItemsScreen(
     viewModel: InventoryViewModel,
     snapshot: StockSnapshot?
 ) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
