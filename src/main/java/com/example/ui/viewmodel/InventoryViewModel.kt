@@ -4440,10 +4440,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.getSerialsList(warehouseId, itemId)
     }
 
-    suspend fun getAllSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> {
-        return repository.getAllSerialsForWarehouse(warehouseId)
-    }
-
     suspend fun getNextStartUnitIndex(warehouseId: Long, itemId: Long): Int {
         return repository.getNextStartUnitIndex(warehouseId, itemId)
     }
