@@ -217,22 +217,6 @@ fun ItemUnitSerialTrackingScreen(
     var addSerialCountText by remember { mutableStateOf("1") }
     var addSerialCountError by remember { mutableStateOf("") }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
-    val serialExcelLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) coroutineScope.launch {
-            runCatching { withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri) } }
-                .onSuccess { rows ->
-                    val matching = rows.filter { it.mainUnit.trim().equals(warehouse.name.trim(), true) && it.itemName.trim().equals(itemStock.itemName.trim(), true) }
-                    if (matching.isEmpty()) {
-                        Toast.makeText(context, "لا توجد صفوف تطابق الصنف والمخزن الحاليين في الملف", Toast.LENGTH_LONG).show()
-                    } else if (matching.size != rows.size) {
-                        Toast.makeText(context, "تم تجاهل صفوف لا تخص الصنف أو المخزن الحالي", Toast.LENGTH_LONG).show()
-                        importSerialRows(matching)
-                    } else importSerialRows(matching)
-                }
-                .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر قراءة ملف Excel", Toast.LENGTH_LONG).show() }
-        }
-    }
-
     fun importSerialRows(rows: List<com.example.util.SerialUnitExcelRow>) {
         coroutineScope.launch {
             runCatching {
@@ -250,6 +234,22 @@ fun ItemUnitSerialTrackingScreen(
             }.onFailure {
                 Toast.makeText(context, it.localizedMessage ?: "تعذر استيراد الوحدات", Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    val serialExcelLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) coroutineScope.launch {
+            runCatching { withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri) } }
+                .onSuccess { rows ->
+                    val matching = rows.filter { it.mainUnit.trim().equals(warehouse.name.trim(), true) && it.itemName.trim().equals(itemStock.itemName.trim(), true) }
+                    if (matching.isEmpty()) {
+                        Toast.makeText(context, "لا توجد صفوف تطابق الصنف والمخزن الحاليين في الملف", Toast.LENGTH_LONG).show()
+                    } else if (matching.size != rows.size) {
+                        Toast.makeText(context, "تم تجاهل صفوف لا تخص الصنف أو المخزن الحالي", Toast.LENGTH_LONG).show()
+                        importSerialRows(matching)
+                    } else importSerialRows(matching)
+                }
+                .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر قراءة ملف Excel", Toast.LENGTH_LONG).show() }
         }
     }
 
