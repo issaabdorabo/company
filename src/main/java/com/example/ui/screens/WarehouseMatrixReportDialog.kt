@@ -1274,9 +1274,11 @@ private fun MatrixTablePreview(
     statuses: List<String>,
     rows: List<List<String>>,
     totals: List<String>,
-    simpleHeaders: Boolean = false
+    simpleHeaders: Boolean = false,
+    design: String = "blue"
 ) {
     val borderColor = MaterialTheme.colorScheme.outline
+    val totalFill = matrixDesignTotalColor(design)
     val serialWidth = 38.dp
     val itemWidth = 142.dp
     val statusWidth = 54.dp
@@ -1296,7 +1298,7 @@ private fun MatrixTablePreview(
                 Row {
                     listOf("م" to serialWidth, "اسم الصنف" to itemWidth).forEach { (label, width) ->
                         Box(
-                            modifier = Modifier.width(width).height(112.dp).border(0.8.dp, borderColor),
+                            modifier = Modifier.width(width).height(112.dp).background(totalFill).border(0.8.dp, borderColor),
                             contentAlignment = Alignment.Center
                         ) { Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
                     }
@@ -1304,7 +1306,7 @@ private fun MatrixTablePreview(
                         val groupStatusCount = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
                         Column {
                             Box(
-                                modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp).border(0.8.dp, borderColor),
+                                modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp).background(totalFill).border(0.8.dp, borderColor),
                                 contentAlignment = Alignment.Center
                             ) { Text(group.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                             Row {
@@ -1332,24 +1334,23 @@ private fun MatrixTablePreview(
                             statuses.firstOrNull { header.endsWith("— " + it) }.orEmpty()
                         } else ""
                         val statusIndex = statuses.indexOf(status)
-                        val tint = if (statusIndex >= 0) matrixStatusColor(statusIndex)
-                            else if (simpleHeaders && index >= 2) Color(0xFFF0F2F5) else MaterialTheme.colorScheme.surface
+                        val tint = if (index < 2) totalFill else Color.White
                         Box(
                             modifier = Modifier.width(width).height(30.dp).background(tint).border(0.5.dp, borderColor).padding(horizontal = 2.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text(value, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+                        ) { Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal, maxLines = 1) }
                     }
                 }
             }
             Row {
                 Box(
-                    modifier = Modifier.width(serialWidth + itemWidth).height(32.dp).border(0.8.dp, borderColor),
+                    modifier = Modifier.width(serialWidth + itemWidth).height(32.dp).background(totalFill).border(0.8.dp, borderColor),
                     contentAlignment = Alignment.Center
                 ) { Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall) }
                 totals.drop(2).forEachIndexed { index, value ->
                     val status = statuses.getOrNull(index % statuses.size.coerceAtLeast(1)).orEmpty()
                     val statusIndex = statuses.indexOf(status)
-                    val tint = if (statusIndex >= 0) matrixStatusColor(statusIndex) else MaterialTheme.colorScheme.surface
+                    val tint = totalFill
                     Box(
                         modifier = Modifier.width(statusWidth).height(32.dp).background(tint).border(0.8.dp, borderColor),
                         contentAlignment = Alignment.Center
@@ -1371,7 +1372,8 @@ private object MatrixReportFiles {
         totals: List<String>,
         ranks: List<String>,
         names: List<String>,
-        roles: List<String>
+        roles: List<String>,
+        design: String = "blue"
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -1387,6 +1389,11 @@ private object MatrixReportFiles {
         val statusHeaderHeight = 88f
         val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
         val rowHeight = 22f
+        val totalFill = when (design) {
+            "green" -> android.graphics.Color.rgb(221, 235, 221)
+            "sand" -> android.graphics.Color.rgb(240, 230, 213)
+            else -> android.graphics.Color.rgb(221, 232, 244)
+        }
         val rowsPerPage = 18
         val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val pdf = PdfDocument()
@@ -1466,11 +1473,10 @@ private object MatrixReportFiles {
                 row.forEachIndexed { column, value ->
                     val status = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
                     val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(status) ?: -1
-                    val fill = if (column >= 2 && statusIndex >= 0) matrixStatusPdfColor(statusIndex)
-                        else if (rowIndex % 2 == 0) android.graphics.Color.WHITE else android.graphics.Color.rgb(248, 249, 251)
+                    val fill = if (column < 2) totalFill else android.graphics.Color.WHITE
                     drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
                     val cx = (leftOf(column) + rightOf(column)) / 2f
-                    drawCentered(canvas, value, cx, y + 14.5f, cellPaint, if (column == 1) 36 else 18)
+                    drawCentered(canvas, value, cx, y + 14.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
                 }
             }
 
@@ -1485,8 +1491,7 @@ private object MatrixReportFiles {
                     for (column in 2 until totals.size) {
                         val status = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
                         val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(status) ?: -1
-                        val tint = if (statusIndex >= 0) matrixStatusPdfColor(statusIndex)
-                            else android.graphics.Color.rgb(221, 232, 244)
+                        val tint = totalFill
                         drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, tint, paint)
                         drawCentered(canvas, totals[column], (leftOf(column) + rightOf(column)) / 2f, y + 14.5f, totalPaint, 18)
                     }
@@ -1501,9 +1506,9 @@ private object MatrixReportFiles {
                 val rank = ranks.getOrNull(i).orEmpty().ifBlank { "الرتبة/" }
                 val name = names.getOrNull(i).orEmpty().ifBlank { "الاسم" }
                 val role = roles.getOrNull(i).orEmpty().ifBlank { "الصفة" }
-                drawCentered(canvas, rank, centerX, signatureTop + 12f, cellPaint, 22)
-                drawCentered(canvas, name, centerX, signatureTop + 31f, cellPaint, 24)
-                drawCentered(canvas, role, centerX, signatureTop + 50f, cellPaint, 24)
+                drawCentered(canvas, rank, centerX, signatureTop + 12f, boldPaint, 22)
+                drawCentered(canvas, name, centerX, signatureTop + 31f, boldPaint, 24)
+                drawCentered(canvas, role, centerX, signatureTop + 50f, boldPaint, 24)
             }
 
             // Footer: centered page number only.
