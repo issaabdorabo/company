@@ -3,6 +3,7 @@ package com.example.util
 import android.content.Context
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -20,7 +21,8 @@ object ExcelWorkbookWriter {
         mergeTotalLabelAcrossFirstTwoColumns: Boolean = true,
         headerRows: List<List<String>> = emptyList(),
         headerMergeRanges: List<String> = emptyList(),
-        verticalHeaderColumns: Set<Int> = emptySet()
+        verticalHeaderColumns: Set<Int> = emptySet(),
+        columnFillArgb: Map<Int, String> = emptyMap()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -34,6 +36,8 @@ object ExcelWorkbookWriter {
         val detectedTotalRows = normalizedRows.mapIndexedNotNull { index, row ->
             if (index in totalRowIndices || row.any { it.startsWith("الإجمالي") }) index else null
         }.toSet()
+        val normalizedColumnColors = columnFillArgb.mapValues { it.value.removePrefix("#").uppercase(Locale.ROOT) }
+        val statusColors = normalizedColumnColors.values.distinct()
 
         val widths = headers.indices.map { index ->
             val headerText = headerRows.lastOrNull()?.getOrNull(index).orEmpty().ifBlank { headers[index] }
@@ -45,6 +49,7 @@ object ExcelWorkbookWriter {
         val worksheet = buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
             append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">")
+            append("<sheetPr><pageSetUpPr fitToPage=\"1\" autoPageBreaks=\"1\"/></sheetPr>")
             val effectiveHeaderRows = headerRows.ifEmpty { listOf(headers) }
             val lastRowNumber = normalizedRows.size + 1 + effectiveHeaderRows.size
             append("<dimension ref=\"A1:").append(lastColumn).append(lastRowNumber).append("\"/>")
@@ -67,9 +72,11 @@ object ExcelWorkbookWriter {
                 headers.indices.forEach { index ->
                     val header = headerRow.getOrNull(index).orEmpty()
                     if (header.isNotEmpty()) {
+                        val statusColorIndex = statusColors.indexOf(normalizedColumnColors[index])
                         val style = when {
+                            verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex && statusColorIndex >= 0 -> 7 + statusColors.size * 2 + statusColorIndex
                             verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex -> 6
-                            index < 3 -> 3
+                            index < 2 -> 3
                             else -> 2
                         }
                         append(inlineCell(cellReference(index, rowNumber), header, style))
@@ -85,8 +92,11 @@ object ExcelWorkbookWriter {
                     if (isTotal && mergeTotalLabelAcrossFirstTwoColumns && columnCount > 1 && columnIndex == 1) {
                         return@forEachIndexed
                     }
+                    val statusColorIndex = statusColors.indexOf(normalizedColumnColors[columnIndex])
                     val style = when {
+                        isTotal && statusColorIndex >= 0 -> 7 + statusColors.size + statusColorIndex
                         isTotal -> 5
+                        statusColorIndex >= 0 -> 7 + statusColorIndex
                         columnIndex == sequenceColumnIndex -> 3
                         else -> 4
                     }
@@ -110,6 +120,8 @@ object ExcelWorkbookWriter {
                 append("</mergeCells>")
             }
             append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/>")
+            append("<pageSetup orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/>")
+            append("<headerFooter><oddFooter>&amp;Cصفحة &amp;P من &amp;N&amp;Rتطوير /عيسى عبدربه</oddFooter></headerFooter>")
             append("</worksheet>")
         }
 
@@ -118,7 +130,7 @@ object ExcelWorkbookWriter {
             writeEntry(zip, "_rels/.rels", rootRelationshipsXml())
             writeEntry(zip, "xl/workbook.xml", workbookXml())
             writeEntry(zip, "xl/_rels/workbook.xml.rels", workbookRelationshipsXml())
-            writeEntry(zip, "xl/styles.xml", stylesXml())
+            writeEntry(zip, "xl/styles.xml", stylesXml(statusColors))
             writeEntry(zip, "xl/worksheets/sheet1.xml", worksheet)
         }
         return file
@@ -208,33 +220,51 @@ object ExcelWorkbookWriter {
             "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>" +
             "</Relationships>"
 
-    private fun stylesXml(): String =
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+    private fun stylesXml(statusColors: List<String>): String {
+        val fills = buildString {
+            append("<fills count=\"").append(3 + statusColors.size).append("\">")
+            append("<fill><patternFill patternType=\"none\"/></fill>")
+            append("<fill><patternFill patternType=\"gray125\"/></fill>")
+            append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDDEBF7\"/><bgColor indexed=\"64\"/></patternFill></fill>")
+            statusColors.forEach { color ->
+                append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"")
+                    .append(if (color.length == 6) "FF" + color else color)
+                    .append("\"/><bgColor indexed=\"64\"/></patternFill></fill>")
+            }
+            append("</fills>")
+        }
+        val baseXfs = listOf(
+            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>",
+            "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>",
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>",
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>",
+            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>",
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>",
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\" textRotation=\"90\"/></xf>"
+        )
+        fun colorXf(fontId: Int, fillId: Int, rotated: Boolean): String {
+            val rotation = if (rotated) " textRotation=\"90\"" else ""
+            return "<xf numFmtId=\"0\" fontId=\"$fontId\" fillId=\"$fillId\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"$rotation/></xf>"
+        }
+        val dataColorXfs = statusColors.indices.map { index -> colorXf(0, 3 + index, false) }
+        val totalColorXfs = statusColors.indices.map { index -> colorXf(2, 3 + index, false) }
+        val verticalColorXfs = statusColors.indices.map { index -> colorXf(2, 3 + index, true) }
+        val xfs = baseXfs + dataColorXfs + totalColorXfs + verticalColorXfs
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
             "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
             "<fonts count=\"3\">" +
             "<font><sz val=\"11\"/><name val=\"Calibri\"/><family val=\"2\"/></font>" +
             "<font><b/><sz val=\"16\"/><name val=\"Calibri\"/><family val=\"2\"/></font>" +
             "<font><b/><sz val=\"11\"/><name val=\"Calibri\"/><family val=\"2\"/></font>" +
             "</fonts>" +
-            "<fills count=\"3\">" +
-            "<fill><patternFill patternType=\"none\"/></fill>" +
-            "<fill><patternFill patternType=\"gray125\"/></fill>" +
-            "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDDEBF7\"/><bgColor indexed=\"64\"/></patternFill></fill>" +
-            "</fills>" +
+            fills +
             "<borders count=\"2\">" +
             "<border><left/><right/><top/><bottom/><diagonal/></border>" +
             "<border><left style=\"thin\"><color rgb=\"FF9FBAD0\"/></left><right style=\"thin\"><color rgb=\"FF9FBAD0\"/></right><top style=\"thin\"><color rgb=\"FF9FBAD0\"/></top><bottom style=\"thin\"><color rgb=\"FF9FBAD0\"/></bottom><diagonal/></border>" +
             "</borders>" +
             "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-            "<cellXfs count=\"7\">" +
-            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
-            "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
-            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
-            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
-            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
-            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
-            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\" textRotation=\"90\"/></xf>" +
-            "</cellXfs>" +
+            "<cellXfs count=\"" + xfs.size + "\">" + xfs.joinToString("") + "</cellXfs>" +
             "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>" +
             "</styleSheet>"
+    }
 }

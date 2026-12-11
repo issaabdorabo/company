@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.InventoryApp
 import com.example.data.cloud.CloudBackupItem
+import com.example.data.cloud.CloudMonthlyReportReference
 import com.example.data.preferences.SavedReportTemplate
 import com.example.data.cloud.CreatedDeviceCredentials
 import com.example.data.cloud.DevicePermissions
@@ -386,6 +387,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _cloudBackupsState = MutableStateFlow<CloudBackupUiState>(CloudBackupUiState.SignedOut)
     val cloudBackupsState: StateFlow<CloudBackupUiState> = _cloudBackupsState.asStateFlow()
+    private val _monthlyReportCloudReferences = MutableStateFlow<List<CloudMonthlyReportReference>>(emptyList())
+    val monthlyReportCloudReferences: StateFlow<List<CloudMonthlyReportReference>> = _monthlyReportCloudReferences.asStateFlow()
+    private val _monthlyReportCloudBusy = MutableStateFlow(false)
+    val monthlyReportCloudBusy: StateFlow<Boolean> = _monthlyReportCloudBusy.asStateFlow()
+    private val _monthlyReportCloudError = MutableStateFlow<String?>(null)
+    val monthlyReportCloudError: StateFlow<String?> = _monthlyReportCloudError.asStateFlow()
+    private val _downloadedMonthlyReportJson = MutableStateFlow<String?>(null)
+    val downloadedMonthlyReportJson: StateFlow<String?> = _downloadedMonthlyReportJson.asStateFlow()
 
     private val _isCloudBackupBusy = MutableStateFlow(false)
     val isCloudBackupBusy: StateFlow<Boolean> = _isCloudBackupBusy.asStateFlow()
@@ -3720,6 +3729,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             is PendingPostConsentAction.RenameBackup -> renameCloudBackup(context, action.item, action.newName)
             is PendingPostConsentAction.RestoreBackup -> restoreCloudBackup(context, action.item)
             is PendingPostConsentAction.DeleteBackup -> deleteCloudBackup(context, action.item)
+            is PendingPostConsentAction.ListMonthlyReports -> refreshMonthlyReportReferences(context)
+            is PendingPostConsentAction.UploadMonthlyReport -> uploadMonthlyReportReference(context, action.reportName, action.category, action.categoryKey, action.month, action.year, action.reportJson)
+            is PendingPostConsentAction.DownloadMonthlyReport -> downloadMonthlyReportReference(context, action.item)
             null -> Unit
         }
     }
@@ -3815,6 +3827,96 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
+    }
+
+    fun refreshMonthlyReportReferences(context: Context) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim()
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            val result = executeWithGoogleToken(
+                context = context,
+                email = email,
+                postConsentAction = PendingPostConsentAction.ListMonthlyReports(email)
+            ) { token -> cloudBackupRepo.listMonthlyReportReferences(token, email) }
+            result?.onSuccess { _monthlyReportCloudReferences.value = it }
+                ?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر جلب تقارير الجرد من Google Drive" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun uploadMonthlyReportReference(
+        context: Context,
+        reportName: String,
+        category: String,
+        categoryKey: String,
+        month: Int,
+        year: Int,
+        reportJson: String
+    ) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim()
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            val action = PendingPostConsentAction.UploadMonthlyReport(
+                email, reportName, category, categoryKey, month, year, reportJson
+            )
+            val result = executeWithGoogleToken(context, email, action) { token ->
+                cloudBackupRepo.upsertMonthlyReportReference(
+                    accessToken = token,
+                    accountEmail = email,
+                    reportName = reportName,
+                    category = category,
+                    categoryKey = categoryKey,
+                    month = month,
+                    year = year,
+                    reportJson = reportJson,
+                    revision = org.json.JSONObject(reportJson).optLong("revision", 0L)
+                )
+            }
+            result?.onSuccess { uploaded ->
+                _monthlyReportCloudReferences.value = (_monthlyReportCloudReferences.value.filterNot {
+                    it.categoryKey == categoryKey && it.month == month && it.year == year
+                } + uploaded).sortedByDescending { it.updatedAtMillis }
+            }?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر رفع مرجع الجرد الشهري" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun downloadMonthlyReportReference(context: Context, item: CloudMonthlyReportReference) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim().ifBlank { item.userEmail }
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            _downloadedMonthlyReportJson.value = null
+            val result = executeWithGoogleToken(
+                context = context,
+                email = email,
+                postConsentAction = PendingPostConsentAction.DownloadMonthlyReport(email, item)
+            ) { token -> cloudBackupRepo.downloadMonthlyReportReference(token, item.id) }
+            result?.onSuccess { _downloadedMonthlyReportJson.value = it }
+                ?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر تنزيل تقرير الجرد من Google Drive" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun clearDownloadedMonthlyReportJson() {
+        _downloadedMonthlyReportJson.value = null
     }
 
     fun createCloudBackup(context: Context, name: String) {
@@ -4062,6 +4164,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         data class RenameBackup(val email: String, val item: CloudBackupItem, val newName: String) : PendingPostConsentAction
         data class RestoreBackup(val email: String, val item: CloudBackupItem) : PendingPostConsentAction
         data class DeleteBackup(val email: String, val item: CloudBackupItem) : PendingPostConsentAction
+        data class ListMonthlyReports(val email: String) : PendingPostConsentAction
+        data class UploadMonthlyReport(val email: String, val reportName: String, val category: String, val categoryKey: String, val month: Int, val year: Int, val reportJson: String) : PendingPostConsentAction
+        data class DownloadMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
     }
 
     fun runLocalDatabaseCheck() {
@@ -4603,6 +4708,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val item = items.value.firstOrNull { it.id == itemId }
             ?: throw IllegalArgumentException("الصنف المحدد غير موجود")
         require(item.hasSerialNumbers) { "الصنف «${item.name}» لا يدعم الأرقام التسلسلية" }
+        // The workbook row identifies a destination warehouse, not an existing membership.
+        // Ensure/reactivate the association before applying the stock adjustment and serial rows.
+        repository.ensureWarehouseItemAssociation(warehouseId, itemId)
         val current = repository.getWarehouseItemStockQty(warehouseId, itemId)
         require(kotlin.math.abs(current - current.toInt()) < 0.0001) { "رصيد الصنف يجب أن يكون عدداً صحيحاً قبل استيراد الوحدات" }
         // Reconcile the existing stock before adding imported units. Never use takeLast()

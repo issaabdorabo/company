@@ -1164,6 +1164,19 @@ class InventoryRepository(
         Pair(true, null)
     }
 
+    /** Ensure imported item rows are registered in their destination warehouse, preserving custom minimum stock. */
+    suspend fun ensureWarehouseItemAssociation(warehouseId: Long, itemId: Long) = withContext(Dispatchers.IO) {
+        require(warehouseDao.getWarehouseById(warehouseId) != null) { "المخزن المحدد غير موجود" }
+        require(itemDao.getItemById(itemId) != null) { "الصنف المحدد غير موجود" }
+        val existing = warehouseItemAssociationDao.getAllAssociationsList()
+            .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+        if (existing == null || existing.isRemoved) {
+            warehouseItemAssociationDao.insertAssociation(
+                (existing ?: WarehouseItemAssociation(warehouseId = warehouseId, itemId = itemId))
+                    .copy(isRemoved = false)
+            )
+        }
+    }
     // 7. Stock Adjustment (with mandatory reason note)
     suspend fun adjustWarehouseStock(
         warehouseId: Long,

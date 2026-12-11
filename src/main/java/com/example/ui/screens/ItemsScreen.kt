@@ -174,11 +174,13 @@ fun ItemsScreen(
 
     val allItemsList = snapshot?.itemStockInfos ?: emptyList()
     val warehouses = snapshot?.warehouses ?: emptyList()
+    val catalogueItems by viewModel.items.collectAsState()
+    val availableWarehouses by viewModel.warehouses.collectAsState()
     val warehouseItemStocks = snapshot?.warehouseItemStocks ?: emptyList()
     val configuredItemStatuses by viewModel.itemStatuses.collectAsState()
     val configuredSerialSubUnits by viewModel.serialSubUnits.collectAsState()
-    val serialExcelItems = remember(allItemsList) {
-        allItemsList.map { it.item }.distinctBy { it.id }
+    val serialExcelItems = remember(allItemsList, catalogueItems) {
+        (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
             .filter { it.hasSerialNumbers }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
     }
@@ -203,7 +205,8 @@ fun ItemsScreen(
             runCatching { withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri) } }
                 .onSuccess { rows ->
                     val selectedItem = serialExcelSelectedItem
-                    val itemCatalog = allItemsList.map { it.item }.distinctBy { it.id }
+                    val itemCatalog = (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
+                    val importWarehouses = availableWarehouses.ifEmpty { warehouses }
                     val selectedItemId = selectedItem?.id
                     val scopedRows = if (selectedItemId == null) rows else rows.filter { row ->
                         if (row.itemName.isBlank()) {
@@ -261,7 +264,7 @@ fun ItemsScreen(
                             issues += rowLabel + ": اسم المخزن فارغ."
                             return@forEach
                         }
-                        val warehouseMatches = warehouses.filter {
+                        val warehouseMatches = importWarehouses.filter {
                             SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedWarehouseName
                         }
                         if (warehouseMatches.isEmpty()) {
@@ -290,7 +293,7 @@ fun ItemsScreen(
                     }
 
                     val existingSerials = mutableListOf<ItemUnitSerialRecord>()
-                    warehouses.distinctBy { it.id }.forEach { warehouse ->
+                    importWarehouses.distinctBy { it.id }.forEach { warehouse ->
                         existingSerials += viewModel.getAllSerialsForWarehouse(warehouse.id)
                     }
                     val existingByItemAndNumber = existingSerials
@@ -306,7 +309,7 @@ fun ItemsScreen(
                             if (existing == null) {
                                 importableRows += candidate
                             } else {
-                                val existingWarehouse = warehouses.firstOrNull { it.id == existing.warehouseId }?.name ?: "مخزن آخر"
+                                val existingWarehouse = importWarehouses.firstOrNull { it.id == existing.warehouseId }?.name ?: "مخزن آخر"
                                 issues += "الرقم المميز «" + serial + "» للصنف «" + candidate.item.name + "» مستخدم مسبقاً في " +
                                     existingWarehouse + "، الوحدة رقم " + existing.unitIndex + "."
                             }
