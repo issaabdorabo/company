@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -376,6 +377,7 @@ private fun buildMatrixComparison(
 private fun formatMatrixCount(value: Double): String =
     if (value % 1.0 == 0.0) value.toLong().toString() else String.format(Locale.US, "%.2f", value)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WarehouseMatrixReportDialog(
     viewModel: InventoryViewModel,
