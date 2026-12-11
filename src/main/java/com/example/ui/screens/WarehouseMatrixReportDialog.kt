@@ -563,6 +563,7 @@ internal fun WarehouseMatrixReportDialog(
             put("categoryKey", categoryKey)
             put("month", selectedMonth)
             put("year", year)
+            put("design", selectedDesign)
             put("revision", System.currentTimeMillis())
             put("monthKey", year.toString() + "-" + selectedMonth.toString().padStart(2, '0'))
             put("warehouses", JSONArray(chosenWarehouses.map { JSONObject().put("id", it.id).put("name", it.name) }))
@@ -598,7 +599,8 @@ internal fun WarehouseMatrixReportDialog(
             reportTotals,
             jsonSignatures(json, "rank"),
             jsonSignatures(json, "name"),
-            jsonSignatures(json, "role")
+            jsonSignatures(json, "role"),
+            json.optString("design", "blue")
         )
     }
 
@@ -682,6 +684,7 @@ internal fun WarehouseMatrixReportDialog(
                         page = "cloud"
                         viewModel.refreshMonthlyReportReferences(context)
                     }
+                    MatrixNavButton("التصميم", page == "design") { page = "design" }
                 }
 
                 when (page) {
@@ -766,9 +769,12 @@ internal fun WarehouseMatrixReportDialog(
                                 statuses.forEachIndexed { index, status ->
                                     val statusColor = matrixStatusColor(index)
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().clickable {
-                                            if (status in selectedStatuses) selectedStatuses.remove(status) else selectedStatuses.add(status)
-                                        },
+                                        modifier = Modifier.fillMaxWidth().combinedClickable(
+                                            onClick = {
+                                                if (status in selectedStatuses) selectedStatuses.remove(status) else selectedStatuses.add(status)
+                                            },
+                                            onLongClick = { statusToReorder = status }
+                                        ),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Checkbox(
@@ -778,9 +784,21 @@ internal fun WarehouseMatrixReportDialog(
                                             }
                                         )
                                         Box(modifier = Modifier.width(22.dp).height(22.dp).background(statusColor, RoundedCornerShape(5.dp)))
-                                        Text(status, modifier = Modifier.padding(start = 8.dp))
+                                        Text(status, modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                                        if (statusToReorder == status) {
+                                            TextButton(onClick = {
+                                                val i = selectedStatuses.indexOf(status)
+                                                if (i > 0) selectedStatuses.add(i - 1, selectedStatuses.removeAt(i))
+                                            }) { Text("↑") }
+                                            TextButton(onClick = {
+                                                val i = selectedStatuses.indexOf(status)
+                                                if (i in 0 until selectedStatuses.lastIndex) selectedStatuses.add(i + 1, selectedStatuses.removeAt(i))
+                                            }) { Text("↓") }
+                                            TextButton(onClick = { statusToReorder = null }) { Text("تم") }
+                                        }
                                     }
                                 }
+                                Text("اضغط مطولاً على الحالة لإظهار أزرار تقديمها أو تأخيرها في ترتيب التقرير.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             OutlinedButton(onClick = { showSignatureFields = !showSignatureFields }) {
                                 Text(if (showSignatureFields) "إخفاء بيانات التوقيعات" else "بيانات التوقيعات الخمسة")
@@ -872,6 +890,40 @@ internal fun WarehouseMatrixReportDialog(
                         }
                     }
 
+                    "design" -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("اختر تصميماً جاهزاً للتقرير", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            listOf(
+                                Triple("blue", "أزرق هادئ", "خلفية باردة وإجمالي أزرق فاتح"),
+                                Triple("green", "أخضر هادئ", "خلفية خضراء فاتحة وإجمالي أخضر"),
+                                Triple("sand", "رملي دافئ", "خلفية عاجية وإجمالي رملي")
+                            ).forEach { (key, name, description) ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        selectedDesign = key
+                                        designPrefs.edit().putString("selected", key).apply()
+                                    },
+                                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                                        containerColor = if (selectedDesign == key) matrixDesignTotalColor(key) else MaterialTheme.colorScheme.surface
+                                    )
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(name, fontWeight = FontWeight.Bold)
+                                        Text(description, style = MaterialTheme.typography.bodySmall)
+                                        if (selectedDesign == key) Text("التصميم المحدد", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            Text("يُحفظ التصميم المختار على الجهاز ويُستخدم تلقائياً في التقارير الجديدة.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Button(onClick = { page = "setup" }) { Text("العودة إلى الإعدادات") }
+                        }
+                    }
+
                     "preview" -> {
                         Column(
                             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -888,7 +940,8 @@ internal fun WarehouseMatrixReportDialog(
                                 groups = matrixHeaderGroups,
                                 statuses = chosenStatuses,
                                 rows = tableRows,
-                                totals = totals
+                                totals = totals,
+                                design = selectedDesign
                             )
                             Text(
                                 "تُكرر خانات التوقيع أسفل كل صفحة. رقم الصفحة في منتصف الهامش السفلي.",
