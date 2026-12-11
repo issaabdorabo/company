@@ -799,6 +799,8 @@ fun PersonnelWarehouseScreen(
             statuses = personStatuses,
             canSaveAllColumns = canSavePersonnelReports,
             canSaveArmingOnly = canSavePersonnelArmingReports,
+            showStatusInReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInReports != false,
+            showNotesInReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInReports != false,
             onDismiss = { showPersonnelReport = false },
             onSavePdf = { title, headers, rows, landscape, includeTotals, totalPeopleCount ->
                 viewModel.authorizePersonnelReportExport(
@@ -1527,6 +1529,8 @@ private fun PersonnelReportDialog(
     statuses: List<String>,
     canSaveAllColumns: Boolean,
     canSaveArmingOnly: Boolean,
+    showStatusInReports: Boolean = true,
+    showNotesInReports: Boolean = true,
     onDismiss: () -> Unit,
     onSavePdf: (String, List<String>, List<List<String>>, Boolean, Boolean, Int) -> Unit,
     onSaveCsv: (String, List<String>, List<List<String>>, Int, Boolean, Boolean) -> Unit
@@ -1549,7 +1553,9 @@ private fun PersonnelReportDialog(
 
     val armedOnly = !canSaveAllColumns && canSaveArmingOnly
     val limitedColumns = listOf("personNumber", "personName", "armedStatus", "weaponNumber", "notes")
-    val columns = if (armedOnly) limitedColumns else selectedColumns.toList()
+        .filterNot { it == "notes" && !showNotesInReports }
+    val columns = (if (armedOnly) limitedColumns.filter { it in selectedColumns } else selectedColumns.toList())
+        .filterNot { (it == "personStatus" || it == "statusDate") && !showStatusInReports || it == "notes" && !showNotesInReports }
     val pivot = pivotColumns.filter { it in columns }
     val sortedFiltered = remember(records, selectedMain.toList(), selectedSub.toList(), selectedStatus.toList(), selectedArmed.toList(), sortOrders.toList()) {
         sortPersonnelRows(
@@ -1645,8 +1651,16 @@ private fun PersonnelReportDialog(
                 }
                 Text("الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 if (armedOnly) {
-                    Text("ستظهر عند الحفظ خمسة أعمدة فقط: رقم الفرد، اسم الفرد، حالة التسليح، رقم السلاح، الملاحظة. بقية الحقول تبقى متاحة للفلترة.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("حدد الأعمدة التي تريد إظهارها في تقرير التسليح المحدود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    limitedColumns.forEach { key ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = key in selectedColumns, onCheckedChange = { checked ->
+                                if (checked) { if (key !in selectedColumns) selectedColumns.add(key) }
+                                else selectedColumns.remove(key)
+                            })
+                            Text(personnelReportColumns[key].orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 } else {
                     personnelReportColumns.forEach { entry ->
                         Row(verticalAlignment = Alignment.CenterVertically) {

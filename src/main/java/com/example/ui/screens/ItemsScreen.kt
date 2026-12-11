@@ -420,8 +420,12 @@ fun ItemsScreen(
                     contentPadding = PaddingValues(bottom = 80.dp)
                 ) {
                     items(filteredItems, key = { it.item.id }) { stockInfo ->
-                        val stocksForItem = remember(warehouseItemStocks, stockInfo.item.id) {
-                            warehouseItemStocks.filter { it.itemId == stockInfo.item.id }
+                        val stocksForItem = remember(warehouseItemStocks, stockInfo.item.id, warehouses) {
+                            warehouseItemStocks.filter { stock ->
+                                stock.itemId == stockInfo.item.id &&
+                                    warehouses.firstOrNull { it.id == stock.warehouseId }?.name
+                                        ?.trim()?.equals(com.example.data.model.PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) != true
+                            }
                         }
                         ItemCard(
                             stockInfo = stockInfo,
