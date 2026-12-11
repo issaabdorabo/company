@@ -22,7 +22,8 @@ object ExcelWorkbookWriter {
         headerRows: List<List<String>> = emptyList(),
         headerMergeRanges: List<String> = emptyList(),
         verticalHeaderColumns: Set<Int> = emptySet(),
-        columnFillArgb: Map<Int, String> = emptyMap()
+        columnFillArgb: Map<Int, String> = emptyMap(),
+        totalFillArgb: String = "FFDDE8F4"
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -92,12 +93,9 @@ object ExcelWorkbookWriter {
                     if (isTotal && mergeTotalLabelAcrossFirstTwoColumns && columnCount > 1 && columnIndex == 1) {
                         return@forEachIndexed
                     }
-                    val statusColorIndex = statusColors.indexOf(normalizedColumnColors[columnIndex])
                     val style = when {
-                        isTotal && statusColorIndex >= 0 -> 7 + statusColors.size + statusColorIndex
                         isTotal -> 5
-                        statusColorIndex >= 0 -> 7 + statusColorIndex
-                        columnIndex == sequenceColumnIndex -> 3
+                        columnIndex < 2 -> 3
                         else -> 4
                     }
                     append(cellXml(cellReference(columnIndex, rowNumber), value, style))
@@ -121,7 +119,7 @@ object ExcelWorkbookWriter {
             }
             append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/>")
             append("<pageSetup orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/>")
-            append("<headerFooter><oddFooter>&amp;Cصفحة &amp;P من &amp;N&amp;Rتطوير /عيسى عبدربه</oddFooter></headerFooter>")
+            append("<headerFooter><oddFooter>&amp;Cصفحة &amp;P من &amp;N</oddFooter></headerFooter>")
             append("</worksheet>")
         }
 
@@ -225,7 +223,9 @@ object ExcelWorkbookWriter {
             append("<fills count=\"").append(3 + statusColors.size).append("\">")
             append("<fill><patternFill patternType=\"none\"/></fill>")
             append("<fill><patternFill patternType=\"gray125\"/></fill>")
-            append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDDEBF7\"/><bgColor indexed=\"64\"/></patternFill></fill>")
+            append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"")
+                .append(if (totalFillArgb.length == 6) "FF" + totalFillArgb else totalFillArgb)
+                .append("\"/><bgColor indexed=\"64\"/></patternFill></fill>")
             statusColors.forEach { color ->
                 append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"")
                     .append(if (color.length == 6) "FF" + color else color)
