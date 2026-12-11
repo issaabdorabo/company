@@ -334,9 +334,15 @@ fun ItemUnitSerialTrackingScreen(
                 (subUnitFilter == null || if (subUnitFilter == "__NONE__") serial.subUnit.isBlank() else serial.subUnit == subUnitFilter) &&
                 (serialSearchQuery.isBlank() || serial.serialNumber.contains(serialSearchQuery.trim(), ignoreCase = true))
         }
-        matching.sortedWith(compareBy<ItemUnitSerialRecord>(String.CASE_INSENSITIVE_ORDER) {
-            when (serialSortKey) { "subUnit" -> it.subUnit; "status" -> it.status; else -> it.serialNumber }
-        }.let { comparator -> if (serialSortAscending) comparator else comparator.reversed() })
+        val comparator = Comparator<ItemUnitSerialRecord> { first, second ->
+            val firstValue = when (serialSortKey) { "subUnit" -> first.subUnit; "status" -> first.status; else -> first.serialNumber }
+            val secondValue = when (serialSortKey) { "subUnit" -> second.subUnit; "status" -> second.status; else -> second.serialNumber }
+            val firstNumber = firstValue.trim().toDoubleOrNull()
+            val secondNumber = secondValue.trim().toDoubleOrNull()
+            if (firstNumber != null && secondNumber != null) firstNumber.compareTo(secondNumber)
+            else firstValue.compareTo(secondValue, ignoreCase = true)
+        }
+        matching.sortedWith(if (serialSortAscending) comparator else comparator.reversed())
     }
     val serialsScopedToSubUnit = remember(serialsList.toList(), subUnitFilter) {
         if (subUnitFilter == null) serialsList.toList()
