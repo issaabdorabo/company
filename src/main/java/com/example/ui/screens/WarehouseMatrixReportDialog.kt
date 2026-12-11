@@ -414,7 +414,21 @@ internal fun WarehouseMatrixReportDialog(
             addAll(warehouses.filterNot { it.name.trim() == "البشرية" }.map { it.id })
         }
     }
-    val selectedStatuses = remember { mutableStateListOf<String>().apply { addAll(statuses) } }
+    val statusOrderPrefs = remember(context) {
+        context.getSharedPreferences("monthly_inventory_matrix_status_order", Context.MODE_PRIVATE)
+    }
+    val savedStatusOrder = remember(statuses) {
+        statusOrderPrefs.getString("order", "").orEmpty().split("|").filter { it in statuses }
+    }
+    val selectedStatuses = remember(statuses, savedStatusOrder) {
+        mutableStateListOf<String>().apply {
+            addAll(savedStatusOrder.distinct())
+            addAll(statuses.filterNot { it in this })
+        }
+    }
+    LaunchedEffect(selectedStatuses.toList()) {
+        statusOrderPrefs.edit().putString("order", selectedStatuses.joinToString("|")).apply()
+    }
     val signatureRanks = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("rank_$index", "").orEmpty()) } } }
     val signatureNames = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("name_$index", "").orEmpty()) } } }
     val signatureRoles = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("role_$index", "").orEmpty()) } } }
