@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,6 +113,18 @@ private data class MatrixComparison(
 private fun matrixStatusPdfColor(index: Int): Int {
     val hue = (index.coerceAtLeast(0) * 137.508f) % 360f
     return android.graphics.Color.HSVToColor(255, floatArrayOf(hue, 0.24f, 0.98f))
+}
+
+private const val MATRIX_TOTAL_FILL = 0xFFDDE8F4
+private fun matrixDesignTotalColor(design: String): Color = when (design) {
+    "green" -> Color(0xFFDDEBDD)
+    "sand" -> Color(0xFFF0E6D5)
+    else -> Color(MATRIX_TOTAL_FILL)
+}
+private fun matrixDesignDialogColor(design: String): Color = when (design) {
+    "green" -> Color(0xFFF1F6F1)
+    "sand" -> Color(0xFFF8F4ED)
+    else -> Color(0xFFF1F4F8)
 }
 
 private fun matrixStatusColor(index: Int): Color {
@@ -384,6 +397,10 @@ internal fun WarehouseMatrixReportDialog(
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
     var categoryMenu by remember { mutableStateOf(false) }
     var monthMenu by remember { mutableStateOf(false) }
+    var yearMenu by remember { mutableStateOf(false) }
+    var statusToReorder by remember { mutableStateOf<String?>(null) }
+    val designPrefs = remember(context) { context.getSharedPreferences("monthly_inventory_matrix_design", Context.MODE_PRIVATE) }
+    var selectedDesign by remember { mutableStateOf(designPrefs.getString("selected", "blue") ?: "blue") }
     val today = remember { Calendar.getInstance() }
     var selectedMonth by remember { mutableStateOf(today.get(Calendar.MONTH) + 1) }
     var selectedYear by remember { mutableStateOf(today.get(Calendar.YEAR).toString()) }
@@ -426,7 +443,7 @@ internal fun WarehouseMatrixReportDialog(
     val chosenWarehouses = warehouses.filter {
         it.id in selectedWarehouses && it.name.trim() != "البشرية"
     }
-    val chosenStatuses = statuses.filter { it in selectedStatuses }
+    val chosenStatuses = selectedStatuses.toList().filter { it in statuses }
     val chosenItems = items.filter { it.category.ifBlank { "عام" } == category }
     val stockByPair = stocks.associateBy { it.warehouseId to it.itemId }
     val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks) {
@@ -632,7 +649,7 @@ internal fun WarehouseMatrixReportDialog(
         Surface(
             modifier = Modifier.fillMaxSize().padding(6.dp),
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = matrixDesignDialogColor(selectedDesign),
             tonalElevation = 8.dp
         ) {
             Column(
@@ -709,13 +726,14 @@ internal fun WarehouseMatrixReportDialog(
                                         }
                                     }
                                 }
-                                OutlinedTextField(
-                                    value = selectedYear,
-                                    onValueChange = { selectedYear = it.filter { ch -> ch.isDigit() }.take(4) },
-                                    modifier = Modifier.weight(1f),
-                                    label = { Text("السنة") },
-                                    singleLine = true
-                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    OutlinedButton(onClick = { yearMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedYear) }
+                                    DropdownMenu(expanded = yearMenu, onDismissRequest = { yearMenu = false }) {
+                                        ((today.get(Calendar.YEAR) - 10)..(today.get(Calendar.YEAR) + 5)).forEach { year ->
+                                            DropdownMenuItem(text = { Text(year.toString()) }, onClick = { selectedYear = year.toString(); yearMenu = false })
+                                        }
+                                    }
+                                }
                             }
                             Text("المخازن المختارة (" + chosenWarehouses.size + ")", fontWeight = FontWeight.Bold)
                             OutlinedButton(onClick = { showWarehouseChoices = !showWarehouseChoices }) {
@@ -1435,12 +1453,10 @@ private object MatrixReportFiles {
                 drawCentered(canvas, role, centerX, signatureTop + 50f, cellPaint, 24)
             }
 
-            // Footer: page number centered; credit on the lower-right margin.
+            // Footer: centered page number only.
             paint.textAlign = Paint.Align.CENTER
             drawCentered(canvas, "صفحة " + (pageIndex + 1) + " من " + pages.size,
                 pageWidth / 2f, pageHeight - 13f, cellPaint, 32)
-            paint.textAlign = Paint.Align.RIGHT
-            canvas.drawText("تطوير /عيسى عبدربه", pageWidth - margin, pageHeight - 13f, cellPaint)
             pdf.finishPage(page)
         }
 
