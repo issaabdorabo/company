@@ -126,6 +126,11 @@ private fun matrixDesignDialogColor(design: String): Color = when (design) {
     "sand" -> Color(0xFFF8F4ED)
     else -> Color(0xFFF1F4F8)
 }
+private fun matrixDesignArgb(design: String): String = when (design) {
+    "green" -> "FFDDEBDD"
+    "sand" -> "FFF0E6D5"
+    else -> "FFDDE8F4"
+}
 
 private fun matrixStatusColor(index: Int): Color {
     val color = matrixStatusPdfColor(index)
@@ -618,7 +623,8 @@ internal fun WarehouseMatrixReportDialog(
             headerRows = jsonHeaderRows(json),
             headerMergeRanges = merges,
             verticalHeaderColumns = (2 until reportHeaders.size).toSet(),
-            columnFillArgb = jsonColumnColors(json)
+            columnFillArgb = jsonColumnColors(json),
+            totalFillArgb = matrixDesignArgb(json.optString("design", "blue"))
         )
     }
 
@@ -999,7 +1005,8 @@ internal fun WarehouseMatrixReportDialog(
                                             headerRows = matrixHeaderRows,
                                             headerMergeRanges = headerMergeRanges,
                                             verticalHeaderColumns = verticalHeaderColumns,
-                                            columnFillArgb = columnFillArgb
+                                            columnFillArgb = columnFillArgb,
+                                            totalFillArgb = matrixDesignArgb(selectedDesign)
                                         )
                                     }.onSuccess {
                                         ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ تقرير الجرد Excel")
@@ -1174,7 +1181,8 @@ internal fun WarehouseMatrixReportDialog(
                                         headerRows = r.headerRows,
                                         headerMergeRanges = r.headerMergeRanges,
                                         verticalHeaderColumns = (2 until r.headers.size).toSet(),
-                                        columnFillArgb = r.columnFillArgb
+                                        columnFillArgb = r.columnFillArgb,
+                                        totalFillArgb = matrixDesignArgb(selectedDesign)
                                     )
                                 }.onSuccess {
                                     ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ فروقات الجرد Excel")
