@@ -744,6 +744,22 @@ internal fun WarehouseMatrixReportDialog(
                                     }
                                 }
                             }
+                            Text("تصميم التقرير", fontWeight = FontWeight.Bold)
+                            var settingsDesignMenu by remember { mutableStateOf(false) }
+                            Box {
+                                OutlinedButton(onClick = { settingsDesignMenu = true }) {
+                                    Text(when (selectedDesign) { "green" -> "أخضر هادئ"; "sand" -> "رملي دافئ"; else -> "أزرق هادئ" })
+                                }
+                                DropdownMenu(expanded = settingsDesignMenu, onDismissRequest = { settingsDesignMenu = false }) {
+                                    listOf("blue" to "أزرق هادئ", "green" to "أخضر هادئ", "sand" to "رملي دافئ").forEach { (key, label) ->
+                                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                                            selectedDesign = key
+                                            designPrefs.edit().putString("selected", key).apply()
+                                            settingsDesignMenu = false
+                                        })
+                                    }
+                                }
+                            }
                             Text("المخازن المختارة (" + chosenWarehouses.size + ")", fontWeight = FontWeight.Bold)
                             OutlinedButton(onClick = { showWarehouseChoices = !showWarehouseChoices }) {
                                 Text(if (showWarehouseChoices) "إخفاء قائمة المخازن" else "اختيار المخازن")
@@ -772,7 +788,9 @@ internal fun WarehouseMatrixReportDialog(
                                 Text(if (showStatusChoices) "إخفاء الحالات" else "اختيار الحالات")
                             }
                             if (showStatusChoices) {
-                                statuses.forEachIndexed { index, status ->
+                                statuses.sortedBy { status ->
+                                    selectedStatuses.indexOf(status).let { if (it >= 0) it else Int.MAX_VALUE }
+                                }.forEachIndexed { index, status ->
                                     val statusColor = matrixStatusColor(index)
                                     Row(
                                         modifier = Modifier.fillMaxWidth().combinedClickable(
