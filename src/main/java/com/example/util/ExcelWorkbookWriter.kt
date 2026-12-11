@@ -128,7 +128,7 @@ object ExcelWorkbookWriter {
             writeEntry(zip, "_rels/.rels", rootRelationshipsXml())
             writeEntry(zip, "xl/workbook.xml", workbookXml())
             writeEntry(zip, "xl/_rels/workbook.xml.rels", workbookRelationshipsXml())
-            writeEntry(zip, "xl/styles.xml", stylesXml(statusColors))
+            writeEntry(zip, "xl/styles.xml", stylesXml(statusColors, totalFillArgb))
             writeEntry(zip, "xl/worksheets/sheet1.xml", worksheet)
         }
         return file
@@ -218,7 +218,7 @@ object ExcelWorkbookWriter {
             "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>" +
             "</Relationships>"
 
-    private fun stylesXml(statusColors: List<String>): String {
+    private fun stylesXml(statusColors: List<String>, totalFillArgb: String): String {
         val fills = buildString {
             append("<fills count=\"").append(3 + statusColors.size).append("\">")
             append("<fill><patternFill patternType=\"none\"/></fill>")
