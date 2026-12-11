@@ -715,6 +715,8 @@ fun PersonnelWarehouseScreen(
                                 person = person,
                                 canEdit = canManagePersonnel || canEditPersonnelArming,
                                 canDelete = canManagePersonnel,
+                                showStatus = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInCards != false,
+                                showNotes = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInCards != false,
                                 onEdit = { editorRecord = person; showEditor = true },
                                 onDelete = if (canManagePersonnel) ({ recordToDelete = person }) else null
                             )
@@ -976,6 +978,8 @@ private fun PersonnelRecordCard(
     person: PersonnelRecord,
     canEdit: Boolean,
     canDelete: Boolean,
+    showStatus: Boolean = true,
+    showNotes: Boolean = true,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
@@ -1020,17 +1024,17 @@ private fun PersonnelRecordCard(
                 withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
                     append("الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}")
                 }
-                if (person.personStatus.isNotBlank()) {
+                if (showStatus && person.personStatus.isNotBlank()) {
                     append(" • حالة الفرد: ")
                     withStyle(SpanStyle(
                         color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.onSurface else Color(0xFFB91C1C),
                         fontWeight = FontWeight.Bold
                     )) { append(person.personStatus) }
                 }
-                if (person.personStatus != "موجود" && person.statusDate.isNotBlank()) {
+                if (showStatus && person.personStatus != "موجود" && person.statusDate.isNotBlank()) {
                     withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) { append(" • التاريخ: ${person.statusDate}") }
                 }
-                if (person.notes.isNotBlank()) {
+                if (showNotes && person.notes.isNotBlank()) {
                     withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
                         append(if (person.notes.length > 38) "\nملاحظة: " else " • ملاحظة: ")
                         append(person.notes)

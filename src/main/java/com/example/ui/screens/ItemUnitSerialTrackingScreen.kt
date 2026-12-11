@@ -190,6 +190,10 @@ fun ItemUnitSerialTrackingScreen(
     }
     var statusFilter by remember { mutableStateOf<String?>(null) }
     var subUnitFilter by remember { mutableStateOf<String?>(null) }
+    var serialSearchQuery by remember { mutableStateOf("") }
+    var serialSortKey by remember { mutableStateOf("serial") }
+    var serialSortAscending by remember { mutableStateOf(true) }
+    val isPersonnelWarehouse = warehouse.name.trim().equals(com.example.data.model.PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
 
     var showAddSubUnitDialog by remember { mutableStateOf(false) }
     var subUnitToEdit by remember { mutableStateOf<SerialSubUnit?>(null) }
@@ -284,13 +288,15 @@ fun ItemUnitSerialTrackingScreen(
         } else requestSerialScreenExit()
     }
 
-    val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter) {
-        serialsList.filter { serial ->
+    val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter, serialSearchQuery, serialSortKey, serialSortAscending) {
+        val matching = serialsList.filter { serial ->
             (statusFilter == null || serial.status.ifBlank { "موجود" } == statusFilter) &&
-                (subUnitFilter == null ||
-                    if (subUnitFilter == "__NONE__") serial.subUnit.isBlank()
-                    else serial.subUnit == subUnitFilter)
+                (subUnitFilter == null || if (subUnitFilter == "__NONE__") serial.subUnit.isBlank() else serial.subUnit == subUnitFilter) &&
+                (serialSearchQuery.isBlank() || serial.serialNumber.contains(serialSearchQuery.trim(), ignoreCase = true))
         }
+        matching.sortedWith(compareBy<ItemUnitSerialRecord>(String.CASE_INSENSITIVE_ORDER) {
+            when (serialSortKey) { "subUnit" -> it.subUnit; "status" -> it.status; else -> it.serialNumber }
+        }.let { comparator -> if (serialSortAscending) comparator else comparator.reversed() })
     }
     val serialsScopedToSubUnit = remember(serialsList.toList(), subUnitFilter) {
         if (subUnitFilter == null) serialsList.toList()
@@ -547,6 +553,19 @@ fun ItemUnitSerialTrackingScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
                 )
             }
+            OutlinedTextField(
+                value = serialSearchQuery, onValueChange = { serialSearchQuery = it },
+                modifier = Modifier.fillMaxWidth().testTag("serial_number_search"),
+                singleLine = true, label = { Text("بحث بالرقم المميز") },
+                placeholder = { Text("أدخل الرقم المميز للبحث داخل وحدات الصنف") }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("serial" to "الرقم المميز", "subUnit" to "الوحدة الفرعية", "status" to "الحالة").forEach { (key, label) ->
+                    FilterChip(selected = serialSortKey == key, onClick = { serialSortKey = key }, label = { Text(label, fontSize = 10.sp, maxLines = 1) })
+                }
+                FilterChip(selected = serialSortAscending, onClick = { serialSortAscending = !serialSortAscending }, label = { Text(if (serialSortAscending) "تصاعدي" else "تنازلي", fontSize = 10.sp) })
+            }
+
             // Quick select all / unselect all
             Row(
                 modifier = Modifier
@@ -681,8 +700,8 @@ fun ItemUnitSerialTrackingScreen(
                             isMachinery = itemStock.category.trim().equals("آليات", ignoreCase = true),
                             statusOptions = statusOptions,
                             subUnitOptions = subUnitOptions,
-                            canManageSubUnits = isMainDevice,
-                            canManageStatuses = isMainDevice,
+                            canManageSubUnits = isMainDevice && !isPersonnelWarehouse,
+                            canManageStatuses = isMainDevice && !isPersonnelWarehouse,
                             isSelected = isSelected,
                             onToggleSelect = {
                                 if (serialKey > 0L) {

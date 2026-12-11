@@ -1125,7 +1125,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 restrictItemCategories = flag("restrictItemCategories"),
                                 visibleItemCategories = stringList("visibleItemCategories"),
                                 restrictPersonnelMainUnits = flag("restrictPersonnelMainUnits"),
-                                visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits")
+                                visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits"),
+                                showPersonnelStatusInCards = flag("showPersonnelStatusInCards", true),
+                                showPersonnelNotesInCards = flag("showPersonnelNotesInCards", true),
+                                showPersonnelStatusInReports = flag("showPersonnelStatusInReports", true),
+                                showPersonnelNotesInReports = flag("showPersonnelNotesInReports", true)
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -1318,7 +1322,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             restrictItemCategories = configured?.restrictItemCategories ?: false,
                             visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
                             restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
-                            visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty()
+                            visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
+                            showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
+                            showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
+                            showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
+                            showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
@@ -1348,6 +1356,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                         put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
                         put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                        put("showPersonnelStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInCards))
+                        put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
+                        put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
+                        put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
@@ -1604,7 +1616,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     restrictItemCategories = configured?.restrictItemCategories ?: false,
                     visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
                     restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
-                    visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty()
+                    visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
+                    showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
+                    showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
+                    showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
+                    showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1637,6 +1653,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                 put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
                 put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("showPersonnelStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInCards))
+                put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
+                put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
+                put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))

@@ -242,6 +242,8 @@ fun PersonnelReportsTabScreen(
     val canSaveArmingOnly = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val armingOnly = !canSaveAllColumns && canSaveArmingOnly
+    val showPersonnelStatusColumn = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInReports != false
+    val showPersonnelNotesColumn = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInReports != false
 
     val columnOrder = remember {
         mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
@@ -329,7 +331,8 @@ fun PersonnelReportsTabScreen(
     var saveError by remember { mutableStateOf<String?>(null) }
 
     val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "notes")
-    val activeColumns = if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns }
+    val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
+        .filterNot { (it == "personStatus" && !showPersonnelStatusColumn) || (it == "notes" && !showPersonnelNotesColumn) }
     val activePivot = pivotColumns.filter { it in activeColumns }
     val filtered = remember(records, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
         val matching = records.filter { person ->
@@ -890,11 +893,15 @@ fun PersonnelReportsTabScreen(
             Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("الأعمدة", fontWeight = FontWeight.Bold)
                 if (armingOnly) {
-                    Text(
-                        "صلاحية التسليح تعرض فقط رقم الفرد والاسم وحالة التسليح ورقم السلاح والملاحظة.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("صلاحية التسليح: حدد الأعمدة التي تريد إظهارها في التقرير المحدود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    limitedColumns.filter { it != "sequence" }.forEach { key ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = key in selectedColumns, onCheckedChange = { checked ->
+                                if (checked) { if (key !in selectedColumns) selectedColumns.add(key) } else selectedColumns.remove(key)
+                            })
+                            Text(personnelReportColumnTitles[key].orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 } else {
                     personnelReportColumnTitles.entries.toList().chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

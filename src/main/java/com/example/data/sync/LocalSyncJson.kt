@@ -43,6 +43,10 @@ object LocalSyncJson {
                     put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                     put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                     put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                    put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                    put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                    put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                    put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
                 })
             }
         })
@@ -91,7 +95,11 @@ object LocalSyncJson {
                         restrictPersonnelMainUnits = g.optBoolean("restrictPersonnelMainUnits", false),
                         visiblePersonnelMainUnits = g.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
                             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
-                        }.orEmpty()
+                        }.orEmpty(),
+                        showPersonnelStatusInCards = g.optBoolean("showPersonnelStatusInCards", true),
+                        showPersonnelNotesInCards = g.optBoolean("showPersonnelNotesInCards", true),
+                        showPersonnelStatusInReports = g.optBoolean("showPersonnelStatusInReports", true),
+                        showPersonnelNotesInReports = g.optBoolean("showPersonnelNotesInReports", true)
                     ))
                 }
             }

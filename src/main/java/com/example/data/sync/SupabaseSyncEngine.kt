@@ -1297,6 +1297,10 @@ class SupabaseSyncEngine(
                     .put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                     .put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                     .put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                    .put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                    .put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                    .put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                    .put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditIssueVoucher", slot.canEditIssueVoucher)
                     .put("canDeleteIssueVoucher", slot.canDeleteIssueVoucher)
@@ -1483,7 +1487,11 @@ class SupabaseSyncEngine(
                 restrictItemCategories = flag(row, "restrictItemCategories"),
                 visibleItemCategories = stringList(row, "visibleItemCategories"),
                 restrictPersonnelMainUnits = flag(row, "restrictPersonnelMainUnits"),
-                visiblePersonnelMainUnits = stringList(row, "visiblePersonnelMainUnits")
+                visiblePersonnelMainUnits = stringList(row, "visiblePersonnelMainUnits"),
+                showPersonnelStatusInCards = flag(row, "showPersonnelStatusInCards", true),
+                showPersonnelNotesInCards = flag(row, "showPersonnelNotesInCards", true),
+                showPersonnelStatusInReports = flag(row, "showPersonnelStatusInReports", true),
+                showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true)
             )
         }
         preferences.updateSubDevicePermissions(

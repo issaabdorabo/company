@@ -130,6 +130,7 @@ fun ItemsScreen(
     var preselectedDisburseLines by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
     var transferTargetWarehouse by remember { mutableStateOf<Warehouse?>(null) }
     var preselectedTransferLines by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
+    var serialReturnTarget by remember { mutableStateOf<Pair<Warehouse, WarehouseItemStock>?>(null) }
 
     // Deletion states
     var itemToDelete by remember { mutableStateOf<Item?>(null) }
@@ -208,6 +209,7 @@ fun ItemsScreen(
                         sourceUnitIndex = rec.unitIndex
                     )
                 }
+                serialReturnTarget = warehouse to itemStock
                 disbursementTargetWarehouse = warehouse
                 serialTrackingTarget = null
             },
@@ -236,6 +238,7 @@ fun ItemsScreen(
                         sourceUnitIndex = rec.unitIndex
                     )
                 }
+                serialReturnTarget = warehouse to itemStock
                 transferTargetWarehouse = warehouse
                 serialTrackingTarget = null
             }
@@ -433,7 +436,7 @@ fun ItemsScreen(
                             },
                             onOpenSerialTracking = { targetStock ->
                                 val wh = warehouses.find { it.id == targetStock.warehouseId }
-                                if (wh != null) {
+                                if (wh != null && !wh.name.trim().equals(com.example.data.model.PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)) {
                                     serialTrackingTarget = wh to targetStock
                                 }
                             },
@@ -590,11 +593,14 @@ fun ItemsScreen(
                 onDismiss = {
                     preselectedDisburseLines = emptyList()
                     disbursementTargetWarehouse = null
+                    serialTrackingTarget = serialReturnTarget
+                    serialReturnTarget = null
                 },
                 onSave = { voucher, lineItems ->
                     viewModel.saveVoucher(voucher, lineItems) {
                         preselectedDisburseLines = emptyList()
                         disbursementTargetWarehouse = null
+                        serialReturnTarget = null
                     }
                 }
             )
@@ -634,11 +640,14 @@ fun ItemsScreen(
                 onDismiss = {
                     preselectedTransferLines = emptyList()
                     transferTargetWarehouse = null
+                    serialTrackingTarget = serialReturnTarget
+                    serialReturnTarget = null
                 },
                 onSave = { voucher, lineItems ->
                     viewModel.saveVoucher(voucher, lineItems) {
                         preselectedTransferLines = emptyList()
                         transferTargetWarehouse = null
+                        serialReturnTarget = null
                     }
                 }
             )
