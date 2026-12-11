@@ -206,7 +206,7 @@ fun ItemsScreen(
                 .onSuccess { rows ->
                     val selectedItem = serialExcelSelectedItem
                     val itemCatalog = (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
-                    val importWarehouses = availableWarehouses.ifEmpty { warehouses }
+                    val importWarehouses = (availableWarehouses + warehouses).distinctBy { it.id }
                     val selectedItemId = selectedItem?.id
                     val scopedRows = if (selectedItemId == null) rows else rows.filter { row ->
                         if (row.itemName.isBlank()) {

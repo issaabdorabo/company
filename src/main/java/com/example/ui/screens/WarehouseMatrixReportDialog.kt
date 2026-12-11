@@ -603,18 +603,25 @@ internal fun WarehouseMatrixReportDialog(
         )
     }
 
-    val localKeys = remember(localReports) { localReports.map { localReportKey(it) }.toSet() }
-    val remoteOnlyReports = remember(localKeys, cloudReferences, localReports) {
+    // Show a cloud copy whenever its revision differs from the local copy.
+    // Do not rely on timestamps from different devices: clock skew can hide a newer cloud report.
+    val remoteOnlyReports = remember(cloudReferences, localReports) {
         cloudReferences.filter { remote ->
             val local = localReports.firstOrNull {
                 it.categoryKey == remote.categoryKey && it.month == remote.month && it.year == remote.year
             }
-            local == null || (
-                remote.revision > 0L &&
-                    local.json.optLong("revision", 0L) > 0L &&
-                    remote.revision != local.json.optLong("revision", 0L) &&
-                    remote.updatedAtMillis > local.file.lastModified()
-            )
+            if (local == null) {
+                true
+            } else {
+                val localRevision = local.json.optLong("revision", 0L)
+                when {
+                    remote.revision > 0L && localRevision > 0L ->
+                        remote.revision != localRevision
+                    remote.updatedAtMillis > 0L ->
+                        remote.updatedAtMillis > local.file.lastModified()
+                    else -> false
+                }
+            }
         }
     }
 
