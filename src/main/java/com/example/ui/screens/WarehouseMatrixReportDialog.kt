@@ -963,7 +963,7 @@ internal fun WarehouseMatrixReportDialog(
                                             withContext(Dispatchers.IO) {
                                                 MatrixReportFiles.createPdf(
                                                     context, reportTitle, headers, matrixHeaderRows, matrixHeaderGroups,
-                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles
+                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles, selectedDesign
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -979,7 +979,7 @@ internal fun WarehouseMatrixReportDialog(
                                             withContext(Dispatchers.IO) {
                                                 MatrixReportFiles.createPdf(
                                                     context, reportTitle, headers, matrixHeaderRows, matrixHeaderGroups,
-                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles
+                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles, selectedDesign
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
@@ -1187,7 +1187,7 @@ internal fun WarehouseMatrixReportDialog(
                                         withContext(Dispatchers.IO) {
                                             MatrixReportFiles.createPdf(
                                                 context, r.title, r.headers, r.headerRows, r.groups,
-                                                r.rows, r.totals, r.ranks, r.names, r.roles
+                                                r.rows, r.totals, r.ranks, r.names, r.roles, selectedDesign
                                             )
                                         }
                                     }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ فروقات الجرد PDF") }
@@ -1317,7 +1317,7 @@ private fun MatrixTablePreview(
                                         modifier = Modifier.width(statusWidth).height(78.dp).background(tint).border(0.8.dp, borderColor),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(status, modifier = Modifier.graphicsLayer { rotationZ = 90f }.width(74.dp), fontSize = 10.sp, maxLines = 1)
+                                        Text(status, modifier = Modifier.graphicsLayer { rotationZ = 90f }.width(74.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -1438,7 +1438,7 @@ private object MatrixReportFiles {
             listOf("م", "اسم الصنف").forEachIndexed { column, label ->
                 drawCell(canvas, leftOf(column), tableTop, rightOf(column),
                     tableTop + groupHeaderHeight + statusHeaderHeight,
-                    android.graphics.Color.WHITE, paint)
+                    totalFill, paint)
                 drawCentered(canvas, label, (leftOf(column) + rightOf(column)) / 2f,
                     tableTop + (groupHeaderHeight + statusHeaderHeight) / 2f + 4f, headerPaint, 24)
             }
@@ -1449,7 +1449,7 @@ private object MatrixReportFiles {
                 val groupLeft = leftOf(group.endIndex)
                 val groupRight = rightOf(group.startIndex)
                 drawCell(canvas, groupLeft, tableTop, groupRight, tableTop + groupHeaderHeight,
-                    android.graphics.Color.rgb(221, 232, 244), paint)
+                    totalFill, paint)
                 drawCentered(canvas, group.label, (groupLeft + groupRight) / 2f, tableTop + 24f, headerPaint, 38)
 
                 for (column in group.startIndex..group.endIndex) {
@@ -1486,7 +1486,7 @@ private object MatrixReportFiles {
                     val mergedLeft = leftOf(1)
                     val mergedRight = rightOf(0)
                     drawCell(canvas, mergedLeft, y, mergedRight, y + rowHeight,
-                        android.graphics.Color.rgb(221, 232, 244), paint)
+                        totalFill, paint)
                     drawCentered(canvas, "الإجمالي", (mergedLeft + mergedRight) / 2f, y + 14.5f, totalPaint, 20)
                     for (column in 2 until totals.size) {
                         val status = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
