@@ -55,7 +55,7 @@ object SerialUnitXlsxImporter {
             val item = cell("الصنف")
             val serial = cell("الرقم المميز")
             val subUnit = cell("الوحدة الفرعية")
-            val status = cell("الحالة").ifBlank { "موجود" }
+            val status = cell("الحالة")
             val main = cell("الوحدة الرئيسية")
             val date = cell("التاريخ")
             val notes = cell("الملاحظة")

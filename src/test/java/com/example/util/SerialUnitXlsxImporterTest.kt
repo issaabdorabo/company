@@ -25,6 +25,7 @@ class SerialUnitXlsxImporterTest {
         assertEquals(2, rows.size)
         assertEquals("", rows[0].serialNumber)
         assertEquals("", rows[1].serialNumber)
+        assertEquals("موجود", rows[0].status.ifBlank { "موجود" })
         assertEquals(2, rows[0].rowNumber)
         assertEquals(3, rows[1].rowNumber)
     }
@@ -41,6 +42,14 @@ class SerialUnitXlsxImporterTest {
         assertEquals(1, rows.size)
         assertEquals("", rows.single().itemName)
         assertEquals("", rows.single().mainUnit)
+    }
+
+    @Test
+    fun blankRowsRemainIgnoredWhenStatusColumnIsPresent() {
+        val rows = SerialUnitXlsxImporter.parse(
+            PersonnelExcelSheet(SerialUnitXlsxImporter.requiredHeaders, listOf(excelRow("44"), emptyMap()))
+        )
+        assertEquals(1, rows.size)
     }
 
     @Test

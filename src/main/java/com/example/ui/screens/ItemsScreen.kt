@@ -242,12 +242,12 @@ fun ItemsScreen(
                         }
                         val item = itemMatches.single()
                         val normalizedSubUnit = SerialUnitXlsxImporter.normalizeNameForMatching(row.subUnit)
-                        if (normalizedSubUnit.isNotBlank() && configuredSerialSubUnits.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedSubUnit }) {
+                        if (normalizedSubUnit.isNotBlank() && configuredSerialSubUnits.isNotEmpty() && configuredSerialSubUnits.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedSubUnit }) {
                             issues += rowLabel + ": الوحدة الفرعية «" + row.subUnit + "» غير مطابقة لقائمة الوحدات الفرعية في التطبيق."
                             return@forEach
                         }
                         val normalizedStatus = SerialUnitXlsxImporter.normalizeNameForMatching(row.status)
-                        if (configuredItemStatuses.isNotEmpty() && configuredItemStatuses.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedStatus }) {
+                        if (normalizedStatus.isNotBlank() && configuredItemStatuses.isNotEmpty() && configuredItemStatuses.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedStatus }) {
                             issues += rowLabel + ": الحالة «" + row.status + "» غير مطابقة لقائمة الحالات في التطبيق."
                             return@forEach
                         }
