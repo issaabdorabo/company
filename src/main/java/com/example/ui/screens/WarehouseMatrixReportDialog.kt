@@ -242,7 +242,7 @@ private fun loadLocalMatrixReports(context: Context): List<LocalMonthlyMatrixRep
         .groupBy { localReportKey(it) }
         .values
         .mapNotNull { versions -> versions.maxByOrNull { it.file.lastModified() } }
-        .sortedWith(compareByDescending<LocalMonthlyMatrixReport> { it.year }.thenByDescending { it.month }.thenBy { it.category })}
+        .sortedWith(compareByDescending<LocalMonthlyMatrixReport> { it.year }.thenByDescending { it.month }.thenBy { it.category })
 
 private fun saveLocalMatrixReport(context: Context, rawJson: String): LocalMonthlyMatrixReport {
     val json = JSONObject(rawJson)
