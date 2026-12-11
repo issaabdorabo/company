@@ -1431,6 +1431,7 @@ class InventoryRepository(
         val itemNames = itemDao.getAllItemsList().associateBy { it.id }
         val warehouseNames = warehouseDao.getAllWarehousesList().associateBy { it.id }
         val serials = getLiveUndisbursedSerials()
+            .filter { it.serialNumber.isNotBlank() }
             .filter { allowedWarehouseIds == null || it.warehouseId in allowedWarehouseIds }
         if (serials.isEmpty()) return@withContext emptyList()
 

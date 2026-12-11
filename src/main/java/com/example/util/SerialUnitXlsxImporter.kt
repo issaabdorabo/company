@@ -2,6 +2,8 @@ package com.example.util
 
 import android.content.Context
 import android.net.Uri
+import java.text.Normalizer
+import java.util.Locale
 
 data class SerialUnitExcelRow(
     val itemName: String,
@@ -9,37 +11,68 @@ data class SerialUnitExcelRow(
     val subUnit: String,
     val mainUnit: String,
     val statusDate: String,
-    val notes: String
+    val notes: String,
+    val rowNumber: Int = 0
 )
 
-/** Reads the agreed serial-unit Excel template and validates its six Arabic columns. */
+/** Reads serial-unit rows from the shared XLSX reader and validates the agreed column names. */
 object SerialUnitXlsxImporter {
-    private val requiredHeaders = listOf("الصنف", "الرقم المميز", "الوحدة الفرعية", "الوحدة الرئيسية", "التاريخ", "الملاحظة")
+    val requiredHeaders = listOf("الصنف", "الرقم المميز", "الوحدة الفرعية", "الوحدة الرئيسية", "التاريخ", "الملاحظة")
 
-    fun read(context: Context, uri: Uri): List<SerialUnitExcelRow> {
-        val sheet = PersonnelXlsxImporter.read(context, uri)
-        val missing = requiredHeaders.filterNot { it in sheet.headers }
-        require(missing.isEmpty()) { "الأعمدة التالية غير موجودة في ملف Excel: ${missing.joinToString("، ")}" }
-        val rows = sheet.rows.mapNotNull { row ->
-            val item = row["الصنف"].orEmpty().trim()
-            val serial = row["الرقم المميز"].orEmpty().trim()
-            val main = row["الوحدة الرئيسية"].orEmpty().trim()
-            if (item.isBlank() && serial.isBlank() && main.isBlank()) return@mapNotNull null
-            require(item.isNotBlank()) { "يوجد صف بدون اسم الصنف." }
-            require(serial.isNotBlank()) { "يوجد صف بدون رقم مميز للصنف «$item»." }
-            require(main.isNotBlank()) { "يوجد صف بدون اسم الوحدة الرئيسية (المخزن) للصنف «$item»." }
+    /** Normalize Arabic catalogue and warehouse names for robust matching. */
+    fun normalizeNameForMatching(value: String): String {
+        val normalized = Normalizer.normalize(value, Normalizer.Form.NFKC)
+            .replace('\uFEFF', ' ')
+            .replace('\u00A0', ' ')
+            .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+            .replace(Regex("[أإآٱ]"), "ا")
+            .replace('ى', 'ي')
+        return normalized.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+    }
+
+    fun read(context: Context, uri: Uri): List<SerialUnitExcelRow> =
+        parse(PersonnelXlsxImporter.read(context, uri))
+
+    /** Kept separate from file I/O so row parsing and blank identifier behavior can be tested. */
+    fun parse(sheet: PersonnelExcelSheet): List<SerialUnitExcelRow> {
+        val normalizedHeaders = sheet.headers.map(::normalizeNameForMatching)
+        val visibleHeaders = normalizedHeaders.filter { it.isNotBlank() }
+        require(visibleHeaders.distinct().size == visibleHeaders.size) {
+            "يوجد اسم عمود مكرر في الصف الأول من ملف Excel."
+        }
+        val headerByNormalizedName = sheet.headers.filter { it.isNotBlank() }
+            .associateBy(::normalizeNameForMatching)
+        val missing = requiredHeaders.filterNot { normalizeNameForMatching(it) in headerByNormalizedName }
+        require(missing.isEmpty()) {
+            "الأعمدة التالية غير موجودة في ملف Excel: " + missing.joinToString("، ")
+        }
+        val actualHeaders = requiredHeaders.associateWith {
+            headerByNormalizedName.getValue(normalizeNameForMatching(it))
+        }
+        val rows = sheet.rows.mapIndexedNotNull { index, row ->
+            fun cell(header: String): String = row[actualHeaders.getValue(header)].orEmpty().trim()
+            val item = cell("الصنف")
+            val serial = cell("الرقم المميز")
+            val subUnit = cell("الوحدة الفرعية")
+            val main = cell("الوحدة الرئيسية")
+            val date = cell("التاريخ")
+            val notes = cell("الملاحظة")
+            if (listOf(item, serial, subUnit, main, date, notes).all { it.isBlank() }) {
+                return@mapIndexedNotNull null
+            }
+            // Blank serial numbers are valid; missing item/warehouse names are reported per row
+            // by the import preview so they do not block valid rows elsewhere in the workbook.
             SerialUnitExcelRow(
                 itemName = item,
                 serialNumber = serial,
-                subUnit = row["الوحدة الفرعية"].orEmpty().trim(),
+                subUnit = subUnit,
                 mainUnit = main,
-                statusDate = normalizeDate(row["التاريخ"].orEmpty()),
-                notes = row["الملاحظة"].orEmpty().trim()
+                statusDate = normalizeDate(date),
+                notes = notes,
+                rowNumber = index + 2
             )
         }
         require(rows.isNotEmpty()) { "لا توجد صفوف وحدات صالحة للاستيراد." }
-        val duplicate = rows.groupBy { it.itemName.lowercase() to it.serialNumber.lowercase() }.entries.firstOrNull { it.value.size > 1 }
-        require(duplicate == null) { "الرقم المميز «${duplicate?.value?.firstOrNull()?.serialNumber}» مكرر داخل الملف للصنف نفسه." }
         return rows
     }
 

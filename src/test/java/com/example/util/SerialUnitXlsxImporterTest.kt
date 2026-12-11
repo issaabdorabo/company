@@ -1,0 +1,52 @@
+package com.example.util
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SerialUnitXlsxImporterTest {
+    private fun excelRow(serial: String): Map<String, String> = mapOf(
+        "الصنف" to "صنف تجريبي",
+        "الرقم المميز" to serial,
+        "الوحدة الفرعية" to "فرعي",
+        "الوحدة الرئيسية" to "مخزن تجريبي",
+        "التاريخ" to "",
+        "الملاحظة" to ""
+    )
+
+    @Test
+    fun blankSerialNumbersAreAcceptedForMultipleRows() {
+        val rows = SerialUnitXlsxImporter.parse(
+            PersonnelExcelSheet(
+                headers = SerialUnitXlsxImporter.requiredHeaders,
+                rows = listOf(excelRow(""), excelRow("   "))
+            )
+        )
+        assertEquals(2, rows.size)
+        assertEquals("", rows[0].serialNumber)
+        assertEquals("", rows[1].serialNumber)
+        assertEquals(2, rows[0].rowNumber)
+        assertEquals(3, rows[1].rowNumber)
+    }
+
+    @Test
+    fun missingItemOrWarehouseIsRetainedForRowLevelErrorReporting() {
+        val row = excelRow("123").toMutableMap().apply {
+            this["الصنف"] = ""
+            this["الوحدة الرئيسية"] = ""
+        }
+        val rows = SerialUnitXlsxImporter.parse(
+            PersonnelExcelSheet(SerialUnitXlsxImporter.requiredHeaders, listOf(row))
+        )
+        assertEquals(1, rows.size)
+        assertEquals("", rows.single().itemName)
+        assertEquals("", rows.single().mainUnit)
+    }
+
+    @Test
+    fun arabicMatchingIgnoresDiacriticsAlefVariantsAndExtraSpacing() {
+        assertEquals(
+            SerialUnitXlsxImporter.normalizeNameForMatching("مخزن ا"),
+            SerialUnitXlsxImporter.normalizeNameForMatching("  مَخْزَن أ  ")
+        )
+    }
+}
