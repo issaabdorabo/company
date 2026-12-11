@@ -17,7 +17,10 @@ object ExcelWorkbookWriter {
         headers: List<String>,
         rows: List<List<String>>,
         totalRowIndices: Set<Int> = emptySet(),
-        mergeTotalLabelAcrossFirstTwoColumns: Boolean = true
+        mergeTotalLabelAcrossFirstTwoColumns: Boolean = true,
+        headerRows: List<List<String>> = emptyList(),
+        headerMergeRanges: List<String> = emptyList(),
+        verticalHeaderColumns: Set<Int> = emptySet()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -33,7 +36,8 @@ object ExcelWorkbookWriter {
         }.toSet()
 
         val widths = headers.indices.map { index ->
-            val longest = (listOf(headers[index]) + normalizedRows.map { it[index] })
+            val headerText = headerRows.lastOrNull()?.getOrNull(index).orEmpty().ifBlank { headers[index] }
+            val longest = (listOf(headerText) + normalizedRows.map { it[index] })
                 .maxOfOrNull { it.length } ?: 12
             longest.coerceIn(10, 34).toDouble() + 2.0
         }
@@ -41,7 +45,9 @@ object ExcelWorkbookWriter {
         val worksheet = buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
             append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">")
-            append("<dimension ref=\"A1:").append(lastColumn).append(normalizedRows.size + 2).append("\"/>")
+            val effectiveHeaderRows = headerRows.ifEmpty { listOf(headers) }
+            val lastRowNumber = normalizedRows.size + 1 + effectiveHeaderRows.size
+            append("<dimension ref=\"A1:").append(lastColumn).append(lastRowNumber).append("\"/>")
             append("<sheetViews><sheetView workbookViewId=\"0\" rightToLeft=\"1\" showGridLines=\"0\"/></sheetViews>")
             append("<sheetFormatPr defaultRowHeight=\"20\"/>")
             append("<cols>")
@@ -54,14 +60,25 @@ object ExcelWorkbookWriter {
             append("<row r=\"1\" ht=\"30\" customHeight=\"1\">")
             append(inlineCell("A1", title, 1))
             append("</row>")
-            append("<row r=\"2\" ht=\"26\" customHeight=\"1\">")
-            headers.forEachIndexed { index, header ->
-                val style = if (index == 0) 3 else 2
-                append(inlineCell(cellReference(index, 2), header, style))
+            effectiveHeaderRows.forEachIndexed { headerIndex, headerRow ->
+                val rowNumber = headerIndex + 2
+                val rowHeight = if (headerIndex == effectiveHeaderRows.lastIndex && verticalHeaderColumns.isNotEmpty()) 92 else 28
+                append("<row r=\"").append(rowNumber).append("\" ht=\"").append(rowHeight).append("\" customHeight=\"1\">")
+                headers.indices.forEach { index ->
+                    val header = headerRow.getOrNull(index).orEmpty()
+                    if (header.isNotEmpty()) {
+                        val style = when {
+                            verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex -> 6
+                            index < 3 -> 3
+                            else -> 2
+                        }
+                        append(inlineCell(cellReference(index, rowNumber), header, style))
+                    }
+                }
+                append("</row>")
             }
-            append("</row>")
             normalizedRows.forEachIndexed { index, row ->
-                val rowNumber = index + 3
+                val rowNumber = index + effectiveHeaderRows.size + 2
                 val isTotal = index in detectedTotalRows
                 append("<row r=\"").append(rowNumber).append("\" ht=\"23\" customHeight=\"1\">")
                 row.forEachIndexed { columnIndex, value ->
@@ -80,9 +97,10 @@ object ExcelWorkbookWriter {
             append("</sheetData>")
             val mergeRanges = mutableListOf<String>()
             if (columnCount > 1) mergeRanges.add("A1:" + lastColumn + "1")
+            mergeRanges.addAll(headerMergeRanges)
             if (mergeTotalLabelAcrossFirstTwoColumns && columnCount > 1) {
                 detectedTotalRows.forEach { index ->
-                    val rowNumber = index + 3
+                    val rowNumber = index + effectiveHeaderRows.size + 2
                     mergeRanges.add("A" + rowNumber + ":B" + rowNumber)
                 }
             }
@@ -208,13 +226,14 @@ object ExcelWorkbookWriter {
             "<border><left style=\"thin\"><color rgb=\"FF9FBAD0\"/></left><right style=\"thin\"><color rgb=\"FF9FBAD0\"/></right><top style=\"thin\"><color rgb=\"FF9FBAD0\"/></top><bottom style=\"thin\"><color rgb=\"FF9FBAD0\"/></bottom><diagonal/></border>" +
             "</borders>" +
             "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-            "<cellXfs count=\"6\">" +
+            "<cellXfs count=\"7\">" +
             "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
             "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
             "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
             "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
             "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
             "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
+            "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\" textRotation=\"90\"/></xf>" +
             "</cellXfs>" +
             "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>" +
             "</styleSheet>"

@@ -4605,6 +4605,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         require(item.hasSerialNumbers) { "الصنف «${item.name}» لا يدعم الأرقام التسلسلية" }
         val current = repository.getWarehouseItemStockQty(warehouseId, itemId)
         require(kotlin.math.abs(current - current.toInt()) < 0.0001) { "رصيد الصنف يجب أن يكون عدداً صحيحاً قبل استيراد الوحدات" }
+        // Reconcile the existing stock before adding imported units. Never use takeLast()
+        // after increasing stock: when stale/extra records exist that could overwrite them.
+        val existingRecords = repository.ensureSerialUnitsForStock(
+            warehouseId = warehouseId, itemId = itemId, expectedCount = current.toInt()
+        ).records
+        val firstNewUnitIndex = (existingRecords.maxOfOrNull { it.unitIndex } ?: 0) + 1
         val target = current + details.size
         val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
         val adjustmentId = repository.adjustWarehouseStock(
@@ -4615,16 +4621,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             actorName = userName.value.ifBlank { "مستخدم التطبيق" },
             actorDeviceName = "الجهاز الرئيسي"
         )
-        val reconciliation = repository.ensureSerialUnitsForStock(
-            warehouseId = warehouseId, itemId = itemId, expectedCount = target.toInt()
-        )
-        val blankRows = reconciliation.records.sortedBy { it.unitIndex }.takeLast(details.size)
-        require(blankRows.size == details.size) { "تعذر تجهيز سجلات الوحدات الجديدة للصنف «${item.name}»" }
-        val completed = blankRows.zip(details).map { (record, detail) ->
-            record.copy(
+        // Always create new identities for imported units; existing unit IDs and metadata stay intact.
+        val completed = details.mapIndexed { index, detail ->
+            ItemUnitSerialRecord(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                unitIndex = firstNewUnitIndex + index,
                 serialNumber = detail.serialNumber.trim(),
                 subUnit = detail.subUnit.trim(),
+                status = detail.status.trim().ifBlank { "موجود" },
                 statusDate = detail.statusDate.trim(),
+                fuelTypeOverride = detail.fuelTypeOverride,
+                fuelTankCapacityOverride = detail.fuelTankCapacityOverride,
                 notes = detail.notes.trim()
             )
         }

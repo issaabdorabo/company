@@ -31,6 +31,16 @@ class SerialUnitXlsxImporterTest {
     }
 
     @Test
+    fun explicitStatusColumnIsParsedForEachUnit() {
+        val rows = SerialUnitXlsxImporter.parse(
+            PersonnelExcelSheet(
+                headers = SerialUnitXlsxImporter.requiredHeaders,
+                rows = listOf(excelRow("817").toMutableMap().apply { this["الحالة"] = "مفقود" })
+            )
+        )
+        assertEquals("مفقود", rows.single().status)
+    }
+    @Test
     fun missingItemOrWarehouseIsRetainedForRowLevelErrorReporting() {
         val row = excelRow("123").toMutableMap().apply {
             this["الصنف"] = ""
