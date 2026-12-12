@@ -1286,6 +1286,7 @@ private val MATRIX_PREVIEW_PALETTE = listOf(
     Color(0xFFEAF2F8), Color(0xFFF1E8D8), Color(0xFFE7E6E6), Color.White
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MatrixColorPreviewCell(
     modifier: Modifier,
