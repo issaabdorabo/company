@@ -120,31 +120,6 @@ private data class MatrixComparison(
 private fun matrixStatusPdfColor(index: Int): Int = android.graphics.Color.rgb(248, 250, 252)
 
 private const val MATRIX_TOTAL_FILL = 0xFFDDE8F4
-private fun matrixDesignTotalColor(design: String): Color = when (design) {
-    "green" -> Color(0xFFDDEBDD)
-    "sand" -> Color(0xFFF0E6D5)
-    else -> Color(MATRIX_TOTAL_FILL)
-}
-private fun matrixDesignDialogColor(design: String): Color = when (design) {
-    "green" -> Color(0xFFF1F6F1)
-    "sand" -> Color(0xFFF8F4ED)
-    else -> Color(0xFFF1F4F8)
-}
-private fun matrixDesignArgb(design: String): String = when (design) {
-    "green" -> "FFDDEBDD"
-    "sand" -> "FFF0E6D5"
-    else -> "FFDDE8F4"
-}
-
-private fun matrixStatusColor(index: Int): Color {
-    val color = matrixStatusPdfColor(index)
-    return Color(
-        red = android.graphics.Color.red(color) / 255f,
-        green = android.graphics.Color.green(color) / 255f,
-        blue = android.graphics.Color.blue(color) / 255f,
-        alpha = 1f
-    )
-}
 private val MATRIX_MONTH_NAMES = listOf(
     "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
     "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
@@ -1391,7 +1366,7 @@ private fun MatrixTablePreview(
     val maxStatusLines = statuses.maxOfOrNull { ((it.length + 8) / 9).coerceIn(1, 6) } ?: 1
     val statusCellHeight = maxOf(78, maxStatusLines * 18 + 8).coerceAtMost(150).dp
     val totalGroup = groups.lastOrNull { it.label.trim() == "الإجمالي" }
-    val totalGroupColumns = totalGroup?.let { it.startIndex..it.endIndex } ?: IntRange.EMPTY
+    val totalGroupColumns = totalGroup?.let { it.startIndex..it.endIndex } ?: (1..0)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Row {
