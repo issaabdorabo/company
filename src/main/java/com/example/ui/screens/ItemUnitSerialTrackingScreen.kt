@@ -538,12 +538,14 @@ fun ItemUnitSerialTrackingScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "إضافة وحدات للصنف", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(
-                        enabled = selectedSerialRecordIds.isNotEmpty(),
-                        onClick = { showDeleteSelectedConfirm = true },
-                        modifier = Modifier.testTag("delete_selected_serial_units_btn")
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المحددة", tint = DangerRed)
+                    if (!initiallyExcluded) {
+                        IconButton(
+                            enabled = selectedSerialRecordIds.isNotEmpty(),
+                            onClick = { showDeleteSelectedConfirm = true },
+                            modifier = Modifier.testTag("delete_selected_serial_units_btn")
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المحددة", tint = DangerRed)
+                        }
                     }
                     if (initiallyExcluded) {
                         IconButton(
@@ -554,13 +556,22 @@ fun ItemUnitSerialTrackingScreen(
                                     warehouseIds = setOf(warehouse.id),
                                     onDenied = { restrictedActionName = "إعادة الوحدات المستبعدة إلى الفعلي" }
                                 ) {
-                                    viewModel.restoreExcludedSerialUnits(
-                                        warehouseId = warehouse.id,
-                                        itemId = itemStock.itemId,
-                                        serialRecordIds = selectedSerialRecordIds.toSet()
-                                    ) {
-                                        selectedSerialRecordIds.clear()
-                                        serialReloadToken += 1
+                                    coroutineScope.launch {
+                                        val persisted = saveCurrentSerials() ?: return@launch
+                                        val selectedIds = selectedSerialRecordIds.toSet()
+                                        val validIds = persisted.filter { it.id in selectedIds && it.isExcluded }.map { it.id }.toSet()
+                                        if (validIds.size != selectedIds.size) {
+                                            Toast.makeText(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
+                                            return@launch
+                                        }
+                                        viewModel.restoreExcludedSerialUnits(
+                                            warehouseId = warehouse.id,
+                                            itemId = itemStock.itemId,
+                                            serialRecordIds = validIds
+                                        ) {
+                                            selectedSerialRecordIds.clear()
+                                            serialReloadToken += 1
+                                        }
                                     }
                                 }
                             }
