@@ -2566,7 +2566,7 @@ private fun AnimatedWarehouseBarChartCard(
                 .sortedBy { it.name.lowercase(Locale.getDefault()) }
         }
     }
-    val quantitiesByPair = remember(candidateItems, chartWarehouses, selectedStatuses, selectedSubUnits, fuelMode, selectedFuelType, stockByPair, serialsByPair) {
+    val quantitiesByPair = remember(candidateItems, chartWarehouses, selectedStatuses, selectedSubUnits, fuelMode, selectedFuelType, excludedMode, stockByPair, serialsByPair) {
         buildMap {
             candidateItems.forEach { item ->
                 chartWarehouses.forEach { warehouse ->
