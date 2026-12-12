@@ -50,6 +50,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -406,8 +408,10 @@ internal fun WarehouseMatrixReportDialog(
     var monthMenu by remember { mutableStateOf(false) }
     var yearMenu by remember { mutableStateOf(false) }
     var statusToReorder by remember { mutableStateOf<String?>(null) }
-    val designPrefs = remember(context) { context.getSharedPreferences("monthly_inventory_matrix_design", Context.MODE_PRIVATE) }
-    var selectedDesign by remember { mutableStateOf(designPrefs.getString("selected", "blue") ?: "blue") }
+    val selectedDesign = "blue"
+    var identityFill by remember { mutableStateOf(Color(MATRIX_TOTAL_FILL)) }
+    val statusFills = remember { mutableStateMapOf<String, Color>() }
+    val columnFills = remember { mutableStateMapOf<Int, Color>() }
     val today = remember { Calendar.getInstance() }
     var selectedMonth by remember { mutableStateOf(today.get(Calendar.MONTH) + 1) }
     var selectedYear by remember { mutableStateOf(today.get(Calendar.YEAR).toString()) }
@@ -673,7 +677,7 @@ internal fun WarehouseMatrixReportDialog(
         Surface(
             modifier = Modifier.fillMaxSize().padding(6.dp),
             shape = RoundedCornerShape(26.dp),
-            color = matrixDesignDialogColor(selectedDesign),
+            color = Color(0xFFF6F7FA),
             tonalElevation = 8.dp
         ) {
             Column(
@@ -706,7 +710,6 @@ internal fun WarehouseMatrixReportDialog(
                         page = "cloud"
                         viewModel.refreshMonthlyReportReferences(context)
                     }
-                    MatrixNavButton("التصميم", page == "design") { page = "design" }
                 }
 
                 when (page) {
@@ -760,23 +763,7 @@ internal fun WarehouseMatrixReportDialog(
                                     }
                                 }
                             }
-                            Text("تصميم التقرير", fontWeight = FontWeight.Bold)
-                            var settingsDesignMenu by remember { mutableStateOf(false) }
-                            Box {
-                                OutlinedButton(onClick = { settingsDesignMenu = true }) {
-                                    Text(when (selectedDesign) { "green" -> "أخضر هادئ"; "sand" -> "رملي دافئ"; else -> "أزرق هادئ" })
-                                }
-                                DropdownMenu(expanded = settingsDesignMenu, onDismissRequest = { settingsDesignMenu = false }) {
-                                    listOf("blue" to "أزرق هادئ", "green" to "أخضر هادئ", "sand" to "رملي دافئ").forEach { (key, label) ->
-                                        DropdownMenuItem(text = { Text(label) }, onClick = {
-                                            selectedDesign = key
-                                            designPrefs.edit().putString("selected", key).apply()
-                                            settingsDesignMenu = false
-                                        })
-                                    }
-                                }
-                            }
-                            Text("المخازن المختارة (" + chosenWarehouses.size + ")", fontWeight = FontWeight.Bold)
+remove design selector                            Text("المخازن المختارة (" + chosenWarehouses.size + ")", fontWeight = FontWeight.Bold)
                             OutlinedButton(onClick = { showWarehouseChoices = !showWarehouseChoices }) {
                                 Text(if (showWarehouseChoices) "إخفاء قائمة المخازن" else "اختيار المخازن")
                             }
@@ -806,81 +793,88 @@ internal fun WarehouseMatrixReportDialog(
                             if (showStatusChoices) {
                                 statuses.sortedBy { status ->
                                     selectedStatuses.indexOf(status).let { if (it >= 0) it else Int.MAX_VALUE }
-                                }.forEachIndexed { index, status ->
-                                    val statusColor = matrixStatusColor(index)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().combinedClickable(
-                                            onClick = {
-                                                if (status in selectedStatuses) selectedStatuses.remove(status) else selectedStatuses.add(status)
-                                            },
-                                            onLongClick = { statusToReorder = status }
-                                        ),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Checkbox(
-                                            checked = status in selectedStatuses,
-                                            onCheckedChange = { checked ->
-                                                if (checked) selectedStatuses.add(status) else selectedStatuses.remove(status)
+                                }.forEach { status ->
+                                    key(status) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().combinedClickable(
+                                                onClick = {
+                                                    if (status in selectedStatuses) selectedStatuses.remove(status)
+                                                    else if (status !in selectedStatuses) selectedStatuses.add(status)
+                                                },
+                                                onLongClick = { statusToReorder = status }
+                                            ),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Checkbox(checked = status in selectedStatuses, onCheckedChange = null)
+                                            Text(status, modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                                            if (statusToReorder == status) {
+                                                TextButton(onClick = {
+                                                    val i = selectedStatuses.indexOf(status)
+                                                    if (i > 0) {
+                                                        val moved = selectedStatuses.removeAt(i)
+                                                        selectedStatuses.add(i - 1, moved)
+                                                    }
+                                                }) { Text("↑") }
+                                                TextButton(onClick = {
+                                                    val i = selectedStatuses.indexOf(status)
+                                                    if (i in 0 until selectedStatuses.lastIndex) {
+                                                        val moved = selectedStatuses.removeAt(i)
+                                                        selectedStatuses.add(i + 1, moved)
+                                                    }
+                                                }) { Text("↓") }
+                                                TextButton(onClick = { statusToReorder = null }) { Text("تم") }
                                             }
-                                        )
-                                        Box(modifier = Modifier.width(22.dp).height(22.dp).background(statusColor, RoundedCornerShape(5.dp)))
-                                        Text(status, modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
-                                        if (statusToReorder == status) {
-                                            TextButton(onClick = {
-                                                val i = selectedStatuses.indexOf(status)
-                                                if (i > 0) selectedStatuses.add(i - 1, selectedStatuses.removeAt(i))
-                                            }) { Text("↑") }
-                                            TextButton(onClick = {
-                                                val i = selectedStatuses.indexOf(status)
-                                                if (i in 0 until selectedStatuses.lastIndex) selectedStatuses.add(i + 1, selectedStatuses.removeAt(i))
-                                            }) { Text("↓") }
-                                            TextButton(onClick = { statusToReorder = null }) { Text("تم") }
                                         }
                                     }
                                 }
                                 Text("اضغط مطولاً على الحالة لإظهار أزرار تقديمها أو تأخيرها في ترتيب التقرير.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             OutlinedButton(onClick = { showSignatureFields = !showSignatureFields }) {
-                                Text(if (showSignatureFields) "إخفاء بيانات التوقيعات" else "بيانات التوقيعات الخمسة")
+                                Text(if (showSignatureFields) "إخفاء بيانات مسميات التوقيع" else "بيانات مسميات التوقيع الخمسة")
                             }
                             if (showSignatureFields) {
-                                repeat(5) { index ->
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text("التوقيع " + (index + 1), fontWeight = FontWeight.Bold)
-                                            OutlinedTextField(
-                                                value = signatureRanks[index],
-                                                onValueChange = {
-                                                    signatureRanks[index] = it
-                                                    signaturePrefs.edit().putString("rank_$index", it).apply()
-                                                },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                label = { Text("الرتبة") },
-                                                singleLine = true
-                                            )
-                                            OutlinedTextField(
-                                                value = signatureNames[index],
-                                                onValueChange = {
-                                                    signatureNames[index] = it
-                                                    signaturePrefs.edit().putString("name_$index", it).apply()
-                                                },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                label = { Text("الاسم") },
-                                                singleLine = true
-                                            )
-                                            OutlinedTextField(
-                                                value = signatureRoles[index],
-                                                onValueChange = {
-                                                    signatureRoles[index] = it
-                                                    signaturePrefs.edit().putString("role_$index", it).apply()
-                                                },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                label = { Text("الصفة") },
-                                                singleLine = true
-                                            )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    repeat(5) { index ->
+                                        Card(modifier = Modifier.width(220.dp)) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text("التوقيع " + (index + 1), fontWeight = FontWeight.Bold)
+                                                OutlinedTextField(
+                                                    value = signatureRanks[index],
+                                                    onValueChange = {
+                                                        signatureRanks[index] = it
+                                                        signaturePrefs.edit().putString("rank_$index", it).apply()
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    label = { Text("الرتبة") },
+                                                    singleLine = true
+                                                )
+                                                OutlinedTextField(
+                                                    value = signatureNames[index],
+                                                    onValueChange = {
+                                                        signatureNames[index] = it
+                                                        signaturePrefs.edit().putString("name_$index", it).apply()
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    label = { Text("الاسم") },
+                                                    singleLine = true
+                                                )
+                                                OutlinedTextField(
+                                                    value = signatureRoles[index],
+                                                    onValueChange = {
+                                                        signatureRoles[index] = it
+                                                        signaturePrefs.edit().putString("role_$index", it).apply()
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    label = { Text("الصفة") },
+                                                    singleLine = true
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -930,40 +924,6 @@ internal fun WarehouseMatrixReportDialog(
                         }
                     }
 
-                    "design" -> {
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text("اختر تصميماً جاهزاً للتقرير", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            listOf(
-                                Triple("blue", "أزرق هادئ", "خلفية باردة وإجمالي أزرق فاتح"),
-                                Triple("green", "أخضر هادئ", "خلفية خضراء فاتحة وإجمالي أخضر"),
-                                Triple("sand", "رملي دافئ", "خلفية عاجية وإجمالي رملي")
-                            ).forEach { (key, name, description) ->
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        selectedDesign = key
-                                        designPrefs.edit().putString("selected", key).apply()
-                                    },
-                                    colors = androidx.compose.material3.CardDefaults.cardColors(
-                                        containerColor = if (selectedDesign == key) matrixDesignTotalColor(key) else MaterialTheme.colorScheme.surface
-                                    )
-                                ) {
-                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(name, fontWeight = FontWeight.Bold)
-                                        Text(description, style = MaterialTheme.typography.bodySmall)
-                                        if (selectedDesign == key) Text("التصميم المحدد", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                            Text("يُحفظ التصميم المختار على الجهاز ويُستخدم تلقائياً في التقارير الجديدة.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            Button(onClick = { page = "setup" }) { Text("العودة إلى الإعدادات") }
-                        }
-                    }
-
                     "preview" -> {
                         Column(
                             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -981,7 +941,12 @@ internal fun WarehouseMatrixReportDialog(
                                 statuses = chosenStatuses,
                                 rows = tableRows,
                                 totals = totals,
-                                design = selectedDesign
+                                identityFill = identityFill,
+                                statusFills = statusFills.toMap(),
+                                columnFills = columnFills.toMap(),
+                                onIdentityColor = { identityFill = it },
+                                onStatusColor = { status, color -> statusFills[status] = color },
+                                onColumnColor = { column, color -> columnFills[column] = color }
                             )
                             Text(
                                 "تُكرر خانات التوقيع أسفل كل صفحة. رقم الصفحة في منتصف الهامش السفلي.",
@@ -1309,6 +1274,57 @@ private fun MatrixNavButton(text: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
+private val MATRIX_PREVIEW_PALETTE = listOf(
+    Color(0xFFFCE4D6), Color(0xFFFFE6CC), Color(0xFFFFF2CC), Color(0xFFD9EAD3),
+    Color(0xFFD0E0E3), Color(0xFFCFE2F3), Color(0xFFD9D2E9), Color(0xFFEAD1DC),
+    Color(0xFFF4CCCC), Color(0xFFE2F0D9), Color(0xFFE4DFEC), Color(0xFFF3F3F3),
+    Color(0xFFEAF2F8), Color(0xFFF1E8D8), Color(0xFFE7E6E6), Color.White
+)
+
+@Composable
+private fun MatrixColorPreviewCell(
+    modifier: Modifier,
+    fill: Color,
+    borderColor: Color,
+    longPressOnly: Boolean,
+    onColorSelected: (Color) -> Unit,
+    content: @Composable () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .background(fill)
+            .border(0.7.dp, borderColor)
+            .combinedClickable(
+                onClick = { if (!longPressOnly) expanded = true },
+                onLongClick = { expanded = true }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MATRIX_PREVIEW_PALETTE.chunked(4).forEach { colors ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        colors.forEach { color ->
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(color, RoundedCornerShape(7.dp))
+                                    .border(0.6.dp, Color.DarkGray, RoundedCornerShape(7.dp))
+                                    .clickable {
+                                        onColorSelected(color)
+                                        expanded = false
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MatrixTablePreview(
     headers: List<String>,
@@ -1316,51 +1332,58 @@ private fun MatrixTablePreview(
     statuses: List<String>,
     rows: List<List<String>>,
     totals: List<String>,
-    simpleHeaders: Boolean = false,
-    design: String = "blue"
+    identityFill: Color,
+    statusFills: Map<String, Color>,
+    columnFills: Map<Int, Color>,
+    onIdentityColor: (Color) -> Unit,
+    onStatusColor: (String, Color) -> Unit,
+    onColumnColor: (Int, Color) -> Unit
 ) {
     val borderColor = MaterialTheme.colorScheme.outline
-    val totalFill = matrixDesignTotalColor(design)
     val serialWidth = 38.dp
     val itemWidth = 142.dp
     val statusWidth = 54.dp
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            if (simpleHeaders) {
-                Row {
-                    headers.forEachIndexed { index, header ->
-                        val width = if (index == 0) serialWidth else if (index == 1) itemWidth else statusWidth
-                        Box(
-                            modifier = Modifier.width(width).height(72.dp).border(0.8.dp, borderColor),
-                            contentAlignment = Alignment.Center
-                        ) { Text(header, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
-                    }
-                }
-            } else {
-                Row {
-                    listOf("م" to serialWidth, "اسم الصنف" to itemWidth).forEach { (label, width) ->
-                        Box(
-                            modifier = Modifier.width(width).height(112.dp).background(totalFill).border(0.8.dp, borderColor),
-                            contentAlignment = Alignment.Center
-                        ) { Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
-                    }
-                    groups.forEach { group ->
-                        val groupStatusCount = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
-                        Column {
-                            Box(
-                                modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp).background(totalFill).border(0.8.dp, borderColor),
-                                contentAlignment = Alignment.Center
-                            ) { Text(group.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                            Row {
-                                repeat(groupStatusCount) { statusIndex ->
-                                    val status = statuses.getOrNull(statusIndex).orEmpty()
-                                    val tint = matrixStatusColor(statuses.indexOf(status).coerceAtLeast(0))
-                                    Box(
-                                        modifier = Modifier.width(statusWidth).height(78.dp).background(tint).border(0.8.dp, borderColor),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(status, modifier = Modifier.graphicsLayer { rotationZ = 90f }.width(74.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
+            Row {
+                MatrixColorPreviewCell(
+                    modifier = Modifier.width(serialWidth).height(112.dp),
+                    fill = identityFill,
+                    borderColor = borderColor,
+                    longPressOnly = true,
+                    onColorSelected = onIdentityColor
+                ) { Text("م", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
+                MatrixColorPreviewCell(
+                    modifier = Modifier.width(itemWidth).height(112.dp),
+                    fill = identityFill,
+                    borderColor = borderColor,
+                    longPressOnly = true,
+                    onColorSelected = onIdentityColor
+                ) { Text("اسم الصنف", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
+                groups.forEach { group ->
+                    val groupStatusCount = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
+                    Column {
+                        MatrixColorPreviewCell(
+                            modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp),
+                            fill = identityFill,
+                            borderColor = borderColor,
+                            longPressOnly = true,
+                            onColorSelected = onIdentityColor
+                        ) { Text(group.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                        Row {
+                            repeat(groupStatusCount) { statusOffset ->
+                                val columnIndex = group.startIndex + statusOffset
+                                val status = headers.getOrNull(columnIndex)?.substringAfter("— ")?.trim()
+                                    ?.takeIf { candidate -> statuses.any { it == candidate } }
+                                    ?: statuses.getOrNull(statusOffset).orEmpty()
+                                MatrixColorPreviewCell(
+                                    modifier = Modifier.width(statusWidth).height(78.dp),
+                                    fill = statusFills[status] ?: matrixStatusColor(statuses.indexOf(status).coerceAtLeast(0)),
+                                    borderColor = borderColor,
+                                    longPressOnly = false,
+                                    onColorSelected = { onStatusColor(status, it) }
+                                ) {
+                                    Text(status, modifier = Modifier.graphicsLayer { rotationZ = 90f }.width(74.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                             }
                         }
@@ -1371,31 +1394,35 @@ private fun MatrixTablePreview(
                 Row {
                     row.forEachIndexed { index, value ->
                         val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
-                        val status = if (index >= 2 && !simpleHeaders) {
-                            val header = headers.getOrNull(index).orEmpty()
-                            statuses.firstOrNull { header.endsWith("— " + it) }.orEmpty()
-                        } else ""
-                        val statusIndex = statuses.indexOf(status)
-                        val tint = if (index < 2) totalFill else Color.White
-                        Box(
-                            modifier = Modifier.width(width).height(30.dp).background(tint).border(0.5.dp, borderColor).padding(horizontal = 2.dp),
-                            contentAlignment = Alignment.Center
-                        ) { Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal, maxLines = 1) }
+                        val fill = if (index < 2) identityFill else columnFills[index] ?: Color.White
+                        MatrixColorPreviewCell(
+                            modifier = Modifier.width(width).height(30.dp),
+                            fill = fill,
+                            borderColor = borderColor,
+                            longPressOnly = true,
+                            onColorSelected = { if (index < 2) onIdentityColor(it) else onColumnColor(index, it) }
+                        ) {
+                            Text(value, modifier = Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.bodySmall, fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                        }
                     }
                 }
             }
             Row {
-                Box(
-                    modifier = Modifier.width(serialWidth + itemWidth).height(32.dp).background(totalFill).border(0.8.dp, borderColor),
-                    contentAlignment = Alignment.Center
+                MatrixColorPreviewCell(
+                    modifier = Modifier.width(serialWidth + itemWidth).height(32.dp),
+                    fill = identityFill,
+                    borderColor = borderColor,
+                    longPressOnly = true,
+                    onColorSelected = onIdentityColor
                 ) { Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall) }
                 totals.drop(2).forEachIndexed { index, value ->
-                    val status = statuses.getOrNull(index % statuses.size.coerceAtLeast(1)).orEmpty()
-                    val statusIndex = statuses.indexOf(status)
-                    val tint = totalFill
-                    Box(
-                        modifier = Modifier.width(statusWidth).height(32.dp).background(tint).border(0.8.dp, borderColor),
-                        contentAlignment = Alignment.Center
+                    val columnIndex = index + 2
+                    MatrixColorPreviewCell(
+                        modifier = Modifier.width(statusWidth).height(32.dp),
+                        fill = columnFills[columnIndex] ?: identityFill,
+                        borderColor = borderColor,
+                        longPressOnly = true,
+                        onColorSelected = { onColumnColor(columnIndex, it) }
                     ) { Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
                 }
             }
