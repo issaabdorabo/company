@@ -284,6 +284,7 @@ fun PersonnelWarehouseScreen(
     val canSavePersonnelArmingReports = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     var showHomeOnly by remember { mutableStateOf(false) }
+    val personnelListState = rememberLazyListState()
     val recordsForDisplay = remember(records, showHomeOnly) {
         records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
@@ -334,7 +335,6 @@ fun PersonnelWarehouseScreen(
     var showPersonnelReport by remember { mutableStateOf(false) }
     var showOutsideRatesDialog by remember { mutableStateOf(false) }
     var reportFileToSave by remember { mutableStateOf<File?>(null) }
-    val personnelListState = rememberLazyListState()
     val outsideLimits = remember(options) { parsePersonnelOutsideLimits(options) }
     var showLookupDeleteConfirm by remember { mutableStateOf<PersonnelLookupOption?>(null) }
     var lookupDeleteError by remember { mutableStateOf<String?>(null) }
