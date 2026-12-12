@@ -731,6 +731,27 @@ fun WarehouseDetailsScreen(
     // Delete item permanently from warehouse with 2-step confirmation if movements exist
     if (itemToDeleteFromWarehouse != null) {
         val targetItem = itemToDeleteFromWarehouse!!
+        if (showExcludedSection) {
+            SimpleConfirmDialog(
+                title = "حذف الصنف من المستبعدات فقط",
+                message = "سيتم حذف جميع وحدات صنف \"${targetItem.itemName}\" من قائمة المستبعدات فقط. سيبقى الصنف ورصيده الفعلي ورابطه داخل المخزن دون أي تغيير.",
+                confirmButtonText = "حذف الوحدات المستبعدة",
+                isDestructive = true,
+                onConfirm = {
+                    viewModel.deleteExcludedSerialUnitsForItem(
+                        warehouseId = warehouse.id,
+                        itemId = targetItem.itemId
+                    ) {
+                        itemToDeleteFromWarehouse = null
+                        showStep2DeleteConfirm = false
+                    }
+                },
+                onDismiss = {
+                    itemToDeleteFromWarehouse = null
+                    showStep2DeleteConfirm = false
+                }
+            )
+        } else {
         val hasTransactions = remember(allVouchers, warehouse.id, targetItem.itemId) {
             allVouchers.any { vWithItems ->
                 val v = vWithItems.voucher
@@ -841,6 +862,7 @@ fun WarehouseDetailsScreen(
                     showStep2DeleteConfirm = false
                 }
             )
+        }
         }
     }
 
