@@ -245,30 +245,84 @@ fun WarehouseDetailsScreen(
     val parties by viewModel.parties.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
 
-    val excludedItemIds = remember(serialRecords, warehouse.id) {
-        serialRecords.filter { it.warehouseId == warehouse.id && it.isExcluded }.map { it.itemId }.toSet()
+    val excludedSerialsForWarehouse = remember(serialRecords, warehouse.id) {
+        serialRecords.filter {
+            it.warehouseId == warehouse.id && it.isExcluded && it.disbursedVoucherId == null
+        }
+    }
+    val excludedItemIds = remember(excludedSerialsForWarehouse) {
+        excludedSerialsForWarehouse.map { it.itemId }.toSet()
     }
     val activeSerialItemIds = remember(serialRecords, warehouse.id) {
         serialRecords.filter { it.warehouseId == warehouse.id && !it.isExcluded && it.disbursedVoucherId == null }
             .map { it.itemId }.toSet()
     }
-    val categoryCounts = remember(rawItemsInWarehouse, categoryByItemId, showExcludedSection, excludedItemIds, activeSerialItemIds) {
-        val source = if (showExcludedSection) rawItemsInWarehouse.filter { it.itemId in excludedItemIds }
-            else rawItemsInWarehouse.filter { !it.hasSerialNumbers || it.itemId !in excludedItemIds || it.itemId in activeSerialItemIds }
-        source.groupingBy { categoryByItemId[it.itemId] ?: "عام" }.eachCount().toSortedMap()
+    // Excluded units form their own list and balance. Build the cards from the
+    // excluded records + catalogue, not from active warehouse stock rows.
+    val excludedWarehouseItems = remember(
+        excludedSerialsForWarehouse, rawItemsInWarehouse, allCatalogItems, warehouse.id, warehouse.name
+    ) {
+        excludedSerialsForWarehouse.groupBy { it.itemId }.mapNotNull { (itemId, units) ->
+            val activeCard = rawItemsInWarehouse.firstOrNull { it.itemId == itemId }
+            val catalogItem = allCatalogItems.firstOrNull { it.id == itemId }
+            val base = activeCard ?: catalogItem?.let { item ->
+                WarehouseItemStock(
+                    warehouseId = warehouse.id,
+                    warehouseName = warehouse.name,
+                    itemId = item.id,
+                    itemName = item.name,
+                    itemUnit = item.unit,
+                    packageUnit = item.packageUnit,
+                    unitsPerPackage = item.totalSmallPerLargeEffective(),
+                    currentStock = 0.0,
+                    minStockLevel = 0.0,
+                    purchasePrice = item.purchasePrice,
+                    attachmentUri = item.attachmentUri,
+                    attachmentType = item.attachmentType,
+                    isLowStock = false,
+                    isOutOfStock = false,
+                    hasSerialNumbers = item.hasSerialNumbers,
+                    hasMediumUnit = item.hasMediumUnit,
+                    mediumUnit = item.mediumUnit,
+                    mediumUnitsPerLarge = item.mediumUnitsPerLarge,
+                    smallUnitsPerMedium = item.smallPerMediumEffective(),
+                    category = item.category,
+                    fuelType = item.fuelType,
+                    fuelTankCapacity = item.fuelTankCapacity
+                )
+            } ?: return@mapNotNull null
+            base.copy(
+                currentStock = units.size.toDouble(),
+                minStockLevel = 0.0,
+                isLowStock = false,
+                isOutOfStock = false
+            )
+        }
+    }
+    val categoryCounts = remember(
+        rawItemsInWarehouse, excludedWarehouseItems, categoryByItemId, showExcludedSection,
+        excludedItemIds, activeSerialItemIds
+    ) {
+        val source = if (showExcludedSection) excludedWarehouseItems
+        else rawItemsInWarehouse.filter { !it.hasSerialNumbers || it.itemId !in excludedItemIds || it.itemId in activeSerialItemIds }
+        source.groupingBy { categoryByItemId[it.itemId] ?: it.category.ifBlank { "عام" } }
+            .eachCount().toSortedMap()
     }
     val filteredItems = remember(
-        rawItemsInWarehouse, searchQuery, sortByStock, selectedCategoryFilter,
+        rawItemsInWarehouse, excludedWarehouseItems, searchQuery, sortByStock, selectedCategoryFilter,
         categoryByItemId, serialRecords, warehouse.id, showExcludedSection,
         excludedItemIds, activeSerialItemIds
     ) {
-        val byCategory = if (selectedCategoryFilter == null) rawItemsInWarehouse
-            else rawItemsInWarehouse.filter { (categoryByItemId[it.itemId] ?: "عام") == selectedCategoryFilter }
+        val sourceItems = if (showExcludedSection) excludedWarehouseItems else rawItemsInWarehouse
+        val byCategory = if (selectedCategoryFilter == null) sourceItems
+            else sourceItems.filter {
+                (categoryByItemId[it.itemId] ?: it.category.ifBlank { "عام" }) == selectedCategoryFilter
+            }
         val query = normalizeWarehouseSmartSearch(searchQuery)
         fun matchesSearch(value: String): Boolean =
             normalizeWarehouseSmartSearch(value).contains(query)
 
-        val sectionItems = if (showExcludedSection) byCategory.filter { it.itemId in excludedItemIds }
+        val sectionItems = if (showExcludedSection) byCategory
             else byCategory.filter { !it.hasSerialNumbers || it.itemId !in excludedItemIds || it.itemId in activeSerialItemIds }
         val list = if (query.isBlank()) sectionItems
         else sectionItems.filter { itemStock ->
