@@ -1527,7 +1527,9 @@ private object MatrixReportFiles {
         ranks: List<String>,
         names: List<String>,
         roles: List<String>,
-        design: String = "blue"
+        identityFillArgb: Int = android.graphics.Color.rgb(221, 232, 244),
+        statusHeaderFillArgb: Map<Int, Int> = emptyMap(),
+        columnFillArgb: Map<Int, Int> = emptyMap()
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -1540,14 +1542,13 @@ private object MatrixReportFiles {
         val pageHeight = 842
         val tableTop = 46f
         val groupHeaderHeight = 38f
-        val statusHeaderHeight = 88f
+        val maxStatusLength = headerRows.getOrNull(1)?.maxOfOrNull { it.length } ?: 0
+        val statusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(170f))
         val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
         val rowHeight = 22f
-        val totalFill = when (design) {
-            "green" -> android.graphics.Color.rgb(221, 235, 221)
-            "sand" -> android.graphics.Color.rgb(240, 230, 213)
-            else -> android.graphics.Color.rgb(221, 232, 244)
-        }
+        val totalFill = identityFillArgb
+        val totalGroupColumns = groups.lastOrNull { it.label.trim() == "الإجمالي" }
+            ?.let { (it.startIndex..it.endIndex).toSet() }.orEmpty()
         val rowsPerPage = 18
         val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val pdf = PdfDocument()
@@ -1608,8 +1609,8 @@ private object MatrixReportFiles {
 
                 for (column in group.startIndex..group.endIndex) {
                     val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
-                    val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(statusText)?.coerceAtLeast(0) ?: 0
-                    val tint = matrixStatusPdfColor(statusIndex)
+                    val tint = statusHeaderFillArgb[column]
+                        ?: android.graphics.Color.rgb(248, 250, 252)
                     drawCell(canvas, leftOf(column), tableTop + groupHeaderHeight, rightOf(column),
                         tableTop + groupHeaderHeight + statusHeaderHeight, tint, paint)
                     val cx = (leftOf(column) + rightOf(column)) / 2f
@@ -1625,9 +1626,10 @@ private object MatrixReportFiles {
             pageRows.forEachIndexed { rowIndex, row ->
                 val y = dataTop + rowIndex * rowHeight
                 row.forEachIndexed { column, value ->
-                    val status = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
-                    val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(status) ?: -1
-                    val fill = if (column < 2) totalFill else android.graphics.Color.WHITE
+                    val fill = when {
+                        column < 2 || column in totalGroupColumns -> totalFill
+                        else -> columnFillArgb[column] ?: android.graphics.Color.WHITE
+                    }
                     drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
                     val cx = (leftOf(column) + rightOf(column)) / 2f
                     drawCentered(canvas, value, cx, y + 14.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
@@ -1643,8 +1645,6 @@ private object MatrixReportFiles {
                         totalFill, paint)
                     drawCentered(canvas, "الإجمالي", (mergedLeft + mergedRight) / 2f, y + 14.5f, totalPaint, 20)
                     for (column in 2 until totals.size) {
-                        val status = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
-                        val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(status) ?: -1
                         val tint = totalFill
                         drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, tint, paint)
                         drawCentered(canvas, totals[column], (leftOf(column) + rightOf(column)) / 2f, y + 14.5f, totalPaint, 18)
