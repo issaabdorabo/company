@@ -4567,16 +4567,33 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                 val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
-                val (excluded, adjustmentId) = repository.excludeSerialUnits(
-                    warehouseId = warehouseId,
-                    itemId = itemId,
-                    serialRecordIds = serialRecordIds,
-                    exclusionDate = exclusionDate,
-                    exclusionReason = exclusionReason,
-                    attachmentsJson = attachmentsJson,
-                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
-                )
+                val (excluded, adjustmentId) = app.supabaseSyncEngine.withLocalSerialMutation {
+                    val beforeRows = repository.getSerialsList(warehouseId, itemId)
+                    val selectedBefore = beforeRows.filter { it.id in serialRecordIds }.associateBy { it.id }
+                    val (changedRows, generatedAdjustmentId) = repository.excludeSerialUnits(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        serialRecordIds = serialRecordIds,
+                        exclusionDate = exclusionDate,
+                        exclusionReason = exclusionReason,
+                        attachmentsJson = attachmentsJson,
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    )
+                    val changes = changedRows.mapNotNull { after ->
+                        selectedBefore[after.id]?.let { before -> SerialRecordChange(before = before, after = after) }
+                    }
+                    if (changes.isNotEmpty()) {
+                        queueSerialChangesAndAudit(
+                            changes = changes,
+                            operationType = "EXCLUDE_SERIALS",
+                            titleOverride = "استبعاد وحدات: $itemName",
+                            detailsPrefix = "تم نقل ${changes.size} وحدة إلى المستبعدات"
+                        )
+                    }
+                    changedRows to generatedAdjustmentId
+                }
+                requestSerialCloudSync()
                 val details = "تم استبعاد ${excluded.size} وحدة من الصنف $itemName في $warehouseName بتاريخ $exclusionDate. السبب: $exclusionReason"
                 val voucherQueued = adjustmentId?.let {
                     queueGeneratedStockVoucher(
@@ -4615,13 +4632,30 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                 val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
-                val (restored, adjustmentId) = repository.restoreExcludedSerialUnits(
-                    warehouseId = warehouseId,
-                    itemId = itemId,
-                    serialRecordIds = serialRecordIds,
-                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
-                )
+                val (restored, adjustmentId) = app.supabaseSyncEngine.withLocalSerialMutation {
+                    val beforeRows = repository.getExcludedSerialsList(warehouseId, itemId)
+                    val selectedBefore = beforeRows.filter { it.id in serialRecordIds }.associateBy { it.id }
+                    val (changedRows, generatedAdjustmentId) = repository.restoreExcludedSerialUnits(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        serialRecordIds = serialRecordIds,
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    )
+                    val changes = changedRows.mapNotNull { after ->
+                        selectedBefore[after.id]?.let { before -> SerialRecordChange(before = before, after = after) }
+                    }
+                    if (changes.isNotEmpty()) {
+                        queueSerialChangesAndAudit(
+                            changes = changes,
+                            operationType = "RESTORE_EXCLUDED_SERIALS",
+                            titleOverride = "إعادة وحدات إلى الفعلي: $itemName",
+                            detailsPrefix = "تمت إعادة ${changes.size} وحدة إلى المخزون الفعلي"
+                        )
+                    }
+                    changedRows to generatedAdjustmentId
+                }
+                requestSerialCloudSync()
                 val details = "تمت إعادة ${restored.size} وحدة من المستبعدات إلى الفعلي في الصنف $itemName داخل $warehouseName"
                 val voucherQueued = adjustmentId?.let {
                     queueGeneratedStockVoucher(
@@ -4871,7 +4905,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return saved
     }
 
-    private suspend fun queueSerialChangesAndAudit(changes: List<SerialRecordChange>) {
+    private suspend fun queueSerialChangesAndAudit(
+        changes: List<SerialRecordChange>,
+        operationType: String = DeviceAction.EDIT_SERIALS.name,
+        titleOverride: String? = null,
+        detailsPrefix: String? = null
+    ) {
         if (changes.isEmpty()) return
         val serials = changes.map { it.after }
         val warehouseIds = serials.map { it.warehouseId }.toSet()
@@ -4879,7 +4918,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val changedItemNames = itemIds.mapNotNull { itemId ->
             items.value.firstOrNull { it.id == itemId }?.name
         }.distinct()
-        val title = when {
+        val title = titleOverride ?: when {
             changedItemNames.size == 1 && changes.size == 1 ->
                 "تعديل بيانات وحدة للصنف: ${changedItemNames.first()}"
             changedItemNames.size == 1 ->
@@ -4887,14 +4926,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             changedItemNames.isEmpty() -> "تعديل بيانات وحدة"
             else -> "تعديل بيانات وحدات للأصناف: ${changedItemNames.joinToString("، ")}"
         }
-        val details = buildSerialAuditDetails(changes, "تم تعديل بيانات ${changes.size} وحدة")
+        val details = buildSerialAuditDetails(
+            changes,
+            detailsPrefix ?: "تم تعديل بيانات ${changes.size} وحدة"
+        )
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
 
         // Queue the inventory delta first. It is a durable local outbox write and does
         // not wait for network availability or for the currently-running sync mutex.
         app.supabaseSyncEngine.enqueueEntitySnapshot(
-            operationType = DeviceAction.EDIT_SERIALS.name,
+            operationType = operationType,
             warehouseIds = warehouseIds,
             targetItemIds = itemIds,
             targetVoucherIds = emptySet(),
@@ -4904,7 +4946,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deviceName = actorDevice
         )
         app.supabaseSyncEngine.enqueueAuditOperation(
-            operationType = DeviceAction.EDIT_SERIALS.name,
+            operationType = operationType,
             warehouseIds = warehouseIds,
             title = title,
             details = details,
@@ -4915,7 +4957,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             OperationAuditLog(
                 actorName = actorName,
                 deviceName = actorDevice,
-                operationType = DeviceAction.EDIT_SERIALS.name,
+                operationType = operationType,
                 title = title,
                 details = details
             )
