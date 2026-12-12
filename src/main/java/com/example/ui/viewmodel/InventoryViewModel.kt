@@ -727,7 +727,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (grant == null) {
                     legacyGlobalGrant && when (action) {
                         DeviceAction.INWARD -> perms.canInward
-                        DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER, DeviceAction.TRANSFER -> perms.canDisburse
+                        DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse
+                        DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS -> false
                         DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
                         DeviceAction.ADJUST_STOCK, DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> perms.canEditInventory
                         DeviceAction.ADD_ITEM_TO_WAREHOUSE -> perms.canAddItems
@@ -758,7 +759,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories && grant.canView
                     DeviceAction.INWARD -> grant.canView && grant.canInward
                     DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> grant.canView && grant.canDisburse
-                    DeviceAction.TRANSFER -> grant.canView && grant.canTransfer
+                    DeviceAction.TRANSFER -> false
+                    DeviceAction.EXCLUDE_SERIAL_UNITS -> grant.canView && grant.canExcludeSerialUnits
                     DeviceAction.ADJUST_STOCK -> grant.canView && grant.canAdjust
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEdit
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
@@ -797,7 +799,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
             DeviceAction.INWARD -> perms.canInward || perms.warehousePermissions.any { it.canView && it.canInward }
             DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canDisburse }
-            DeviceAction.TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canTransfer }
+            DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS -> false
             DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
             // Inventory and serial edits without an explicit warehouse are allowed only for
             // legacy configurations; current UI always supplies the affected warehouse IDs.
