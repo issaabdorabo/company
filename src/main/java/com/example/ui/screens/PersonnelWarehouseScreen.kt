@@ -418,7 +418,7 @@ fun PersonnelWarehouseScreen(
                         val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
                         val optionalHeaders = armingHeaders + setOf("الرتبة", "تاريخ الحالة", "ملاحظة")
                         val missing = personnelExcelColumns.keys.filter { header ->
-                            header !in sheet.headers && (header !in optionalHeaders || (header in armingHeaders && canEditPersonnelArming))
+                            header !in sheet.headers && header !in optionalHeaders
                         }
                         if (missing.isNotEmpty()) {
                             throw IllegalArgumentException(
@@ -506,6 +506,15 @@ fun PersonnelWarehouseScreen(
                         Spacer(Modifier.width(3.dp))
                         Text("إضافة فرد", fontSize = 12.sp, maxLines = 1)
                     }
+                }
+                OutlinedButton(
+                    onClick = { showHomeOnly = !showHomeOnly },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                ) {
+                    Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 12.sp, maxLines = 1)
+                }
+                if (canManagePersonnel) {
                     OutlinedButton(
                         onClick = {
                             excelMode = "IMPORT"
@@ -521,13 +530,6 @@ fun PersonnelWarehouseScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { showHomeOnly = !showHomeOnly },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
-                ) {
-                    Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 12.sp, maxLines = 1)
-                }
                 if (canCorrectPersonnelExcel || canCorrectPersonnelArmingExcel) {
                     OutlinedButton(
                         onClick = {
