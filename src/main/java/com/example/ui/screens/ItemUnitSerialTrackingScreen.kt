@@ -631,7 +631,7 @@ fun ItemUnitSerialTrackingScreen(
             if (!isLoadingSerials && serialLoadError == null && serialsList.size != requestedSerialCount) {
                 val difference = serialsList.size - requestedSerialCount
                 val mismatchText = if (difference > 0) {
-                    "تنبيه مراجعة: توجد $difference سجلات ترقيم زائدة عن الرصيد الحالي. لم تُحذف تلقائياً؛ عند تحديدها وحذفها ستُزال السجلات الزائدة أولاً مع الحفاظ على عدد سجلات يطابق الرصيد الفعلي."
+                    "تنبيه مراجعة: توجد $difference سجلات ترقيم زائدة عن الرصيد الحالي. حُذفت السجلات الفارغة فقط تلقائياً؛ وتم الإبقاء على السجلات التي تحتوي بيانات حفاظاً عليها. راجع السجلات الزائدة وحدد ما تريد حذفه."
                 } else {
                     "تنبيه مراجعة: الرصيد الحالي أكبر من سجلات الوحدات بمقدار ${-difference}. أضف الوحدات الناقصة أو أعد تحميل البيانات."
                 }
