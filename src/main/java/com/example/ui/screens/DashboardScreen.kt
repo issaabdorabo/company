@@ -1918,7 +1918,7 @@ private fun PersonnelComparisonCard(
         }.orEmpty()
     }
     val records = remember(allWarehouseRecords, showHomeOnly) {
-        allWarehouseRecords.filter { it.personStatus.equals("منزل", ignoreCase = true) == showHomeOnly }
+        allWarehouseRecords.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
     val mainUnitOptions = remember(records) {
         records.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
