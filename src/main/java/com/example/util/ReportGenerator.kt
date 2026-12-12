@@ -37,7 +37,8 @@ object ReportGenerator {
         TOTAL_QUANTITY("total_quantity", "إجمالي الكمية"),
         MIN_STOCK("min_stock", "حد الطلب"),
         PURCHASE_PRICE("price", "السعر"),
-        TOTAL_VALUE("total_value", "الإجمالي")
+        TOTAL_VALUE("total_value", "الإجمالي"),
+        EXCLUSION_DATE("exclusion_date", "تاريخ الاستبعاد")
     }
 
     data class ReportRowData(
@@ -50,6 +51,7 @@ object ReportGenerator {
         val receiverName: String = "",
         val disburserName: String = "",
         val voucherDate: String = "",
+        val exclusionDate: String = "",
         val serialNumber: String = "",
         val itemStatus: String = "",
         val subUnit: String = "",
@@ -115,6 +117,7 @@ object ReportGenerator {
             ReportColumn.RECEIVER -> row.receiverName
             ReportColumn.DISBURSER -> row.disburserName
             ReportColumn.VOUCHER_DATE -> row.voucherDate
+            ReportColumn.EXCLUSION_DATE -> row.exclusionDate
             else -> ""
         }
 
@@ -239,6 +242,7 @@ object ReportGenerator {
             ReportColumn.RECEIVER -> row.receiverName
             ReportColumn.DISBURSER -> row.disburserName
             ReportColumn.VOUCHER_DATE -> row.voucherDate
+            ReportColumn.EXCLUSION_DATE -> row.exclusionDate
             ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
             ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
             ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
