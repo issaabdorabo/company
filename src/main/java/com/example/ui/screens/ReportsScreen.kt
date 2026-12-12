@@ -141,6 +141,9 @@ fun ReportsScreen(
     // 1. Report Category
     // Options: "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK", "INWARD", "DISBURSEMENT", "TRANSFER", "ITEM_FLOW"
     var selectedReportCategory by remember { mutableStateOf("ALL_STOCK") }
+    LaunchedEffect(selectedReportCategory) {
+        if (selectedReportCategory == "EXCLUDED_STOCK") selectedColumns.add(ReportGenerator.ReportColumn.EXCLUSION_DATE)
+    }
 
     // 2. Filters State
     var searchVoucherNumber by remember { mutableStateOf("") }
@@ -573,6 +576,54 @@ fun ReportsScreen(
         }
 
         when (selectedReportCategory) {
+            "EXCLUDED_STOCK" -> {
+                val itemById = allItems.associateBy { it.id }
+                val warehouseById = warehouses.associateBy { it.id }
+                val dateFormatForExclusion = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault())
+                reportSerialRecords
+                    .asSequence()
+                    .filter { it.isExcluded && it.disbursedVoucherId == null }
+                    .filter { selectedWarehouseIds.isEmpty() || it.warehouseId in selectedWarehouseIds }
+                    .filter { selectedItemIds.isEmpty() || it.itemId in selectedItemIds }
+                    .filter { matchesItemCategory(it.itemId) }
+                    .filter { selectedSerialStatuses.isEmpty() || it.status in selectedSerialStatuses }
+                    .filter { selectedSerialSubUnits.isEmpty() || it.subUnit in selectedSerialSubUnits }
+                    .filter { searchVoucherNumber.isBlank() ||
+                        it.serialNumber.contains(searchVoucherNumber, ignoreCase = true) ||
+                        (itemById[it.itemId]?.name ?: "").contains(searchVoucherNumber, ignoreCase = true) }
+                    .filter { record ->
+                        if (fromDateMillis == null && toDateMillis == null) true
+                        else {
+                            val parsed = runCatching { dateFormatForExclusion.parse(record.exclusionDate)?.time }.getOrNull()
+                            parsed != null && matchesDateRange(parsed)
+                        }
+                    }
+                    .sortedWith(compareBy({ it.warehouseId }, { it.itemId }, { it.unitIndex }))
+                    .forEach { serial ->
+                        val item = itemById[serial.itemId] ?: return@forEach
+                        val warehouse = warehouseById[serial.warehouseId] ?: return@forEach
+                        rows.add(
+                            ReportGenerator.ReportRowData(
+                                voucherNumber = "-",
+                                warehouseName = warehouse.name,
+                                itemName = item.name,
+                                itemUnit = item.unit,
+                                serialNumber = serial.serialNumber,
+                                itemStatus = serial.status,
+                                subUnit = serial.subUnit,
+                                voucherDate = serial.exclusionDate,
+                                exclusionDate = serial.exclusionDate,
+                                quantity = 1.0,
+                                totalQuantity = 1.0,
+                                minStockLevel = 0.0,
+                                unitPrice = item.purchasePrice,
+                                totalValue = item.purchasePrice,
+                                warehouseQuantities = mapOf(warehouse.name to 1.0),
+                                subUnitQuantities = serial.subUnit.takeIf { it.isNotBlank() }?.let { mapOf(it to 1.0) } ?: emptyMap()
+                            )
+                        )
+                    }
+            }
             "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK" -> {
                 val rawStocks = (snapshot?.warehouseItemStocks ?: emptyList()).filter {
                     it.warehouseId in reportWarehouseIds &&
@@ -1200,6 +1251,7 @@ fun ReportsScreen(
             "TRANSFER" -> "تقرير التحويلات المخزنية"
             "ITEM_FLOW" -> "تقرير حركة الوارد والمنصرف للأصناف"
             "FUEL_REQUIRED" -> "تقرير احتياج وقود الآليات"
+            "EXCLUDED_STOCK" -> "تقرير الوحدات المستبعدة"
             else -> "تقرير المخزون"
         }
     }
@@ -1282,6 +1334,13 @@ fun ReportsScreen(
                                 selected = selectedReportCategory == "LOW_STOCK",
                                 onClick = { selectedReportCategory = "LOW_STOCK" },
                                 label = { Text("بحاجة إعادة طلب") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedReportCategory == "EXCLUDED_STOCK",
+                                onClick = { selectedReportCategory = "EXCLUDED_STOCK" },
+                                label = { Text("المستبعدات") }
                             )
                         }
                         item {
