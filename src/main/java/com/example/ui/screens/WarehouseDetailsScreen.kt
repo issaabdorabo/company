@@ -197,6 +197,7 @@ fun WarehouseDetailsScreen(
 
     var showAddItemDialog by remember { mutableStateOf(false) }
     var showDisbursementDialog by remember { mutableStateOf(false) }
+    var disbursementCategoryFilter by remember { mutableStateOf<String?>(null) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var showWarehouseReportDialog by remember { mutableStateOf(false) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
@@ -443,7 +444,8 @@ fun WarehouseDetailsScreen(
                 val compactActions = maxWidth < 560.dp
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     WarehouseHeaderActionButton(
                         label = "إضافة صنف",
@@ -451,9 +453,23 @@ fun WarehouseDetailsScreen(
                         containerColor = MaterialTheme.colorScheme.primary,
                         testTag = "warehouse_add_item_btn",
                         compact = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         onClick = openWarehouseAddItem
                     )
+                    if (!showExcludedSection && selectedCategoryFilter.equals("ذخائر", ignoreCase = true)) {
+                        WarehouseHeaderActionButton(
+                            label = "أمر الصرف",
+                            icon = Icons.Default.ArrowUpward,
+                            containerColor = WarningOrange,
+                            testTag = "warehouse_ammunition_disbursement_btn",
+                            compact = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                disbursementCategoryFilter = "ذخائر"
+                                openWarehouseDisbursement()
+                            }
+                        )
+                    }
                 }
             }
 
@@ -788,7 +804,9 @@ fun WarehouseDetailsScreen(
                 fixedSourceWarehouseId = warehouse.id,
                 fixedVoucherNumber = autoVoucherNumber,
                 warehouses = listOf(warehouse),
-                items = allCatalogItems,
+                items = disbursementCategoryFilter?.let { category ->
+                    allCatalogItems.filter { it.category.trim().equals(category, ignoreCase = true) }
+                } ?: allCatalogItems,
                 beneficiaries = beneficiaries,
                 suppliers = suppliers,
                 parties = parties,
@@ -812,11 +830,13 @@ fun WarehouseDetailsScreen(
                 checkPartyHasTransactions = { name -> viewModel.checkPartyHasTransactions(name) },
                 onDismiss = {
                     preselectedLineItemsForDisbursement = emptyList()
+                    disbursementCategoryFilter = null
                     showDisbursementDialog = false
                 },
                 onSave = { voucher, lineItems ->
                     viewModel.saveVoucher(voucher, lineItems) {
                         preselectedLineItemsForDisbursement = emptyList()
+                        disbursementCategoryFilter = null
                         showDisbursementDialog = false
                     }
                 }
