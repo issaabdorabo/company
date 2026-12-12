@@ -1338,12 +1338,12 @@ private fun MatrixTablePreview(
     statuses: List<String>,
     rows: List<List<String>>,
     totals: List<String>,
-    identityFill: Color,
-    statusFills: Map<String, Color>,
-    columnFills: Map<Int, Color>,
-    onIdentityColor: (Color) -> Unit,
-    onStatusColor: (String, Color) -> Unit,
-    onColumnColor: (Int, Color) -> Unit
+    identityFill: Color = Color(0xFFEAF2F8),
+    statusFills: Map<String, Color> = emptyMap(),
+    columnFills: Map<Int, Color> = emptyMap(),
+    onIdentityColor: (Color) -> Unit = {},
+    onStatusColor: (String, Color) -> Unit = { _, _ -> },
+    onColumnColor: (Int, Color) -> Unit = { _, _ -> }
 ) {
     val borderColor = MaterialTheme.colorScheme.outline
     val serialWidth = 38.dp
