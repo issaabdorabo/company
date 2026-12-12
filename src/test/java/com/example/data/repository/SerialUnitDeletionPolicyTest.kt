@@ -20,6 +20,39 @@ class SerialUnitDeletionPolicyTest {
         }
 
     @Test
+    fun blankSurplusPlaceholderCanBeAutomaticallyRemoved() {
+        val placeholder = ItemUnitSerialRecord(
+            id = 90L,
+            warehouseId = 7L,
+            itemId = 11L,
+            unitIndex = 3,
+            serialNumber = "",
+            subUnit = "",
+            status = "موجود"
+        )
+        assertTrue(isSafeToAutoRemoveSurplusSerial(placeholder))
+    }
+
+    @Test
+    fun surplusUnitWithUserDataMustBeKeptForManualReview() {
+        val withSerial = ItemUnitSerialRecord(
+            id = 91L, warehouseId = 7L, itemId = 11L, unitIndex = 3,
+            serialNumber = "SERIAL-3"
+        )
+        val withNotes = ItemUnitSerialRecord(
+            id = 92L, warehouseId = 7L, itemId = 11L, unitIndex = 4,
+            notes = "بيانات الوحدة"
+        )
+        val withChangedStatus = ItemUnitSerialRecord(
+            id = 93L, warehouseId = 7L, itemId = 11L, unitIndex = 5,
+            status = "مفقود"
+        )
+        assertTrue(!isSafeToAutoRemoveSurplusSerial(withSerial))
+        assertTrue(!isSafeToAutoRemoveSurplusSerial(withNotes))
+        assertTrue(!isSafeToAutoRemoveSurplusSerial(withChangedStatus))
+    }
+
+    @Test
     fun selectingAll24RowsWithBalance2DeletesOnly22SurplusRows() {
         val result = planSerialUnitDeletion(
             activeRows = rows(24),
