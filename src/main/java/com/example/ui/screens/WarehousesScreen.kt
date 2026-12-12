@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -86,6 +87,8 @@ import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.DeviceAction
 import com.example.ui.viewmodel.InventoryViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun WarehousesScreen(
@@ -106,6 +109,19 @@ fun WarehousesScreen(
     var searchQuery by remember { mutableStateOf("") }
     var warehouseSort by remember { mutableStateOf("name") }
     val warehouseListState = rememberLazyListState()
+    var showReturnToTop by remember { mutableStateOf(false) }
+    LaunchedEffect(warehouseListState) {
+        snapshotFlow { warehouseListState.firstVisibleItemIndex to warehouseListState.firstVisibleItemScrollOffset }
+            .collectLatest { (index, offset) ->
+                if (index > 0 || offset > 0) {
+                    showReturnToTop = true
+                    delay(3_000L)
+                    showReturnToTop = false
+                } else {
+                    showReturnToTop = false
+                }
+            }
+    }
     var showEditDialog by remember { mutableStateOf(false) }
     var warehouseToEdit by remember { mutableStateOf<Warehouse?>(null) }
 
@@ -173,12 +189,14 @@ fun WarehousesScreen(
     Scaffold(
         floatingActionButton = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FloatingActionButton(
-                onClick = { coroutineScope.launch { warehouseListState.animateScrollToItem(0) } },
-                modifier = Modifier.size(46.dp),
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-            ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول مخزن") }
+            if (showReturnToTop) {
+                FloatingActionButton(
+                    onClick = { coroutineScope.launch { warehouseListState.animateScrollToItem(0) } },
+                    modifier = Modifier.size(46.dp),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول مخزن") }
+            }
             FloatingActionButton(
                 onClick = {
                     viewModel.checkPermission(
