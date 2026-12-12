@@ -70,7 +70,11 @@ object ExcelWorkbookWriter {
             append("</row>")
             effectiveHeaderRows.forEachIndexed { headerIndex, headerRow ->
                 val rowNumber = headerIndex + 2
-                val rowHeight = if (headerIndex == effectiveHeaderRows.lastIndex && verticalHeaderColumns.isNotEmpty()) 92 else 28
+                val rowHeight = if (headerIndex == effectiveHeaderRows.lastIndex && verticalHeaderColumns.isNotEmpty()) {
+                    val longestVerticalHeader = headerRow.filterIndexed { index, _ -> index in verticalHeaderColumns }
+                        .maxOfOrNull { it.length } ?: 0
+                    maxOf(92, (longestVerticalHeader * 5.5 + 20).toInt()).coerceAtMost(180)
+                } else 28
                 append("<row r=\"").append(rowNumber).append("\" ht=\"").append(rowHeight).append("\" customHeight=\"1\">")
                 headers.indices.forEach { index ->
                     val header = headerRow.getOrNull(index).orEmpty()
