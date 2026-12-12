@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +63,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
@@ -80,6 +82,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -113,6 +116,8 @@ import com.example.util.ReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -169,6 +174,20 @@ fun WarehouseDetailsScreen(
     }
 
     var searchQuery by remember { mutableStateOf("") }
+    val warehouseItemsListState = rememberLazyListState()
+    var showItemsReturnToTop by remember { mutableStateOf(false) }
+    LaunchedEffect(warehouseItemsListState) {
+        snapshotFlow { warehouseItemsListState.firstVisibleItemIndex to warehouseItemsListState.firstVisibleItemScrollOffset }
+            .collectLatest { (index, offset) ->
+                if (index > 0 || offset > 0) {
+                    showItemsReturnToTop = true
+                    delay(3_000L)
+                    showItemsReturnToTop = false
+                } else {
+                    showItemsReturnToTop = false
+                }
+            }
+    }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
 
@@ -358,6 +377,15 @@ fun WarehouseDetailsScreen(
     }
 
     Scaffold(
+        floatingActionButton = {
+            if (showItemsReturnToTop) {
+                FloatingActionButton(
+                    onClick = { coroutineScope.launch { warehouseItemsListState.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول صنف") }
+            }
+        },
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
@@ -395,82 +423,19 @@ fun WarehouseDetailsScreen(
                     .padding(vertical = 8.dp)
             ) {
                 val compactActions = maxWidth < 560.dp
-                if (compactActions) {
-                    Column(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    WarehouseHeaderActionButton(
+                        label = "إضافة صنف",
+                        icon = Icons.Default.Add,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        testTag = "warehouse_add_item_btn",
+                        compact = true,
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            WarehouseHeaderActionButton(
-                                label = "إضافة صنف",
-                                icon = Icons.Default.Add,
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                testTag = "warehouse_add_item_btn",
-                                compact = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = openWarehouseAddItem
-                            )
-                            WarehouseHeaderActionButton(
-                                label = "صرف مخزن",
-                                icon = Icons.Default.ArrowUpward,
-                                containerColor = WarningOrange,
-                                testTag = "warehouse_disbursement_btn",
-                                compact = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = openWarehouseDisbursement
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            WarehouseHeaderActionButton(
-                                label = "تحويل مخزني",
-                                icon = Icons.Default.SwapHoriz,
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                testTag = "warehouse_transfer_btn",
-                                compact = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = openWarehouseTransfer
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        WarehouseHeaderActionButton(
-                            label = "إضافة صنف",
-                            icon = Icons.Default.Add,
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            testTag = "warehouse_add_item_btn",
-                            compact = false,
-                            modifier = Modifier.weight(1f),
-                            onClick = openWarehouseAddItem
-                        )
-                        WarehouseHeaderActionButton(
-                            label = "صرف مخزن",
-                            icon = Icons.Default.ArrowUpward,
-                            containerColor = WarningOrange,
-                            testTag = "warehouse_disbursement_btn",
-                            compact = false,
-                            modifier = Modifier.weight(1f),
-                            onClick = openWarehouseDisbursement
-                        )
-                        WarehouseHeaderActionButton(
-                            label = "تحويل مخزني",
-                            icon = Icons.Default.SwapHoriz,
-                            containerColor = MaterialTheme.colorScheme.tertiary,
-                            testTag = "warehouse_transfer_btn",
-                            compact = false,
-                            modifier = Modifier.weight(1f),
-                            onClick = openWarehouseTransfer
-                        )
-                    }
+                        onClick = openWarehouseAddItem
+                    )
                 }
             }
 
@@ -559,6 +524,7 @@ fun WarehouseDetailsScreen(
                 }
             } else {
                 LazyColumn(
+                    state = warehouseItemsListState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
