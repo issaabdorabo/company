@@ -521,6 +521,13 @@ fun PersonnelWarehouseScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { showHomeOnly = !showHomeOnly },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                ) {
+                    Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 12.sp, maxLines = 1)
+                }
                 if (canCorrectPersonnelExcel || canCorrectPersonnelArmingExcel) {
                     OutlinedButton(
                         onClick = {
@@ -609,7 +616,7 @@ fun PersonnelWarehouseScreen(
                                             selectedArmedStatus = null
                                             scope.launch { personnelListState.animateScrollToItem(0) }
                                         },
-                                        label = { Text("$unit (${records.count { it.mainUnit == unit }})", fontSize = 11.sp, maxLines = 1) }
+                                        label = { Text("$unit (${recordsForDisplay.count { it.mainUnit == unit }})", fontSize = 11.sp, maxLines = 1) }
                                     )
                                 }
                             }
@@ -633,18 +640,27 @@ fun PersonnelWarehouseScreen(
                         }
                     }
                     item(key = "personnel_status_filter") {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
-                                item {
-                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == null,
-                                        onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("الكل", fontSize = 11.sp) })
-                                }
-                                items(availableStatusesForScope) { status ->
-                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
-                                        onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("$status (${subUnitScopedRecords.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
+                        if (showHomeOnly) {
+                            FilterChip(
+                                modifier = Modifier.height(32.dp),
+                                selected = true,
+                                onClick = { scope.launch { personnelListState.animateScrollToItem(0) } },
+                                label = { Text("منزل (${recordsForDisplay.size})", fontSize = 11.sp, maxLines = 1) }
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
+                                    item {
+                                        FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == null,
+                                            onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                            label = { Text("الكل", fontSize = 11.sp) })
+                                    }
+                                    items(availableStatusesForScope) { status ->
+                                        FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
+                                            onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                            label = { Text("$status (${subUnitScopedRecords.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
+                                    }
                                 }
                             }
                         }
