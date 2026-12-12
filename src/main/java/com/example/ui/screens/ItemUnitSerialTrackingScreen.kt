@@ -2,9 +2,15 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.Base64
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -89,6 +95,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -124,6 +132,8 @@ import com.example.util.ReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -137,6 +147,7 @@ fun ItemUnitSerialTrackingScreen(
     warehouse: Warehouse,
     itemStock: WarehouseItemStock,
     viewModel: InventoryViewModel,
+    initiallyExcluded: Boolean = false,
     onBack: () -> Unit,
     onDisburseSelected: (List<ItemUnitSerialRecord>) -> Unit,
     onTransferSelected: (List<ItemUnitSerialRecord>) -> Unit,
@@ -212,6 +223,53 @@ fun ItemUnitSerialTrackingScreen(
     var serialSortKey by remember { mutableStateOf("serial") }
     var serialSortAscending by remember { mutableStateOf(true) }
     val isPersonnelWarehouse = warehouse.name.trim().equals(com.example.data.model.PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+    val exclusionAttachmentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            coroutineScope.launch {
+                val serialized = withContext(Dispatchers.IO) {
+                    val previous = runCatching { JSONArray(exclusionAttachmentsJson) }.getOrElse { JSONArray() }
+                    uris.forEach { uri ->
+                        runCatching {
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                ?: throw IllegalStateException("تعذر قراءة المرفق")
+                            require(bytes.size <= 8 * 1024 * 1024) { "حجم المرفق الواحد يجب ألا يتجاوز 8 ميجابايت" }
+                            val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "application/octet-stream" }
+                            val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "مرفق" } ?: "مرفق"
+                            previous.put(JSONObject().apply {
+                                put("name", name)
+                                put("mimeType", mime)
+                                put("dataBase64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                            })
+                        }.onFailure { error ->
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(context, error.localizedMessage ?: "تعذر إضافة المرفق", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    previous.toString()
+                }
+                exclusionAttachmentsJson = serialized
+            }
+        }
+    }
+
+    fun openExclusionAttachment(attachment: JSONObject) {
+        runCatching {
+            val bytes = Base64.decode(attachment.optString("dataBase64"), Base64.DEFAULT)
+            val name = attachment.optString("name", "attachment").replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val file = File(context.cacheDir, "excluded_${System.currentTimeMillis()}_$name")
+            file.writeBytes(bytes)
+            val contentUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            val mime = attachment.optString("mimeType", "application/octet-stream")
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(contentUri, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(intent, "فتح المرفق"))
+        }.onFailure {
+            Toast.makeText(context, it.localizedMessage ?: "تعذر فتح المرفق", Toast.LENGTH_LONG).show()
+        }
+    }
 
     var showAddSubUnitDialog by remember { mutableStateOf(false) }
     var subUnitToEdit by remember { mutableStateOf<SerialSubUnit?>(null) }
@@ -226,6 +284,10 @@ fun ItemUnitSerialTrackingScreen(
     var duplicateSerialGroups by remember { mutableStateOf<List<DuplicateSerialGroup>>(emptyList()) }
     var isCheckingDuplicateSerials by remember { mutableStateOf(false) }
     var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
+    var showExcludeSelectedDialog by remember { mutableStateOf(false) }
+    var exclusionDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
+    var exclusionReason by remember { mutableStateOf("") }
+    var exclusionAttachmentsJson by remember { mutableStateOf("[]") }
     var showAddSerialCountDialog by remember { mutableStateOf(false) }
     var addSerialCountText by remember { mutableStateOf("1") }
     var addSerialCountError by remember { mutableStateOf("") }
@@ -338,14 +400,16 @@ fun ItemUnitSerialTrackingScreen(
 
     // Load serial rows defensively. Legacy duplicate indices or a database-read error
     // must produce an on-screen error, not terminate the whole Activity.
-    LaunchedEffect(warehouse.id, itemStock.itemId, requestedSerialCount, isMainDevice, serialReloadToken) {
+    LaunchedEffect(warehouse.id, itemStock.itemId, requestedSerialCount, isMainDevice, serialReloadToken, initiallyExcluded) {
         isLoadingSerials = true
         serialLoadError = null
         try {
             // On the primary device, reconcile the saved unit records against the actual
             // stock: remove orphaned rows, compact visible numbers, and create fresh blank
             // rows with their own permanent IDs. Read-only linked devices only display.
-            val existing = if (isMainDevice && requestedSerialCount <= MAX_SERIAL_ROWS_PER_SCREEN) {
+            val existing = if (initiallyExcluded) {
+                viewModel.getExcludedSerialsList(warehouse.id, itemStock.itemId)
+            } else if (isMainDevice && requestedSerialCount <= MAX_SERIAL_ROWS_PER_SCREEN) {
                 viewModel.ensureSerialUnitsForStock(
                     warehouseId = warehouse.id,
                     itemId = itemStock.itemId,
@@ -367,7 +431,7 @@ fun ItemUnitSerialTrackingScreen(
             )
 
             val activeRecords = uniqueExisting.toMutableList()
-            while (activeRecords.size < totalCount) {
+            while (!initiallyExcluded && activeRecords.size < totalCount) {
                 activeRecords.add(
                     ItemUnitSerialRecord(
                         warehouseId = warehouse.id,
@@ -425,7 +489,7 @@ fun ItemUnitSerialTrackingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "تفصيل وترقيم",
+                            text = if (initiallyExcluded) "تفصيل الوحدات المستبعدة" else "تفصيل وترقيم",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -441,7 +505,7 @@ fun ItemUnitSerialTrackingScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "المخزن: ${warehouse.name} | الكمية: ${displayedStockQuantity.toInt()} ${itemStock.itemUnit}",
+                            text = if (initiallyExcluded) "المخزن: ${warehouse.name} | وحدات مستبعدة: ${serialsList.size}" else "المخزن: ${warehouse.name} | الكمية: ${displayedStockQuantity.toInt()} ${itemStock.itemUnit}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -456,7 +520,7 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 },
                 actions = {
-                    IconButton(
+                    if (!initiallyExcluded) IconButton(
                         onClick = {
                             viewModel.checkPermission(
                                 action = DeviceAction.ADJUST_STOCK,
@@ -479,7 +543,33 @@ fun ItemUnitSerialTrackingScreen(
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المحددة", tint = DangerRed)
                     }
-                    IconButton(
+                    if (initiallyExcluded) {
+                        IconButton(
+                            enabled = selectedSerialRecordIds.isNotEmpty(),
+                            onClick = {
+                                viewModel.checkPermission(
+                                    action = DeviceAction.ADJUST_STOCK,
+                                    warehouseIds = setOf(warehouse.id),
+                                    onDenied = { restrictedActionName = "إعادة الوحدات المستبعدة إلى الفعلي" }
+                                ) {
+                                    viewModel.restoreExcludedSerialUnits(
+                                        warehouseId = warehouse.id,
+                                        itemId = itemStock.itemId,
+                                        serialRecordIds = selectedSerialRecordIds.toSet()
+                                    ) {
+                                        selectedSerialRecordIds.clear()
+                                        serialReloadToken += 1
+                                    }
+                                }
+                            }
+                        ) { Icon(Icons.Default.Reply, contentDescription = "إعادة الوحدات المحددة إلى الفعلي", tint = SuccessGreen) }
+                    } else {
+                        IconButton(
+                            enabled = selectedSerialRecordIds.isNotEmpty(),
+                            onClick = { showExcludeSelectedDialog = true }
+                        ) { Icon(Icons.Default.Inventory2, contentDescription = "نقل الوحدات المحددة إلى المستبعدات", tint = WarningOrange) }
+                    }
+                    if (!initiallyExcluded) IconButton(
                         enabled = selectedSerialRecordIds.isNotEmpty(),
                         onClick = {
                             viewModel.checkPermission(
@@ -501,7 +591,7 @@ fun ItemUnitSerialTrackingScreen(
                     ) {
                         Icon(Icons.Default.ArrowUpward, contentDescription = "صرف الوحدات المحددة", tint = WarningOrange)
                     }
-                    IconButton(
+                    if (!initiallyExcluded) IconButton(
                         enabled = selectedSerialRecordIds.isNotEmpty(),
                         onClick = {
                             viewModel.checkPermission(
