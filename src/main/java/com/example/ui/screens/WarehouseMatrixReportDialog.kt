@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
@@ -407,9 +409,8 @@ internal fun WarehouseMatrixReportDialog(
     var monthMenu by remember { mutableStateOf(false) }
     var yearMenu by remember { mutableStateOf(false) }
     var statusToReorder by remember { mutableStateOf<String?>(null) }
-    val selectedDesign = "blue"
     var identityFill by remember { mutableStateOf(Color(MATRIX_TOTAL_FILL)) }
-    val statusFills = remember { mutableStateMapOf<String, Color>() }
+    val statusHeaderFills = remember { mutableStateMapOf<Int, Color>() }
     val columnFills = remember { mutableStateMapOf<Int, Color>() }
     val today = remember { Calendar.getInstance() }
     var selectedMonth by remember { mutableStateOf(today.get(Calendar.MONTH) + 1) }
@@ -530,15 +531,15 @@ internal fun WarehouseMatrixReportDialog(
     val totalGroupColumns = matrixHeaderGroups.lastOrNull { it.label.trim() == "الإجمالي" }
         ?.let { (it.startIndex..it.endIndex).toSet() }.orEmpty()
     fun colorToArgb(color: Color): String = String.format(Locale.US, "%08X", color.toArgb())
-    val columnFillArgb = (2 until headers.size).associateWith { column ->
-        val status = statusHeaderRow.getOrNull(column).orEmpty()
-        val fill = columnFills[column] ?: if (column in totalGroupColumns) {
-            identityFill
-        } else {
-            statusFills[status] ?: Color.White
+    val columnFillArgb = (2 until headers.size).mapNotNull { column ->
+        val fill = when {
+            column in totalGroupColumns -> identityFill
+            columnFills[column] != null -> columnFills[column]
+            else -> null
         }
-        colorToArgb(fill)
-    }
+        fill?.let { column to colorToArgb(it) }
+    }.toMap()
+    val statusHeaderFillArgb = statusHeaderFills.mapValues { (_, color) -> colorToArgb(color) }
     val tableRows = rows.mapIndexed { index, row ->
         buildList {
             add((index + 1).toString())
@@ -594,10 +595,9 @@ internal fun WarehouseMatrixReportDialog(
             put("categoryKey", categoryKey)
             put("month", selectedMonth)
             put("year", year)
-            put("design", selectedDesign)
             put("identityFillArgb", colorToArgb(identityFill))
-            put("statusFillArgb", JSONObject().apply {
-                statusFills.forEach { (status, color) -> put(status, colorToArgb(color)) }
+            put("statusHeaderFillArgb", JSONObject().apply {
+                statusHeaderFillArgb.forEach { (column, color) -> put(column.toString(), color) }
             })
             put("revision", System.currentTimeMillis())
             put("monthKey", year.toString() + "-" + selectedMonth.toString().padStart(2, '0'))
@@ -635,7 +635,9 @@ internal fun WarehouseMatrixReportDialog(
             jsonSignatures(json, "rank"),
             jsonSignatures(json, "name"),
             jsonSignatures(json, "role"),
-            json.optString("design", "blue")
+            identityFillArgb = jsonColorInt(json, "identityFillArgb", android.graphics.Color.rgb(221, 232, 244)),
+            statusHeaderFillArgb = jsonColorInts(json, "statusHeaderFillArgb"),
+            columnFillArgb = jsonColorInts(json, "columnFillArgb")
         )
     }
 
@@ -654,8 +656,9 @@ internal fun WarehouseMatrixReportDialog(
             headerMergeRanges = merges,
             verticalHeaderColumns = (2 until reportHeaders.size).toSet(),
             columnFillArgb = jsonColumnColors(json),
+            headerFillArgb = jsonColorStrings(json, "statusHeaderFillArgb"),
             totalFillArgb = json.optString("identityFillArgb").takeIf { it.matches(Regex("[0-9A-Fa-f]{8}")) }
-                ?: matrixDesignArgb(json.optString("design", "blue"))
+                ?: "FFDDE8F4"
         )
     }
 
@@ -963,17 +966,14 @@ internal fun WarehouseMatrixReportDialog(
                                 rows = tableRows,
                                 totals = totals,
                                 identityFill = identityFill,
-                                statusFills = statusFills.toMap(),
+                                statusHeaderFills = statusHeaderFills.toMap(),
                                 columnFills = columnFills.toMap(),
                                 onIdentityColor = { color ->
                                     identityFill = color
                                     totalGroupColumns.forEach { columnFills.remove(it) }
                                 },
-                                onStatusColor = { status, color ->
-                                    statusFills[status] = color
-                                    headers.indices
-                                        .filter { index -> index >= 2 && headers.getOrNull(index)?.endsWith("— $status") == true }
-                                        .forEach { index -> columnFills.remove(index) }
+                                onStatusHeaderColor = { column, color ->
+                                    statusHeaderFills[column] = color
                                 },
                                 onColumnColor = { column, color -> columnFills[column] = color }
                             )
@@ -997,7 +997,10 @@ internal fun WarehouseMatrixReportDialog(
                                             withContext(Dispatchers.IO) {
                                                 MatrixReportFiles.createPdf(
                                                     context, reportTitle, headers, matrixHeaderRows, matrixHeaderGroups,
-                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles, selectedDesign
+                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles,
+                                                    identityFillArgb = identityFill.toArgb(),
+                                                    statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
+                                                    columnFillArgb = columnFills.mapValues { it.value.toArgb() }
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1034,6 +1037,7 @@ internal fun WarehouseMatrixReportDialog(
                                             headerMergeRanges = headerMergeRanges,
                                             verticalHeaderColumns = verticalHeaderColumns,
                                             columnFillArgb = columnFillArgb,
+                                            headerFillArgb = statusHeaderFillArgb,
                                             totalFillArgb = colorToArgb(identityFill)
                                         )
                                     }.onSuccess {
@@ -1195,7 +1199,7 @@ internal fun WarehouseMatrixReportDialog(
                                         headerMergeRanges = r.headerMergeRanges,
                                         verticalHeaderColumns = (2 until r.headers.size).toSet(),
                                         columnFillArgb = r.columnFillArgb,
-                                        totalFillArgb = matrixDesignArgb(selectedDesign)
+                                        totalFillArgb = "FFDDE8F4"
                                     )
                                 }.onSuccess {
                                     ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ فروقات الجرد Excel")
@@ -1208,7 +1212,8 @@ internal fun WarehouseMatrixReportDialog(
                                         withContext(Dispatchers.IO) {
                                             MatrixReportFiles.createPdf(
                                                 context, r.title, r.headers, r.headerRows, r.groups,
-                                                r.rows, r.totals, r.ranks, r.names, r.roles, selectedDesign
+                                                r.rows, r.totals, r.ranks, r.names, r.roles,
+                                                identityFillArgb = Color(MATRIX_TOTAL_FILL).toArgb()
                                             )
                                         }
                                     }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ فروقات الجرد PDF") }
