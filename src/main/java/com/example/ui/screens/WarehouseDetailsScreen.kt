@@ -1153,7 +1153,11 @@ private fun WarehouseItemCard(
                         }
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "حذف نهائي من المخزن", tint = DangerRed)
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = if (isExcluded) "حذف من المستبعدات فقط" else "حذف نهائي من المخزن",
+                            tint = DangerRed
+                        )
                     }
                     IconButton(onClick = { isExpanded = !isExpanded }) {
                         Icon(
