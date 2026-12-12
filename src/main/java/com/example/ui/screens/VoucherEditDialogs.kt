@@ -757,6 +757,17 @@ fun VoucherFormDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    // New disbursement orders may contain only ammunition items.
+                    if (voucherType == VoucherType.DISBURSEMENT && initialV == null) {
+                        val hasNonAmmoItem = lineItems.any { line ->
+                            items.firstOrNull { it.id == line.itemId }?.category
+                                ?.trim()?.equals("ذخائر", ignoreCase = true) != true
+                        }
+                        if (hasNonAmmoItem || lineItems.isEmpty()) {
+                            errorMessage = "أمر الصرف مخصص لأصناف فئة الذخائر فقط؛ اختر صنفاً من هذه الفئة."
+                            return@Button
+                        }
+                    }
                     // Validation: All fields mandatory except notes
                     if (voucherType == VoucherType.INWARD) {
                         if (destWarehouseId == null || selectedSupplierName.isBlank() || selectedReceiverName.isBlank()) {
