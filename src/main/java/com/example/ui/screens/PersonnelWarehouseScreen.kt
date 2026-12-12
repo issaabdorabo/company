@@ -285,14 +285,14 @@ fun PersonnelWarehouseScreen(
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     var showHomeOnly by remember { mutableStateOf(false) }
     val recordsForDisplay = remember(records, showHomeOnly) {
-        records.filter { it.personStatus.equals("منزل", ignoreCase = true) == showHomeOnly }
+        records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
     val mainUnits = recordsForDisplay.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
     val subUnits = recordsForDisplay.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
     val personStatuses = if (showHomeOnly) listOf("منزل") else (
         if (restrictVisibleMainUnits) recordsForDisplay.map { it.personStatus }
         else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + recordsForDisplay.map { it.personStatus }
-    ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
+    ).filter { it.isNotBlank() && (showHomeOnly || !it.trim().equals("منزل", ignoreCase = true)) }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
     val ranks = recordsForDisplay.map { it.rank }.filter { it.isNotBlank() }.distinct().sorted()
 
     var searchQuery by remember { mutableStateOf("") }
