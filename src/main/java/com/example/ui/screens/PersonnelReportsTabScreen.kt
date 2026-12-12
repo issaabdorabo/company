@@ -202,6 +202,10 @@ fun PersonnelReportsTabScreen(
             }
         }.orEmpty()
     }
+    var showHomeOnly by remember { mutableStateOf(false) }
+    val recordsForReport = remember(records, showHomeOnly) {
+        records.filter { it.personStatus.equals("منزل", ignoreCase = true) == showHomeOnly }
+    }
     val options = remember(allOptions, personnelWarehouse?.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
         if (!canViewPersonnelWarehouse) emptyList() else {
             val warehouseOptions = allOptions.filter { it.warehouseId == personnelWarehouse?.id }
@@ -222,20 +226,15 @@ fun PersonnelReportsTabScreen(
             }
         }
     }
-    val mainUnits = remember(records, options, allowedPersonnelMainUnits, restrictVisibleMainUnits) {
-        val candidates = if (restrictVisibleMainUnits) allowedPersonnelMainUnits.toList()
-            else options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } + records.map { it.mainUnit }
-        candidates.filter { it.isNotBlank() }.distinct().sorted()
+    val mainUnits = remember(recordsForReport, restrictVisibleMainUnits) {
+        recordsForReport.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val subUnits = remember(records, options, restrictVisibleMainUnits) {
-        val candidates = if (restrictVisibleMainUnits) records.map { it.subUnit }
-            else options.filter { it.optionType == "SUB_UNIT" }.map { it.name } + records.map { it.subUnit }
-        candidates.filter { it.isNotBlank() }.distinct().sorted()
+    val subUnits = remember(recordsForReport) {
+        recordsForReport.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val statuses = remember(records, options, restrictVisibleMainUnits) {
-        val candidates = if (restrictVisibleMainUnits) records.map { it.personStatus }
-            else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus }
-        candidates.filter { it.isNotBlank() }.distinct().sorted()
+    val statuses = remember(recordsForReport, showHomeOnly) {
+        if (showHomeOnly) listOf("منزل")
+        else recordsForReport.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
     }
     val canSaveAllColumns = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
@@ -264,9 +263,15 @@ fun PersonnelReportsTabScreen(
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
 
-    val recordsScopedToMainUnits = remember(records, selectedMainUnits.toList()) {
-        if (selectedMainUnits.isEmpty()) records
-        else records.filter { it.mainUnit in selectedMainUnits }
+    LaunchedEffect(showHomeOnly) {
+        selectedMainUnits.clear()
+        selectedSubUnits.clear()
+        selectedStatuses.clear()
+        selectedArmed.clear()
+    }
+    val recordsScopedToMainUnits = remember(recordsForReport, selectedMainUnits.toList()) {
+        if (selectedMainUnits.isEmpty()) recordsForReport
+        else recordsForReport.filter { it.mainUnit in selectedMainUnits }
     }
     val availableSubUnits = remember(recordsScopedToMainUnits) {
         recordsScopedToMainUnits.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
@@ -334,8 +339,8 @@ fun PersonnelReportsTabScreen(
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
         .filterNot { (it == "personStatus" && !showPersonnelStatusColumn) || (it == "notes" && !showPersonnelNotesColumn) }
     val activePivot = pivotColumns.filter { it in activeColumns }
-    val filtered = remember(records, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
-        val matching = records.filter { person ->
+    val filtered = remember(recordsForReport, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
+        val matching = recordsForReport.filter { person ->
             (selectedMainUnits.isEmpty() || person.mainUnit in selectedMainUnits) &&
                 (selectedSubUnits.isEmpty() || person.subUnit in selectedSubUnits) &&
                 (selectedStatuses.isEmpty() || person.personStatus in selectedStatuses) &&
@@ -860,7 +865,13 @@ fun PersonnelReportsTabScreen(
                 Text("تقارير مخزن البشرية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("إعداد الأعمدة والفلاتر والمعاينة المباشرة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("${filtered.size} سجل", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${filtered.size} سجل", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                OutlinedButton(
+                    onClick = { showHomeOnly = !showHomeOnly },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+                ) { Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1) }
+            }
         }
         ReportHeaderSettingsEditor(
             settings = reportHeaderSettings,
@@ -871,7 +882,16 @@ fun PersonnelReportsTabScreen(
 
                 PersonnelReportFilterRow("الوحدة الرئيسية", mainUnits, selectedMainUnits) { toggleFilter(selectedMainUnits, it) }
         PersonnelReportFilterRow("الوحدة الفرعية", availableSubUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
-        PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses, selectedStatuses) { toggleFilter(selectedStatuses, it) }
+        if (showHomeOnly) {
+            FilterChip(
+                modifier = Modifier.height(32.dp),
+                selected = true,
+                onClick = {},
+                label = { Text("منزل (${recordsForReport.size})") }
+            )
+        } else {
+            PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses.filterNot { it.equals("منزل", true) }, selectedStatuses) { toggleFilter(selectedStatuses, it) }
+        }
         PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
 
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
