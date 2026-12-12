@@ -2152,8 +2152,9 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 }
             }
 
-            Text("حالة التسليح", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (!showHomeOnly) {
+                Text("حالة التسليح", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 item {
                     FilterChip(
                         selected = selectedArmedStatuses.isEmpty(),
@@ -2168,6 +2169,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                         label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.armedStatus == value }})") }
                     )
                 }
+            }
             }
 
             androidx.compose.material3.HorizontalDivider()
