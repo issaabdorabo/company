@@ -1633,8 +1633,12 @@ class SupabaseSyncEngine(
         val title = payloadText("auditTitle") ?: "عملية مخزنية واردة"
         val details = payloadText("auditDetails").orEmpty()
         val auditDetails = listOf(details, marker).filter { it.isNotBlank() }.joinToString(" • ")
+        val isSilentReconciliation =
+            event.operationType.equals("SERIAL_RECONCILIATION", ignoreCase = true) ||
+                (event.operationType.equals("EDIT_SERIALS", ignoreCase = true) &&
+                    title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
         val alreadyLogged = repository.operationAuditLogs.first().any { marker in it.details }
-        if (!alreadyLogged) {
+        if (!isSilentReconciliation && !alreadyLogged) {
             val actorName = payloadText("actorName") ?: event.actorUserId
             val actorDevice = payloadText("deviceName") ?: "جهاز مرتبط"
             repository.recordOperation(

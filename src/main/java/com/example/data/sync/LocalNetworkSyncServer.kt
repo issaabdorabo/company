@@ -810,7 +810,11 @@ class LocalNetworkSyncServer(
             val detailsToNotify = operationDetails.ifBlank {
                 "قام الجهاز الفرعي (${slot.deviceName}) بمزامنة عملية جديدة"
             }
-            if (actionType != "SERIAL_RECONCILIATION") {
+            val isSilentReconciliation =
+                actionType.equals("SERIAL_RECONCILIATION", ignoreCase = true) ||
+                    (actionType.equals("EDIT_SERIALS", ignoreCase = true) &&
+                        titleToNotify.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
+            if (!isSilentReconciliation) {
                 runCatching {
                     onRemoteOperationAlert(
                         slot.deviceName,
