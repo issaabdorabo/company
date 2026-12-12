@@ -320,6 +320,27 @@ private fun jsonColumnColors(json: JSONObject): Map<Int, String> {
     }.toMap()
 }
 
+private fun jsonColorStrings(json: JSONObject, key: String): Map<Int, String> {
+    val colors = json.optJSONObject(key) ?: return emptyMap()
+    return colors.keys().asSequence().mapNotNull { name ->
+        name.toIntOrNull()?.let { index -> index to colors.optString(name) }
+    }.toMap()
+}
+
+private fun jsonColorInts(json: JSONObject, key: String): Map<Int, Int> =
+    jsonColorStrings(json, key).mapNotNull { (index, value) ->
+        runCatching {
+            val hex = value.removePrefix("#")
+            index to android.graphics.Color.parseColor("#" + hex)
+        }.getOrNull()
+    }.toMap()
+
+private fun jsonColorInt(json: JSONObject, key: String, default: Int): Int {
+    val hex = json.optString(key).removePrefix("#")
+    if (!hex.matches(Regex("[0-9A-Fa-f]{8}"))) return default
+    return runCatching { android.graphics.Color.parseColor("#" + hex) }.getOrDefault(default)
+}
+
 private fun jsonSignatures(json: JSONObject, property: String): List<String> {
     val array = json.optJSONArray("signatures") ?: JSONArray()
     return (0 until 5).map { index -> array.optJSONObject(index)?.optString(property).orEmpty() }
