@@ -751,6 +751,21 @@ private fun ExpandableVoucherCard(
                 }
             }
 
+            if (!v.isStockAdjustment && v.voucherType == VoucherType.DISBURSEMENT) {
+                val itemRecipients = vWithItems.items
+                    .filter { it.itemReceiverName.isNotBlank() }
+                    .joinToString(" • ") { "${it.itemName}: ${it.itemReceiverName}" }
+                if (itemRecipients.isNotBlank()) {
+                    Text(
+                        text = "مستلمو الأصناف: $itemRecipients",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text("المستخدم: ${v.createdBy.ifBlank { "غير محدد" }}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
