@@ -228,6 +228,8 @@ fun ItemUnitSerialTrackingScreen(
     var exclusionDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
     var exclusionReason by remember { mutableStateOf("") }
     var exclusionAttachmentsJson by remember { mutableStateOf("[]") }
+    var showRestoreExcludedConfirm by remember { mutableStateOf(false) }
+    var pendingAttachmentDelete by remember { mutableStateOf<Triple<String, Long, Int>?>(null) }
     val exclusionAttachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -258,6 +260,15 @@ fun ItemUnitSerialTrackingScreen(
                 exclusionAttachmentsJson = serialized
             }
         }
+    }
+
+    fun removeAttachmentAt(sourceJson: String, indexToRemove: Int): String {
+        val source = runCatching { JSONArray(sourceJson) }.getOrElse { JSONArray() }
+        val result = JSONArray()
+        for (index in 0 until source.length()) {
+            if (index != indexToRemove) source.optJSONObject(index)?.let(result::put)
+        }
+        return result.toString()
     }
 
     fun openExclusionAttachment(attachment: JSONObject) {
@@ -553,32 +564,10 @@ fun ItemUnitSerialTrackingScreen(
                     if (initiallyExcluded) {
                         IconButton(
                             enabled = selectedSerialRecordIds.isNotEmpty(),
-                            onClick = {
-                                viewModel.checkPermission(
-                                    action = DeviceAction.ADJUST_STOCK,
-                                    warehouseIds = setOf(warehouse.id),
-                                    onDenied = { restrictedActionName = "إعادة الوحدات المستبعدة إلى الفعلي" }
-                                ) {
-                                    coroutineScope.launch {
-                                        val persisted = saveCurrentSerials() ?: return@launch
-                                        val selectedIds = selectedSerialRecordIds.toSet()
-                                        val validIds = persisted.filter { it.id in selectedIds && it.isExcluded }.map { it.id }.toSet()
-                                        if (validIds.size != selectedIds.size) {
-                                            Toast.makeText(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
-                                            return@launch
-                                        }
-                                        viewModel.restoreExcludedSerialUnits(
-                                            warehouseId = warehouse.id,
-                                            itemId = itemStock.itemId,
-                                            serialRecordIds = validIds
-                                        ) {
-                                            selectedSerialRecordIds.clear()
-                                            serialReloadToken += 1
-                                        }
-                                    }
-                                }
-                            }
-                        ) { Icon(Icons.Default.Reply, contentDescription = "إعادة الوحدات المحددة إلى الفعلي", tint = SuccessGreen) }
+                            onClick = { showRestoreExcludedConfirm = true }
+                        ) {
+                            Icon(Icons.Default.Reply, contentDescription = "إعادة الوحدات المحددة إلى الفعلي", tint = SuccessGreen)
+                        }
                     } else {
                         IconButton(
                             enabled = selectedSerialRecordIds.isNotEmpty(),
@@ -590,50 +579,7 @@ fun ItemUnitSerialTrackingScreen(
                             }
                         ) { Icon(Icons.Default.Inventory2, contentDescription = "نقل الوحدات المحددة إلى المستبعدات", tint = WarningOrange) }
                     }
-                    if (!initiallyExcluded) IconButton(
-                        enabled = selectedSerialRecordIds.isNotEmpty(),
-                        onClick = {
-                            viewModel.checkPermission(
-                                action = DeviceAction.DISBURSEMENT,
-                                warehouseIds = setOf(warehouse.id),
-                                onDenied = { restrictedActionName = "صرف الوحدات المحددة" }
-                            ) {
-                                coroutineScope.launch {
-                                    val persisted = saveCurrentSerials() ?: return@launch
-                                    val selectedRecords = persisted.filter { it.id in selectedSerialRecordIds }
-                                    if (selectedRecords.isNotEmpty()) {
-                                        onDisburseSelected(selectedRecords)
-                                    } else {
-                                        Toast.makeText(context, "يرجى تحديد عنصر واحد على الأقل للصرف", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Default.ArrowUpward, contentDescription = "صرف الوحدات المحددة", tint = WarningOrange)
-                    }
-                    if (!initiallyExcluded) IconButton(
-                        enabled = selectedSerialRecordIds.isNotEmpty(),
-                        onClick = {
-                            viewModel.checkPermission(
-                                action = DeviceAction.TRANSFER,
-                                warehouseIds = setOf(warehouse.id),
-                                onDenied = { restrictedActionName = "تحويل الوحدات المحددة إلى مخزن آخر" }
-                            ) {
-                                coroutineScope.launch {
-                                    val persisted = saveCurrentSerials() ?: return@launch
-                                    val selectedRecords = persisted.filter { it.id in selectedSerialRecordIds }
-                                    if (selectedRecords.isNotEmpty()) {
-                                        onTransferSelected(selectedRecords)
-                                    } else {
-                                        Toast.makeText(context, "يرجى تحديد عنصر واحد على الأقل للتحويل", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Default.SwapHoriz, contentDescription = "تحويل الوحدات المحددة إلى مخزن آخر", tint = MaterialTheme.colorScheme.primary)
-                    }
+                    // Disbursement is launched from the Ammo category tab; transfer is not available from serial-unit details.
                     IconButton(onClick = ::loadDuplicateSerialNumbers, enabled = !isCheckingDuplicateSerials) {
                         if (isCheckingDuplicateSerials) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -938,15 +884,21 @@ fun ItemUnitSerialTrackingScreen(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text("تاريخ الاستبعاد: ${serialRec.exclusionDate}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                                    Text("سبب الاستبعاد: ${serialRec.exclusionReason}", style = MaterialTheme.typography.bodySmall)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        TextButton(onClick = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("تاريخ الاستبعاد: ${serialRec.exclusionDate}", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                        Text("سبب الاستبعاد: ${serialRec.exclusionReason}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        IconButton(onClick = {
                                             exclusionEditRecordId = serialRec.id
                                             exclusionEditDate = serialRec.exclusionDate
                                             exclusionEditReason = serialRec.exclusionReason
                                             exclusionAttachmentsJson = serialRec.exclusionAttachmentsJson
-                                        }) { Text("تعديل بيانات الاستبعاد") }
+                                        }) { Icon(Icons.Default.Edit, contentDescription = "تعديل بيانات الاستبعاد") }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("المرفقات: ${attachments.length()}", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelSmall)
                                     }
                                     for (attachmentIndex in 0 until attachments.length()) {
@@ -960,17 +912,9 @@ fun ItemUnitSerialTrackingScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             TextButton(onClick = { openExclusionAttachment(attachment) }) { Text("عرض") }
-                                            TextButton(onClick = {
-                                                val remaining = JSONArray()
-                                                for (index in 0 until attachments.length()) {
-                                                    if (index != attachmentIndex) attachments.optJSONObject(index)?.let(remaining::put)
-                                                }
-                                                val rowIndex = serialsList.indexOfFirst { it.id == serialRec.id }
-                                                if (rowIndex >= 0) {
-                                                    serialsList[rowIndex] = serialsList[rowIndex].copy(exclusionAttachmentsJson = remaining.toString())
-                                                    coroutineScope.launch { saveCurrentSerials() }
-                                                }
-                                            }) { Text("حذف", color = DangerRed) }
+                                            IconButton(onClick = {
+                                                pendingAttachmentDelete = Triple("RECORD", serialRec.id, attachmentIndex)
+                                            }) { Icon(Icons.Default.Delete, contentDescription = "حذف المرفق", tint = DangerRed) }
                                         }
                                     }
                                 }
@@ -1207,6 +1151,23 @@ fun ItemUnitSerialTrackingScreen(
                         runCatching { JSONArray(exclusionAttachmentsJson).length() }.getOrDefault(0)
                     }
                     Text("عدد المرفقات المحددة: $attachmentCount", style = MaterialTheme.typography.bodySmall)
+                    val draftAttachments = remember(exclusionAttachmentsJson) {
+                        runCatching { JSONArray(exclusionAttachmentsJson) }.getOrElse { JSONArray() }
+                    }
+                    for (index in 0 until draftAttachments.length()) {
+                        val attachment = draftAttachments.optJSONObject(index) ?: continue
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(attachment.optString("name", "مرفق"), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { openExclusionAttachment(attachment) }) { Text("عرض") }
+                            IconButton(onClick = { pendingAttachmentDelete = Triple("DRAFT", 0L, index) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "حذف المرفق", tint = DangerRed)
+                            }
+                        }
+                    }
                     Text("يمكن اختيار عدة ملفات معاً، والحد الأقصى لكل ملف 8 ميجابايت.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -1297,6 +1258,23 @@ fun ItemUnitSerialTrackingScreen(
                         runCatching { JSONArray(exclusionAttachmentsJson).length() }.getOrDefault(0)
                     }
                     Text("إجمالي المرفقات: $count", style = MaterialTheme.typography.labelSmall)
+                    val editAttachments = remember(exclusionAttachmentsJson) {
+                        runCatching { JSONArray(exclusionAttachmentsJson) }.getOrElse { JSONArray() }
+                    }
+                    for (index in 0 until editAttachments.length()) {
+                        val attachment = editAttachments.optJSONObject(index) ?: continue
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(attachment.optString("name", "مرفق"), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { openExclusionAttachment(attachment) }) { Text("عرض") }
+                            IconButton(onClick = { pendingAttachmentDelete = Triple("EDIT", exclusionEditRecordId ?: 0L, index) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "حذف المرفق", tint = DangerRed)
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1326,6 +1304,74 @@ fun ItemUnitSerialTrackingScreen(
             dismissButton = {
                 OutlinedButton(onClick = { exclusionEditRecordId = null }) { Text("إلغاء") }
             }
+        )
+    }
+
+    if (showRestoreExcludedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestoreExcludedConfirm = false },
+            title = { Text("تأكيد إعادة الوحدات إلى الفعلي") },
+            text = { Text("سيتم إعادة ${selectedSerialRecordIds.size} وحدة محددة من المستبعدات إلى المخزن الفعلي. هل تريد المتابعة؟") },
+            confirmButton = {
+                Button(onClick = {
+                    showRestoreExcludedConfirm = false
+                    viewModel.checkPermission(
+                        action = DeviceAction.ADJUST_STOCK,
+                        warehouseIds = setOf(warehouse.id),
+                        onDenied = { restrictedActionName = "إعادة الوحدات المستبعدة إلى الفعلي" }
+                    ) {
+                        coroutineScope.launch {
+                            val persisted = saveCurrentSerials() ?: return@launch
+                            val selectedIds = selectedSerialRecordIds.toSet()
+                            val validIds = persisted.filter { it.id in selectedIds && it.isExcluded }.map { it.id }.toSet()
+                            if (validIds.size != selectedIds.size) {
+                                Toast.makeText(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
+                                return@launch
+                            }
+                            viewModel.restoreExcludedSerialUnits(
+                                warehouseId = warehouse.id,
+                                itemId = itemStock.itemId,
+                                serialRecordIds = validIds
+                            ) {
+                                selectedSerialRecordIds.clear()
+                                serialReloadToken += 1
+                            }
+                        }
+                    }
+                }) { Text("تأكيد الإرجاع") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showRestoreExcludedConfirm = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (pendingAttachmentDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingAttachmentDelete = null },
+            title = { Text("تأكيد حذف المرفق") },
+            text = { Text("هل أنت متأكد من حذف هذا المرفق؟ لا يمكن التراجع عن الحذف بعد حفظ بيانات الاستبعاد.") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                    onClick = {
+                        val pending = pendingAttachmentDelete
+                        pendingAttachmentDelete = null
+                        if (pending != null) {
+                            val (source, recordId, index) = pending
+                            if (source == "RECORD") {
+                                val rowIndex = serialsList.indexOfFirst { it.id == recordId }
+                                if (rowIndex >= 0) {
+                                    val remaining = removeAttachmentAt(serialsList[rowIndex].exclusionAttachmentsJson, index)
+                                    serialsList[rowIndex] = serialsList[rowIndex].copy(exclusionAttachmentsJson = remaining)
+                                    coroutineScope.launch { saveCurrentSerials() }
+                                }
+                            } else {
+                                exclusionAttachmentsJson = removeAttachmentAt(exclusionAttachmentsJson, index)
+                            }
+                        }
+                    }
+                ) { Text("حذف المرفق") }
+            },
+            dismissButton = { OutlinedButton(onClick = { pendingAttachmentDelete = null }) { Text("إلغاء") } }
         )
     }
 
