@@ -763,7 +763,7 @@ internal fun WarehouseMatrixReportDialog(
                                     }
                                 }
                             }
-remove design selector                            Text("المخازن المختارة (" + chosenWarehouses.size + ")", fontWeight = FontWeight.Bold)
+                            Text("المخازن المختارة (" + chosenWarehouses.size + ")", fontWeight = FontWeight.Bold)
                             OutlinedButton(onClick = { showWarehouseChoices = !showWarehouseChoices }) {
                                 Text(if (showWarehouseChoices) "إخفاء قائمة المخازن" else "اختيار المخازن")
                             }
