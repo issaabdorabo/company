@@ -343,7 +343,11 @@ data class ItemUnitSerialRecord(
     val fuelTankCapacityOverride: Double? = null,
     val notes: String = "",
     val disbursedVoucherId: Long? = null,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isExcluded: Boolean = false,
+    val exclusionDate: String = "",
+    val exclusionReason: String = "",
+    val exclusionAttachmentsJson: String = "[]"
 )
 
 data class DuplicateSerialEntry(
