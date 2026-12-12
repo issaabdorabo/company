@@ -81,6 +81,16 @@ internal fun serialRowsNeedingIndexUpdate(
     return reindexedRows.filter { record -> originalIndexes[record.id] != record.unitIndex }
 }
 
+internal fun selectSafeSurplusSerialRows(
+    currentRows: List<ItemUnitSerialRecord>,
+    expectedCount: Int
+): List<ItemUnitSerialRecord> {
+    val safeBlankRows = currentRows.filter(::isSafeToAutoRemoveSurplusSerial)
+    val dataBearingRowsCount = currentRows.size - safeBlankRows.size
+    val safeBlankRowsToKeep = (expectedCount - dataBearingRowsCount).coerceAtLeast(0)
+    return safeBlankRows.drop(safeBlankRowsToKeep)
+}
+
 internal fun planSerialUnitDeletion(
     activeRows: List<ItemUnitSerialRecord>,
     selectedRecordIds: Set<Long>,
@@ -1697,9 +1707,8 @@ class InventoryRepository(
      * physical unit should be removed. A stock mismatch is not permission to delete
      * rows by their visible unitIndex; only an explicit delete-by-ID action may do that.
      *
-     * If more rows exist than the current balance, keep every row and let the screen
-     * surface the mismatch for an explicit user decision. If fewer rows exist, create
-     * fresh blank records with new identities.
+     * If more populated rows exist than the current balance, keep those rows for review.
+     * Surplus blank placeholders are safely removed; missing rows are created with new IDs.
      */
     suspend fun ensureSerialUnitsForStock(
         warehouseId: Long,
@@ -1712,10 +1721,10 @@ class InventoryRepository(
                 .distinctBy { it.id }
                 .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
 
-            // Remove only surplus placeholders that contain no user-entered unit data.
-            // A surplus row with a serial number, notes, status metadata, or fuel data is
-            // retained for manual review so stock reconciliation can never destroy it.
-            val safeSurplusRows = currentRows.drop(expectedCount).filter(::isSafeToAutoRemoveSurplusSerial)
+            // Preserve every row that contains user-entered unit data. Remove only blank
+            // placeholders that exceed the available balance, regardless of their order
+            // among populated rows, so a blank row cannot keep an extra active slot alive.
+            val safeSurplusRows = selectSafeSurplusSerialRows(currentRows, expectedCount)
             safeSurplusRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
             val safeSurplusIds = safeSurplusRows.mapTo(mutableSetOf()) { it.id }
             val retainedRows = currentRows.filterNot { it.id in safeSurplusIds }
