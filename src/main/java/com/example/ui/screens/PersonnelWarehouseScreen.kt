@@ -414,7 +414,7 @@ fun PersonnelWarehouseScreen(
                     }
                     if (excelMode == "IMPORT") {
                         val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
-                        val optionalHeaders = armingHeaders + "الرتبة"
+                        val optionalHeaders = armingHeaders + setOf("الرتبة", "تاريخ الحالة", "ملاحظة")
                         val missing = personnelExcelColumns.keys.filter { header ->
                             header !in sheet.headers && (header !in optionalHeaders || (header in armingHeaders && canEditPersonnelArming))
                         }
