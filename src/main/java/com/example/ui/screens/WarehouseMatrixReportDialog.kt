@@ -654,7 +654,8 @@ internal fun WarehouseMatrixReportDialog(
             headerMergeRanges = merges,
             verticalHeaderColumns = (2 until reportHeaders.size).toSet(),
             columnFillArgb = jsonColumnColors(json),
-            totalFillArgb = matrixDesignArgb(json.optString("design", "blue"))
+            totalFillArgb = json.optString("identityFillArgb").takeIf { it.matches(Regex("[0-9A-Fa-f]{8}")) }
+                ?: matrixDesignArgb(json.optString("design", "blue"))
         )
     }
 
