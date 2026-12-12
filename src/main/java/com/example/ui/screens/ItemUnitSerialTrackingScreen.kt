@@ -290,6 +290,9 @@ fun ItemUnitSerialTrackingScreen(
     var exclusionDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
     var exclusionReason by remember { mutableStateOf("") }
     var exclusionAttachmentsJson by remember { mutableStateOf("[]") }
+    var exclusionEditRecordId by remember { mutableStateOf<Long?>(null) }
+    var exclusionEditDate by remember { mutableStateOf("") }
+    var exclusionEditReason by remember { mutableStateOf("") }
     var showAddSerialCountDialog by remember { mutableStateOf(false) }
     var addSerialCountText by remember { mutableStateOf("1") }
     var addSerialCountError by remember { mutableStateOf("") }
@@ -932,7 +935,15 @@ fun ItemUnitSerialTrackingScreen(
                                 Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text("تاريخ الاستبعاد: ${serialRec.exclusionDate}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                                     Text("سبب الاستبعاد: ${serialRec.exclusionReason}", style = MaterialTheme.typography.bodySmall)
-                                    Text("المرفقات: ${attachments.length()}", style = MaterialTheme.typography.labelSmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(onClick = {
+                                            exclusionEditRecordId = serialRec.id
+                                            exclusionEditDate = serialRec.exclusionDate
+                                            exclusionEditReason = serialRec.exclusionReason
+                                            exclusionAttachmentsJson = serialRec.exclusionAttachmentsJson
+                                        }) { Text("تعديل بيانات الاستبعاد") }
+                                        Text("المرفقات: ${attachments.length()}", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelSmall)
+                                    }
                                     for (attachmentIndex in 0 until attachments.length()) {
                                         val attachment = attachments.optJSONObject(attachmentIndex) ?: continue
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1232,6 +1243,83 @@ fun ItemUnitSerialTrackingScreen(
             },
             dismissButton = {
                 OutlinedButton(onClick = { showExcludeSelectedDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (exclusionEditRecordId != null) {
+        AlertDialog(
+            onDismissRequest = { exclusionEditRecordId = null },
+            title = { Text("تعديل بيانات الوحدة المستبعدة") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = exclusionEditDate,
+                        onValueChange = { exclusionEditDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("تاريخ الاستبعاد") },
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                val calendar = Calendar.getInstance()
+                                DatePickerDialog(
+                                    context,
+                                    { _, year, month, day ->
+                                        exclusionEditDate = "%04d/%02d/%02d".format(year, month + 1, day)
+                                    },
+                                    calendar.get(Calendar.YEAR),
+                                    calendar.get(Calendar.MONTH),
+                                    calendar.get(Calendar.DAY_OF_MONTH)
+                                ).show()
+                            }) { Icon(Icons.Default.DateRange, contentDescription = "اختيار التاريخ") }
+                        },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = exclusionEditReason,
+                        onValueChange = { exclusionEditReason = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("سبب الاستبعاد") },
+                        minLines = 2
+                    )
+                    OutlinedButton(
+                        onClick = { exclusionAttachmentPicker.launch(arrayOf("image/*", "application/pdf")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("إضافة مرفقات إضافية") }
+                    val count = remember(exclusionAttachmentsJson) {
+                        runCatching { JSONArray(exclusionAttachmentsJson).length() }.getOrDefault(0)
+                    }
+                    Text("إجمالي المرفقات: $count", style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = exclusionEditDate.isNotBlank() && exclusionEditReason.isNotBlank(),
+                    onClick = {
+                        coroutineScope.launch {
+                            val rowIndex = serialsList.indexOfFirst { it.id == exclusionEditRecordId }
+                            if (rowIndex >= 0) {
+                                serialsList[rowIndex] = serialsList[rowIndex].copy(
+                                    exclusionDate = exclusionEditDate.trim(),
+                                    exclusionReason = exclusionEditReason.trim(),
+                                    exclusionAttachmentsJson = exclusionAttachmentsJson
+                                )
+                                val saved = saveCurrentSerials()
+                                if (saved != null) {
+                                    exclusionEditRecordId = null
+                                    Toast.makeText(context, "تم تحديث بيانات الاستبعاد", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                exclusionEditRecordId = null
+                            }
+                        }
+                    }
+                ) { Text("حفظ التعديلات") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { exclusionEditRecordId = null }) { Text("إلغاء") }
             }
         )
     }
