@@ -73,6 +73,14 @@ internal fun isSafeToAutoRemoveSurplusSerial(record: ItemUnitSerialRecord): Bool
         record.exclusionReason.isBlank() &&
         (record.exclusionAttachmentsJson.isBlank() || record.exclusionAttachmentsJson == "[]")
 
+internal fun serialRowsNeedingIndexUpdate(
+    originalRows: List<ItemUnitSerialRecord>,
+    reindexedRows: List<ItemUnitSerialRecord>
+): List<ItemUnitSerialRecord> {
+    val originalIndexes = originalRows.associate { it.id to it.unitIndex }
+    return reindexedRows.filter { record -> originalIndexes[record.id] != record.unitIndex }
+}
+
 internal fun planSerialUnitDeletion(
     activeRows: List<ItemUnitSerialRecord>,
     selectedRecordIds: Set<Long>,
@@ -1722,9 +1730,7 @@ class InventoryRepository(
                     record.copy(unitIndex = visibleIndex, updatedAt = now)
                 }
             }
-            val rowsToUpdate = orderedRows.filterIndexed { index, record ->
-                retainedRows[index].unitIndex != record.unitIndex
-            }
+            val rowsToUpdate = serialRowsNeedingIndexUpdate(currentRows, orderedRows)
             if (rowsToUpdate.isNotEmpty()) {
                 itemUnitSerialDao.insertOrUpdateSerials(rowsToUpdate)
             }
