@@ -225,6 +225,9 @@ fun ItemUnitSerialTrackingScreen(
     var serialSortKey by remember { mutableStateOf("serial") }
     var serialSortAscending by remember { mutableStateOf(true) }
     val isPersonnelWarehouse = warehouse.name.trim().equals(com.example.data.model.PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+    var exclusionDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
+    var exclusionReason by remember { mutableStateOf("") }
+    var exclusionAttachmentsJson by remember { mutableStateOf("[]") }
     val exclusionAttachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -287,9 +290,6 @@ fun ItemUnitSerialTrackingScreen(
     var isCheckingDuplicateSerials by remember { mutableStateOf(false) }
     var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
     var showExcludeSelectedDialog by remember { mutableStateOf(false) }
-    var exclusionDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
-    var exclusionReason by remember { mutableStateOf("") }
-    var exclusionAttachmentsJson by remember { mutableStateOf("[]") }
     var exclusionEditRecordId by remember { mutableStateOf<Long?>(null) }
     var exclusionEditDate by remember { mutableStateOf("") }
     var exclusionEditReason by remember { mutableStateOf("") }
