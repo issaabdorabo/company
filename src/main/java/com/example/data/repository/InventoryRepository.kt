@@ -1822,6 +1822,9 @@ class InventoryRepository(
     suspend fun getExcludedSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> =
         withContext(Dispatchers.IO) { itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId) }
 
+    suspend fun getAllExcludedSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> =
+        withContext(Dispatchers.IO) { itemUnitSerialDao.getAllExcludedSerialsForWarehouse(warehouseId) }
+
     /**
      * Move selected serial identities into the excluded section without changing
      * their IDs or unit metadata. The active stock balance is reduced atomically.
