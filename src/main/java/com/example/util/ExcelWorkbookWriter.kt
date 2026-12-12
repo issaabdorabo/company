@@ -75,9 +75,7 @@ object ExcelWorkbookWriter {
                 headers.indices.forEach { index ->
                     val header = headerRow.getOrNull(index).orEmpty()
                     if (header.isNotEmpty()) {
-                        val headerColorIndex = statusColors.indexOf(
-                            normalizedHeaderColors[index] ?: normalizedColumnColors[index]
-                        )
+                        val headerColorIndex = statusColors.indexOf(normalizedHeaderColors[index])
                         val style = when {
                             verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex && headerColorIndex >= 0 ->
                                 7 + statusColors.size * 2 + headerColorIndex
