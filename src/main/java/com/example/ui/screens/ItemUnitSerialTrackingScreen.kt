@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,6 +65,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,9 +87,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -164,6 +168,20 @@ fun ItemUnitSerialTrackingScreen(
     // Keep editor state isolated per warehouse/item when moving between serialized items.
     val serialsList = remember(warehouse.id, itemStock.itemId) {
         mutableStateListOf<ItemUnitSerialRecord>()
+    }
+    val serialListState = rememberLazyListState()
+    var showSerialReturnToTop by remember { mutableStateOf(false) }
+    LaunchedEffect(serialListState) {
+        snapshotFlow { serialListState.firstVisibleItemIndex to serialListState.firstVisibleItemScrollOffset }
+            .collectLatest { (index, offset) ->
+                if (index > 0 || offset > 0) {
+                    showSerialReturnToTop = true
+                    delay(3_000L)
+                    showSerialReturnToTop = false
+                } else {
+                    showSerialReturnToTop = false
+                }
+            }
     }
     // Selection follows each unit's immutable hidden DB ID, never its visible number.
     val selectedSerialRecordIds = remember(warehouse.id, itemStock.itemId) {
@@ -389,6 +407,15 @@ fun ItemUnitSerialTrackingScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        floatingActionButton = {
+            if (showSerialReturnToTop && !isLoadingSerials) {
+                FloatingActionButton(
+                    onClick = { coroutineScope.launch { serialListState.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول وحدة") }
+            }
+        },
         topBar = {
             CenterAlignedTopAppBar(
                 expandedHeight = 112.dp,
@@ -678,6 +705,7 @@ fun ItemUnitSerialTrackingScreen(
                 }
             } else {
                 LazyColumn(
+                    state = serialListState,
                     // Fill the remaining screen height and let this list own vertical scrolling.
                     // The previous fixed 280dp cap cut off the serial cards and left a large
                     // unused area below them on taller displays.
