@@ -1870,6 +1870,21 @@ class InventoryRepository(
         withContext(Dispatchers.IO) { itemUnitSerialDao.getAllExcludedSerialsForWarehouse(warehouseId) }
 
     /**
+     * Remove a serialized item only from the excluded stock list.
+     * Active stock and the warehouse-item association are intentionally untouched.
+     */
+    suspend fun deleteExcludedSerialUnitsForItem(
+        warehouseId: Long,
+        itemId: Long
+    ): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val excludedRows = itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId)
+            excludedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+            excludedRows
+        }
+    }
+
+    /**
      * Move selected serial identities into the excluded section without changing
      * their IDs or unit metadata. The active stock balance is reduced atomically.
      */
