@@ -4545,6 +4545,110 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.getSerialsList(warehouseId, itemId)
     }
 
+    suspend fun getExcludedSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> {
+        return repository.getExcludedSerialsList(warehouseId, itemId)
+    }
+
+    suspend fun getAllExcludedSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> {
+        return repository.getAllExcludedSerialsForWarehouse(warehouseId)
+    }
+
+    fun excludeSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        serialRecordIds: Set<Long>,
+        exclusionDate: String,
+        exclusionReason: String,
+        attachmentsJson: String,
+        onDone: (List<ItemUnitSerialRecord>) -> Unit = {}
+    ) {
+        if (serialRecordIds.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+                val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+                val (excluded, adjustmentId) = repository.excludeSerialUnits(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    serialRecordIds = serialRecordIds,
+                    exclusionDate = exclusionDate,
+                    exclusionReason = exclusionReason,
+                    attachmentsJson = attachmentsJson,
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                )
+                val details = "تم استبعاد ${excluded.size} وحدة من الصنف $itemName في $warehouseName بتاريخ $exclusionDate. السبب: $exclusionReason"
+                val voucherQueued = adjustmentId?.let {
+                    queueGeneratedStockVoucher(
+                        voucherId = it,
+                        operationType = "ADJUST_STOCK",
+                        title = "استبعاد وحدات من $itemName",
+                        details = details
+                    )
+                } ?: false
+                notifyAndPropagate(
+                    action = DeviceAction.ADJUST_STOCK,
+                    cloudAuditViaVoucherEvent = voucherQueued,
+                    notificationTitle = "استبعاد وحدات: $itemName",
+                    notificationDetails = details,
+                    warehouseIds = setOf(warehouseId),
+                    targetItemIds = setOf(itemId)
+                )
+                _userMessage.emit("تم نقل ${excluded.size} وحدة إلى المستبعدات وتحديث رصيد المخزن")
+                onDone(excluded)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر استبعاد الوحدات المحددة")
+            }
+        }
+    }
+
+    fun restoreExcludedSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        serialRecordIds: Set<Long>,
+        onDone: (List<ItemUnitSerialRecord>) -> Unit = {}
+    ) {
+        if (serialRecordIds.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+                val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+                val (restored, adjustmentId) = repository.restoreExcludedSerialUnits(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    serialRecordIds = serialRecordIds,
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                )
+                val details = "تمت إعادة ${restored.size} وحدة من المستبعدات إلى الفعلي في الصنف $itemName داخل $warehouseName"
+                val voucherQueued = adjustmentId?.let {
+                    queueGeneratedStockVoucher(
+                        voucherId = it,
+                        operationType = "ADJUST_STOCK",
+                        title = "إعادة وحدات إلى الفعلي: $itemName",
+                        details = details
+                    )
+                } ?: false
+                notifyAndPropagate(
+                    action = DeviceAction.ADJUST_STOCK,
+                    cloudAuditViaVoucherEvent = voucherQueued,
+                    notificationTitle = "إعادة وحدات إلى الفعلي: $itemName",
+                    notificationDetails = details,
+                    warehouseIds = setOf(warehouseId),
+                    targetItemIds = setOf(itemId)
+                )
+                _userMessage.emit("تمت إعادة ${restored.size} وحدة إلى الفعلي وتحديث رصيد المخزن")
+                onDone(restored)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذرت إعادة الوحدات إلى الفعلي")
+            }
+        }
+    }
+
     suspend fun getNextStartUnitIndex(warehouseId: Long, itemId: Long): Int {
         return repository.getNextStartUnitIndex(warehouseId, itemId)
     }
