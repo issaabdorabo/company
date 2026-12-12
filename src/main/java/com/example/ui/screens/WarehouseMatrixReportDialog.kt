@@ -114,10 +114,7 @@ private data class MatrixComparison(
     val roles: List<String>
 )
 
-private fun matrixStatusPdfColor(index: Int): Int {
-    val hue = (index.coerceAtLeast(0) * 137.508f) % 360f
-    return android.graphics.Color.HSVToColor(255, floatArrayOf(hue, 0.24f, 0.98f))
-}
+private fun matrixStatusPdfColor(index: Int): Int = android.graphics.Color.rgb(248, 250, 252)
 
 private const val MATRIX_TOTAL_FILL = 0xFFDDE8F4
 private fun matrixDesignTotalColor(design: String): Color = when (design) {
@@ -797,23 +794,27 @@ internal fun WarehouseMatrixReportDialog(
                                 }.forEach { status ->
                                     key(status) {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().combinedClickable(
-                                                onClick = {
-                                                    if (status in selectedStatuses) selectedStatuses.remove(status)
-                                                    else if (status !in selectedStatuses) selectedStatuses.add(status)
-                                                },
-                                                onLongClick = { statusToReorder = status }
-                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Checkbox(
                                                 checked = status in selectedStatuses,
                                                 onCheckedChange = { checked ->
                                                     if (checked && status !in selectedStatuses) selectedStatuses.add(status)
-                                                    else if (!checked) selectedStatuses.remove(status)
+                                                    else if (!checked && status in selectedStatuses) selectedStatuses.remove(status)
                                                 }
                                             )
-                                            Text(status, modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                status,
+                                                modifier = Modifier.padding(start = 8.dp).combinedClickable(
+                                                    onClick = {
+                                                        if (status in selectedStatuses) selectedStatuses.remove(status)
+                                                        else selectedStatuses.add(status)
+                                                    },
+                                                    onLongClick = { statusToReorder = status }
+                                                ),
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                             if (statusToReorder == status) {
                                                 TextButton(onClick = {
                                                     val i = selectedStatuses.indexOf(status)
@@ -837,7 +838,7 @@ internal fun WarehouseMatrixReportDialog(
                                 Text("اضغط مطولاً على الحالة لإظهار أزرار تقديمها أو تأخيرها في ترتيب التقرير.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             OutlinedButton(onClick = { showSignatureFields = !showSignatureFields }) {
-                                Text(if (showSignatureFields) "إخفاء بيانات مسميات التوقيع" else "بيانات مسميات التوقيع الخمسة")
+                                Text(if (showSignatureFields) "إخفاء بيانات مسميات التوقيع" else "بيانات مسميات التوقيع")
                             }
                             if (showSignatureFields) {
                                 Row(
@@ -845,7 +846,7 @@ internal fun WarehouseMatrixReportDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     repeat(5) { index ->
-                                        Card(modifier = Modifier.width(220.dp)) {
+                                        Card(modifier = Modifier.width(190.dp)) {
                                             Column(
                                                 modifier = Modifier.fillMaxWidth().padding(10.dp),
                                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1067,21 +1068,6 @@ internal fun WarehouseMatrixReportDialog(
                                     }
                                     .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
                             }) { Text("حفظ محلي + سحابي") }
-                            TextButton(onClick = {
-                                scope.launch {
-                                    val payload = runCatching { buildCurrentReportJson() }.getOrElse {
-                                        Toast.makeText(context, it.localizedMessage ?: "تحقق من بيانات التقرير", Toast.LENGTH_LONG).show()
-                                        return@launch
-                                    }
-                                    runCatching {
-                                        viewModel.saveReportTemplate(ownerKey, "inventory_matrix_v1", reportTitle, payload)
-                                    }.onSuccess {
-                                        Toast.makeText(context, "تم حفظ تصميم التقرير ضمن التصاميم المحفوظة.", Toast.LENGTH_SHORT).show()
-                                    }.onFailure {
-                                        Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ التصميم", Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            }) { Text("حفظ التصميم") }
                         }
                     }
 
@@ -1391,7 +1377,7 @@ private fun MatrixTablePreview(
                                     ?: statuses.getOrNull(statusOffset).orEmpty()
                                 MatrixColorPreviewCell(
                                     modifier = Modifier.width(statusWidth).height(78.dp),
-                                    fill = statusFills[status] ?: matrixStatusColor(statuses.indexOf(status).coerceAtLeast(0)),
+                                    fill = statusFills[status] ?: Color(0xFFF8FAFC),
                                     borderColor = borderColor,
                                     longPressOnly = false,
                                     onColorSelected = { onStatusColor(status, it) }
@@ -1408,8 +1394,12 @@ private fun MatrixTablePreview(
                     row.forEachIndexed { index, value ->
                         val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
                         val status = headers.getOrNull(index)?.substringAfter("— ")?.trim().orEmpty()
-                        val fill = if (index < 2) identityFill
-                            else columnFills[index] ?: statusFills[status] ?: Color.White
+                        val totalGroup = groups.lastOrNull { it.label.trim() == "الإجمالي" }
+                        val isTotalValueColumn = totalGroup != null && index in totalGroup.startIndex..totalGroup.endIndex
+                        val fill = columnFills[index] ?: when {
+                            index < 2 || isTotalValueColumn -> identityFill
+                            else -> statusFills[status] ?: Color.White
+                        }
                         MatrixColorPreviewCell(
                             modifier = Modifier.width(width).height(30.dp),
                             fill = fill,
@@ -1435,7 +1425,9 @@ private fun MatrixTablePreview(
                     val status = headers.getOrNull(columnIndex)?.substringAfter("— ")?.trim().orEmpty()
                     MatrixColorPreviewCell(
                         modifier = Modifier.width(statusWidth).height(32.dp),
-                        fill = columnFills[columnIndex] ?: statusFills[status] ?: identityFill,
+                        fill = columnFills[columnIndex] ?: if (
+                            groups.lastOrNull { it.label.trim() == "الإجمالي" }?.let { columnIndex in it.startIndex..it.endIndex } == true
+                        ) identityFill else statusFills[status] ?: Color.White,
                         borderColor = borderColor,
                         longPressOnly = true,
                         onColorSelected = { onColumnColor(columnIndex, it) }
