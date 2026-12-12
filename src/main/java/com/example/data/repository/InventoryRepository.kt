@@ -1723,7 +1723,7 @@ class InventoryRepository(
                 }
             }
             val rowsToUpdate = orderedRows.filterIndexed { index, record ->
-                currentRows[index].unitIndex != record.unitIndex
+                retainedRows[index].unitIndex != record.unitIndex
             }
             if (rowsToUpdate.isNotEmpty()) {
                 itemUnitSerialDao.insertOrUpdateSerials(rowsToUpdate)
