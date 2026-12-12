@@ -666,7 +666,7 @@ fun PersonnelWarehouseScreen(
                         }
                     }
                     item(key = "personnel_arming_filter") {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        if (!showHomeOnly) Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
                                 item {
