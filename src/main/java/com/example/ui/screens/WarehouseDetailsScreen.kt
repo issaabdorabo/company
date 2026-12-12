@@ -72,6 +72,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -174,6 +176,8 @@ fun WarehouseDetailsScreen(
     }
 
     var searchQuery by remember { mutableStateOf("") }
+    var showExcludedSection by remember { mutableStateOf(false) }
+    var serialScreenShowsExcluded by remember { mutableStateOf(false) }
     val warehouseItemsListState = rememberLazyListState()
     var showItemsReturnToTop by remember { mutableStateOf(false) }
     LaunchedEffect(warehouseItemsListState) {
@@ -240,12 +244,22 @@ fun WarehouseDetailsScreen(
     val parties by viewModel.parties.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
 
-    val categoryCounts = remember(rawItemsInWarehouse, categoryByItemId) {
-        rawItemsInWarehouse.groupingBy { categoryByItemId[it.itemId] ?: "عام" }.eachCount().toSortedMap()
+    val excludedItemIds = remember(serialRecords, warehouse.id) {
+        serialRecords.filter { it.warehouseId == warehouse.id && it.isExcluded }.map { it.itemId }.toSet()
+    }
+    val activeSerialItemIds = remember(serialRecords, warehouse.id) {
+        serialRecords.filter { it.warehouseId == warehouse.id && !it.isExcluded && it.disbursedVoucherId == null }
+            .map { it.itemId }.toSet()
+    }
+    val categoryCounts = remember(rawItemsInWarehouse, categoryByItemId, showExcludedSection, excludedItemIds, activeSerialItemIds) {
+        val source = if (showExcludedSection) rawItemsInWarehouse.filter { it.itemId in excludedItemIds }
+            else rawItemsInWarehouse.filter { !it.hasSerialNumbers || it.itemId !in excludedItemIds || it.itemId in activeSerialItemIds }
+        source.groupingBy { categoryByItemId[it.itemId] ?: "عام" }.eachCount().toSortedMap()
     }
     val filteredItems = remember(
         rawItemsInWarehouse, searchQuery, sortByStock, selectedCategoryFilter,
-        categoryByItemId, serialRecords, warehouse.id
+        categoryByItemId, serialRecords, warehouse.id, showExcludedSection,
+        excludedItemIds, activeSerialItemIds
     ) {
         val byCategory = if (selectedCategoryFilter == null) rawItemsInWarehouse
             else rawItemsInWarehouse.filter { (categoryByItemId[it.itemId] ?: "عام") == selectedCategoryFilter }
@@ -253,13 +267,16 @@ fun WarehouseDetailsScreen(
         fun matchesSearch(value: String): Boolean =
             normalizeWarehouseSmartSearch(value).contains(query)
 
-        val list = if (query.isBlank()) byCategory
-        else byCategory.filter { itemStock ->
+        val sectionItems = if (showExcludedSection) byCategory.filter { it.itemId in excludedItemIds }
+            else byCategory.filter { !it.hasSerialNumbers || it.itemId !in excludedItemIds || it.itemId in activeSerialItemIds }
+        val list = if (query.isBlank()) sectionItems
+        else sectionItems.filter { itemStock ->
             matchesSearch(itemStock.itemName) ||
                 serialRecords.any { unit ->
                     unit.warehouseId == warehouse.id &&
                         unit.itemId == itemStock.itemId &&
                         unit.disbursedVoucherId == null &&
+                        unit.isExcluded == showExcludedSection &&
                         listOf(
                             unit.serialNumber,
                             unit.unitIndex.toString(),
@@ -316,6 +333,7 @@ fun WarehouseDetailsScreen(
             warehouse = warehouse,
             itemStock = currentTargetItem,
             viewModel = viewModel,
+            initiallyExcluded = serialScreenShowsExcluded,
             onBack = { selectedItemForSerials = null },
             onNavigationGuardChanged = onNavigationGuardChanged,
             onDisburseSelected = { selectedRecords ->
@@ -439,6 +457,22 @@ fun WarehouseDetailsScreen(
                 }
             }
 
+            TabRow(selectedTabIndex = if (showExcludedSection) 1 else 0) {
+                Tab(
+                    selected = !showExcludedSection,
+                    onClick = { showExcludedSection = false; serialScreenShowsExcluded = false },
+                    text = { Text("الفعلي") }
+                )
+                Tab(
+                    selected = showExcludedSection,
+                    onClick = { showExcludedSection = true; serialScreenShowsExcluded = true },
+                    text = { Text("المستبعد") }
+                )
+            }
+            LaunchedEffect(showExcludedSection) {
+                selectedCategoryFilter = null
+                warehouseItemsListState.scrollToItem(0)
+            }
             // Search Bar & Sort Toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -553,7 +587,10 @@ fun WarehouseDetailsScreen(
                                     showStep2DeleteConfirm = false
                                 }
                             },
-                            onSerialTracking = { selectedItemForSerials = itemStock },
+                            onSerialTracking = {
+                                serialScreenShowsExcluded = showExcludedSection
+                                selectedItemForSerials = itemStock
+                            },
 
                         )
                     }
