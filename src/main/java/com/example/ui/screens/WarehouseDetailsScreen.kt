@@ -637,6 +637,7 @@ fun WarehouseDetailsScreen(
                         WarehouseItemCard(
                             itemStock = itemStock,
                             warehouseId = warehouse.id,
+                            isExcluded = showExcludedSection,
                             allVouchers = allVouchers,
                             onEdit = {
                                 viewModel.checkPermission(
@@ -993,6 +994,7 @@ private fun WarehouseHeaderActionButton(
 private fun WarehouseItemCard(
     itemStock: WarehouseItemStock,
     warehouseId: Long,
+    isExcluded: Boolean = false,
     allVouchers: List<VoucherWithItems>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -1000,16 +1002,18 @@ private fun WarehouseItemCard(
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
-    val isOutOfStock = itemStock.isOutOfStock
-    val isLowStock = itemStock.isLowStock
+    val isOutOfStock = !isExcluded && itemStock.isOutOfStock
+    val isLowStock = !isExcluded && itemStock.isLowStock
 
     val badgeColor = when {
+        isExcluded -> InfoBlue
         isOutOfStock -> DangerRed
         isLowStock -> WarningOrange
         else -> SuccessGreen
     }
 
     val badgeText = when {
+        isExcluded -> "مستبعد"
         isOutOfStock -> "نفدت الكمية"
         isLowStock -> "بحاجة طلب"
         else -> "متوفر"
@@ -1121,8 +1125,10 @@ private fun WarehouseItemCard(
                             )
                         }
                     }
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "تعديل بيانات الصنف ورصيد المخزن", tint = MaterialTheme.colorScheme.primary)
+                    if (!isExcluded) {
+                        IconButton(onClick = onEdit) {
+                            Icon(Icons.Default.Edit, contentDescription = "تعديل بيانات الصنف ورصيد المخزن", tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                     IconButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, contentDescription = "حذف نهائي من المخزن", tint = DangerRed)
@@ -1148,7 +1154,11 @@ private fun WarehouseItemCard(
                 horizontalArrangement = Arrangement.SpaceAround
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("الرصيد الفعلي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (isExcluded) "عدد الوحدات المستبعدة" else "الرصيد الفعلي",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     val totalInt = itemStock.currentStock.toInt()
                     val formattedQty = if (itemStock.hasMediumUnit && itemStock.mediumUnit.isNotBlank() && itemStock.unitsPerPackage > 1.0 && totalInt > 0) {
                         val largePer = itemStock.unitsPerPackage.toInt().coerceAtLeast(1)
@@ -1178,9 +1188,11 @@ private fun WarehouseItemCard(
                     Text(formattedQty, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = badgeColor)
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("حد إعادة الطلب", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${itemStock.minStockLevel.toInt()} ${itemStock.itemUnit}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                if (!isExcluded) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("حد إعادة الطلب", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${itemStock.minStockLevel.toInt()} ${itemStock.itemUnit}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
