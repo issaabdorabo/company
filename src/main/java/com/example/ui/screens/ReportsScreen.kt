@@ -141,9 +141,6 @@ fun ReportsScreen(
     // 1. Report Category
     // Options: "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK", "INWARD", "DISBURSEMENT", "TRANSFER", "ITEM_FLOW"
     var selectedReportCategory by remember { mutableStateOf("ALL_STOCK") }
-    LaunchedEffect(selectedReportCategory) {
-        if (selectedReportCategory == "EXCLUDED_STOCK") selectedColumns.add(ReportGenerator.ReportColumn.EXCLUSION_DATE)
-    }
 
     // 2. Filters State
     var searchVoucherNumber by remember { mutableStateOf("") }
@@ -257,6 +254,13 @@ fun ReportsScreen(
             ReportGenerator.ReportColumn.PURCHASE_PRICE,
             ReportGenerator.ReportColumn.TOTAL_VALUE
         )
+    }
+    LaunchedEffect(selectedReportCategory) {
+        if (selectedReportCategory == "EXCLUDED_STOCK" &&
+            ReportGenerator.ReportColumn.EXCLUSION_DATE !in selectedColumns
+        ) {
+            selectedColumns.add(ReportGenerator.ReportColumn.EXCLUSION_DATE)
+        }
     }
     var selectedHeaderColumn by remember { mutableStateOf<ReportGenerator.ReportColumn?>(null) }
     val columnWidths = remember {
@@ -645,7 +649,7 @@ fun ReportsScreen(
                 for (stock in filteredStocks) {
                     if (serialFiltersActive) {
                         val matchingSerials = reportSerialRecords
-                            .filter { it.warehouseId == stock.warehouseId && it.itemId == stock.itemId && it.disbursedVoucherId == null }
+                            .filter { it.warehouseId == stock.warehouseId && it.itemId == stock.itemId && it.disbursedVoucherId == null && !it.isExcluded }
                             .filter { matchesSerialFilter(stock.itemId, it.serialNumber, it.status, it.subUnit) }
                             .sortedBy { it.unitIndex }
                         matchingSerials.forEach { serial ->
