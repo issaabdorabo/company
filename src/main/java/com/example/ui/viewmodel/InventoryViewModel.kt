@@ -2369,27 +2369,60 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
-            val removalVoucherId = repository.removeItemFromWarehouse(
+            val removalResult = repository.removeItemFromWarehouse(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                 actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
             )
             val voucherEventQueued = queueGeneratedStockVoucher(
-                voucherId = removalVoucherId,
+                voucherId = removalResult.first,
                 operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
                 title = "حذف صنف من مخزن: $itemName",
-                details = "تم إزالة ($itemName) نهائياً من ($warehouseName)"
+                details = "تم إزالة ($itemName) نهائياً من ($warehouseName) وحذف سجلات وحداته التسلسلية القديمة"
             )
-            _userMessage.emit("تم حذف الصنف من هذا المخزن فقط، وما زال موجوداً في شاشة الأصناف وبقية المخازن")
+            _userMessage.emit("تم حذف الصنف ووحداته التسلسلية القديمة من هذا المخزن فقط، وما زال موجوداً في شاشة الأصناف وبقية المخازن")
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
                 notificationTitle = "حذف الصنف: $itemName من مخزن",
-                notificationDetails = "تم إزالة ($itemName) نهائياً من ($warehouseName)",
+                notificationDetails = "تم إزالة ($itemName) نهائياً من ($warehouseName) وحذف بيانات وحداته التابعة لمنع استعادتها عند إعادة الإضافة",
                 warehouseIds = setOf(warehouseId),
-                targetItemIds = setOf(itemId)
+                targetItemIds = setOf(itemId),
+                deletedSerialRecords = removalResult.second
             )
+            onDone()
+        }
+    }
+
+    fun deleteExcludedSerialUnitsForItem(
+        warehouseId: Long,
+        itemId: Long,
+        onDone: () -> Unit = {}
+    ) {
+        runAuthorizedAction(
+            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = "لا تملك صلاحية حذف الصنف من قائمة المستبعدات"
+        ) {
+            val itemName = items.value.find { it.id == itemId }?.name ?: "الصنف"
+            val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "المخزن"
+            val deleted = repository.deleteExcludedSerialUnitsForItem(warehouseId, itemId)
+            if (deleted.isEmpty()) {
+                _userMessage.emit("لا توجد وحدات مستبعدة لحذفها لهذا الصنف")
+                onDone()
+                return@runAuthorizedAction
+            }
+            val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن"
+            notifyAndPropagate(
+                action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                notificationTitle = "حذف الصنف من المستبعدات: $itemName",
+                notificationDetails = details,
+                warehouseIds = setOf(warehouseId),
+                targetItemIds = setOf(itemId),
+                deletedSerialRecords = deleted
+            )
+            _userMessage.emit("تم حذف الوحدات المستبعدة فقط، وبقي الصنف ورصيده الفعلي دون تغيير")
             onDone()
         }
     }
