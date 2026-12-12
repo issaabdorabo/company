@@ -805,7 +805,13 @@ internal fun WarehouseMatrixReportDialog(
                                             ),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Checkbox(checked = status in selectedStatuses, onCheckedChange = null)
+                                            Checkbox(
+                                                checked = status in selectedStatuses,
+                                                onCheckedChange = { checked ->
+                                                    if (checked && status !in selectedStatuses) selectedStatuses.add(status)
+                                                    else if (!checked) selectedStatuses.remove(status)
+                                                }
+                                            )
                                             Text(status, modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
                                             if (statusToReorder == status) {
                                                 TextButton(onClick = {
