@@ -530,7 +530,7 @@ class LocalNetworkSyncServer(
                 updateSerialsForVouchers(validIds)
             }
 
-            "EDIT_INVENTORY", "ADJUST_STOCK" -> {
+            "EDIT_INVENTORY", "ADJUST_STOCK", "EXCLUDE_SERIALS", "EXCLUDE_SERIAL_UNITS" -> {
                 val itemFilter: (CloudEntityRecord) -> Boolean = { record ->
                     targetItemIds.isNotEmpty() &&
                         (longValue(record, "id").takeIf { it > 0L } ?: record.localId) in targetItemIds
@@ -568,10 +568,16 @@ class LocalNetworkSyncServer(
                 adjustmentVouchers.filter { (longValue(it, "id").takeIf { id -> id > 0L } ?: it.localId) in allowedAdjustmentVoucherIds }
                     .forEach { merged[it.id] = it }
                 adjustmentLines.forEach { merged[it.id] = it }
+                if (actionType in setOf("EXCLUDE_SERIALS", "EXCLUDE_SERIAL_UNITS")) {
+                    incomingOf("serial") { record ->
+                        targetItemIds.isNotEmpty() && longValue(record, "itemId") in targetItemIds &&
+                            (requestedWarehouseIds.isEmpty() || longValue(record, "warehouseId") in requestedWarehouseIds)
+                    }.forEach { merged[it.id] = it }
+                }
 
             }
 
-            "EDIT_SERIALS" -> {
+            "EDIT_SERIALS", "SERIAL_RECONCILIATION" -> {
                 incomingOf("serial") { record ->
                     targetItemIds.isNotEmpty() && longValue(record, "itemId") in targetItemIds &&
                         (requestedWarehouseIds.isEmpty() || longValue(record, "warehouseId") in requestedWarehouseIds)
@@ -700,10 +706,11 @@ class LocalNetworkSyncServer(
                         legacyGlobalGrant && when (actionType) {
                             "INWARD" -> slot.canInward
                             "DISBURSEMENT", "DISBURSE_OR_TRANSFER" -> slot.canDisburse
-                            "TRANSFER" -> slot.canDisburse
+                            "TRANSFER" -> false
                             "EDIT_OR_DELETE" -> slot.canEditDelete
                             "ADJUST_STOCK" -> slot.canEditInventory
-                            "EDIT_INVENTORY", "EDIT_SERIALS" -> slot.canEditInventory
+                            "EDIT_INVENTORY", "EDIT_SERIALS", "SERIAL_RECONCILIATION" -> slot.canEditInventory
+                        "EXCLUDE_SERIALS", "EXCLUDE_SERIAL_UNITS" -> false
                             "DELETE_ITEM" -> slot.canDeleteItem
                             "EDIT_ISSUE_VOUCHER" -> slot.canEditIssueVoucher
                             "DELETE_ISSUE_VOUCHER" -> slot.canDeleteIssueVoucher
@@ -715,7 +722,9 @@ class LocalNetworkSyncServer(
                     } else when (actionType) {
                         "INWARD" -> grant.canView && grant.canInward
                         "DISBURSEMENT", "DISBURSE_OR_TRANSFER" -> grant.canView && grant.canDisburse
-                        "TRANSFER" -> grant.canView && grant.canTransfer
+                        "TRANSFER" -> false
+                        "SERIAL_RECONCILIATION" -> grant.canView && grant.canEditInventory
+                        "EXCLUDE_SERIALS", "EXCLUDE_SERIAL_UNITS" -> grant.canView && grant.canExcludeSerialUnits
                         "ADJUST_STOCK" -> grant.canView && grant.canAdjust
                         "EDIT_OR_DELETE" -> grant.canView && grant.canEdit
                         "EDIT_INVENTORY", "EDIT_SERIALS" -> grant.canView && grant.canEditInventory
@@ -730,7 +739,8 @@ class LocalNetworkSyncServer(
                 }
             } else when (actionType) {
                 "INWARD" -> slot.canInward
-                "DISBURSEMENT", "DISBURSE_OR_TRANSFER", "TRANSFER" -> slot.canDisburse
+                "DISBURSEMENT", "DISBURSE_OR_TRANSFER" -> slot.canDisburse
+                "TRANSFER", "SERIAL_RECONCILIATION", "EXCLUDE_SERIALS", "EXCLUDE_SERIAL_UNITS" -> false
                 "EDIT_OR_DELETE" -> slot.canEditDelete
                 "EDIT_CATALOG_ITEMS" -> slot.canEditCatalogItems
                 // Editing stock/serial records without a target warehouse is forbidden.
@@ -785,6 +795,8 @@ class LocalNetworkSyncServer(
                 "EDIT_OR_DELETE" -> "تعديل أو حذف من جهاز فرعي"
                 "EDIT_INVENTORY" -> "تعديل مخزون من جهاز فرعي"
                 "EDIT_SERIALS" -> "تعديل أرقام تسلسلية من جهاز فرعي"
+                "EXCLUDE_SERIALS", "EXCLUDE_SERIAL_UNITS" -> "نقل وحدات إلى المستبعدات من جهاز فرعي"
+                "SERIAL_RECONCILIATION" -> "مزامنة تلقائية للوحدات"
                 "DELETE_ITEM" -> "حذف صنف من جهاز فرعي"
                 "EDIT_ISSUE_VOUCHER" -> "تعديل أمر صرف من جهاز فرعي"
                 "DELETE_ISSUE_VOUCHER" -> "حذف أمر صرف من جهاز فرعي"
@@ -798,14 +810,16 @@ class LocalNetworkSyncServer(
             val detailsToNotify = operationDetails.ifBlank {
                 "قام الجهاز الفرعي (${slot.deviceName}) بمزامنة عملية جديدة"
             }
-            runCatching {
-                onRemoteOperationAlert(
-                    slot.deviceName,
-                    actorName,
-                    actionType,
-                    titleToNotify,
-                    detailsToNotify
-                )
+            if (actionType != "SERIAL_RECONCILIATION") {
+                runCatching {
+                    onRemoteOperationAlert(
+                        slot.deviceName,
+                        actorName,
+                        actionType,
+                        titleToNotify,
+                        detailsToNotify
+                    )
+                }
             }
 
             val newVersion = getSyncVersion()

@@ -1176,7 +1176,7 @@ fun ItemUnitSerialTrackingScreen(
                     enabled = exclusionDate.isNotBlank() && exclusionReason.isNotBlank() && selectedSerialRecordIds.isNotEmpty(),
                     onClick = {
                         viewModel.checkPermission(
-                            action = DeviceAction.ADJUST_STOCK,
+                            action = DeviceAction.EXCLUDE_SERIAL_UNITS,
                             warehouseIds = setOf(warehouse.id),
                             onDenied = { restrictedActionName = "استبعاد الوحدات من المخزن" }
                         ) {

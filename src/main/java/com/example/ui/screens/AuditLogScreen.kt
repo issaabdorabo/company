@@ -57,7 +57,14 @@ import java.util.Locale
 fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, currentDeviceName: String = "") {
     // The audit log is shared workspace history. Both owner and linked
     // secondary devices see operations from every active device.
-    val logs by viewModel.operationAuditLogs.collectAsState()
+    val storedLogs by viewModel.operationAuditLogs.collectAsState()
+    val logs = remember(storedLogs) {
+        storedLogs.filterNot { log ->
+            log.operationType.equals("SERIAL_RECONCILIATION", ignoreCase = true) ||
+                (log.operationType.equals("EDIT_SERIALS", ignoreCase = true) &&
+                    log.title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
+        }
+    }
     val linkedDevices by viewModel.linkedSubDevices.collectAsState()
     var search by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("ALL") }

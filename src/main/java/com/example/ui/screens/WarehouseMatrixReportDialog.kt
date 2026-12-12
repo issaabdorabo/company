@@ -422,14 +422,19 @@ internal fun WarehouseMatrixReportDialog(
     val savedStatusOrder = remember(statuses) {
         statusOrderPrefs.getString("order", "").orEmpty().split("|").filter { it in statuses }
     }
-    val selectedStatuses = remember(statuses, savedStatusOrder) {
+    // Selection and display order are separate states. Reordering one status must
+    // never change which status a checkbox refers to.
+    val statusOrder = remember(statuses, savedStatusOrder) {
         mutableStateListOf<String>().apply {
             addAll(savedStatusOrder.distinct())
             addAll(statuses.filterNot { it in this })
         }
     }
-    LaunchedEffect(selectedStatuses.toList()) {
-        statusOrderPrefs.edit().putString("order", selectedStatuses.joinToString("|")).apply()
+    val selectedStatuses = remember(statuses) {
+        mutableStateListOf<String>().apply { addAll(statuses) }
+    }
+    LaunchedEffect(statusOrder.toList()) {
+        statusOrderPrefs.edit().putString("order", statusOrder.joinToString("|")).apply()
     }
     val signatureRanks = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("rank_$index", "").orEmpty()) } } }
     val signatureNames = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("name_$index", "").orEmpty()) } } }
@@ -464,7 +469,7 @@ internal fun WarehouseMatrixReportDialog(
     val chosenWarehouses = warehouses.filter {
         it.id in selectedWarehouses && it.name.trim() != "البشرية"
     }
-    val chosenStatuses = selectedStatuses.toList().filter { it in statuses }
+    val chosenStatuses = statusOrder.filter { it in statuses && it in selectedStatuses }
     val chosenItems = items.filter { it.category.ifBlank { "عام" } == category }
     val stockByPair = stocks.associateBy { it.warehouseId to it.itemId }
     val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks) {
@@ -792,9 +797,7 @@ internal fun WarehouseMatrixReportDialog(
                                 Text(if (showStatusChoices) "إخفاء الحالات" else "اختيار الحالات")
                             }
                             if (showStatusChoices) {
-                                statuses.sortedBy { status ->
-                                    selectedStatuses.indexOf(status).let { if (it >= 0) it else Int.MAX_VALUE }
-                                }.forEach { status ->
+                                statusOrder.filter { it in statuses }.forEach { status ->
                                     key(status) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -820,17 +823,17 @@ internal fun WarehouseMatrixReportDialog(
                                             )
                                             if (statusToReorder == status) {
                                                 TextButton(onClick = {
-                                                    val i = selectedStatuses.indexOf(status)
+                                                    val i = statusOrder.indexOf(status)
                                                     if (i > 0) {
-                                                        val moved = selectedStatuses.removeAt(i)
-                                                        selectedStatuses.add(i - 1, moved)
+                                                        val moved = statusOrder.removeAt(i)
+                                                        statusOrder.add(i - 1, moved)
                                                     }
                                                 }) { Text("↑") }
                                                 TextButton(onClick = {
-                                                    val i = selectedStatuses.indexOf(status)
-                                                    if (i in 0 until selectedStatuses.lastIndex) {
-                                                        val moved = selectedStatuses.removeAt(i)
-                                                        selectedStatuses.add(i + 1, moved)
+                                                    val i = statusOrder.indexOf(status)
+                                                    if (i in 0 until statusOrder.lastIndex) {
+                                                        val moved = statusOrder.removeAt(i)
+                                                        statusOrder.add(i + 1, moved)
                                                     }
                                                 }) { Text("↓") }
                                                 TextButton(onClick = { statusToReorder = null }) { Text("تم") }
@@ -1530,6 +1533,10 @@ private object MatrixReportFiles {
             canvas.drawText(text.take(maxChars), centerX, baseline, paint)
         }
 
+        fun drawRightAligned(canvas: Canvas, text: String, rightX: Float, baseline: Float, paint: Paint, maxChars: Int = 40) {
+            canvas.drawText(text.take(maxChars), rightX, baseline, paint)
+        }
+
         pages.forEachIndexed { pageIndex, pageRows ->
             val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
             val page = pdf.startPage(info)
@@ -1545,6 +1552,7 @@ private object MatrixReportFiles {
             val verticalPaint = Paint(boldPaint).apply { textSize = 10f }
             val cellPaint = Paint(paint).apply { textSize = 8.5f }
             val totalPaint = Paint(boldPaint).apply { textSize = 9f }
+            val signaturePaint = Paint(boldPaint).apply { textAlign = Paint.Align.RIGHT }
 
             drawCentered(canvas, title, pageWidth / 2f, 28f, titlePaint, 90)
 
@@ -1613,13 +1621,13 @@ private object MatrixReportFiles {
             val signatureTop = pageHeight - 112f
             val signatureWidth = (pageWidth - margin * 2) / 5f
             for (i in 0 until 5) {
-                val centerX = pageWidth - margin - signatureWidth * i - signatureWidth / 2f
+                val rightX = pageWidth - margin - signatureWidth * i
                 val rank = ranks.getOrNull(i).orEmpty().ifBlank { "الرتبة/" }
                 val name = names.getOrNull(i).orEmpty().ifBlank { "الاسم" }
                 val role = roles.getOrNull(i).orEmpty().ifBlank { "الصفة" }
-                drawCentered(canvas, rank, centerX, signatureTop + 12f, boldPaint, 22)
-                drawCentered(canvas, name, centerX, signatureTop + 31f, boldPaint, 24)
-                drawCentered(canvas, role, centerX, signatureTop + 50f, boldPaint, 24)
+                drawRightAligned(canvas, rank, rightX, signatureTop + 12f, signaturePaint, 22)
+                drawRightAligned(canvas, name, rightX, signatureTop + 31f, signaturePaint, 24)
+                drawRightAligned(canvas, role, rightX, signatureTop + 50f, signaturePaint, 24)
             }
 
             // Footer: centered page number only.

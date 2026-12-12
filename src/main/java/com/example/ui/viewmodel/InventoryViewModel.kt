@@ -1117,7 +1117,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canView = flag("canView", true),
                                 canInward = flag("canInward"),
                                 canDisburse = flag("canDisburse"),
-                                canTransfer = flag("canTransfer"),
+                                canTransfer = false,
+                                canExcludeSerialUnits = flag("canExcludeSerialUnits"),
                                 canAdjust = flag("canAdjust"),
                                 canReports = flag("canReports"),
                                 canEdit = flag("canEdit"),
@@ -1314,7 +1315,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canView = true,
                             canInward = configured?.canInward ?: restoredCanInward,
                             canDisburse = configured?.canDisburse ?: restoredCanDisburse,
-                            canTransfer = configured?.canTransfer ?: restoredCanDisburse,
+                            canTransfer = false,
+                            canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
                             canAdjust = configured?.canAdjust ?: restoredCanEditDelete,
                             canReports = configured?.canReports ?: true,
                             canEdit = configured?.canEdit ?: restoredCanEditDelete,
@@ -1353,7 +1355,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canView", kotlinx.serialization.json.JsonPrimitive(grant.canView))
                         put("canInward", kotlinx.serialization.json.JsonPrimitive(grant.canInward))
                         put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
-                        put("canTransfer", kotlinx.serialization.json.JsonPrimitive(grant.canTransfer))
+                        put("canTransfer", kotlinx.serialization.json.JsonPrimitive(false))
+                        put("canExcludeSerialUnits", kotlinx.serialization.json.JsonPrimitive(grant.canExcludeSerialUnits))
                         put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
                         put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                         put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
@@ -1608,7 +1611,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseId = warehouse.id, canView = true,
                     canInward = configured?.canInward ?: permissions.canInward,
                     canDisburse = configured?.canDisburse ?: permissions.canDisburse,
-                    canTransfer = configured?.canTransfer ?: permissions.canDisburse,
+                    canTransfer = false,
+                    canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
                     canAdjust = configured?.canAdjust ?: permissions.canEditInventory,
                     canReports = configured?.canReports ?: true,
                     canEdit = configured?.canEdit ?: permissions.canEditDelete,
@@ -1644,7 +1648,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canView", kotlinx.serialization.json.JsonPrimitive(grant.canView))
                 put("canInward", kotlinx.serialization.json.JsonPrimitive(grant.canInward))
                 put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
-                put("canTransfer", kotlinx.serialization.json.JsonPrimitive(grant.canTransfer))
+                put("canTransfer", kotlinx.serialization.json.JsonPrimitive(false))
+                put("canExcludeSerialUnits", kotlinx.serialization.json.JsonPrimitive(grant.canExcludeSerialUnits))
                 put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
                 put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                 put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
@@ -1717,7 +1722,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canManageUnitsAndCategories = canManageUnitsAndCategories,
                     canBackup = canBackup,
                     canViewAllWarehouses = canViewAllWarehouses,
-                    warehousePermissions = warehousePermissions,
+                    warehousePermissions = warehousePermissions.map { it.copy(canTransfer = false) },
                     updatedAt = System.currentTimeMillis()
                 )
                 current[idx] = updated
@@ -4631,13 +4636,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val voucherQueued = adjustmentId?.let {
                     queueGeneratedStockVoucher(
                         voucherId = it,
-                        operationType = "ADJUST_STOCK",
+                        operationType = "EXCLUDE_SERIALS",
                         title = "استبعاد وحدات من $itemName",
                         details = details
                     )
                 } ?: false
                 notifyAndPropagate(
-                    action = DeviceAction.ADJUST_STOCK,
+                    action = DeviceAction.EXCLUDE_SERIAL_UNITS,
                     cloudAuditViaVoucherEvent = voucherQueued,
                     notificationTitle = "استبعاد وحدات: $itemName",
                     notificationDetails = details,
@@ -4726,25 +4731,29 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         expectedCount: Int
     ): List<ItemUnitSerialRecord> {
         val result = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount)
-        // Notify and audit when an entry-time review actually changed data or still
-        // found a count mismatch that needs manual review. A normal matching item
-        // must not create a new operation-log entry every time it is opened.
-        if (result.changed || result.records.size != expectedCount) {
-            val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
-            val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
-            val details = if (result.records.size != expectedCount) {
-                "تمت مراجعة تسوية ترقيم $itemName في $warehouseName عند فتح الصنف. الرصيد المتوقع: $expectedCount، وسجلات الوحدات الحالية: ${result.records.size}. بقي فرق يحتاج إلى مراجعة يدوية؛ لم تُحذف أي وحدة تحتوي بيانات مسجلة."
-            } else {
-                "تمت تسوية ترقيم $itemName في $warehouseName عند فتح الصنف. الرصيد المتوقع وسجلات الوحدات بعد التسوية: $expectedCount. أزيلت السجلات الفارغة الزائدة فقط عند وجودها، وحُفظت بيانات الوحدات المسجلة."
+        // Entry-time reconciliation is an internal maintenance change, not a user
+        // operation. Sync the exact serial delta (including deletion tombstones) without
+        // adding an activity-log row or generating a notification.
+        if (result.changed) {
+            try {
+                app.supabaseSyncEngine.enqueueEntitySnapshot(
+                    operationType = "SERIAL_RECONCILIATION",
+                    warehouseIds = setOf(warehouseId),
+                    targetItemIds = setOf(itemId),
+                    targetVoucherIds = emptySet(),
+                    deletedSerialRecords = result.deletedRecords,
+                    title = "",
+                    details = "",
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                )
+                requestSerialCloudSync()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _lastSyncError.value =
+                    "تمت مراجعة الوحدات وحفظها محلياً، وتعذر إدراج التغيير في المزامنة: ${error.localizedMessage ?: error.javaClass.simpleName}"
             }
-            notifyAndPropagate(
-                action = DeviceAction.EDIT_SERIALS,
-                notificationTitle = "مراجعة تسوية ترقيم الصنف: $itemName",
-                notificationDetails = details,
-                warehouseIds = setOf(warehouseId),
-                targetItemIds = setOf(itemId),
-                deletedSerialRecords = result.deletedRecords
-            )
         }
         return result.records
     }
@@ -5157,6 +5166,7 @@ enum class DeviceAction {
     MANAGE_UNITS_AND_CATEGORIES,
     EDIT_INVENTORY,
     EDIT_SERIALS,
+    EXCLUDE_SERIAL_UNITS,
     ADD_ITEM_TO_WAREHOUSE,
     REMOVE_ITEM_FROM_WAREHOUSE,
     DELETE_ITEM,

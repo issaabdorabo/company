@@ -64,12 +64,20 @@ service cloud.firestore {
       let voucherType = voucherPayload.voucherType;
       let sourceId = voucherPayload.sourceWarehouseId;
       let destinationId = voucherPayload.destinationWarehouseId;
-      return voucherType == 'INWARD'
-        ? hasWarehousePermission(workspaceId, destinationId, 'canInwardWarehouseIds', 'canInward')
-        : voucherType == 'TRANSFER'
-          ? hasWarehousePermission(workspaceId, sourceId, 'canTransferWarehouseIds', 'canTransfer')
-            && hasWarehousePermission(workspaceId, destinationId, 'canTransferWarehouseIds', 'canTransfer')
-          : hasWarehousePermission(workspaceId, sourceId, 'canDisburseWarehouseIds', 'canDisburse');
+      let isGeneratedAdjustment = voucherPayload.voucherNumber is string
+        && voucherPayload.voucherNumber.matches('ADJ-.*');
+      let isExcludedUnitAdjustment = isGeneratedAdjustment
+        && voucherPayload.notes is string
+        && voucherPayload.notes.matches('تعديل رصيد: استبعاد [0-9]+ وحدة:.*');
+      return isGeneratedAdjustment
+        ? (isExcludedUnitAdjustment
+            ? hasWarehousePermission(workspaceId, destinationId, 'canExcludeSerialUnitsWarehouseIds', 'canExcludeSerialUnits')
+            : hasWarehousePermission(workspaceId, destinationId, 'canAdjustWarehouseIds', 'canAdjust'))
+        : voucherType == 'INWARD'
+          ? hasWarehousePermission(workspaceId, destinationId, 'canInwardWarehouseIds', 'canInward')
+          : voucherType == 'TRANSFER'
+            ? false
+            : hasWarehousePermission(workspaceId, sourceId, 'canDisburseWarehouseIds', 'canDisburse');
     }
 
     function canEditOrDeleteVoucher(workspaceId, voucherPayload, deleting) {
@@ -132,7 +140,14 @@ service cloud.firestore {
                     )
               )
           : kind == 'adjustment'
-            ? hasWarehousePermission(workspaceId, payload.warehouseId, 'canAdjustWarehouseIds', 'canAdjust')
+            ? (
+                hasWarehousePermission(workspaceId, payload.warehouseId, 'canAdjustWarehouseIds', 'canAdjust')
+                || (
+                  hasWarehousePermission(workspaceId, payload.warehouseId, 'canExcludeSerialUnitsWarehouseIds', 'canExcludeSerialUnits')
+                  && payload.reasonNote is string
+                  && payload.reasonNote.matches('استبعاد [0-9]+ وحدة:.*')
+                )
+              )
           : kind == 'association'
             ? (payload.isRemoved == true
                 ? ((p.canDeleteItemWarehouseIds is list && payload.warehouseId in p.canDeleteItemWarehouseIds)
@@ -141,7 +156,27 @@ service cloud.firestore {
                     || (p.canViewAllWarehouses == true && p.canAddItems == true)
                     || hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory')))
           : kind == 'serial'
-            ? hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory')
+            ? (
+                hasWarehousePermission(workspaceId, payload.warehouseId, 'canEditInventoryWarehouseIds', 'canEditInventory')
+                || (
+                  hasWarehousePermission(workspaceId, payload.warehouseId, 'canExcludeSerialUnitsWarehouseIds', 'canExcludeSerialUnits')
+                  && existsBefore
+                  && (
+                    (
+                      payload.isExcluded == true
+                      && resource.data.payload.isExcluded != true
+                      && resource.data.payload.diff(payload).affectedKeys().hasOnly([
+                        'isExcluded', 'exclusionDate', 'exclusionReason',
+                        'exclusionAttachmentsJson', 'updatedAt', 'unitIndex'
+                      ])
+                    )
+                    || (
+                      payload.isExcluded != true
+                      && resource.data.payload.diff(payload).affectedKeys().hasOnly(['unitIndex', 'updatedAt'])
+                    )
+                  )
+                )
+              )
           : kind == 'beneficiary' || kind == 'supplier' || kind == 'party'
             ? (p.canAddItems == true || p.canEditDelete == true)
           : kind == 'category' || kind == 'unit' || kind == 'smaller_unit' || kind == 'item_status'

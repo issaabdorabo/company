@@ -1190,6 +1190,12 @@ class SupabaseSyncEngine(
         val operationById = operations.associateBy { it.id }
         val knownLogs = repository.operationAuditLogs.first().toMutableList()
         for (audit in auditRows) {
+            // Older app versions logged this automatic reconciliation as EDIT_SERIALS.
+            // Keep it out of the user-facing history on devices restoring cloud history.
+            if (audit.operationType.equals("SERIAL_RECONCILIATION", ignoreCase = true) ||
+                (audit.operationType.equals("EDIT_SERIALS", ignoreCase = true) &&
+                    audit.title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
+            ) continue
             val marker = audit.operationId?.let { "[cloud-operation:$it]" }
                 ?: "[supabase-audit:${audit.id}]"
             if (knownLogs.any { marker in it.details }) continue

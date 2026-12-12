@@ -1152,11 +1152,11 @@ class InventoryRepository(
                 )
             } else null
 
-            // Removing an item from the active warehouse also removes every saved
-            // serial-unit identity for this warehouse/item pair. This prevents a
-            // later re-add from reviving old unit metadata or excluded placeholders.
-            val deletedSerialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
-            itemUnitSerialDao.deleteAllSerialsForWarehouseItem(warehouseId, itemId)
+            // Keep excluded units independent from the active warehouse item entry.
+            // Removing the active item deletes only active serial identities.
+            val serialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
+            val deletedSerialRecords = serialRecords.filterNot { it.isExcluded }
+            deletedSerialRecords.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
 
             adjustmentId to deletedSerialRecords
         }

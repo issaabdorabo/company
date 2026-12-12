@@ -363,7 +363,7 @@ fun DeviceRoleStatusChip(
             if (permissions.canDeleteIssueVoucher) add("حذف الصرف")
             if (permissions.canEditSupplyVoucher) add("تعديل التوريد")
             if (permissions.canDeleteSupplyVoucher) add("حذف التوريد")
-            if (permissions.warehousePermissions.any { it.canInward || it.canDisburse || it.canTransfer || it.canAdjust || it.canEdit }) add("صلاحيات مخازن")
+            if (permissions.warehousePermissions.any { it.canInward || it.canDisburse || it.canExcludeSerialUnits || it.canAdjust || it.canEdit }) add("صلاحيات مخازن")
             if (permissions.canBackup) add("نسخ احتياطي")
         }.joinToString(" • ")
         "🔗 جهاز فرعي ($granted)"

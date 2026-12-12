@@ -10,7 +10,8 @@ data class WarehousePermission(
     val canView: Boolean = true,
     val canInward: Boolean = false,
     val canDisburse: Boolean = false,
-    val canTransfer: Boolean = false,
+    val canTransfer: Boolean = false, // Legacy compatibility only; the transfer permission is disabled.
+    val canExcludeSerialUnits: Boolean = false,
     val canAdjust: Boolean = false,
     val canReports: Boolean = false,
     val canEdit: Boolean = false,
@@ -57,7 +58,7 @@ data class DevicePermissions(
     val isReadOnly: Boolean
         get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
             warehousePermissions.none {
-                it.canInward || it.canDisburse || it.canTransfer || it.canAdjust ||
+                it.canInward || it.canDisburse || it.canExcludeSerialUnits || it.canAdjust ||
                     it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
                     it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||

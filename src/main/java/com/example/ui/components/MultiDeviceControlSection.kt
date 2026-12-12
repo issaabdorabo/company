@@ -688,7 +688,8 @@ fun MultiDeviceControlSection(
                                         canView = true,
                                         canInward = devicePermissions.canInward,
                                         canDisburse = devicePermissions.canDisburse,
-                                        canTransfer = devicePermissions.canDisburse,
+                                        canTransfer = false,
+            canExcludeSerialUnits = false,
                                         canAdjust = devicePermissions.canEditInventory,
                                         canReports = true,
                                         canEdit = devicePermissions.canEditDelete,
@@ -731,7 +732,7 @@ fun MultiDeviceControlSection(
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 PermissionBadge("صرف", grant.canDisburse)
-                                                PermissionBadge("تحويل", grant.canTransfer)
+                                                PermissionBadge("النقل إلى المستبعدات", grant.canExcludeSerialUnits)
                                                 PermissionBadge("تعديل الرصيد", grant.canAdjust)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1098,7 +1099,7 @@ private fun WarehousePermissionsEditor(
                         Text("صلاحيات عمليات المخزون", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
                         PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
-                        PermissionSwitchRow("التحويل المخزني", current.canTransfer) { enabled -> update { it.copy(canTransfer = enabled) } }
+                        PermissionSwitchRow("النقل إلى المستبعدات", current.canExcludeSerialUnits) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
                         PermissionSwitchRow("تعديل الأرصدة والتعديلات المخزنية", current.canAdjust) { enabled -> update { it.copy(canAdjust = enabled) } }
                         PermissionSwitchRow("التعديلات العامة داخل المخزن", current.canEdit) { enabled -> update { it.copy(canEdit = enabled) } }
                         PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }

@@ -665,7 +665,8 @@ class UserPreferencesManager(private val context: Context) {
                                 put("canView", grant.canView)
                                 put("canInward", grant.canInward)
                                 put("canDisburse", grant.canDisburse)
-                                put("canTransfer", grant.canTransfer)
+                                put("canTransfer", false)
+                                put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                                 put("canAdjust", grant.canAdjust)
                                 put("canReports", grant.canReports)
                                 put("canEdit", grant.canEdit)
@@ -754,7 +755,8 @@ class UserPreferencesManager(private val context: Context) {
                 put("canView", grant.canView)
                 put("canInward", grant.canInward)
                 put("canDisburse", grant.canDisburse)
-                put("canTransfer", grant.canTransfer)
+                put("canTransfer", false)
+                put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                 put("canAdjust", grant.canAdjust)
                 put("canReports", grant.canReports)
                 put("canEdit", grant.canEdit)
@@ -788,7 +790,8 @@ class UserPreferencesManager(private val context: Context) {
                     canView = obj.optBoolean("canView", true),
                     canInward = obj.optBoolean("canInward", false),
                     canDisburse = obj.optBoolean("canDisburse", false),
-                    canTransfer = obj.optBoolean("canTransfer", false),
+                    canTransfer = false,
+                    canExcludeSerialUnits = obj.optBoolean("canExcludeSerialUnits", false),
                     canAdjust = obj.optBoolean("canAdjust", false),
                     canReports = obj.optBoolean("canReports", false),
                     canEdit = obj.optBoolean("canEdit", false),

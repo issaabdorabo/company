@@ -104,6 +104,53 @@ class InventoryRulesAndLookupTest {
         assertFalse(repo.allPersonnelLookupOptions.first().any { it.id == rankId })
     }
 
+
+    @Test
+    fun removeItemFromWarehouse_keepsExcludedSerialUnitIdentityAndMetadata() = runBlocking {
+        val warehouseId = repo.insertWarehouse(
+            Warehouse(name = "مخزن اختبار المستبعدات", managerName = "أمين")
+        )
+        val itemId = repo.insertItem(
+            Item(
+                name = "صنف تسلسلي للاختبار",
+                unit = "وحدة",
+                hasSerialNumbers = true,
+                openingStock = 0.0
+            )
+        )
+        val saved = repo.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "ACTIVE-UNIT"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 2,
+                    serialNumber = "EXCLUDED-UNIT",
+                    isExcluded = true,
+                    exclusionDate = "2026-12-13",
+                    exclusionReason = "استبعاد للاختبار"
+                )
+            )
+        )
+        val activeId = saved.first { !it.isExcluded }.id
+        val excludedId = saved.first { it.isExcluded }.id
+
+        val removed = repo.removeItemFromWarehouse(warehouseId, itemId)
+        val excludedAfterRemoval = repo.getExcludedSerialsList(warehouseId, itemId)
+
+        assertEquals(listOf(activeId), removed.second.map { it.id })
+        assertEquals(listOf(excludedId), excludedAfterRemoval.map { it.id })
+        assertEquals("EXCLUDED-UNIT", excludedAfterRemoval.single().serialNumber)
+        assertEquals("استبعاد للاختبار", excludedAfterRemoval.single().exclusionReason)
+        assertEquals("2026-12-13", excludedAfterRemoval.single().exclusionDate)
+        assertTrue(repo.getSerialsList(warehouseId, itemId).isEmpty())
+    }
+
     @Test
     fun serialStockIncrease_canCreateBlankSerialUnitsLocallyWithoutCloud() = runBlocking {
         val warehouseId = repo.insertWarehouse(Warehouse(name = "مخزن الوحدات التسلسلية", managerName = "أمين"))
