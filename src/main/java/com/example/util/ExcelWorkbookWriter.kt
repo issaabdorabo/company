@@ -23,6 +23,7 @@ object ExcelWorkbookWriter {
         headerMergeRanges: List<String> = emptyList(),
         verticalHeaderColumns: Set<Int> = emptySet(),
         columnFillArgb: Map<Int, String> = emptyMap(),
+        headerFillArgb: Map<Int, String> = emptyMap(),
         totalFillArgb: String = "FFDDE8F4"
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
@@ -38,7 +39,8 @@ object ExcelWorkbookWriter {
             if (index in totalRowIndices || row.any { it.startsWith("الإجمالي") }) index else null
         }.toSet()
         val normalizedColumnColors = columnFillArgb.mapValues { it.value.removePrefix("#").uppercase(Locale.ROOT) }
-        val statusColors = normalizedColumnColors.values.distinct()
+        val normalizedHeaderColors = headerFillArgb.mapValues { it.value.removePrefix("#").uppercase(Locale.ROOT) }
+        val statusColors = (normalizedColumnColors.values + normalizedHeaderColors.values).distinct()
 
         val widths = headers.indices.map { index ->
             val headerText = headerRows.lastOrNull()?.getOrNull(index).orEmpty().ifBlank { headers[index] }
@@ -73,9 +75,12 @@ object ExcelWorkbookWriter {
                 headers.indices.forEach { index ->
                     val header = headerRow.getOrNull(index).orEmpty()
                     if (header.isNotEmpty()) {
-                        val statusColorIndex = statusColors.indexOf(normalizedColumnColors[index])
+                        val headerColorIndex = statusColors.indexOf(
+                            normalizedHeaderColors[index] ?: normalizedColumnColors[index]
+                        )
                         val style = when {
-                            verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex && statusColorIndex >= 0 -> 7 + statusColors.size * 2 + statusColorIndex
+                            verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex && headerColorIndex >= 0 ->
+                                7 + statusColors.size * 2 + headerColorIndex
                             verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex -> 6
                             index < 2 -> 3
                             else -> 2
@@ -93,9 +98,11 @@ object ExcelWorkbookWriter {
                     if (isTotal && mergeTotalLabelAcrossFirstTwoColumns && columnCount > 1 && columnIndex == 1) {
                         return@forEachIndexed
                     }
+                    val dataColorIndex = statusColors.indexOf(normalizedColumnColors[columnIndex])
                     val style = when {
                         isTotal -> 5
                         columnIndex < 2 -> 3
+                        dataColorIndex >= 0 -> 7 + dataColorIndex
                         else -> 4
                     }
                     append(cellXml(cellReference(columnIndex, rowNumber), value, style))
