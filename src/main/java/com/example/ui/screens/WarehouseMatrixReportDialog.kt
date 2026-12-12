@@ -524,17 +524,8 @@ internal fun WarehouseMatrixReportDialog(
     val matrixHeaderRows = listOf(groupHeaderRow, statusHeaderRow)
     val matrixHeaderGroups = warehouseColumnGroups + listOf(totalGroup)
     val verticalHeaderColumns = (2 until headers.size).toSet()
-    val totalGroupColumns = matrixHeaderGroups.lastOrNull { it.label.trim() == "الإجمالي" }
-        ?.let { (it.startIndex..it.endIndex).toSet() }.orEmpty()
     fun colorToArgb(color: Color): String = String.format(Locale.US, "%08X", color.toArgb())
-    val columnFillArgb = (2 until headers.size).mapNotNull { column ->
-        val fill = when {
-            column in totalGroupColumns -> identityFill
-            columnFills[column] != null -> columnFills[column]
-            else -> null
-        }
-        fill?.let { column to colorToArgb(it) }
-    }.toMap()
+    val columnFillArgb = columnFills.mapValues { (_, color) -> colorToArgb(color) }
     val statusHeaderFillArgb = statusHeaderFills.mapValues { (_, color) -> colorToArgb(color) }
     val tableRows = rows.mapIndexed { index, row ->
         buildList {
@@ -964,10 +955,7 @@ internal fun WarehouseMatrixReportDialog(
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
                                 columnFills = columnFills.toMap(),
-                                onIdentityColor = { color ->
-                                    identityFill = color
-                                    totalGroupColumns.forEach { columnFills.remove(it) }
-                                },
+                                onIdentityColor = { color -> identityFill = color },
                                 onStatusHeaderColor = { column, color ->
                                     statusHeaderFills[column] = color
                                 },
@@ -1365,8 +1353,6 @@ private fun MatrixTablePreview(
     val statusWidth = 54.dp
     val maxStatusLines = statuses.maxOfOrNull { ((it.length + 8) / 9).coerceIn(1, 6) } ?: 1
     val statusCellHeight = maxOf(78, maxStatusLines * 18 + 8).coerceAtMost(150).dp
-    val totalGroup = groups.lastOrNull { it.label.trim() == "الإجمالي" }
-    val totalGroupColumns = totalGroup?.let { it.startIndex..it.endIndex } ?: (1..0)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Row {
@@ -1427,11 +1413,7 @@ private fun MatrixTablePreview(
                 Row {
                     row.forEachIndexed { index, value ->
                         val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
-                        val isTotalValueColumn = index in totalGroupColumns
-                        val fill = when {
-                            index < 2 || isTotalValueColumn -> identityFill
-                            else -> columnFills[index] ?: Color.White
-                        }
+                        val fill = if (index < 2) identityFill else columnFills[index] ?: Color.White
                         MatrixColorPreviewCell(
                             modifier = Modifier.width(width).height(30.dp),
                             fill = fill,
@@ -1525,8 +1507,6 @@ private object MatrixReportFiles {
         val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
         val rowHeight = 22f
         val totalFill = identityFillArgb
-        val totalGroupColumns = groups.lastOrNull { it.label.trim() == "الإجمالي" }
-            ?.let { (it.startIndex..it.endIndex).toSet() }.orEmpty()
         val rowsPerPage = 18
         val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val pdf = PdfDocument()
@@ -1604,10 +1584,8 @@ private object MatrixReportFiles {
             pageRows.forEachIndexed { rowIndex, row ->
                 val y = dataTop + rowIndex * rowHeight
                 row.forEachIndexed { column, value ->
-                    val fill = when {
-                        column < 2 || column in totalGroupColumns -> totalFill
-                        else -> columnFillArgb[column] ?: android.graphics.Color.WHITE
-                    }
+                    val fill = if (column < 2) totalFill
+                        else columnFillArgb[column] ?: android.graphics.Color.WHITE
                     drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
                     val cx = (leftOf(column) + rightOf(column)) / 2f
                     drawCentered(canvas, value, cx, y + 14.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
