@@ -5029,9 +5029,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         if (before.notes != after.notes) {
                             add("الملاحظة: ${before.notes.ifBlank { "فارغة" }} ← ${after.notes.ifBlank { "فارغة" }}")
                         }
+                        if (before.exclusionDate != after.exclusionDate) {
+                            add("تاريخ الاستبعاد: ${before.exclusionDate.ifBlank { "غير محدد" }} ← ${after.exclusionDate.ifBlank { "غير محدد" }}")
+                        }
+                        if (before.exclusionReason != after.exclusionReason) {
+                            add("سبب الاستبعاد: ${before.exclusionReason.ifBlank { "فارغ" }} ← ${after.exclusionReason.ifBlank { "فارغ" }}")
+                        }
+                        if (before.exclusionAttachmentsJson != after.exclusionAttachmentsJson) {
+                            add("مرفقات الاستبعاد: تم تحديث المرفقات")
+                        }
+                        if (before.isExcluded != after.isExcluded) {
+                            add(if (after.isExcluded) "نقل الوحدة إلى المستبعدات" else "إعادة الوحدة إلى الفعلي")
+                        }
                     }
                 }
+                val isExcludedUnit = after.isExcluded || before?.isExcluded == true
                 val unitLabel = when {
+                    isExcludedUnit && before != null && before.unitIndex != after.unitIndex ->
+                        "الوحدة المستبعدة رقم ${before.unitIndex} ← ${after.unitIndex}"
+                    isExcludedUnit -> "الوحدة المستبعدة رقم ${after.unitIndex}"
                     before == null -> "الوحدة رقم ${after.unitIndex}"
                     before.unitIndex != after.unitIndex -> "رقم الوحدة ${before.unitIndex} ← ${after.unitIndex}"
                     else -> "الوحدة رقم ${after.unitIndex}"
