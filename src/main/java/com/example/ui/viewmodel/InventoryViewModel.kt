@@ -4726,17 +4726,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         expectedCount: Int
     ): List<ItemUnitSerialRecord> {
         val result = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount)
-        if (result.changed) {
-            val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
-            notifyAndPropagate(
-                action = DeviceAction.EDIT_SERIALS,
-                notificationTitle = "تسوية ترقيم الصنف: $itemName",
-                notificationDetails = "تم ترتيب أرقام وحدات $itemName ومطابقة سجلاتها مع الرصيد الحالي",
-                warehouseIds = setOf(warehouseId),
-                targetItemIds = setOf(itemId),
-                deletedSerialRecords = result.deletedRecords
-            )
+        val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+        val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+        val details = if (result.changed) {
+            "تم تنفيذ تسوية ترقيم $itemName في $warehouseName: جرى مطابقة سجلات الوحدات مع الرصيد الحالي وإزالة السجلات الفارغة الزائدة فقط مع الحفاظ على بيانات الوحدات المسجلة."
+        } else {
+            "تمت مراجعة ترقيم $itemName في $warehouseName عند فتح الصنف، وتطابق عدد سجلات الوحدات مع الرصيد الحالي؛ لم تكن هناك حاجة إلى تغيير البيانات."
         }
+        // Record every automatic entry-time review, not only reviews that changed rows.
+        // This makes the reconciliation notice and its audit entry visible to the owner.
+        notifyAndPropagate(
+            action = DeviceAction.EDIT_SERIALS,
+            notificationTitle = "مراجعة تسوية ترقيم الصنف: $itemName",
+            notificationDetails = details,
+            warehouseIds = setOf(warehouseId),
+            targetItemIds = setOf(itemId),
+            deletedSerialRecords = result.deletedRecords
+        )
         return result.records
     }
 
