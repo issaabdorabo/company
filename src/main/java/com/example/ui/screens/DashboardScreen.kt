@@ -2475,6 +2475,7 @@ private fun AnimatedWarehouseBarChartCard(
                 !it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
         }
     }
+    var excludedMode by remember { mutableStateOf(false) }
     val serialRecords = remember(snapshot.serialRecords, visibleWarehouseItemPairs) {
         snapshot.serialRecords.filter {
             it.disbursedVoucherId == null && (it.warehouseId to it.itemId) in visibleWarehouseItemPairs
@@ -2521,7 +2522,8 @@ private fun AnimatedWarehouseBarChartCard(
 
     fun selectedSerialsFor(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> {
         return serialsByPair[warehouseId to itemId].orEmpty().filter { serial ->
-            (!activeSubUnitFilter ||
+            serial.isExcluded == excludedMode &&
+                (!activeSubUnitFilter ||
                 (if (serial.subUnit.isBlank()) "__NONE__" else serial.subUnit) in selectedSubUnits) &&
                 (!activeStatusFilter || (serial.status.ifBlank { "موجود" }) in selectedStatuses)
         }
@@ -2531,6 +2533,11 @@ private fun AnimatedWarehouseBarChartCard(
         val stock = stockByPair[warehouse.id to item.id] ?: 0.0
         val records = serialsByPair[warehouse.id to item.id].orEmpty()
         val matchingRecords = selectedSerialsFor(warehouse.id, item.id)
+        if (excludedMode) {
+            return if (!fuelMode) matchingRecords.size.toDouble() else matchingRecords.sumOf {
+                it.fuelTankCapacityOverride ?: item.fuelTankCapacity
+            }
+        }
         if (!fuelMode) {
             return if (hasSerialFilters) matchingRecords.size.toDouble() else stock
         }
@@ -2547,7 +2554,7 @@ private fun AnimatedWarehouseBarChartCard(
         return stock * item.fuelTankCapacity
     }
 
-    val candidateItems = remember(visibleItems, selectedCategory, fuelMode, serialRecords) {
+    val candidateItems = remember(visibleItems, selectedCategory, fuelMode, serialRecords, excludedMode) {
         if (fuelMode) {
             visibleItems.filter { item ->
                 item.fuelTankCapacity > 0.0 ||
@@ -2607,7 +2614,9 @@ private fun AnimatedWarehouseBarChartCard(
                     quantities = chartWarehouses.map { wh -> quantitiesByPair[wh.id to item.id] ?: 0.0 }
                 )
             }
-            val subtitle = if (fuelMode) {
+            val subtitle = if (excludedMode) {
+                "الوحدات المستبعدة • الفئة: " + selectedCategory
+            } else if (fuelMode) {
                 "الوقود: " + selectedFuelType + " • إجمالي سعة الخزانات باللتر"
             } else {
                 "مقارنة أرصدة الأصناف • الفئة: " + selectedCategory
@@ -2680,17 +2689,22 @@ private fun AnimatedWarehouseBarChartCard(
                 Text("لا توجد مخازن أو أصناف متاحة لعرض المقارنة", style = MaterialTheme.typography.bodySmall)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(modifier = Modifier.height(32.dp), 
-                        selected = !fuelMode,
-                        onClick = { fuelMode = false },
+                    FilterChip(modifier = Modifier.height(32.dp),
+                        selected = !fuelMode && !excludedMode,
+                        onClick = { fuelMode = false; excludedMode = false },
                         label = { Text("الأصناف") }
                     )
-                    FilterChip(modifier = Modifier.height(32.dp), 
-                        selected = fuelMode,
-                        onClick = { fuelMode = true },
+                    FilterChip(modifier = Modifier.height(32.dp),
+                        selected = fuelMode && !excludedMode,
+                        onClick = { fuelMode = true; excludedMode = false },
                         label = { Text("الوقود") }
                     )
-                    if (fuelMode) {
+                    FilterChip(modifier = Modifier.height(32.dp),
+                        selected = excludedMode,
+                        onClick = { excludedMode = true; fuelMode = false; selectedSubUnits = emptySet(); selectedStatuses = emptySet() },
+                        label = { Text("المستبعدات") }
+                    )
+                    if (fuelMode && !excludedMode) {
                         FilterChip(modifier = Modifier.height(32.dp), 
                             selected = selectedFuelType == "بترول",
                             onClick = { selectedFuelType = "بترول" },
