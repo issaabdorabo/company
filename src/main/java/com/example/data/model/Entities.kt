@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -344,10 +345,10 @@ data class ItemUnitSerialRecord(
     val notes: String = "",
     val disbursedVoucherId: Long? = null,
     val updatedAt: Long = System.currentTimeMillis(),
-    val isExcluded: Boolean = false,
-    val exclusionDate: String = "",
-    val exclusionReason: String = "",
-    val exclusionAttachmentsJson: String = "[]"
+    @ColumnInfo(defaultValue = "0") val isExcluded: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val exclusionDate: String = "",
+    @ColumnInfo(defaultValue = "''") val exclusionReason: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val exclusionAttachmentsJson: String = "[]"
 )
 
 data class DuplicateSerialEntry(
