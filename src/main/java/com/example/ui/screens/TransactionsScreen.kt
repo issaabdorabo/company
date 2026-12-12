@@ -289,30 +289,10 @@ fun TransactionsScreen(
                 ) {
                     Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("صرف جهة", fontSize = 12.sp)
+                    Text("صرف ذخائر", fontSize = 12.sp)
                 }
 
-                Button(
-                    onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.TRANSFER,
-                            warehouseIds = selectedWarehouseFilterId?.let { setOf(it) } ?: emptySet(),
-                            onDenied = { restrictedActionName = "إجراء تحويل مخزني" }
-                        ) {
-                            coroutineScope.launch {
-                                nextVoucherNumForCreate = viewModel.getNextVoucherNumber(VoucherType.TRANSFER, selectedWarehouseFilterId)
-                                activeVoucherTypeForCreate = VoucherType.TRANSFER
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = InfoBlue),
-                    modifier = Modifier.weight(1f).testTag("new_transfer_btn"),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("تحويل مخزني", fontSize = 12.sp)
-                }
+
             }
 
             // Search input
@@ -877,6 +857,7 @@ private fun ExpandableVoucherCard(
                                         color = badgeColor
                                     )
                                     val unitMeta = listOfNotNull(
+                                        itm.itemReceiverName.takeIf { it.isNotBlank() }?.let { "المستلم للصنف: $it" },
                                         itm.serialNumber.takeIf { it.isNotBlank() }?.let { "الرقم المميز: $it" },
                                         itm.itemStatus.takeIf { it.isNotBlank() }?.let { "الحالة: $it" },
                                         itm.notes.takeIf { it.isNotBlank() }?.let { "ملاحظة: $it" }
@@ -1020,6 +1001,8 @@ private fun SingleVoucherExportDialog(
     val showTotalPieces = remember { mutableStateOf(true) }
     val showUnitPrice = remember { mutableStateOf(true) }
     val showTotalPrice = remember { mutableStateOf(true) }
+    val showItemReceiver = remember { mutableStateOf(v.voucherType == VoucherType.DISBURSEMENT) }
+    val showItemNotes = remember { mutableStateOf(true) }
 
     val destWarehouse = warehouses.find { it.id == v.destinationWarehouseId }?.name ?: ""
     val srcWarehouse = warehouses.find { it.id == v.sourceWarehouseId }?.name ?: ""
@@ -1105,6 +1088,18 @@ private fun SingleVoucherExportDialog(
                         }
                     }
                 }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    if (v.voucherType == VoucherType.DISBURSEMENT) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showItemReceiver.value, onCheckedChange = { showItemReceiver.value = it })
+                            Text("اسم المستلم للصنف", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Checkbox(checked = showItemNotes.value, onCheckedChange = { showItemNotes.value = it })
+                        Text("الملاحظة", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -1128,6 +1123,8 @@ private fun SingleVoucherExportDialog(
                             if (showTotalPieces.value) Text("الكمية", modifier = Modifier.width(80.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             if (showUnitPrice.value) Text("السعر", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             if (showTotalPrice.value) Text("الإجمالي", modifier = Modifier.width(70.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) Text("اسم المستلم للصنف", modifier = Modifier.width(135.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            if (showItemNotes.value) Text("الملاحظة", modifier = Modifier.width(130.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
 
                         // Rows
@@ -1141,6 +1138,8 @@ private fun SingleVoucherExportDialog(
                                 if (showTotalPieces.value) Text("${itm.quantity.toInt()} حبة", modifier = Modifier.width(80.dp), fontSize = 11.sp)
                                 if (showUnitPrice.value) Text("%.1f".format(itm.unitPrice), modifier = Modifier.width(60.dp), fontSize = 11.sp)
                                 if (showTotalPrice.value) Text("%.1f".format(itm.quantity * itm.unitPrice), modifier = Modifier.width(70.dp), fontSize = 11.sp)
+                                if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) Text(itm.itemReceiverName.ifBlank { "—" }, modifier = Modifier.width(135.dp), fontSize = 11.sp)
+                                if (showItemNotes.value) Text(itm.notes.ifBlank { "—" }, modifier = Modifier.width(130.dp), fontSize = 11.sp)
                             }
                         }
                     }
@@ -1158,6 +1157,8 @@ private fun SingleVoucherExportDialog(
                     if (showTotalPieces.value) add(ReportGenerator.ReportColumn.TOTAL_QUANTITY)
                     if (showUnitPrice.value) add(ReportGenerator.ReportColumn.PURCHASE_PRICE)
                     if (showTotalPrice.value) add(ReportGenerator.ReportColumn.TOTAL_VALUE)
+                    if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) add(ReportGenerator.ReportColumn.RECEIVER)
+                    if (showItemNotes.value) add(ReportGenerator.ReportColumn.ITEM_STATUS)
                 }
             }
             val reportRows = voucherWithItems.items.map { vi ->
@@ -1167,8 +1168,9 @@ private fun SingleVoucherExportDialog(
                     itemName = vi.itemName,
                     itemUnit = vi.itemUnit,
                     beneficiaryName = v.beneficiaryName,
-                    receiverName = v.receiverName,
+                    receiverName = vi.itemReceiverName,
                     disburserName = v.disburserName,
+                    itemStatus = vi.notes,
                     voucherDate = dateFormat.format(Date(v.date)),
                     quantity = vi.quantity,
                     totalQuantity = vi.quantity,
@@ -1188,7 +1190,11 @@ private fun SingleVoucherExportDialog(
                             appUserName = appUserName,
                             orgName = orgName,
                             rows = reportRows,
-                            selectedColumns = buildSelectedColumns()
+                            selectedColumns = buildSelectedColumns(),
+                            customColumnTitles = mapOf(
+                                ReportGenerator.ReportColumn.RECEIVER to "اسم المستلم للصنف",
+                                ReportGenerator.ReportColumn.ITEM_STATUS to "الملاحظة"
+                            )
                         )
                         ReportGenerator.viewFile(context, pdf, "application/pdf")
                     },
@@ -1206,7 +1212,11 @@ private fun SingleVoucherExportDialog(
                             appUserName = appUserName,
                             orgName = orgName,
                             rows = reportRows,
-                            selectedColumns = buildSelectedColumns()
+                            selectedColumns = buildSelectedColumns(),
+                            customColumnTitles = mapOf(
+                                ReportGenerator.ReportColumn.RECEIVER to "اسم المستلم للصنف",
+                                ReportGenerator.ReportColumn.ITEM_STATUS to "الملاحظة"
+                            )
                         )
                         ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة السند PDF")
                         onDismiss()
@@ -1224,7 +1234,11 @@ private fun SingleVoucherExportDialog(
                             warehouseName = warehouseName,
                             appUserName = appUserName,
                             rows = reportRows,
-                            selectedColumns = buildSelectedColumns()
+                            selectedColumns = buildSelectedColumns(),
+                            customColumnTitles = mapOf(
+                                ReportGenerator.ReportColumn.RECEIVER to "اسم المستلم للصنف",
+                                ReportGenerator.ReportColumn.ITEM_STATUS to "الملاحظة"
+                            )
                         )
                         ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة السند Excel")
                         onDismiss()
