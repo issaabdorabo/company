@@ -53,6 +53,23 @@ class SerialUnitDeletionPolicyTest {
     }
 
     @Test
+    fun compactionFindsMovedPopulatedRecordAfterRemovingEarlierBlankSurplus() {
+        val original = listOf(
+            ItemUnitSerialRecord(id = 1L, warehouseId = 7L, itemId = 11L, unitIndex = 1, serialNumber = "SERIAL-1"),
+            ItemUnitSerialRecord(id = 2L, warehouseId = 7L, itemId = 11L, unitIndex = 2),
+            ItemUnitSerialRecord(id = 3L, warehouseId = 7L, itemId = 11L, unitIndex = 3, serialNumber = ""),
+            ItemUnitSerialRecord(id = 4L, warehouseId = 7L, itemId = 11L, unitIndex = 4, serialNumber = "SERIAL-4")
+        )
+        val retained = original.filterNot { it.id == 3L }
+        val reindexed = retained.mapIndexed { index, record -> record.copy(unitIndex = index + 1) }
+
+        val updates = serialRowsNeedingIndexUpdate(original, reindexed)
+
+        assertEquals(listOf(4L), updates.map { it.id })
+        assertEquals(listOf(3), updates.map { it.unitIndex })
+    }
+
+    @Test
     fun selectingAll24RowsWithBalance2DeletesOnly22SurplusRows() {
         val result = planSerialUnitDeletion(
             activeRows = rows(24),
