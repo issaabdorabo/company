@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -526,10 +527,17 @@ internal fun WarehouseMatrixReportDialog(
     val matrixHeaderRows = listOf(groupHeaderRow, statusHeaderRow)
     val matrixHeaderGroups = warehouseColumnGroups + listOf(totalGroup)
     val verticalHeaderColumns = (2 until headers.size).toSet()
-    fun colorForStatus(statusIndex: Int): String =
-        String.format(Locale.US, "%08X", matrixStatusPdfColor(statusIndex))
+    val totalGroupColumns = matrixHeaderGroups.lastOrNull { it.label.trim() == "الإجمالي" }
+        ?.let { (it.startIndex..it.endIndex).toSet() }.orEmpty()
+    fun colorToArgb(color: Color): String = String.format(Locale.US, "%08X", color.toArgb())
     val columnFillArgb = (2 until headers.size).associateWith { column ->
-        colorForStatus((column - 2) % chosenStatuses.size.coerceAtLeast(1))
+        val status = statusHeaderRow.getOrNull(column).orEmpty()
+        val fill = columnFills[column] ?: if (column in totalGroupColumns) {
+            identityFill
+        } else {
+            statusFills[status] ?: Color.White
+        }
+        colorToArgb(fill)
     }
     val tableRows = rows.mapIndexed { index, row ->
         buildList {
@@ -587,6 +595,10 @@ internal fun WarehouseMatrixReportDialog(
             put("month", selectedMonth)
             put("year", year)
             put("design", selectedDesign)
+            put("identityFillArgb", colorToArgb(identityFill))
+            put("statusFillArgb", JSONObject().apply {
+                statusFills.forEach { (status, color) -> put(status, colorToArgb(color)) }
+            })
             put("revision", System.currentTimeMillis())
             put("monthKey", year.toString() + "-" + selectedMonth.toString().padStart(2, '0'))
             put("warehouses", JSONArray(chosenWarehouses.map { JSONObject().put("id", it.id).put("name", it.name) }))
@@ -952,7 +964,10 @@ internal fun WarehouseMatrixReportDialog(
                                 identityFill = identityFill,
                                 statusFills = statusFills.toMap(),
                                 columnFills = columnFills.toMap(),
-                                onIdentityColor = { identityFill = it },
+                                onIdentityColor = { color ->
+                                    identityFill = color
+                                    totalGroupColumns.forEach { columnFills.remove(it) }
+                                },
                                 onStatusColor = { status, color ->
                                     statusFills[status] = color
                                     headers.indices
@@ -1018,7 +1033,7 @@ internal fun WarehouseMatrixReportDialog(
                                             headerMergeRanges = headerMergeRanges,
                                             verticalHeaderColumns = verticalHeaderColumns,
                                             columnFillArgb = columnFillArgb,
-                                            totalFillArgb = matrixDesignArgb(selectedDesign)
+                                            totalFillArgb = colorToArgb(identityFill)
                                         )
                                     }.onSuccess {
                                         ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ تقرير الجرد Excel")
