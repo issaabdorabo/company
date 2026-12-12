@@ -892,7 +892,7 @@ fun PersonnelReportsTabScreen(
         } else {
             PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses.filterNot { it.equals("منزل", true) }, selectedStatuses) { toggleFilter(selectedStatuses, it) }
         }
-        PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
+        if (!showHomeOnly) PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
 
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FilterChip(
