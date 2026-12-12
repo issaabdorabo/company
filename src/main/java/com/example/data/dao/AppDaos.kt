@@ -499,6 +499,12 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND isExcluded = 1 ORDER BY unitIndex ASC")
     suspend fun getExcludedSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord>
 
+    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId ORDER BY unitIndex ASC, id ASC")
+    suspend fun getAllSerialsForWarehouseItem(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord>
+
+    @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId")
+    suspend fun deleteAllSerialsForWarehouseItem(warehouseId: Long, itemId: Long)
+
     @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND isExcluded = 1 ORDER BY itemId, unitIndex ASC")
     suspend fun getAllExcludedSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
 
