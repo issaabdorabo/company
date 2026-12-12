@@ -894,14 +894,14 @@ fun PersonnelWarehouseScreen(
                 ) {
                     Text("اكتب أسماء الأعمدة في الصف الأول من ملف Excel كما تظهر أدناه تماماً، دون تغيير أو اختصار.")
                     personnelExcelColumns.forEach { (header, property) ->
+                        val optionalImportHeaders = armingHeaders + setOf("الرتبة", "تاريخ الحالة", "ملاحظة")
                         val rule = when {
                             header == "رقم الفرد" -> "إلزامي"
                             isCorrection && property in armingProperties ->
                                 if (canCorrectPersonnelArmingExcel) "مسموح للتصحيح" else "غير متاح بهذه الصلاحية"
                             isCorrection ->
                                 if (canCorrectPersonnelExcel) "مسموح للتصحيح" else "غير متاح بهذه الصلاحية"
-                            header == "الرتبة" -> "اختياري"
-                            header in armingHeaders && !canEditPersonnelArming -> "اختياري"
+                            header in optionalImportHeaders -> "اختياري"
                             else -> "إلزامي"
                         }
                         Row(
