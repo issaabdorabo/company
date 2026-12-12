@@ -1973,13 +1973,18 @@ private fun PersonnelComparisonCard(
     val outsideTotal = remember(filtered) { calculatePersonnelOutsideTotal(filtered) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val chartDimensions = listOf(
-        "mainUnit" to "الوحدة الرئيسية",
-        "subUnit" to "الوحدة الفرعية",
-        "personStatus" to "حالة الفرد",
-        "armedStatus" to "حالة التسليح"
-    )
+    val chartDimensions = if (showHomeOnly) {
+        listOf("mainUnit" to "الوحدة الرئيسية", "subUnit" to "الوحدة الفرعية")
+    } else {
+        listOf(
+            "mainUnit" to "الوحدة الرئيسية",
+            "subUnit" to "الوحدة الفرعية",
+            "personStatus" to "حالة الفرد",
+            "armedStatus" to "حالة التسليح"
+        )
+    }
     var chartDimension by remember { mutableStateOf("mainUnit") }
+    LaunchedEffect(showHomeOnly) { chartDimension = "mainUnit" }
     var showChartLabels by remember { mutableStateOf(true) }
     val chartTitle = chartDimensions.firstOrNull { it.first == chartDimension }?.second ?: "الوحدة الرئيسية"
     val chartData = remember(
@@ -2483,13 +2488,16 @@ private fun AnimatedWarehouseBarChartCard(
             it.disbursedVoucherId == null && (it.warehouseId to it.itemId) in visibleWarehouseItemPairs
         }
     }
-    val subUnitOptions = remember(serialRecords) {
-        (listOf("__NONE__") + serialRecords.map { it.subUnit.ifBlank { "__NONE__" } })
+    val selectedSectionSerialRecords = remember(serialRecords, excludedMode) {
+        serialRecords.filter { it.isExcluded == excludedMode }
+    }
+    val subUnitOptions = remember(selectedSectionSerialRecords) {
+        (listOf("__NONE__") + selectedSectionSerialRecords.map { it.subUnit.ifBlank { "__NONE__" } })
             .distinct()
             .filter { it == "__NONE__" || it.isNotBlank() }
     }
-    val statusOptions = remember(serialRecords) {
-        serialRecords.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
+    val statusOptions = remember(selectedSectionSerialRecords) {
+        selectedSectionSerialRecords.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
     }
 
     var selectedCategory by remember(categories) {
