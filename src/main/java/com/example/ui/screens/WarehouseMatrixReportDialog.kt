@@ -945,7 +945,12 @@ remove design selector                            Text("المخازن المخ�
                                 statusFills = statusFills.toMap(),
                                 columnFills = columnFills.toMap(),
                                 onIdentityColor = { identityFill = it },
-                                onStatusColor = { status, color -> statusFills[status] = color },
+                                onStatusColor = { status, color ->
+                                    statusFills[status] = color
+                                    headers.indices
+                                        .filter { index -> index >= 2 && headers.getOrNull(index)?.endsWith("— $status") == true }
+                                        .forEach { index -> columnFills.remove(index) }
+                                },
                                 onColumnColor = { column, color -> columnFills[column] = color }
                             )
                             Text(
@@ -1394,7 +1399,9 @@ private fun MatrixTablePreview(
                 Row {
                     row.forEachIndexed { index, value ->
                         val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
-                        val fill = if (index < 2) identityFill else columnFills[index] ?: Color.White
+                        val status = headers.getOrNull(index)?.substringAfter("— ")?.trim().orEmpty()
+                        val fill = if (index < 2) identityFill
+                            else columnFills[index] ?: statusFills[status] ?: Color.White
                         MatrixColorPreviewCell(
                             modifier = Modifier.width(width).height(30.dp),
                             fill = fill,
@@ -1417,9 +1424,10 @@ private fun MatrixTablePreview(
                 ) { Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall) }
                 totals.drop(2).forEachIndexed { index, value ->
                     val columnIndex = index + 2
+                    val status = headers.getOrNull(columnIndex)?.substringAfter("— ")?.trim().orEmpty()
                     MatrixColorPreviewCell(
                         modifier = Modifier.width(statusWidth).height(32.dp),
-                        fill = columnFills[columnIndex] ?: identityFill,
+                        fill = columnFills[columnIndex] ?: statusFills[status] ?: identityFill,
                         borderColor = borderColor,
                         longPressOnly = true,
                         onColorSelected = { onColumnColor(columnIndex, it) }
