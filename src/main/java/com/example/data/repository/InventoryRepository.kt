@@ -59,6 +59,20 @@ internal data class SerialUnitDeletionPlan(
     val retainedSelectedRecordIds: Set<Long>
 )
 
+internal fun isSafeToAutoRemoveSurplusSerial(record: ItemUnitSerialRecord): Boolean =
+    !record.isExcluded &&
+        record.disbursedVoucherId == null &&
+        record.serialNumber.isBlank() &&
+        record.subUnit.isBlank() &&
+        record.status in setOf("", "موجود") &&
+        record.statusDate.isBlank() &&
+        record.fuelTypeOverride.isBlank() &&
+        record.fuelTankCapacityOverride == null &&
+        record.notes.isBlank() &&
+        record.exclusionDate.isBlank() &&
+        record.exclusionReason.isBlank() &&
+        (record.exclusionAttachmentsJson.isBlank() || record.exclusionAttachmentsJson == "[]")
+
 internal fun planSerialUnitDeletion(
     activeRows: List<ItemUnitSerialRecord>,
     selectedRecordIds: Set<Long>,
@@ -1690,9 +1704,17 @@ class InventoryRepository(
                 .distinctBy { it.id }
                 .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
 
+            // Remove only surplus placeholders that contain no user-entered unit data.
+            // A surplus row with a serial number, notes, status metadata, or fuel data is
+            // retained for manual review so stock reconciliation can never destroy it.
+            val safeSurplusRows = currentRows.drop(expectedCount).filter(::isSafeToAutoRemoveSurplusSerial)
+            safeSurplusRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+            val safeSurplusIds = safeSurplusRows.mapTo(mutableSetOf()) { it.id }
+            val retainedRows = currentRows.filterNot { it.id in safeSurplusIds }
+
             val now = System.currentTimeMillis()
-            var changed = false
-            val orderedRows = currentRows.mapIndexed { index, record ->
+            var changed = safeSurplusRows.isNotEmpty()
+            val orderedRows = retainedRows.mapIndexed { index, record ->
                 val visibleIndex = index + 1
                 if (record.unitIndex == visibleIndex) record
                 else {
@@ -1738,7 +1760,7 @@ class InventoryRepository(
 
             SerialUnitReconciliationResult(
                 records = orderedRows + newRows,
-                deletedRecords = emptyList(),
+                deletedRecords = safeSurplusRows,
                 changed = changed
             )
         }
