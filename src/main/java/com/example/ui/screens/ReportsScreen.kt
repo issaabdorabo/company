@@ -256,10 +256,14 @@ fun ReportsScreen(
         )
     }
     LaunchedEffect(selectedReportCategory) {
-        if (selectedReportCategory == "EXCLUDED_STOCK" &&
-            ReportGenerator.ReportColumn.EXCLUSION_DATE !in selectedColumns
-        ) {
-            selectedColumns.add(ReportGenerator.ReportColumn.EXCLUSION_DATE)
+        val exclusionColumns = listOf(
+            ReportGenerator.ReportColumn.EXCLUSION_DATE,
+            ReportGenerator.ReportColumn.EXCLUSION_REASON
+        )
+        if (selectedReportCategory == "EXCLUDED_STOCK") {
+            exclusionColumns.forEach { column -> if (column !in selectedColumns) selectedColumns.add(column) }
+        } else {
+            selectedColumns.removeAll(exclusionColumns.toSet())
         }
     }
     var selectedHeaderColumn by remember { mutableStateOf<ReportGenerator.ReportColumn?>(null) }
@@ -279,6 +283,7 @@ fun ReportsScreen(
                     ReportGenerator.ReportColumn.RECEIVER, ReportGenerator.ReportColumn.DISBURSER -> 110
                     ReportGenerator.ReportColumn.VOUCHER_DATE -> 95
                     ReportGenerator.ReportColumn.EXCLUSION_DATE -> 105
+                    ReportGenerator.ReportColumn.EXCLUSION_REASON -> 170
                     ReportGenerator.ReportColumn.CURRENT_STOCK -> 80
                     ReportGenerator.ReportColumn.TOTAL_QUANTITY -> 95
                     ReportGenerator.ReportColumn.MIN_STOCK -> 75
@@ -618,6 +623,7 @@ fun ReportsScreen(
                                 subUnit = serial.subUnit,
                                 voucherDate = serial.exclusionDate,
                                 exclusionDate = serial.exclusionDate,
+                                exclusionReason = serial.exclusionReason,
                                 quantity = 1.0,
                                 totalQuantity = 1.0,
                                 minStockLevel = 0.0,
@@ -1820,8 +1826,12 @@ fun ReportsScreen(
                     Text("تحديد الأعمدة المطلوب إظهارها في التقرير:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    val allCols = ReportGenerator.ReportColumn.values()
-                    val chunked = allCols.toList().chunked(3)
+                    val allCols = ReportGenerator.ReportColumn.values().filter { column ->
+                        selectedReportCategory == "EXCLUDED_STOCK" ||
+                            (column != ReportGenerator.ReportColumn.EXCLUSION_DATE &&
+                                column != ReportGenerator.ReportColumn.EXCLUSION_REASON)
+                    }
+                    val chunked = allCols.chunked(3)
                     chunked.forEach { rowCols ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowCols.forEach { col ->
