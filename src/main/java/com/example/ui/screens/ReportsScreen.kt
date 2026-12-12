@@ -278,6 +278,7 @@ fun ReportsScreen(
                     ReportGenerator.ReportColumn.BENEFICIARY -> 130
                     ReportGenerator.ReportColumn.RECEIVER, ReportGenerator.ReportColumn.DISBURSER -> 110
                     ReportGenerator.ReportColumn.VOUCHER_DATE -> 95
+                    ReportGenerator.ReportColumn.EXCLUSION_DATE -> 105
                     ReportGenerator.ReportColumn.CURRENT_STOCK -> 80
                     ReportGenerator.ReportColumn.TOTAL_QUANTITY -> 95
                     ReportGenerator.ReportColumn.MIN_STOCK -> 75
