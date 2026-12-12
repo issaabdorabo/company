@@ -177,7 +177,11 @@ fun VoucherFormDialog(
     val eligibleItems = remember(items, stockMap, sourceWarehouseId, voucherType, initialV, initialVoucherWithItems, preselectedLineItems, allowedCategoriesByWarehouse) {
         val categoryWhitelist = sourceWarehouseId?.let { allowedCategoriesByWarehouse[it] }
         val categoryAllowedItems = items.filter { item ->
-            categoryWhitelist == null || item.category.ifBlank { "عام" } in categoryWhitelist
+            val category = item.category.ifBlank { "عام" }
+            (categoryWhitelist == null || category in categoryWhitelist) &&
+                // New disbursement orders from Operations are restricted to ammunition.
+                (voucherType != VoucherType.DISBURSEMENT || initialV != null ||
+                    category.equals("ذخائر", ignoreCase = true))
         }
         if (sourceWarehouseId == null && allowedCategoriesByWarehouse.isNotEmpty()) {
             emptyList()
@@ -199,14 +203,18 @@ fun VoucherFormDialog(
     val voucherCategories = remember(eligibleItems) {
         eligibleItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
-    var selectedVoucherCategory by remember(items) { mutableStateOf("الكل") }
+    var selectedVoucherCategory by remember(items, voucherType, initialV?.id) {
+        mutableStateOf(if (voucherType == VoucherType.DISBURSEMENT && initialV == null) "ذخائر" else "الكل")
+    }
     LaunchedEffect(voucherCategories, selectedVoucherCategory) {
         if (selectedVoucherCategory != "الكل" && selectedVoucherCategory !in voucherCategories) {
             selectedVoucherCategory = "الكل"
         }
     }
-    val categoryEligibleItems = remember(eligibleItems, selectedVoucherCategory) {
-        if (selectedVoucherCategory == "الكل") eligibleItems
+    val categoryEligibleItems = remember(eligibleItems, selectedVoucherCategory, voucherType, initialV?.id) {
+        if (voucherType == VoucherType.DISBURSEMENT && initialV == null) {
+            eligibleItems.filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+        } else if (selectedVoucherCategory == "الكل") eligibleItems
         else eligibleItems.filter { it.category.ifBlank { "عام" } == selectedVoucherCategory }
     }
 
@@ -538,9 +546,11 @@ fun VoucherFormDialog(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Category chips narrow the item selector for all voucher types.
+                // New disbursement orders are always restricted to the ammunition category.
                 Text(
-                    "اختيار الفئة لتصفية الأصناف",
+                    if (voucherType == VoucherType.DISBURSEMENT && initialV == null)
+                        "أمر الصرف مخصص لفئة الذخائر فقط"
+                    else "اختيار الفئة لتصفية الأصناف",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -548,19 +558,29 @@ fun VoucherFormDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    item {
-                        FilterChip(
-                            selected = selectedVoucherCategory == "الكل",
-                            onClick = { selectedVoucherCategory = "الكل" },
-                            label = { Text("كل الفئات", fontSize = 11.sp, maxLines = 1) }
-                        )
-                    }
-                    items(voucherCategories) { category ->
-                        FilterChip(
-                            selected = selectedVoucherCategory == category,
-                            onClick = { selectedVoucherCategory = category },
-                            label = { Text(category, fontSize = 11.sp, maxLines = 1) }
-                        )
+                    if (voucherType == VoucherType.DISBURSEMENT && initialV == null) {
+                        item {
+                            FilterChip(
+                                selected = true,
+                                onClick = {},
+                                label = { Text("ذخائر", fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                    } else {
+                        item {
+                            FilterChip(
+                                selected = selectedVoucherCategory == "الكل",
+                                onClick = { selectedVoucherCategory = "الكل" },
+                                label = { Text("كل الفئات", fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
+                        items(voucherCategories) { category ->
+                            FilterChip(
+                                selected = selectedVoucherCategory == category,
+                                onClick = { selectedVoucherCategory = category },
+                                label = { Text(category, fontSize = 11.sp, maxLines = 1) }
+                            )
+                        }
                     }
                 }
 
