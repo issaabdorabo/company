@@ -70,7 +70,7 @@ internal fun refreshStaleSerialSnapshotEvents(
     for (eventIndex in 0 until queuedEvents.length()) {
         val event = queuedEvents.optJSONObject(eventIndex) ?: continue
         val payload = event.optJSONObject("payload")
-        if (event.optString("operationType") != "EDIT_SERIALS" ||
+        if (event.optString("operationType") !in setOf("EDIT_SERIALS", "SERIAL_RECONCILIATION") ||
             payload?.optString("kind") != "ENTITY_SNAPSHOT"
         ) {
             refreshed.put(JSONObject(event.toString()))
@@ -737,7 +737,7 @@ class SupabaseSyncEngine(
         var queue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
         val hasSerialEditsWaiting = (0 until queue.length()).any { index ->
             val queued = queue.optJSONObject(index) ?: return@any false
-            queued.optString("operationType") == "EDIT_SERIALS" &&
+            queued.optString("operationType") in setOf("EDIT_SERIALS", "SERIAL_RECONCILIATION") &&
                 queued.optJSONObject("payload")?.optString("kind") == "ENTITY_SNAPSHOT"
         }
         if (hasSerialEditsWaiting) {
@@ -1274,7 +1274,7 @@ class SupabaseSyncEngine(
                     WarehousePermission(
                         warehouseId = warehouse.id, canView = true,
                         canInward = slot.canInward, canDisburse = slot.canDisburse,
-                        canTransfer = slot.canDisburse, canAdjust = slot.canEditInventory,
+                        canTransfer = false, canExcludeSerialUnits = false, canAdjust = slot.canEditInventory,
                         canReports = true, canEdit = slot.canEditDelete,
                         canEditInventory = slot.canEditInventory, canDeleteItem = slot.canDeleteItem,
                         canAddItem = slot.canAddItems, canDeleteWarehouse = false
@@ -1288,7 +1288,8 @@ class SupabaseSyncEngine(
                     ?: throw IllegalStateException("المخزن المحلي ${grant.warehouseId} غير مرتبط بسجل Supabase")
                 val permissionJson = JSONObject()
                     .put("canView", grant.canView).put("canInward", grant.canInward)
-                    .put("canDisburse", grant.canDisburse).put("canTransfer", grant.canTransfer)
+                    .put("canDisburse", grant.canDisburse).put("canTransfer", false)
+                    .put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                     .put("canAdjust", grant.canAdjust).put("canReports", grant.canReports)
                     .put("canEdit", grant.canEdit).put("canEditInventory", grant.canEditInventory)
                     .put("canDeleteItem", grant.canDeleteItem).put("canAddItem", grant.canAddItem)
@@ -1476,7 +1477,8 @@ class SupabaseSyncEngine(
                 canView = flag(row, "canView", true),
                 canInward = flag(row, "canInward"),
                 canDisburse = flag(row, "canDisburse"),
-                canTransfer = flag(row, "canTransfer"),
+                canTransfer = false,
+                canExcludeSerialUnits = flag(row, "canExcludeSerialUnits"),
                 canAdjust = flag(row, "canAdjust"),
                 canReports = flag(row, "canReports"),
                 canEdit = flag(row, "canEdit"),

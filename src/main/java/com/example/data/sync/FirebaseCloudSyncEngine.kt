@@ -867,7 +867,7 @@ class FirebaseCloudSyncEngine(
             val fromLegacy = listOf(
                 "canInwardWarehouseIds", "canDisburseWarehouseIds", "canTransferWarehouseIds",
                 "canAdjustWarehouseIds", "canEditWarehouseIds", "canDeleteItemWarehouseIds",
-                "canEditInventoryWarehouseIds"
+                "canEditInventoryWarehouseIds", "canExcludeSerialUnitsWarehouseIds"
             ).flatMap { key -> (permissions[key] as? List<*>)?.mapNotNull { it.toString().toLongOrNull() }.orEmpty() }
             return allWarehouses to (fromDetailed + fromLegacy).toSet()
         }
