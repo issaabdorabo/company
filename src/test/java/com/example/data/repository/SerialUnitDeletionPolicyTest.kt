@@ -53,6 +53,29 @@ class SerialUnitDeletionPolicyTest {
     }
 
     @Test
+    fun removesBlankSurplusEvenWhenItAppearsBeforePopulatedRows() {
+        val blankBeforeData = ItemUnitSerialRecord(
+            id = 1L, warehouseId = 7L, itemId = 11L, unitIndex = 1,
+            serialNumber = "", status = "موجود"
+        )
+        val populated = ItemUnitSerialRecord(
+            id = 2L, warehouseId = 7L, itemId = 11L, unitIndex = 2,
+            serialNumber = "SERIAL-2"
+        )
+        val blankAfterData = ItemUnitSerialRecord(
+            id = 3L, warehouseId = 7L, itemId = 11L, unitIndex = 3,
+            serialNumber = "", status = "موجود"
+        )
+
+        val surplus = selectSafeSurplusSerialRows(
+            currentRows = listOf(blankBeforeData, populated, blankAfterData),
+            expectedCount = 1
+        )
+
+        assertEquals(setOf(1L, 3L), surplus.map { it.id }.toSet())
+    }
+
+    @Test
     fun compactionFindsMovedPopulatedRecordAfterRemovingEarlierBlankSurplus() {
         val original = listOf(
             ItemUnitSerialRecord(id = 1L, warehouseId = 7L, itemId = 11L, unitIndex = 1, serialNumber = "SERIAL-1"),
