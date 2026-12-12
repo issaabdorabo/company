@@ -1037,7 +1037,10 @@ internal fun WarehouseMatrixReportDialog(
                                             withContext(Dispatchers.IO) {
                                                 MatrixReportFiles.createPdf(
                                                     context, reportTitle, headers, matrixHeaderRows, matrixHeaderGroups,
-                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles, selectedDesign
+                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles,
+                                                    identityFillArgb = identityFill.toArgb(),
+                                                    statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
+                                                    columnFillArgb = columnFills.mapValues { it.value.toArgb() }
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
