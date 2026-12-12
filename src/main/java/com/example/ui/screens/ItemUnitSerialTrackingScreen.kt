@@ -582,7 +582,12 @@ fun ItemUnitSerialTrackingScreen(
                     } else {
                         IconButton(
                             enabled = selectedSerialRecordIds.isNotEmpty(),
-                            onClick = { showExcludeSelectedDialog = true }
+                            onClick = {
+                                exclusionDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
+                                exclusionReason = ""
+                                exclusionAttachmentsJson = "[]"
+                                showExcludeSelectedDialog = true
+                            }
                         ) { Icon(Icons.Default.Inventory2, contentDescription = "نقل الوحدات المحددة إلى المستبعدات", tint = WarningOrange) }
                     }
                     if (!initiallyExcluded) IconButton(
