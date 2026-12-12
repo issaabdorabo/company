@@ -4745,7 +4745,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun findChangedSerialRecords(serials: List<ItemUnitSerialRecord>): List<SerialRecordChange> {
         if (serials.isEmpty()) return emptyList()
         val existingByWarehouseItem = serials.map { it.warehouseId to it.itemId }.distinct().associateWith { key ->
-            repository.getSerialsList(key.first, key.second)
+            repository.getSerialsList(key.first, key.second) +
+                repository.getExcludedSerialsList(key.first, key.second)
         }
         return serials.mapNotNull { candidate ->
             val oldRows = existingByWarehouseItem[candidate.warehouseId to candidate.itemId].orEmpty()
@@ -4761,7 +4762,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 old.statusDate != candidate.statusDate ||
                 old.fuelTypeOverride != candidate.fuelTypeOverride ||
                 old.fuelTankCapacityOverride != candidate.fuelTankCapacityOverride ||
-                old.notes != candidate.notes
+                old.notes != candidate.notes ||
+                old.isExcluded != candidate.isExcluded ||
+                old.exclusionDate != candidate.exclusionDate ||
+                old.exclusionReason != candidate.exclusionReason ||
+                old.exclusionAttachmentsJson != candidate.exclusionAttachmentsJson
             if (changed) SerialRecordChange(before = old, after = candidate) else null
         }
     }
