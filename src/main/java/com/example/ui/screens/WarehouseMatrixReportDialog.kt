@@ -1503,11 +1503,12 @@ private object MatrixReportFiles {
         val tableTop = 46f
         val groupHeaderHeight = 38f
         val maxStatusLength = headerRows.getOrNull(1)?.maxOfOrNull { it.length } ?: 0
-        val statusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(170f))
+        val statusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(220f))
         val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
         val rowHeight = 22f
         val totalFill = identityFillArgb
-        val rowsPerPage = 18
+        val rowsPerPage = ((pageHeight - 112f - dataTop - rowHeight - 16f) / rowHeight)
+            .toInt().coerceIn(1, 18)
         val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val pdf = PdfDocument()
 
@@ -1575,7 +1576,7 @@ private object MatrixReportFiles {
                     val cy = tableTop + groupHeaderHeight + statusHeaderHeight / 2f
                     canvas.save()
                     canvas.rotate(90f, cx, cy)
-                    drawCentered(canvas, statusText, cx, cy + 3f, verticalPaint, 24)
+                    drawCentered(canvas, statusText, cx, cy + 3f, verticalPaint, 48)
                     canvas.restore()
                 }
             }
