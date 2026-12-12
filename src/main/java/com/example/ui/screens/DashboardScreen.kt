@@ -1911,33 +1911,35 @@ private fun PersonnelComparisonCard(
             it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
         }
     }
-    val records = remember(personnelRecords, personnelWarehouse?.id) {
+    var showHomeOnly by remember { mutableStateOf(false) }
+    val allWarehouseRecords = remember(personnelRecords, personnelWarehouse?.id) {
         personnelWarehouse?.let { warehouse ->
             personnelRecords.filter { it.warehouseId == warehouse.id }
         }.orEmpty()
     }
-    val mainUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
-        (
-            personnelLookupOptions.filter {
-                it.warehouseId == personnelWarehouse?.id && it.optionType == "MAIN_UNIT"
-            }.map { it.name } + records.map { it.mainUnit }
-        ).filter { it.isNotBlank() }.distinct().sorted()
+    val records = remember(allWarehouseRecords, showHomeOnly) {
+        allWarehouseRecords.filter { it.personStatus.equals("منزل", ignoreCase = true) == showHomeOnly }
     }
-    val allSubUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
-        (
-            personnelLookupOptions.filter {
-                it.warehouseId == personnelWarehouse?.id && it.optionType == "SUB_UNIT"
-            }.map { it.name } + records.map { it.subUnit }
-        ).filter { it.isNotBlank() }.distinct().sorted()
+    val mainUnitOptions = remember(records) {
+        records.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val allStatusOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
-        (personnelLookupOptions.filter { it.warehouseId == personnelWarehouse?.id && it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus })
-            .filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
+    val allSubUnitOptions = remember(records) {
+        records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val allStatusOptions = remember(records, showHomeOnly) {
+        if (showHomeOnly) listOf("منزل")
+        else records.map { it.personStatus }.filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
     }
     var selectedMainUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(showHomeOnly) {
+        selectedMainUnits = emptySet()
+        selectedSubUnits = emptySet()
+        selectedStatuses = emptySet()
+        selectedArmedStatuses = emptySet()
+    }
     val mainUnitScopedRecords = remember(records, selectedMainUnits) {
         if (selectedMainUnits.isEmpty()) records else records.filter { it.mainUnit in selectedMainUnits }
     }
@@ -2076,7 +2078,12 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     Text("رسم بياني توضيحي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("اختر أكثر من وحدة أو حالة لمقارنة العدد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = onNavigateToWarehouses) { Text("فتح المخزن") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { showHomeOnly = !showHomeOnly }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
+                        Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1)
+                    }
+                    TextButton(onClick = onNavigateToWarehouses) { Text("فتح المخزن") }
+                }
             }
 
             Text("الوحدة الرئيسية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -2119,21 +2126,29 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 }
             }
 
-            Text("حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                item {
-                    FilterChip(
-                        selected = selectedStatuses.isEmpty(),
-                        onClick = { selectedStatuses = emptySet() },
-                        label = { Text("الكل") }
-                    )
-                }
-                items(filteredStatusOptions) { value ->
-                    FilterChip(
-                        selected = value in selectedStatuses,
-                        onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
-                        label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.personStatus == value }})") }
-                    )
+            if (showHomeOnly) {
+                FilterChip(
+                    selected = true,
+                    onClick = {},
+                    label = { Text("منزل (${records.size})") }
+                )
+            } else {
+                Text("حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedStatuses.isEmpty(),
+                            onClick = { selectedStatuses = emptySet() },
+                            label = { Text("الكل") }
+                        )
+                    }
+                    items(filteredStatusOptions) { value ->
+                        FilterChip(
+                            selected = value in selectedStatuses,
+                            onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
+                            label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.personStatus == value }})") }
+                        )
+                    }
                 }
             }
 
