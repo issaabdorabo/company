@@ -1125,12 +1125,10 @@ class InventoryRepository(
         itemId: Long,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي"
-    ) = withContext(Dispatchers.IO) {
+    ): Pair<Long?, List<ItemUnitSerialRecord>> = withContext(Dispatchers.IO) {
         database.withTransaction {
             // Some items enter a warehouse through opening stock or vouchers without
-            // an explicit warehouse_items row. Updating only an existing row then
-            // affects zero rows, so the item remains visible. Always persist a
-            // removal tombstone for this warehouse/item pair.
+            // an explicit warehouse_items row. Always persist a removal tombstone.
             val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
                 .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
             warehouseItemAssociationDao.insertAssociation(
@@ -1141,8 +1139,9 @@ class InventoryRepository(
                     isRemoved = true
                 )).copy(isRemoved = true)
             )
+
             val currentStock = getWarehouseItemStockQty(warehouseId, itemId)
-            if (currentStock > 0.0001) {
+            val adjustmentId = if (currentStock > 0.0001) {
                 adjustWarehouseStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
@@ -1152,6 +1151,14 @@ class InventoryRepository(
                     actorDeviceName = actorDeviceName
                 )
             } else null
+
+            // Removing an item from the active warehouse also removes every saved
+            // serial-unit identity for this warehouse/item pair. This prevents a
+            // later re-add from reviving old unit metadata or excluded placeholders.
+            val deletedSerialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
+            itemUnitSerialDao.deleteAllSerialsForWarehouseItem(warehouseId, itemId)
+
+            adjustmentId to deletedSerialRecords
         }
     }
 
