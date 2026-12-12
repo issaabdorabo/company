@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Visibility
@@ -697,7 +698,7 @@ fun ItemUnitSerialTrackingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "العناصر المحددة: ${selectedSerialRecordIds.size} من أصل $totalCount",
+                    text = "العناصر المحددة: ${selectedSerialRecordIds.size} من أصل ${if (initiallyExcluded) serialsList.size else totalCount}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -814,6 +815,7 @@ fun ItemUnitSerialTrackingScreen(
                         val serialKey = serialRec.id
                         val isSelected = serialKey > 0L && selectedSerialRecordIds.contains(serialKey)
 
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         UnitSerialCard(
                             unitNumber = serialRec.unitIndex,
                             itemName = itemStock.itemName,
@@ -907,6 +909,46 @@ fun ItemUnitSerialTrackingScreen(
                                 }
                             }
                         )
+                        if (initiallyExcluded) {
+                            val attachments = remember(serialRec.exclusionAttachmentsJson) {
+                                runCatching { JSONArray(serialRec.exclusionAttachmentsJson) }.getOrElse { JSONArray() }
+                            }
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("تاريخ الاستبعاد: ${serialRec.exclusionDate}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                    Text("سبب الاستبعاد: ${serialRec.exclusionReason}", style = MaterialTheme.typography.bodySmall)
+                                    Text("المرفقات: ${attachments.length()}", style = MaterialTheme.typography.labelSmall)
+                                    for (attachmentIndex in 0 until attachments.length()) {
+                                        val attachment = attachments.optJSONObject(attachmentIndex) ?: continue
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                attachment.optString("name", "مرفق"),
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            TextButton(onClick = { openExclusionAttachment(attachment) }) { Text("عرض") }
+                                            TextButton(onClick = {
+                                                val remaining = JSONArray()
+                                                for (index in 0 until attachments.length()) {
+                                                    if (index != attachmentIndex) attachments.optJSONObject(index)?.let(remaining::put)
+                                                }
+                                                val rowIndex = serialsList.indexOfFirst { it.id == serialRec.id }
+                                                if (rowIndex >= 0) {
+                                                    serialsList[rowIndex] = serialsList[rowIndex].copy(exclusionAttachmentsJson = remaining.toString())
+                                                    coroutineScope.launch { saveCurrentSerials() }
+                                                }
+                                            }) { Text("حذف", color = DangerRed) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        }
                     }
                 }
             }
@@ -1084,6 +1126,100 @@ fun ItemUnitSerialTrackingScreen(
                 TextButton(onClick = ::loadDuplicateSerialNumbers, enabled = !isCheckingDuplicateSerials) {
                     Text("إعادة الفحص")
                 }
+            }
+        )
+    }
+
+    if (showExcludeSelectedDialog) {
+        AlertDialog(
+            onDismissRequest = { showExcludeSelectedDialog = false },
+            title = { Text("نقل الوحدات إلى المستبعدات") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Text("سيتم نقل ${selectedSerialRecordIds.size} وحدة إلى قسم المستبعدات مع الاحتفاظ برقمها الداخلي وبياناتها.")
+                    OutlinedTextField(
+                        value = exclusionDate,
+                        onValueChange = { exclusionDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("تاريخ الاستبعاد") },
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                val calendar = Calendar.getInstance()
+                                DatePickerDialog(
+                                    context,
+                                    { _, year, month, day ->
+                                        exclusionDate = "%04d/%02d/%02d".format(year, month + 1, day)
+                                    },
+                                    calendar.get(Calendar.YEAR),
+                                    calendar.get(Calendar.MONTH),
+                                    calendar.get(Calendar.DAY_OF_MONTH)
+                                ).show()
+                            }) { Icon(Icons.Default.DateRange, contentDescription = "اختيار التاريخ") }
+                        },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = exclusionReason,
+                        onValueChange = { exclusionReason = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("سبب الاستبعاد") },
+                        minLines = 2
+                    )
+                    OutlinedButton(
+                        onClick = { exclusionAttachmentPicker.launch(arrayOf("image/*", "application/pdf")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Text("إضافة مرفقات صور أو PDF")
+                    }
+                    val attachmentCount = remember(exclusionAttachmentsJson) {
+                        runCatching { JSONArray(exclusionAttachmentsJson).length() }.getOrDefault(0)
+                    }
+                    Text("عدد المرفقات المحددة: $attachmentCount", style = MaterialTheme.typography.bodySmall)
+                    Text("يمكن اختيار عدة ملفات معاً، والحد الأقصى لكل ملف 8 ميجابايت.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = exclusionDate.isNotBlank() && exclusionReason.isNotBlank() && selectedSerialRecordIds.isNotEmpty(),
+                    onClick = {
+                        viewModel.checkPermission(
+                            action = DeviceAction.ADJUST_STOCK,
+                            warehouseIds = setOf(warehouse.id),
+                            onDenied = { restrictedActionName = "استبعاد الوحدات من المخزن" }
+                        ) {
+                            coroutineScope.launch {
+                                val persisted = saveCurrentSerials() ?: return@launch
+                                val selectedIds = selectedSerialRecordIds.toSet()
+                                val validIds = persisted.filter { it.id in selectedIds }.map { it.id }.toSet()
+                                if (validIds.size != selectedIds.size) {
+                                    Toast.makeText(context, "تغيرت الوحدات المحددة؛ أعد تحديدها", Toast.LENGTH_LONG).show()
+                                    return@launch
+                                }
+                                showExcludeSelectedDialog = false
+                                viewModel.excludeSerialUnits(
+                                    warehouseId = warehouse.id,
+                                    itemId = itemStock.itemId,
+                                    serialRecordIds = validIds,
+                                    exclusionDate = exclusionDate,
+                                    exclusionReason = exclusionReason,
+                                    attachmentsJson = exclusionAttachmentsJson
+                                ) {
+                                    selectedSerialRecordIds.clear()
+                                    exclusionReason = ""
+                                    exclusionAttachmentsJson = "[]"
+                                    serialReloadToken += 1
+                                }
+                            }
+                        }
+                    }
+                ) { Text("تأكيد الاستبعاد") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showExcludeSelectedDialog = false }) { Text("إلغاء") }
             }
         )
     }
