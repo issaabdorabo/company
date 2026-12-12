@@ -283,30 +283,32 @@ fun PersonnelWarehouseScreen(
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
     val canSavePersonnelArmingReports = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
-    val mainUnits = (
-        if (restrictVisibleMainUnits) allowedPersonnelMainUnits.toList()
-        else options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } + records.map { it.mainUnit }
-    ).filter { it.isNotBlank() }.distinct().sorted()
-    val subUnits = (
-        if (restrictVisibleMainUnits) records.map { it.subUnit }
-        else options.filter { it.optionType == "SUB_UNIT" }.map { it.name } + records.map { it.subUnit }
-    ).filter { it.isNotBlank() }.distinct().sorted()
-    val personStatuses = (
-        if (restrictVisibleMainUnits) records.map { it.personStatus }
-        else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus }
+    var showHomeOnly by remember { mutableStateOf(false) }
+    val recordsForDisplay = remember(records, showHomeOnly) {
+        records.filter { it.personStatus.equals("منزل", ignoreCase = true) == showHomeOnly }
+    }
+    val mainUnits = recordsForDisplay.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    val subUnits = recordsForDisplay.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    val personStatuses = if (showHomeOnly) listOf("منزل") else (
+        if (restrictVisibleMainUnits) recordsForDisplay.map { it.personStatus }
+        else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + recordsForDisplay.map { it.personStatus }
     ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
-    val ranks = (
-        if (restrictVisibleMainUnits) records.map { it.rank }
-        else options.filter { it.optionType == "RANK" }.map { it.name } + records.map { it.rank }
-    ).filter { it.isNotBlank() }.distinct().sorted()
+    val ranks = recordsForDisplay.map { it.rank }.filter { it.isNotBlank() }.distinct().sorted()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedMainUnit by remember { mutableStateOf<String?>(null) }
     var selectedStatus by remember { mutableStateOf<String?>(null) }
     var selectedSubUnit by remember { mutableStateOf<String?>(null) }
     var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
-    val mainUnitScopedRecords = remember(records, selectedMainUnit) {
-        if (selectedMainUnit == null) records else records.filter { it.mainUnit == selectedMainUnit }
+    LaunchedEffect(showHomeOnly) {
+        selectedMainUnit = null
+        selectedStatus = null
+        selectedSubUnit = null
+        selectedArmedStatus = null
+        scope.launch { personnelListState.animateScrollToItem(0) }
+    }
+    val mainUnitScopedRecords = remember(recordsForDisplay, selectedMainUnit) {
+        if (selectedMainUnit == null) recordsForDisplay else recordsForDisplay.filter { it.mainUnit == selectedMainUnit }
     }
     val availableSubUnitsForMain = remember(mainUnitScopedRecords) {
         mainUnitScopedRecords.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
@@ -338,10 +340,10 @@ fun PersonnelWarehouseScreen(
     var lookupDeleteError by remember { mutableStateOf<String?>(null) }
     var reportSaveError by remember { mutableStateOf<String?>(null) }
 
-    val filtered = remember(records, searchQuery, selectedMainUnit, selectedStatus, selectedSubUnit, selectedArmedStatus, sortOrders.toList()) {
+    val filtered = remember(recordsForDisplay, searchQuery, selectedMainUnit, selectedStatus, selectedSubUnit, selectedArmedStatus, sortOrders.toList()) {
         val query = searchQuery.trim()
         sortPersonnelRows(
-            records.filter { person ->
+            recordsForDisplay.filter { person ->
                 (query.isBlank() ||
                     person.personNumber.contains(query, ignoreCase = true) ||
                     person.weaponNumber.contains(query, ignoreCase = true) ||
@@ -490,7 +492,7 @@ fun PersonnelWarehouseScreen(
                     Text("مخزن البشرية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text("إدارة سجلات الأفراد وحالاتهم", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("${filtered.size} / ${records.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("${filtered.size} / ${recordsForDisplay.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
