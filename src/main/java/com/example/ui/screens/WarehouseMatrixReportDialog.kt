@@ -1374,16 +1374,21 @@ private fun MatrixTablePreview(
     rows: List<List<String>>,
     totals: List<String>,
     identityFill: Color = Color(0xFFEAF2F8),
-    statusFills: Map<String, Color> = emptyMap(),
+    statusHeaderFills: Map<Int, Color> = emptyMap(),
     columnFills: Map<Int, Color> = emptyMap(),
     onIdentityColor: (Color) -> Unit = {},
-    onStatusColor: (String, Color) -> Unit = { _, _ -> },
+    onStatusHeaderColor: (Int, Color) -> Unit = { _, _ -> },
     onColumnColor: (Int, Color) -> Unit = { _, _ -> }
 ) {
+    var pendingStatusColor by remember { mutableStateOf<Pair<Int, Color>?>(null) }
     val borderColor = MaterialTheme.colorScheme.outline
     val serialWidth = 38.dp
     val itemWidth = 142.dp
     val statusWidth = 54.dp
+    val maxStatusLines = statuses.maxOfOrNull { ((it.length + 8) / 9).coerceIn(1, 6) } ?: 1
+    val statusCellHeight = maxOf(78, maxStatusLines * 18 + 8).coerceAtMost(150).dp
+    val totalGroup = groups.lastOrNull { it.label.trim() == "الإجمالي" }
+    val totalGroupColumns = totalGroup?.let { it.startIndex..it.endIndex } ?: IntRange.EMPTY
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Row {
@@ -1418,13 +1423,22 @@ private fun MatrixTablePreview(
                                     ?.takeIf { candidate -> statuses.any { it == candidate } }
                                     ?: statuses.getOrNull(statusOffset).orEmpty()
                                 MatrixColorPreviewCell(
-                                    modifier = Modifier.width(statusWidth).height(78.dp),
-                                    fill = statusFills[status] ?: Color(0xFFF8FAFC),
+                                    modifier = Modifier.width(statusWidth).height(statusCellHeight),
+                                    fill = statusHeaderFills[columnIndex] ?: Color(0xFFF8FAFC),
                                     borderColor = borderColor,
                                     longPressOnly = false,
-                                    onColorSelected = { onStatusColor(status, it) }
+                                    onColorSelected = { pendingStatusColor = columnIndex to it }
                                 ) {
-                                    Text(status, modifier = Modifier.graphicsLayer { rotationZ = 90f }.width(74.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(
+                                        status,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp),
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        softWrap = true,
+                                        maxLines = 6
+                                    )
                                 }
                             }
                         }
@@ -1435,12 +1449,10 @@ private fun MatrixTablePreview(
                 Row {
                     row.forEachIndexed { index, value ->
                         val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
-                        val status = headers.getOrNull(index)?.substringAfter("— ")?.trim().orEmpty()
-                        val totalGroup = groups.lastOrNull { it.label.trim() == "الإجمالي" }
-                        val isTotalValueColumn = totalGroup != null && index in totalGroup.startIndex..totalGroup.endIndex
-                        val fill = columnFills[index] ?: when {
+                        val isTotalValueColumn = index in totalGroupColumns
+                        val fill = when {
                             index < 2 || isTotalValueColumn -> identityFill
-                            else -> statusFills[status] ?: Color.White
+                            else -> columnFills[index] ?: Color.White
                         }
                         MatrixColorPreviewCell(
                             modifier = Modifier.width(width).height(30.dp),
@@ -1464,19 +1476,42 @@ private fun MatrixTablePreview(
                 ) { Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall) }
                 totals.drop(2).forEachIndexed { index, value ->
                     val columnIndex = index + 2
-                    val status = headers.getOrNull(columnIndex)?.substringAfter("— ")?.trim().orEmpty()
                     MatrixColorPreviewCell(
                         modifier = Modifier.width(statusWidth).height(32.dp),
-                        fill = columnFills[columnIndex] ?: if (
-                            groups.lastOrNull { it.label.trim() == "الإجمالي" }?.let { columnIndex in it.startIndex..it.endIndex } == true
-                        ) identityFill else statusFills[status] ?: Color.White,
+                        fill = identityFill,
                         borderColor = borderColor,
                         longPressOnly = true,
-                        onColorSelected = { onColumnColor(columnIndex, it) }
+                        onColorSelected = onIdentityColor
                     ) { Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
                 }
             }
         }
+    }
+
+    val pendingColor = pendingStatusColor
+    if (pendingColor != null) {
+        val (columnIndex, color) = pendingColor
+        AlertDialog(
+            onDismissRequest = { pendingStatusColor = null },
+            title = { Text("تطبيق لون الحالة") },
+            text = { Text("هل تريد تطبيق اللون على خانة الحالة فقط أم على العمود بالكامل حتى ما قبل صف الإجمالي؟") },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        onStatusHeaderColor(columnIndex, color)
+                        pendingStatusColor = null
+                    }) { Text("الخانة فقط") }
+                    TextButton(onClick = {
+                        onStatusHeaderColor(columnIndex, color)
+                        onColumnColor(columnIndex, color)
+                        pendingStatusColor = null
+                    }) { Text("العمود بالكامل") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStatusColor = null }) { Text("إلغاء") }
+            }
+        )
     }
 }
 
