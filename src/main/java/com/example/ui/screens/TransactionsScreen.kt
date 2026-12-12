@@ -195,8 +195,10 @@ fun TransactionsScreen(
             } else {
                 listOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
             }
+            val legacyGlobalWarehouseAccess = devicePermissions.canViewAllWarehouses &&
+                devicePermissions.warehousePermissions.isEmpty()
             val accessibleWarehouseIds = involvedWarehouseIds.filter { warehouseId ->
-                devicePermissions.canViewAllWarehouses ||
+                legacyGlobalWarehouseAccess ||
                     isMainDevice ||
                     devicePermissions.isMainDevice ||
                     devicePermissions.warehousePermissions.any { it.warehouseId == warehouseId && it.canView }
@@ -1224,7 +1226,7 @@ private fun SingleVoucherExportDialog(
                             rows = reportRows,
                             selectedColumns = buildSelectedColumns()
                         )
-                        ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة السند Excel")
+                        ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة السند Excel")
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)

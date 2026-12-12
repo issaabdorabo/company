@@ -287,7 +287,7 @@ class InventoryRepository(
         optionType: String,
         name: String
     ): Long = withContext(Dispatchers.IO) {
-        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
+        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "RANK", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
         val clean = name.trim()
         require(clean.isNotBlank()) { "أدخل اسم الخيار" }
         val existing = personnelLookupOptionDao.getForWarehouseList(warehouseId)
@@ -311,6 +311,7 @@ class InventoryRepository(
                 "MAIN_UNIT" -> record.mainUnit.equals(normalized, ignoreCase = true)
                 "SUB_UNIT" -> record.subUnit.equals(normalized, ignoreCase = true)
                 "PERSON_STATUS" -> record.personStatus.equals(normalized, ignoreCase = true)
+                "RANK" -> record.rank.equals(normalized, ignoreCase = true)
                 else -> false
             }
         }
@@ -1163,6 +1164,19 @@ class InventoryRepository(
         Pair(true, null)
     }
 
+    /** Ensure imported item rows are registered in their destination warehouse, preserving custom minimum stock. */
+    suspend fun ensureWarehouseItemAssociation(warehouseId: Long, itemId: Long) = withContext(Dispatchers.IO) {
+        require(warehouseDao.getWarehouseById(warehouseId) != null) { "المخزن المحدد غير موجود" }
+        require(itemDao.getItemById(itemId) != null) { "الصنف المحدد غير موجود" }
+        val existing = warehouseItemAssociationDao.getAllAssociationsList()
+            .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+        if (existing == null || existing.isRemoved) {
+            warehouseItemAssociationDao.insertAssociation(
+                (existing ?: WarehouseItemAssociation(warehouseId = warehouseId, itemId = itemId))
+                    .copy(isRemoved = false)
+            )
+        }
+    }
     // 7. Stock Adjustment (with mandatory reason note)
     suspend fun adjustWarehouseStock(
         warehouseId: Long,
@@ -1430,6 +1444,7 @@ class InventoryRepository(
         val itemNames = itemDao.getAllItemsList().associateBy { it.id }
         val warehouseNames = warehouseDao.getAllWarehousesList().associateBy { it.id }
         val serials = getLiveUndisbursedSerials()
+            .filter { it.serialNumber.isNotBlank() }
             .filter { allowedWarehouseIds == null || it.warehouseId in allowedWarehouseIds }
         if (serials.isEmpty()) return@withContext emptyList()
 

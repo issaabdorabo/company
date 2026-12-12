@@ -1293,6 +1293,14 @@ class SupabaseSyncEngine(
                     .put("canCorrectPersonnelArmingExcel", grant.canCorrectPersonnelArmingExcel)
                     .put("canSavePersonnelReports", grant.canSavePersonnelReports)
                     .put("canSavePersonnelArmingReports", grant.canSavePersonnelArmingReports)
+                    .put("restrictItemCategories", grant.restrictItemCategories)
+                    .put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
+                    .put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
+                    .put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                    .put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                    .put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                    .put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                    .put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditIssueVoucher", slot.canEditIssueVoucher)
                     .put("canDeleteIssueVoucher", slot.canDeleteIssueVoucher)
@@ -1452,6 +1460,10 @@ class SupabaseSyncEngine(
         val rows = cloud.getMyWarehousePermissions(workspaceId)
         fun flag(row: com.example.data.cloud.SupabaseWarehousePermissionRow, key: String, default: Boolean = false): Boolean =
             row.permissions[key]?.toString()?.trim('"')?.toBooleanStrictOrNull() ?: default
+        fun stringList(row: com.example.data.cloud.SupabaseWarehousePermissionRow, key: String): List<String> =
+            (row.permissions[key] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { value -> value.isNotBlank() } }
+                .orEmpty()
         val grants = rows.map { row ->
             WarehousePermission(
                 warehouseId = row.localId,
@@ -1471,7 +1483,15 @@ class SupabaseSyncEngine(
                 canCorrectPersonnelExcel = flag(row, "canCorrectPersonnelExcel"),
                 canCorrectPersonnelArmingExcel = flag(row, "canCorrectPersonnelArmingExcel"),
                 canSavePersonnelReports = flag(row, "canSavePersonnelReports"),
-                canSavePersonnelArmingReports = flag(row, "canSavePersonnelArmingReports")
+                canSavePersonnelArmingReports = flag(row, "canSavePersonnelArmingReports"),
+                restrictItemCategories = flag(row, "restrictItemCategories"),
+                visibleItemCategories = stringList(row, "visibleItemCategories"),
+                restrictPersonnelMainUnits = flag(row, "restrictPersonnelMainUnits"),
+                visiblePersonnelMainUnits = stringList(row, "visiblePersonnelMainUnits"),
+                showPersonnelStatusInCards = flag(row, "showPersonnelStatusInCards", true),
+                showPersonnelNotesInCards = flag(row, "showPersonnelNotesInCards", true),
+                showPersonnelStatusInReports = flag(row, "showPersonnelStatusInReports", true),
+                showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true)
             )
         }
         preferences.updateSubDevicePermissions(

@@ -120,6 +120,8 @@ import com.example.data.cloud.SupabaseAuthClient
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 
+typealias AppNavigationGuard = (() -> Unit) -> Unit
+
 enum class AppNavDestination(val titleAr: String, val icon: ImageVector) {
     DASHBOARD("الرئيسية", Icons.Default.Dashboard),
     WAREHOUSES("المخازن", Icons.Default.Warehouse),
@@ -158,22 +160,31 @@ fun MainApp(viewModel: InventoryViewModel) {
     var currentDestination by remember { mutableStateOf(AppNavDestination.DASHBOARD) }
     var transactionFilterPreset by remember { mutableStateOf<VoucherType?>(null) }
     var personnelReportsTab by remember { mutableStateOf(false) }
+    var activeNavigationGuard by remember { mutableStateOf<AppNavigationGuard?>(null) }
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val navigationScope = rememberCoroutineScope()
+
+    fun navigateAfterGuard(destination: AppNavDestination) {
+        val continueNavigation = {
+            personnelReportsTab = false
+            currentDestination = destination
+        }
+        val guard = activeNavigationGuard
+        if (guard == null) continueNavigation() else guard(continueNavigation)
+    }
+
     fun navigateTo(destination: AppNavDestination) {
         if (destination == AppNavDestination.REPORTS) {
             viewModel.checkPermission(
                 action = DeviceAction.VIEW_REPORTS,
                 onDenied = { navigationScope.launch { snackbarHostState.showSnackbar("لا تملك صلاحية عرض التقارير لأي مخزن.") } }
             ) {
-                personnelReportsTab = false
-                currentDestination = destination
+                navigateAfterGuard(destination)
             }
         } else {
-            personnelReportsTab = false
-            currentDestination = destination
+            navigateAfterGuard(destination)
         }
     }
     val stockSnapshot by viewModel.stockSnapshot.collectAsState()
@@ -270,7 +281,7 @@ fun MainApp(viewModel: InventoryViewModel) {
 
     // Handle Back Press on Subscreens
     BackHandler(enabled = !showSplash && currentDestination != AppNavDestination.DASHBOARD) {
-        currentDestination = AppNavDestination.DASHBOARD
+        navigateTo(AppNavDestination.DASHBOARD)
     }
 
     if (showSplash) {
@@ -334,7 +345,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 val syncReady = FirebaseAuth.getInstance().currentUser != null &&
                                     ((isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) || isSubConnected)
                                 IconButton(
-                                    onClick = { currentDestination = AppNavDestination.DEVICES },
+                                    onClick = { navigateTo(AppNavDestination.DEVICES) },
                                     modifier = Modifier.testTag("top_bar_sync_status_btn")
                                 ) {
                                     Icon(
@@ -396,7 +407,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { currentDestination = AppNavDestination.DEVICES }
+                                .clickable { navigateTo(AppNavDestination.DEVICES) }
                                 .padding(horizontal = 14.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -570,6 +581,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 AppNavDestination.WAREHOUSES -> WarehousesScreen(
                                     viewModel = viewModel,
                                     snapshot = stockSnapshot,
+                                    onNavigationGuardChanged = { guard -> activeNavigationGuard = guard },
                                     onOpenPersonnelReports = {
                                         viewModel.checkPermission(
                                             action = DeviceAction.VIEW_REPORTS,

@@ -75,6 +75,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,6 +83,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -99,6 +101,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.AppNavigationGuard
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.DuplicateSerialGroup
@@ -132,7 +135,8 @@ fun ItemUnitSerialTrackingScreen(
     viewModel: InventoryViewModel,
     onBack: () -> Unit,
     onDisburseSelected: (List<ItemUnitSerialRecord>) -> Unit,
-    onTransferSelected: (List<ItemUnitSerialRecord>) -> Unit
+    onTransferSelected: (List<ItemUnitSerialRecord>) -> Unit,
+    onNavigationGuardChanged: (AppNavigationGuard?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -172,6 +176,9 @@ fun ItemUnitSerialTrackingScreen(
         mutableStateOf<List<ItemUnitSerialRecord>>(emptyList())
     }
     var showUnsavedChangesDialog by remember(warehouse.id, itemStock.itemId) { mutableStateOf(false) }
+    var pendingExternalNavigation by remember(warehouse.id, itemStock.itemId) {
+        mutableStateOf<(() -> Unit)?>(null)
+    }
 
     // DB-backed status options merged with any status values on loaded records
     val statusOptions = remember(dbStatuses, serialsList.toList()) {
@@ -183,6 +190,10 @@ fun ItemUnitSerialTrackingScreen(
     }
     var statusFilter by remember { mutableStateOf<String?>(null) }
     var subUnitFilter by remember { mutableStateOf<String?>(null) }
+    var serialSearchQuery by remember { mutableStateOf("") }
+    var serialSortKey by remember { mutableStateOf("serial") }
+    var serialSortAscending by remember { mutableStateOf(true) }
+    val isPersonnelWarehouse = warehouse.name.trim().equals(com.example.data.model.PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
 
     var showAddSubUnitDialog by remember { mutableStateOf(false) }
     var subUnitToEdit by remember { mutableStateOf<SerialSubUnit?>(null) }
@@ -201,7 +212,6 @@ fun ItemUnitSerialTrackingScreen(
     var addSerialCountText by remember { mutableStateOf("1") }
     var addSerialCountError by remember { mutableStateOf("") }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
-
     fun loadDuplicateSerialNumbers() {
         coroutineScope.launch {
             isCheckingDuplicateSerials = true
@@ -243,26 +253,65 @@ fun ItemUnitSerialTrackingScreen(
 
     val hasUnsavedSerialChanges = !isLoadingSerials && serialsList.toList() != savedSerialsSnapshot
 
+    fun continueRequestedExit() {
+        val pending = pendingExternalNavigation
+        pendingExternalNavigation = null
+        if (pending != null) pending() else onBack()
+    }
+
     fun requestSerialScreenExit() {
         if (hasUnsavedSerialChanges) showUnsavedChangesDialog = true
         else onBack()
     }
 
-    BackHandler {
-        if (showUnsavedChangesDialog) showUnsavedChangesDialog = false
-        else requestSerialScreenExit()
-    }
-
-    val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter) {
-        serialsList.filter { serial ->
-            (statusFilter == null || serial.status.ifBlank { "موجود" } == statusFilter) &&
-                (subUnitFilter == null ||
-                    if (subUnitFilter == "__NONE__") serial.subUnit.isBlank()
-                    else serial.subUnit == subUnitFilter)
+    // Keep the editor's dirty state available to the app shell before top-level navigation.
+    val externalNavigationGuard: AppNavigationGuard = remember(hasUnsavedSerialChanges) {
+        { continueNavigation: () -> Unit ->
+            if (hasUnsavedSerialChanges) {
+                pendingExternalNavigation = continueNavigation
+                showUnsavedChangesDialog = true
+            } else {
+                continueNavigation()
+            }
         }
     }
-    val statusCounts = remember(serialsList.toList()) {
-        (statusOptions.map { it to serialsList.count { serial -> serial.status.ifBlank { "موجود" } == it } }).toMap()
+    SideEffect { onNavigationGuardChanged(externalNavigationGuard) }
+    DisposableEffect(Unit) {
+        onDispose { onNavigationGuardChanged(null) }
+    }
+
+    BackHandler {
+        if (showUnsavedChangesDialog) {
+            showUnsavedChangesDialog = false
+            pendingExternalNavigation = null
+        } else requestSerialScreenExit()
+    }
+
+    val filteredSerials = remember(serialsList.toList(), statusFilter, subUnitFilter, serialSearchQuery, serialSortKey, serialSortAscending) {
+        val matching = serialsList.filter { serial ->
+            (statusFilter == null || serial.status.ifBlank { "موجود" } == statusFilter) &&
+                (subUnitFilter == null || if (subUnitFilter == "__NONE__") serial.subUnit.isBlank() else serial.subUnit == subUnitFilter) &&
+                (serialSearchQuery.isBlank() || serial.serialNumber.contains(serialSearchQuery.trim(), ignoreCase = true))
+        }
+        val comparator = Comparator<ItemUnitSerialRecord> { first, second ->
+            val firstValue = when (serialSortKey) { "subUnit" -> first.subUnit; "status" -> first.status; else -> first.serialNumber }
+            val secondValue = when (serialSortKey) { "subUnit" -> second.subUnit; "status" -> second.status; else -> second.serialNumber }
+            val firstNumber = firstValue.trim().toDoubleOrNull()
+            val secondNumber = secondValue.trim().toDoubleOrNull()
+            if (firstNumber != null && secondNumber != null) firstNumber.compareTo(secondNumber)
+            else firstValue.compareTo(secondValue, ignoreCase = true)
+        }
+        matching.sortedWith(if (serialSortAscending) comparator else comparator.reversed())
+    }
+    val serialsScopedToSubUnit = remember(serialsList.toList(), subUnitFilter) {
+        if (subUnitFilter == null) serialsList.toList()
+        else serialsList.filter { serial -> if (subUnitFilter == "__NONE__") serial.subUnit.isBlank() else serial.subUnit == subUnitFilter }
+    }
+    val visibleStatusOptions = remember(statusOptions, serialsScopedToSubUnit, subUnitFilter) {
+        if (subUnitFilter == null) statusOptions else serialsScopedToSubUnit.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
+    }
+    val statusCounts = remember(serialsScopedToSubUnit, visibleStatusOptions) {
+        visibleStatusOptions.associateWith { status -> serialsScopedToSubUnit.count { it.status.ifBlank { "موجود" } == status } }
     }
     val subUnitCounts = remember(serialsList.toList(), subUnitOptions) {
         subUnitOptions.associateWith { option -> serialsList.count { it.subUnit == option } }
@@ -342,6 +391,7 @@ fun ItemUnitSerialTrackingScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             CenterAlignedTopAppBar(
+                expandedHeight = 112.dp,
                 title = {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -508,6 +558,19 @@ fun ItemUnitSerialTrackingScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
                 )
             }
+            OutlinedTextField(
+                value = serialSearchQuery, onValueChange = { serialSearchQuery = it },
+                modifier = Modifier.fillMaxWidth().testTag("serial_number_search"),
+                singleLine = true, label = { Text("بحث بالرقم المميز") },
+                placeholder = { Text("أدخل الرقم المميز للبحث داخل وحدات الصنف") }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("serial" to "الرقم المميز", "subUnit" to "الوحدة الفرعية", "status" to "الحالة").forEach { (key, label) ->
+                    FilterChip(selected = serialSortKey == key, onClick = { serialSortKey = key }, label = { Text(label, fontSize = 10.sp, maxLines = 1) })
+                }
+                FilterChip(selected = serialSortAscending, onClick = { serialSortAscending = !serialSortAscending }, label = { Text(if (serialSortAscending) "تصاعدي" else "تنازلي", fontSize = 10.sp) })
+            }
+
             // Quick select all / unselect all
             Row(
                 modifier = Modifier
@@ -535,51 +598,37 @@ fun ItemUnitSerialTrackingScreen(
             }
 
             // Filter tabs show live counts for both status and sub-unit.
-            Text("الفرز حسب الحالة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                item {
-                    FilterChip(
-                        selected = statusFilter == null,
-                        onClick = { statusFilter = null },
-                        label = { Text("الكل (${serialsList.size})") },
-                        modifier = Modifier.testTag("serial_status_filter_all")
-                    )
-                }
-                items(statusOptions) { option ->
-                    FilterChip(
-                        selected = statusFilter == option,
-                        onClick = { statusFilter = if (statusFilter == option) null else option },
-                        label = { Text("$option (${statusCounts[option] ?: 0})") },
-                        modifier = Modifier.testTag("serial_status_filter_$option")
-                    )
-                }
-            }
-
+            // Select a sub-unit first so the status list and counts reflect it.
             Text("الفرز حسب الوحدة الفرعية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 item {
-                    FilterChip(
-                        selected = subUnitFilter == null,
-                        onClick = { subUnitFilter = null },
+                    FilterChip(selected = subUnitFilter == null, onClick = { subUnitFilter = null; statusFilter = null },
                         label = { Text("الكل (${serialsList.size})") },
-                        modifier = Modifier.testTag("serial_subunit_filter_all")
-                    )
+                        modifier = Modifier.testTag("serial_subunit_filter_all"))
                 }
                 item {
-                    FilterChip(
-                        selected = subUnitFilter == "__NONE__",
-                        onClick = { subUnitFilter = if (subUnitFilter == "__NONE__") null else "__NONE__" },
+                    FilterChip(selected = subUnitFilter == "__NONE__", onClick = { subUnitFilter = if (subUnitFilter == "__NONE__") null else "__NONE__"; statusFilter = null },
                         label = { Text("بدون وحدة ($noSubUnitCount)") },
-                        modifier = Modifier.testTag("serial_subunit_filter_none")
-                    )
+                        modifier = Modifier.testTag("serial_subunit_filter_none"))
                 }
                 items(subUnitOptions) { option ->
-                    FilterChip(
-                        selected = subUnitFilter == option,
-                        onClick = { subUnitFilter = if (subUnitFilter == option) null else option },
+                    FilterChip(selected = subUnitFilter == option, onClick = { subUnitFilter = if (subUnitFilter == option) null else option; statusFilter = null },
                         label = { Text("$option (${subUnitCounts[option] ?: 0})") },
-                        modifier = Modifier.testTag("serial_subunit_filter_$option")
-                    )
+                        modifier = Modifier.testTag("serial_subunit_filter_$option"))
+                }
+            }
+
+            Text("الفرز حسب الحالة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                item {
+                    FilterChip(selected = statusFilter == null, onClick = { statusFilter = null },
+                        label = { Text("الكل (${serialsScopedToSubUnit.size})") },
+                        modifier = Modifier.testTag("serial_status_filter_all"))
+                }
+                items(visibleStatusOptions) { option ->
+                    FilterChip(selected = statusFilter == option, onClick = { statusFilter = if (statusFilter == option) null else option },
+                        label = { Text("$option (${statusCounts[option] ?: 0})") },
+                        modifier = Modifier.testTag("serial_status_filter_$option"))
                 }
             }
 
@@ -656,8 +705,8 @@ fun ItemUnitSerialTrackingScreen(
                             isMachinery = itemStock.category.trim().equals("آليات", ignoreCase = true),
                             statusOptions = statusOptions,
                             subUnitOptions = subUnitOptions,
-                            canManageSubUnits = isMainDevice,
-                            canManageStatuses = isMainDevice,
+                            canManageSubUnits = isMainDevice && !isPersonnelWarehouse,
+                            canManageStatuses = isMainDevice && !isPersonnelWarehouse,
                             isSelected = isSelected,
                             onToggleSelect = {
                                 if (serialKey > 0L) {
@@ -748,7 +797,10 @@ fun ItemUnitSerialTrackingScreen(
 
     if (showUnsavedChangesDialog) {
         AlertDialog(
-            onDismissRequest = { showUnsavedChangesDialog = false },
+            onDismissRequest = {
+                showUnsavedChangesDialog = false
+                pendingExternalNavigation = null
+            },
             title = { Text("توجد تعديلات غير محفوظة") },
             text = {
                 Text("عدّلت بيانات الأرقام التسلسلية أو الوحدات أو الحالات أو الوقود ولم تحفظها. هل تريد حفظ التعديلات قبل الخروج؟")
@@ -760,7 +812,7 @@ fun ItemUnitSerialTrackingScreen(
                             val saved = saveCurrentSerials()
                             if (saved != null) {
                                 showUnsavedChangesDialog = false
-                                onBack()
+                                continueRequestedExit()
                             }
                         }
                     }
@@ -771,10 +823,13 @@ fun ItemUnitSerialTrackingScreen(
                     TextButton(
                         onClick = {
                             showUnsavedChangesDialog = false
-                            onBack()
+                            continueRequestedExit()
                         }
                     ) { Text("خروج دون حفظ") }
-                    TextButton(onClick = { showUnsavedChangesDialog = false }) {
+                    TextButton(onClick = {
+                        showUnsavedChangesDialog = false
+                        pendingExternalNavigation = null
+                    }) {
                         Text("متابعة التعديل")
                     }
                 }
@@ -1256,6 +1311,8 @@ private fun UnitSerialCard(
     val serialInputScope = rememberCoroutineScope()
     val notesInteractionSource = remember { MutableInteractionSource() }
     val fuelCapacityInteractionSource = remember { MutableInteractionSource() }
+    val serialNumberInteractionSource = remember { MutableInteractionSource() }
+    val statusDateInteractionSource = remember { MutableInteractionSource() }
 
     val statusColor = when (serialRecord.status) {
         "موجود" -> SuccessGreen
@@ -1386,15 +1443,13 @@ private fun UnitSerialCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                BasicTextField(
                     value = serialRecord.serialNumber,
                     onValueChange = { entered ->
                         onUpdate(serialRecord.copy(serialNumber = normalizeSerialDigits(entered)))
                     },
-                    label = { Text("الرقم المميز / السيريال", fontSize = 11.sp) },
-                    placeholder = { Text("SN-000$unitNumber", fontSize = 10.sp) },
                     modifier = Modifier
-                        .width(160.dp)
+                        .width(190.dp)
                         .height(56.dp)
                         .bringIntoViewRequester(serialBringIntoViewRequester)
                         .onFocusChanged { state ->
@@ -1408,7 +1463,25 @@ private fun UnitSerialCard(
                         .testTag("serial_number_input_$unitNumber"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                    interactionSource = serialNumberInteractionSource,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    decorationBox = { innerTextField ->
+                        OutlinedTextFieldDefaults.DecorationBox(
+                            value = serialRecord.serialNumber,
+                            innerTextField = innerTextField,
+                            enabled = true,
+                            singleLine = true,
+                            visualTransformation = VisualTransformation.None,
+                            interactionSource = serialNumberInteractionSource,
+                            label = { Text("الرقم المميز / السيريال", fontSize = 11.sp) },
+                            placeholder = { Text("SN-000$unitNumber", fontSize = 10.sp) },
+                            contentPadding = PaddingValues(start = 4.dp, top = 3.dp, end = 4.dp, bottom = 1.dp)
+                        )
+                    }
                 )
                 // Main device manages the options; every linked user can select a value.
                                                 Box(modifier = Modifier.width(126.dp)) {
@@ -1587,19 +1660,35 @@ private fun UnitSerialCard(
                                                         }
                                                     }
                 if (serialRecord.status.ifBlank { "موجود" } != "موجود") {
-                    OutlinedTextField(
+                    BasicTextField(
                         value = serialRecord.statusDate,
                         onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
-                        label = { Text("تاريخ الحالة", fontSize = 11.sp) },
-                        placeholder = { Text("yyyy/MM/dd", fontSize = 10.sp) },
-                        modifier = Modifier.width(142.dp).height(56.dp).testTag("serial_status_date_$unitNumber"),
-                        trailingIcon = {
-                            IconButton(onClick = { showStatusDatePicker = true }) {
-                                Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
-                            }
-                        },
+                        modifier = Modifier.width(172.dp).height(56.dp).testTag("serial_status_date_$unitNumber"),
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                        interactionSource = statusDateInteractionSource,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        decorationBox = { innerTextField ->
+                            OutlinedTextFieldDefaults.DecorationBox(
+                                value = serialRecord.statusDate,
+                                innerTextField = innerTextField,
+                                enabled = true,
+                                singleLine = true,
+                                visualTransformation = VisualTransformation.None,
+                                interactionSource = statusDateInteractionSource,
+                                label = { Text("تاريخ الحالة", fontSize = 11.sp) },
+                                placeholder = { Text("yyyy/MM/dd", fontSize = 10.sp) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showStatusDatePicker = true }) {
+                                        Icon(Icons.Default.DateRange, contentDescription = "اختيار تاريخ الحالة")
+                                    }
+                                },
+                                contentPadding = PaddingValues(start = 4.dp, top = 3.dp, end = 2.dp, bottom = 1.dp)
+                            )
+                        }
                     )
                 }
                 BasicTextField(
@@ -1959,7 +2048,7 @@ private fun ItemSerialsExportDialog(
                             orgName = orgName,
                             headerSettings = reportHeaderSettings
                         )
-                        ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة ترقيم الوحدات Excel")
+                        ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة ترقيم الوحدات Excel")
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)

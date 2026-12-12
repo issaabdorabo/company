@@ -124,6 +124,11 @@ fun VoucherFormDialog(
 ) {
     val context = LocalContext.current
     val initialV = initialVoucherWithItems?.voucher
+    val voucherWarehouses = remember(warehouses) {
+        warehouses.filterNot { it.name.trim().equals("البشرية", ignoreCase = true) }
+    }
+    val initialSourceWarehouseId = initialV?.sourceWarehouseId?.takeIf { id -> voucherWarehouses.any { it.id == id } }
+    val initialDestinationWarehouseId = initialV?.destinationWarehouseId?.takeIf { id -> voucherWarehouses.any { it.id == id } }
 
     // Voucher Number is non-editable and auto-sequential
     val voucherNumber = remember {
@@ -140,22 +145,22 @@ fun VoucherFormDialog(
     }
 
     var sourceWarehouseId by remember {
-        mutableStateOf(fixedSourceWarehouseId ?: initialV?.sourceWarehouseId ?: warehouses.firstOrNull()?.id)
+        mutableStateOf(fixedSourceWarehouseId ?: initialSourceWarehouseId ?: voucherWarehouses.firstOrNull()?.id)
     }
 
     var destWarehouseId by remember {
         mutableStateOf(
-            initialV?.destinationWarehouseId
-                ?: warehouses.firstOrNull { it.id != sourceWarehouseId }?.id
-                ?: warehouses.firstOrNull()?.id
+            initialDestinationWarehouseId
+                ?: voucherWarehouses.firstOrNull { it.id != sourceWarehouseId }?.id
+                ?: voucherWarehouses.firstOrNull()?.id
         )
     }
 
-    LaunchedEffect(sourceWarehouseId, voucherType, warehouses) {
+    LaunchedEffect(sourceWarehouseId, voucherType, voucherWarehouses) {
         if (voucherType == VoucherType.TRANSFER &&
             (destWarehouseId == null || destWarehouseId == sourceWarehouseId)
         ) {
-            destWarehouseId = warehouses.firstOrNull { it.id != sourceWarehouseId }?.id
+            destWarehouseId = voucherWarehouses.firstOrNull { it.id != sourceWarehouseId }?.id
         }
     }
 
@@ -387,7 +392,7 @@ fun VoucherFormDialog(
                     VoucherType.INWARD -> {
                         WarehouseDropdown(
                             label = "اسم المخزن المورد إليه *",
-                            warehouses = warehouses,
+                            warehouses = voucherWarehouses,
                             selectedId = destWarehouseId,
                             onSelect = { destWarehouseId = it }
                         )
@@ -438,7 +443,7 @@ fun VoucherFormDialog(
                     VoucherType.TRANSFER -> {
                         WarehouseDropdown(
                             label = "مخزن الصرف (المصدر) *",
-                            warehouses = warehouses,
+                            warehouses = voucherWarehouses,
                             selectedId = sourceWarehouseId,
                             enabled = fixedSourceWarehouseId == null,
                             onSelect = { sourceWarehouseId = it }
@@ -446,7 +451,7 @@ fun VoucherFormDialog(
 
                         WarehouseDropdown(
                             label = "مخزن الاستلام (الوجهة) *",
-                            warehouses = warehouses,
+                            warehouses = voucherWarehouses,
                             selectedId = destWarehouseId,
                             onSelect = { destWarehouseId = it }
                         )
@@ -495,7 +500,7 @@ fun VoucherFormDialog(
                     VoucherType.DISBURSEMENT -> {
                         WarehouseDropdown(
                             label = "مخزن الصرف *",
-                            warehouses = warehouses,
+                            warehouses = voucherWarehouses,
                             selectedId = sourceWarehouseId,
                             enabled = fixedSourceWarehouseId == null,
                             onSelect = { sourceWarehouseId = it }

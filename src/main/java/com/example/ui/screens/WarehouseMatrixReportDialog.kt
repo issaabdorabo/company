@@ -1,0 +1,1567 @@
+package com.example.ui.screens
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.cloud.CloudMonthlyReportReference
+import com.example.data.model.Item
+import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.Warehouse
+import com.example.data.model.WarehouseItemStock
+import com.example.ui.viewmodel.InventoryViewModel
+import com.example.util.ExcelWorkbookWriter
+import com.example.util.ReportGenerator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private data class MatrixRow(val item: Item, val counts: Map<Long, Map<String, Double>>)
+private data class MatrixHeaderGroup(val label: String, val startIndex: Int, val endIndex: Int)
+private data class LocalMonthlyMatrixReport(
+    val file: File,
+    val json: JSONObject,
+    val displayName: String,
+    val category: String,
+    val categoryKey: String,
+    val month: Int,
+    val year: Int
+)
+private data class MatrixComparison(
+    val title: String,
+    val headers: List<String>,
+    val headerRows: List<List<String>>,
+    val groups: List<MatrixHeaderGroup>,
+    val statuses: List<String>,
+    val headerMergeRanges: List<String>,
+    val columnFillArgb: Map<Int, String>,
+    val rows: List<List<String>>,
+    val totals: List<String>,
+    val ranks: List<String>,
+    val names: List<String>,
+    val roles: List<String>
+)
+
+private fun matrixStatusPdfColor(index: Int): Int {
+    val hue = (index.coerceAtLeast(0) * 137.508f) % 360f
+    return android.graphics.Color.HSVToColor(255, floatArrayOf(hue, 0.24f, 0.98f))
+}
+
+private const val MATRIX_TOTAL_FILL = 0xFFDDE8F4
+private fun matrixDesignTotalColor(design: String): Color = when (design) {
+    "green" -> Color(0xFFDDEBDD)
+    "sand" -> Color(0xFFF0E6D5)
+    else -> Color(MATRIX_TOTAL_FILL)
+}
+private fun matrixDesignDialogColor(design: String): Color = when (design) {
+    "green" -> Color(0xFFF1F6F1)
+    "sand" -> Color(0xFFF8F4ED)
+    else -> Color(0xFFF1F4F8)
+}
+private fun matrixDesignArgb(design: String): String = when (design) {
+    "green" -> "FFDDEBDD"
+    "sand" -> "FFF0E6D5"
+    else -> "FFDDE8F4"
+}
+
+private fun matrixStatusColor(index: Int): Color {
+    val color = matrixStatusPdfColor(index)
+    return Color(
+        red = android.graphics.Color.red(color) / 255f,
+        green = android.graphics.Color.green(color) / 255f,
+        blue = android.graphics.Color.blue(color) / 255f,
+        alpha = 1f
+    )
+}
+private val MATRIX_MONTH_NAMES = listOf(
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+)
+
+private fun matrixCategoryKey(category: String): String =
+    Integer.toHexString(category.trim().lowercase(Locale.ROOT).hashCode())
+
+private fun matrixLocalDirectory(context: Context): File =
+    File(context.filesDir, "monthly_report_references").apply { mkdirs() }
+
+private fun parseMatrixReport(json: JSONObject, file: File): LocalMonthlyMatrixReport {
+    val category = json.optString("category").trim()
+    val legacyMonth = Regex("""(\d{4})-(\d{1,2})""").find(json.optString("month"))
+    val month = json.optInt("month").takeIf { it in 1..12 }
+        ?: legacyMonth?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+    val year = json.optInt("year").takeIf { it in 2000..2200 }
+        ?: legacyMonth?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    val categoryKey = json.optString("categoryKey").ifBlank { matrixCategoryKey(category) }
+
+    // Upgrade references created by the earlier layout: [sequence, item, unit, ...status columns].
+    if (json.optJSONArray("headerRows") == null) {
+        val oldHeaders = jsonArrayStrings(json, "headers")
+        if (oldHeaders.getOrNull(2)?.trim() == "الوحدة" && oldHeaders.size > 3) {
+            data class LegacyColumn(val group: String, val status: String)
+            val legacyColumns = oldHeaders.drop(3).map { header ->
+                val parts = header.split("\n", limit = 2)
+                LegacyColumn(parts.getOrNull(0).orEmpty(), parts.getOrNull(1).orEmpty())
+            }
+            val newHeaders = listOf("م", "اسم الصنف") +
+                legacyColumns.map { it.group + " — " + it.status }
+            val groups = buildList {
+                var start = 0
+                while (start < legacyColumns.size) {
+                    val label = legacyColumns[start].group
+                    var end = start
+                    while (end + 1 < legacyColumns.size && legacyColumns[end + 1].group == label) end++
+                    add(MatrixHeaderGroup(label, start + 2, end + 2))
+                    start = end + 1
+                }
+            }
+            val groupHeader = MutableList(newHeaders.size) { "" }.apply {
+                this[0] = "م"
+                this[1] = "اسم الصنف"
+                groups.forEach { this[it.startIndex] = it.label }
+            }
+            val statusHeader = MutableList(newHeaders.size) { "" }.apply {
+                legacyColumns.forEachIndexed { index, column -> this[index + 2] = column.status }
+            }
+            val migratedRows = jsonRows(json).map { row ->
+                if (row.size > 2) row.take(2) + row.drop(3) else row
+            }
+            val oldTotals = jsonArrayStrings(json, "totals")
+            val migratedTotals = if (oldTotals.size > 2) oldTotals.take(2) + oldTotals.drop(3) else oldTotals
+
+            fun columnName(index: Int): String {
+                var value = index + 1
+                val name = StringBuilder()
+                while (value > 0) {
+                    val remainder = (value - 1) % 26
+                    name.append(('A'.code + remainder).toChar())
+                    value = (value - 1) / 26
+                }
+                return name.reverse().toString()
+            }
+            val merges = buildList {
+                add("A2:A3")
+                add("B2:B3")
+                groups.forEach { add(columnName(it.startIndex) + "2:" + columnName(it.endIndex) + "2") }
+            }
+            val distinctStatuses = legacyColumns.map { it.status }.distinct()
+            val statusColors = distinctStatuses.mapIndexed { index, status ->
+                status to String.format(Locale.US, "%08X", matrixStatusPdfColor(index))
+            }.toMap()
+            json.put("headers", JSONArray(newHeaders))
+            json.put("headerRows", JSONArray(listOf(groupHeader, statusHeader).map { JSONArray(it) }))
+            json.put("headerGroups", JSONArray(groups.map {
+                JSONObject().put("label", it.label).put("start", it.startIndex).put("end", it.endIndex)
+            }))
+            json.put("headerMergeRanges", JSONArray(merges))
+            json.put("rows", JSONArray(migratedRows.map { JSONArray(it) }))
+            json.put("totals", JSONArray(migratedTotals))
+            json.put("columnFillArgb", JSONObject().apply {
+                legacyColumns.forEachIndexed { index, column ->
+                    put((index + 2).toString(), statusColors[column.status].orEmpty())
+                }
+            })
+            if (json.optString("reportTitle").isBlank()) json.put("reportTitle", json.optString("title"))
+        }
+    }
+
+    json.put("categoryKey", categoryKey)
+    if (json.optInt("month") !in 1..12 && month in 1..12) json.put("month", month)
+    if (json.optInt("year") !in 2000..2200 && year in 2000..2200) json.put("year", year)
+    if (json.optString("reportName").isBlank() && month in 1..12 && year in 2000..2200) {
+        json.put("reportName", category + " - " + monthDisplay(month, year))
+    }
+    if (json.optLong("revision", 0L) <= 0L) {
+        json.put("revision", file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis())
+    }
+
+    return LocalMonthlyMatrixReport(
+        file = file,
+        json = json,
+        displayName = json.optString("reportName").ifBlank { category + " - " + monthDisplay(month, year) },
+        category = category,
+        categoryKey = categoryKey,
+        month = month,
+        year = year
+    )
+}
+
+private fun loadLocalMatrixReports(context: Context): List<LocalMonthlyMatrixReport> =
+    matrixLocalDirectory(context).listFiles { file -> file.isFile && file.extension.equals("json", true) }
+        .orEmpty()
+        .mapNotNull { file -> runCatching { parseMatrixReport(JSONObject(file.readText(Charsets.UTF_8)), file) }.getOrNull() }
+        .groupBy { localReportKey(it) }
+        .values
+        .mapNotNull { versions -> versions.maxByOrNull { it.file.lastModified() } }
+        .sortedWith(compareByDescending<LocalMonthlyMatrixReport> { it.year }.thenByDescending { it.month }.thenBy { it.category })
+
+private fun saveLocalMatrixReport(context: Context, rawJson: String): LocalMonthlyMatrixReport {
+    val json = JSONObject(rawJson)
+    val category = json.optString("category").trim()
+    val categoryKey = json.optString("categoryKey").ifBlank { matrixCategoryKey(category) }
+    val month = json.optInt("month")
+    val year = json.optInt("year")
+    require(category.isNotBlank() && month in 1..12 && year in 2000..2200) {
+        "بيانات الفئة أو الشهر أو السنة غير مكتملة."
+    }
+    val fileName = "matrix_" + year + "_" + month.toString().padStart(2, '0') + "_" + categoryKey + ".json"
+    val file = File(matrixLocalDirectory(context), fileName)
+    json.put("categoryKey", categoryKey)
+    if (json.optLong("revision", 0L) <= 0L) json.put("revision", System.currentTimeMillis())
+    file.writeText(json.toString(), Charsets.UTF_8)
+    return parseMatrixReport(json, file)
+}
+
+private fun jsonArrayStrings(json: JSONObject, key: String): List<String> {
+    val array = json.optJSONArray(key) ?: return emptyList()
+    return (0 until array.length()).map { array.optString(it) }
+}
+
+private fun jsonRows(json: JSONObject, key: String = "rows"): List<List<String>> {
+    val outer = json.optJSONArray(key) ?: return emptyList()
+    return (0 until outer.length()).map { rowIndex ->
+        val row = outer.optJSONArray(rowIndex) ?: JSONArray()
+        (0 until row.length()).map { row.optString(it) }
+    }
+}
+
+private fun jsonHeaderRows(json: JSONObject): List<List<String>> {
+    val outer = json.optJSONArray("headerRows") ?: return listOf(jsonArrayStrings(json, "headers"))
+    return (0 until outer.length()).map { rowIndex ->
+        val row = outer.optJSONArray(rowIndex) ?: JSONArray()
+        (0 until row.length()).map { row.optString(it) }
+    }
+}
+
+private fun jsonHeaderGroups(json: JSONObject): List<MatrixHeaderGroup> {
+    val array = json.optJSONArray("headerGroups") ?: return emptyList()
+    return (0 until array.length()).mapNotNull { index ->
+        val item = array.optJSONObject(index) ?: return@mapNotNull null
+        MatrixHeaderGroup(item.optString("label"), item.optInt("start"), item.optInt("end"))
+    }
+}
+
+
+private fun jsonColumnColors(json: JSONObject): Map<Int, String> {
+    val colors = json.optJSONObject("columnFillArgb") ?: return emptyMap()
+    return colors.keys().asSequence().mapNotNull { key ->
+        key.toIntOrNull()?.let { index -> index to colors.optString(key) }
+    }.toMap()
+}
+
+private fun jsonSignatures(json: JSONObject, property: String): List<String> {
+    val array = json.optJSONArray("signatures") ?: JSONArray()
+    return (0 until 5).map { index -> array.optJSONObject(index)?.optString(property).orEmpty() }
+}
+
+private fun localReportKey(report: LocalMonthlyMatrixReport): String =
+    report.categoryKey + "|" + report.year + "|" + report.month
+
+private fun monthDisplay(month: Int, year: Int): String =
+    (MATRIX_MONTH_NAMES.getOrNull(month - 1) ?: month.toString()) + " " + year
+
+private fun buildMatrixComparison(
+    first: LocalMonthlyMatrixReport,
+    second: LocalMonthlyMatrixReport
+): MatrixComparison {
+    val firstHeaders = jsonArrayStrings(first.json, "headers")
+    val secondHeaders = jsonArrayStrings(second.json, "headers")
+    val firstRows = jsonRows(first.json).associateBy { it.getOrNull(1).orEmpty() }
+    val secondRows = jsonRows(second.json).associateBy { it.getOrNull(1).orEmpty() }
+    val itemNames = (firstRows.keys + secondRows.keys).filter { it.isNotBlank() }.distinct().sorted()
+    val headerIndexInFirst = secondHeaders.map { firstHeaders.indexOf(it) }
+    val resultHeaders = secondHeaders.ifEmpty { firstHeaders }
+    val rows = itemNames.mapIndexed { rowIndex, itemName ->
+        val oldRow = firstRows[itemName].orEmpty()
+        val newRow = secondRows[itemName].orEmpty()
+        buildList {
+            add((rowIndex + 1).toString())
+            add(itemName)
+            for (column in 2 until resultHeaders.size) {
+                val oldColumn = headerIndexInFirst.getOrNull(column) ?: -1
+                val oldValue = oldRow.getOrNull(oldColumn)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                val newValue = newRow.getOrNull(column)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                add(formatMatrixCount(newValue - oldValue))
+            }
+        }
+    }
+    val totals = resultHeaders.indices.map { column ->
+        if (column == 0) "الإجمالي"
+        else if (column == 1) ""
+        else formatMatrixCount(rows.sumOf { it.getOrNull(column)?.toDoubleOrNull() ?: 0.0 })
+    }
+    return MatrixComparison(
+        title = "الفروقات (التقرير الثاني ناقص الأول): " + first.displayName + " / " + second.displayName,
+        headers = resultHeaders,
+        headerRows = jsonHeaderRows(second.json),
+        groups = jsonHeaderGroups(second.json),
+        statuses = jsonArrayStrings(second.json, "statuses"),
+        headerMergeRanges = jsonArrayStrings(second.json, "headerMergeRanges"),
+        columnFillArgb = jsonColumnColors(second.json),
+        rows = rows,
+        totals = totals,
+        ranks = jsonSignatures(second.json, "rank"),
+        names = jsonSignatures(second.json, "name"),
+        roles = jsonSignatures(second.json, "role")
+    )
+}
+
+private fun formatMatrixCount(value: Double): String =
+    if (value % 1.0 == 0.0) value.toLong().toString() else String.format(Locale.US, "%.2f", value)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun WarehouseMatrixReportDialog(
+    viewModel: InventoryViewModel,
+    warehouses: List<Warehouse>,
+    items: List<Item>,
+    stocks: List<WarehouseItemStock>,
+    serials: List<ItemUnitSerialRecord>,
+    categories: List<String>,
+    statuses: List<String>,
+    ownerKey: String,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val signaturePrefs = remember(context) {
+        context.getSharedPreferences("monthly_inventory_matrix_signatures", Context.MODE_PRIVATE)
+    }
+    val cloudReferences by viewModel.monthlyReportCloudReferences.collectAsState()
+    val cloudBusy by viewModel.monthlyReportCloudBusy.collectAsState()
+    val cloudError by viewModel.monthlyReportCloudError.collectAsState()
+    val downloadedReportJson by viewModel.downloadedMonthlyReportJson.collectAsState()
+
+    var reportTitle by remember { mutableStateOf("تقرير جرد المخازن") }
+    var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
+    var categoryMenu by remember { mutableStateOf(false) }
+    var monthMenu by remember { mutableStateOf(false) }
+    var yearMenu by remember { mutableStateOf(false) }
+    var statusToReorder by remember { mutableStateOf<String?>(null) }
+    val designPrefs = remember(context) { context.getSharedPreferences("monthly_inventory_matrix_design", Context.MODE_PRIVATE) }
+    var selectedDesign by remember { mutableStateOf(designPrefs.getString("selected", "blue") ?: "blue") }
+    val today = remember { Calendar.getInstance() }
+    var selectedMonth by remember { mutableStateOf(today.get(Calendar.MONTH) + 1) }
+    var selectedYear by remember { mutableStateOf(today.get(Calendar.YEAR).toString()) }
+    val selectedWarehouses = remember {
+        mutableStateListOf<Long>().apply {
+            addAll(warehouses.filterNot { it.name.trim() == "البشرية" }.map { it.id })
+        }
+    }
+    val statusOrderPrefs = remember(context) {
+        context.getSharedPreferences("monthly_inventory_matrix_status_order", Context.MODE_PRIVATE)
+    }
+    val savedStatusOrder = remember(statuses) {
+        statusOrderPrefs.getString("order", "").orEmpty().split("|").filter { it in statuses }
+    }
+    val selectedStatuses = remember(statuses, savedStatusOrder) {
+        mutableStateListOf<String>().apply {
+            addAll(savedStatusOrder.distinct())
+            addAll(statuses.filterNot { it in this })
+        }
+    }
+    LaunchedEffect(selectedStatuses.toList()) {
+        statusOrderPrefs.edit().putString("order", selectedStatuses.joinToString("|")).apply()
+    }
+    val signatureRanks = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("rank_$index", "").orEmpty()) } } }
+    val signatureNames = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("name_$index", "").orEmpty()) } } }
+    val signatureRoles = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("role_$index", "").orEmpty()) } } }
+    var showSignatureFields by remember { mutableStateOf(false) }
+    var showWarehouseChoices by remember { mutableStateOf(false) }
+    var showStatusChoices by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf("setup") }
+    var isSaving by remember { mutableStateOf(false) }
+    var localReports by remember { mutableStateOf(loadLocalMatrixReports(context)) }
+    val compareSelection = remember { mutableStateListOf<String>() }
+    var comparison by remember { mutableStateOf<MatrixComparison?>(null) }
+
+    LaunchedEffect(downloadedReportJson) {
+        val raw = downloadedReportJson ?: return@LaunchedEffect
+        val saveResult = runCatching {
+            withContext(Dispatchers.IO) { saveLocalMatrixReport(context, raw) }
+        }
+        if (saveResult.isSuccess) {
+            localReports = withContext(Dispatchers.IO) { loadLocalMatrixReports(context) }
+            Toast.makeText(context, "تم تنزيل تقرير الجرد وحفظه محلياً.", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(
+                context,
+                saveResult.exceptionOrNull()?.localizedMessage ?: "تعذر حفظ التقرير المنزّل محلياً.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        viewModel.clearDownloadedMonthlyReportJson()
+    }
+
+    val chosenWarehouses = warehouses.filter {
+        it.id in selectedWarehouses && it.name.trim() != "البشرية"
+    }
+    val chosenStatuses = selectedStatuses.toList().filter { it in statuses }
+    val chosenItems = items.filter { it.category.ifBlank { "عام" } == category }
+    val stockByPair = stocks.associateBy { it.warehouseId to it.itemId }
+    val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks) {
+        chosenItems.map { item ->
+            val byWarehouse = chosenWarehouses.associate { warehouse ->
+                val stock = stockByPair[warehouse.id to item.id]
+                val activeSerials = serials.filter {
+                    it.warehouseId == warehouse.id && it.itemId == item.id && it.disbursedVoucherId == null
+                }
+                val counts = chosenStatuses.associateWith { status ->
+                    if (item.hasSerialNumbers) {
+                        activeSerials.count { it.status == status }.toDouble()
+                    } else if (status == "موجود") {
+                        stock?.currentStock ?: 0.0
+                    } else 0.0
+                }
+                warehouse.id to counts
+            }
+            MatrixRow(item, byWarehouse)
+        }
+    }
+
+    // The report's logical order is right-to-left: sequence, item name, warehouse groups, grand total.
+    val warehouseColumnGroups = buildList {
+        var nextColumn = 2
+        chosenWarehouses.forEach { warehouse ->
+            if (chosenStatuses.isNotEmpty()) {
+                add(MatrixHeaderGroup(warehouse.name, nextColumn, nextColumn + chosenStatuses.lastIndex))
+                nextColumn += chosenStatuses.size
+            }
+        }
+    }
+    val totalStartColumn = 2 + chosenWarehouses.size * chosenStatuses.size
+    val totalGroup = MatrixHeaderGroup("الإجمالي", totalStartColumn, totalStartColumn + chosenStatuses.lastIndex)
+    val headers = buildList {
+        add("م")
+        add("اسم الصنف")
+        chosenWarehouses.forEach { warehouse -> chosenStatuses.forEach { status -> add(warehouse.name + " — " + status) } }
+        chosenStatuses.forEach { add("الإجمالي — " + it) }
+    }
+    val groupHeaderRow = MutableList(headers.size) { "" }.apply {
+        this[0] = "م"
+        this[1] = "اسم الصنف"
+        warehouseColumnGroups.forEach { this[it.startIndex] = it.label }
+        if (chosenStatuses.isNotEmpty()) this[totalGroup.startIndex] = totalGroup.label
+    }
+    val statusHeaderRow = MutableList(headers.size) { "" }.apply {
+        chosenWarehouses.forEachIndexed { warehouseIndex, _ ->
+            chosenStatuses.forEachIndexed { statusIndex, status ->
+                this[2 + warehouseIndex * chosenStatuses.size + statusIndex] = status
+            }
+        }
+        chosenStatuses.forEachIndexed { statusIndex, status ->
+            this[totalStartColumn + statusIndex] = status
+        }
+    }
+    val matrixHeaderRows = listOf(groupHeaderRow, statusHeaderRow)
+    val matrixHeaderGroups = warehouseColumnGroups + listOf(totalGroup)
+    val verticalHeaderColumns = (2 until headers.size).toSet()
+    fun colorForStatus(statusIndex: Int): String =
+        String.format(Locale.US, "%08X", matrixStatusPdfColor(statusIndex))
+    val columnFillArgb = (2 until headers.size).associateWith { column ->
+        colorForStatus((column - 2) % chosenStatuses.size.coerceAtLeast(1))
+    }
+    val tableRows = rows.mapIndexed { index, row ->
+        buildList {
+            add((index + 1).toString())
+            add(row.item.name)
+            chosenWarehouses.forEach { warehouse ->
+                chosenStatuses.forEach { status ->
+                    add(formatMatrixCount(row.counts[warehouse.id]?.get(status) ?: 0.0))
+                }
+            }
+            chosenStatuses.forEach { status ->
+                add(formatMatrixCount(chosenWarehouses.sumOf { row.counts[it.id]?.get(status) ?: 0.0 }))
+            }
+        }
+    }
+    val totals = headers.indices.map { column ->
+        if (column == 0) "الإجمالي"
+        else if (column == 1) ""
+        else formatMatrixCount(tableRows.sumOf { it.getOrNull(column)?.toDoubleOrNull() ?: 0.0 })
+    }
+
+    fun excelColumn(index: Int): String {
+        var number = index + 1
+        val name = StringBuilder()
+        while (number > 0) {
+            val remainder = (number - 1) % 26
+            name.append(('A'.code + remainder).toChar())
+            number = (number - 1) / 26
+        }
+        return name.reverse().toString()
+    }
+    val headerMergeRanges = buildList {
+        repeat(2) { index -> add(excelColumn(index) + "2:" + excelColumn(index) + "3") }
+        matrixHeaderGroups.forEach { group ->
+            add(excelColumn(group.startIndex) + "2:" + excelColumn(group.endIndex) + "2")
+        }
+    }
+
+    fun buildCurrentReportJson(): String {
+        val year = selectedYear.toIntOrNull() ?: error("أدخل سنة صحيحة.")
+        require(year in 2000..2200) { "السنة يجب أن تكون بين 2000 و2200." }
+        require(selectedMonth in 1..12) { "اختر شهراً صحيحاً." }
+        require(reportTitle.isNotBlank()) { "أدخل اسم التقرير." }
+        require(category.isNotBlank()) { "اختر الفئة أولاً." }
+        require(chosenWarehouses.isNotEmpty()) { "اختر مخزناً واحداً على الأقل." }
+        require(chosenStatuses.isNotEmpty()) { "اختر حالة واحدة على الأقل." }
+        val categoryKey = matrixCategoryKey(category)
+        val reportName = category + " - " + monthDisplay(selectedMonth, year)
+        return JSONObject().apply {
+            put("reportType", "inventory_matrix_monthly")
+            put("reportTitle", reportTitle.trim())
+            put("reportName", reportName)
+            put("category", category)
+            put("categoryKey", categoryKey)
+            put("month", selectedMonth)
+            put("year", year)
+            put("design", selectedDesign)
+            put("revision", System.currentTimeMillis())
+            put("monthKey", year.toString() + "-" + selectedMonth.toString().padStart(2, '0'))
+            put("warehouses", JSONArray(chosenWarehouses.map { JSONObject().put("id", it.id).put("name", it.name) }))
+            put("statuses", JSONArray(chosenStatuses))
+            put("headers", JSONArray(headers))
+            put("headerRows", JSONArray(matrixHeaderRows.map { JSONArray(it) }))
+            put("headerGroups", JSONArray(matrixHeaderGroups.map {
+                JSONObject().put("label", it.label).put("start", it.startIndex).put("end", it.endIndex)
+            }))
+            put("headerMergeRanges", JSONArray(headerMergeRanges))
+            put("columnFillArgb", JSONObject().apply { columnFillArgb.forEach { (column, color) -> put(column.toString(), color) } })
+            put("rows", JSONArray(tableRows.map { JSONArray(it) }))
+            put("totals", JSONArray(totals))
+            put("signatures", JSONArray((0 until 5).map { index ->
+                JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
+            }))
+        }.toString()
+    }
+
+    fun createPdfForReport(json: JSONObject): File {
+        val reportHeaders = jsonArrayStrings(json, "headers")
+        val reportHeaderRows = jsonHeaderRows(json)
+        val reportGroups = jsonHeaderGroups(json)
+        val reportRows = jsonRows(json)
+        val reportTotals = jsonArrayStrings(json, "totals")
+        return MatrixReportFiles.createPdf(
+            context,
+            json.optString("reportTitle").ifBlank { json.optString("reportName") },
+            reportHeaders,
+            reportHeaderRows,
+            reportGroups,
+            reportRows,
+            reportTotals,
+            jsonSignatures(json, "rank"),
+            jsonSignatures(json, "name"),
+            jsonSignatures(json, "role"),
+            json.optString("design", "blue")
+        )
+    }
+
+    fun createExcelForReport(json: JSONObject): File {
+        val reportHeaders = jsonArrayStrings(json, "headers")
+        val reportRows = jsonRows(json)
+        val reportTotals = jsonArrayStrings(json, "totals")
+        val merges = jsonArrayStrings(json, "headerMergeRanges")
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = json.optString("reportTitle").ifBlank { json.optString("reportName") },
+            headers = reportHeaders,
+            rows = reportRows + listOf(reportTotals),
+            totalRowIndices = setOf(reportRows.size),
+            headerRows = jsonHeaderRows(json),
+            headerMergeRanges = merges,
+            verticalHeaderColumns = (2 until reportHeaders.size).toSet(),
+            columnFillArgb = jsonColumnColors(json),
+            totalFillArgb = matrixDesignArgb(json.optString("design", "blue"))
+        )
+    }
+
+    // Show a cloud copy whenever its revision differs from the local copy.
+    // Do not rely on timestamps from different devices: clock skew can hide a newer cloud report.
+    val remoteOnlyReports = remember(cloudReferences, localReports) {
+        cloudReferences.filter { remote ->
+            val local = localReports.firstOrNull {
+                it.categoryKey == remote.categoryKey && it.month == remote.month && it.year == remote.year
+            }
+            if (local == null) {
+                true
+            } else {
+                val localRevision = local.json.optLong("revision", 0L)
+                when {
+                    remote.revision > 0L && localRevision > 0L ->
+                        remote.revision != localRevision
+                    remote.updatedAtMillis > 0L ->
+                        remote.updatedAtMillis > local.file.lastModified()
+                    else -> false
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(6.dp),
+            shape = RoundedCornerShape(26.dp),
+            color = matrixDesignDialogColor(selectedDesign),
+            tonalElevation = 8.dp
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("النموذج الأول", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("تقرير جرد المخازن", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = onDismiss) { Text("إغلاق") }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MatrixNavButton("الإعدادات", page == "setup") { page = "setup" }
+                    MatrixNavButton("المعاينة المباشرة", page == "preview") { page = "preview" }
+                    MatrixNavButton("المراجع المحلية", page == "saved") {
+                        localReports = loadLocalMatrixReports(context)
+                        page = "saved"
+                        viewModel.refreshMonthlyReportReferences(context)
+                    }
+                    MatrixNavButton("Google Drive", page == "cloud") {
+                        page = "cloud"
+                        viewModel.refreshMonthlyReportReferences(context)
+                    }
+                    MatrixNavButton("التصميم", page == "design") { page = "design" }
+                }
+
+                when (page) {
+                    "setup" -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = reportTitle,
+                                onValueChange = { reportTitle = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("اسم التقرير الذي يظهر في أعلى الصفحة") },
+                                singleLine = true
+                            )
+                            Text("الفئة", fontWeight = FontWeight.Bold)
+                            Box {
+                                OutlinedButton(onClick = { categoryMenu = true }) {
+                                    Text(category.ifBlank { "اختر الفئة" })
+                                }
+                                DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
+                                    categories.forEach { value ->
+                                        DropdownMenuItem(
+                                            text = { Text(value) },
+                                            onClick = { category = value; categoryMenu = false }
+                                        )
+                                    }
+                                }
+                            }
+                            Text("الفترة المرجعية للجرد الشهري", fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    OutlinedButton(onClick = { monthMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(MATRIX_MONTH_NAMES[selectedMonth - 1])
+                                    }
+                                    DropdownMenu(expanded = monthMenu, onDismissRequest = { monthMenu = false }) {
+                                        MATRIX_MONTH_NAMES.forEachIndexed { index, monthName ->
+                                            DropdownMenuItem(
+                                                text = { Text(monthName) },
+                                                onClick = { selectedMonth = index + 1; monthMenu = false }
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    OutlinedButton(onClick = { yearMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedYear) }
+                                    DropdownMenu(expanded = yearMenu, onDismissRequest = { yearMenu = false }) {
+                                        ((today.get(Calendar.YEAR) - 10)..(today.get(Calendar.YEAR) + 5)).forEach { year ->
+                                            DropdownMenuItem(text = { Text(year.toString()) }, onClick = { selectedYear = year.toString(); yearMenu = false })
+                                        }
+                                    }
+                                }
+                            }
+                            Text("تصميم التقرير", fontWeight = FontWeight.Bold)
+                            var settingsDesignMenu by remember { mutableStateOf(false) }
+                            Box {
+                                OutlinedButton(onClick = { settingsDesignMenu = true }) {
+                                    Text(when (selectedDesign) { "green" -> "أخضر هادئ"; "sand" -> "رملي دافئ"; else -> "أزرق هادئ" })
+                                }
+                                DropdownMenu(expanded = settingsDesignMenu, onDismissRequest = { settingsDesignMenu = false }) {
+                                    listOf("blue" to "أزرق هادئ", "green" to "أخضر هادئ", "sand" to "رملي دافئ").forEach { (key, label) ->
+                                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                                            selectedDesign = key
+                                            designPrefs.edit().putString("selected", key).apply()
+                                            settingsDesignMenu = false
+                                        })
+                                    }
+                                }
+                            }
+                            Text("المخازن المختارة (" + chosenWarehouses.size + ")", fontWeight = FontWeight.Bold)
+                            OutlinedButton(onClick = { showWarehouseChoices = !showWarehouseChoices }) {
+                                Text(if (showWarehouseChoices) "إخفاء قائمة المخازن" else "اختيار المخازن")
+                            }
+                            if (showWarehouseChoices) {
+                                warehouses.filterNot { it.name.trim() == "البشرية" }.forEach { warehouse ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            if (warehouse.id in selectedWarehouses) selectedWarehouses.remove(warehouse.id)
+                                            else selectedWarehouses.add(warehouse.id)
+                                        },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = warehouse.id in selectedWarehouses,
+                                            onCheckedChange = { checked ->
+                                                if (checked) selectedWarehouses.add(warehouse.id) else selectedWarehouses.remove(warehouse.id)
+                                            }
+                                        )
+                                        Text(warehouse.name)
+                                    }
+                                }
+                            }
+                            Text("الحالات المختارة (" + chosenStatuses.size + ")", fontWeight = FontWeight.Bold)
+                            OutlinedButton(onClick = { showStatusChoices = !showStatusChoices }) {
+                                Text(if (showStatusChoices) "إخفاء الحالات" else "اختيار الحالات")
+                            }
+                            if (showStatusChoices) {
+                                statuses.sortedBy { status ->
+                                    selectedStatuses.indexOf(status).let { if (it >= 0) it else Int.MAX_VALUE }
+                                }.forEachIndexed { index, status ->
+                                    val statusColor = matrixStatusColor(index)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().combinedClickable(
+                                            onClick = {
+                                                if (status in selectedStatuses) selectedStatuses.remove(status) else selectedStatuses.add(status)
+                                            },
+                                            onLongClick = { statusToReorder = status }
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = status in selectedStatuses,
+                                            onCheckedChange = { checked ->
+                                                if (checked) selectedStatuses.add(status) else selectedStatuses.remove(status)
+                                            }
+                                        )
+                                        Box(modifier = Modifier.width(22.dp).height(22.dp).background(statusColor, RoundedCornerShape(5.dp)))
+                                        Text(status, modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                                        if (statusToReorder == status) {
+                                            TextButton(onClick = {
+                                                val i = selectedStatuses.indexOf(status)
+                                                if (i > 0) selectedStatuses.add(i - 1, selectedStatuses.removeAt(i))
+                                            }) { Text("↑") }
+                                            TextButton(onClick = {
+                                                val i = selectedStatuses.indexOf(status)
+                                                if (i in 0 until selectedStatuses.lastIndex) selectedStatuses.add(i + 1, selectedStatuses.removeAt(i))
+                                            }) { Text("↓") }
+                                            TextButton(onClick = { statusToReorder = null }) { Text("تم") }
+                                        }
+                                    }
+                                }
+                                Text("اضغط مطولاً على الحالة لإظهار أزرار تقديمها أو تأخيرها في ترتيب التقرير.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(onClick = { showSignatureFields = !showSignatureFields }) {
+                                Text(if (showSignatureFields) "إخفاء بيانات التوقيعات" else "بيانات التوقيعات الخمسة")
+                            }
+                            if (showSignatureFields) {
+                                repeat(5) { index ->
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text("التوقيع " + (index + 1), fontWeight = FontWeight.Bold)
+                                            OutlinedTextField(
+                                                value = signatureRanks[index],
+                                                onValueChange = {
+                                                    signatureRanks[index] = it
+                                                    signaturePrefs.edit().putString("rank_$index", it).apply()
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("الرتبة") },
+                                                singleLine = true
+                                            )
+                                            OutlinedTextField(
+                                                value = signatureNames[index],
+                                                onValueChange = {
+                                                    signatureNames[index] = it
+                                                    signaturePrefs.edit().putString("name_$index", it).apply()
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("الاسم") },
+                                                singleLine = true
+                                            )
+                                            OutlinedTextField(
+                                                value = signatureRoles[index],
+                                                onValueChange = {
+                                                    signatureRoles[index] = it
+                                                    signaturePrefs.edit().putString("role_$index", it).apply()
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("الصفة") },
+                                                singleLine = true
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                "سيتم حفظ أسماء التوقيعات تلقائياً لاستخدامها في التقارير القادمة.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "اسم مرجع الشهر: " + category + " - " + monthDisplay(selectedMonth, selectedYear.toIntOrNull() ?: today.get(Calendar.YEAR)),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "عدد الأصناف: " + chosenItems.size + " — البشرية مستبعدة — لا يظهر عمود الوحدة.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                enabled = reportTitle.isNotBlank() && category.isNotBlank() &&
+                                    chosenWarehouses.isNotEmpty() && chosenStatuses.isNotEmpty() &&
+                                    selectedYear.length == 4,
+                                onClick = { page = "preview" },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("المعاينة المباشرة") }
+                            OutlinedButton(
+                                enabled = category.isNotBlank() && selectedYear.length == 4 && chosenWarehouses.isNotEmpty() && chosenStatuses.isNotEmpty(),
+                                onClick = {
+                                    runCatching { buildCurrentReportJson() }
+                                        .onSuccess { raw ->
+                                            runCatching { saveLocalMatrixReport(context, raw) }
+                                                .onSuccess {
+                                                    localReports = loadLocalMatrixReports(context)
+                                                    Toast.makeText(context, "تم حفظ مرجع الجرد محلياً باسم " + it.displayName, Toast.LENGTH_LONG).show()
+                                                }
+                                                .onFailure { error -> Toast.makeText(context, error.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
+                                        }
+                                        .onFailure { error -> Toast.makeText(context, error.localizedMessage ?: "تعذر إنشاء مرجع الشهر", Toast.LENGTH_LONG).show() }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("حفظ محلي") }
+                        }
+                    }
+
+                    "design" -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("اختر تصميماً جاهزاً للتقرير", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            listOf(
+                                Triple("blue", "أزرق هادئ", "خلفية باردة وإجمالي أزرق فاتح"),
+                                Triple("green", "أخضر هادئ", "خلفية خضراء فاتحة وإجمالي أخضر"),
+                                Triple("sand", "رملي دافئ", "خلفية عاجية وإجمالي رملي")
+                            ).forEach { (key, name, description) ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        selectedDesign = key
+                                        designPrefs.edit().putString("selected", key).apply()
+                                    },
+                                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                                        containerColor = if (selectedDesign == key) matrixDesignTotalColor(key) else MaterialTheme.colorScheme.surface
+                                    )
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(name, fontWeight = FontWeight.Bold)
+                                        Text(description, style = MaterialTheme.typography.bodySmall)
+                                        if (selectedDesign == key) Text("التصميم المحدد", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            Text("يُحفظ التصميم المختار على الجهاز ويُستخدم تلقائياً في التقارير الجديدة.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Button(onClick = { page = "setup" }) { Text("العودة إلى الإعدادات") }
+                        }
+                    }
+
+                    "preview" -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(reportTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                category + " — " + chosenWarehouses.size + " مخزن — " + chosenStatuses.size + " حالة — " +
+                                    monthDisplay(selectedMonth, selectedYear.toIntOrNull() ?: today.get(Calendar.YEAR)),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            MatrixTablePreview(
+                                headers = headers,
+                                groups = matrixHeaderGroups,
+                                statuses = chosenStatuses,
+                                rows = tableRows,
+                                totals = totals,
+                                design = selectedDesign
+                            )
+                            Text(
+                                "تُكرر خانات التوقيع أسفل كل صفحة. رقم الصفحة في منتصف الهامش السفلي.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(onClick = { page = "setup" }) { Text("رجوع") }
+                            Button(
+                                enabled = !isSaving,
+                                onClick = {
+                                    scope.launch {
+                                        isSaving = true
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                MatrixReportFiles.createPdf(
+                                                    context, reportTitle, headers, matrixHeaderRows, matrixHeaderGroups,
+                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles, selectedDesign
+                                                )
+                                            }
+                                        }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
+                                            .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء المعاينة", Toast.LENGTH_LONG).show() }
+                                        isSaving = false
+                                    }
+                                }
+                            ) { Text("معاينة PDF") }
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                MatrixReportFiles.createPdf(
+                                                    context, reportTitle, headers, matrixHeaderRows, matrixHeaderGroups,
+                                                    tableRows, totals, signatureRanks, signatureNames, signatureRoles, selectedDesign
+                                                )
+                                            }
+                                        }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
+                                            .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء PDF", Toast.LENGTH_LONG).show() }
+                                    }
+                                }
+                            ) { Text("حفظ PDF") }
+                            TextButton(
+                                onClick = {
+                                    runCatching {
+                                        ExcelWorkbookWriter.create(
+                                            context = context,
+                                            title = reportTitle,
+                                            headers = headers,
+                                            rows = tableRows + listOf(totals),
+                                            totalRowIndices = setOf(tableRows.size),
+                                            headerRows = matrixHeaderRows,
+                                            headerMergeRanges = headerMergeRanges,
+                                            verticalHeaderColumns = verticalHeaderColumns,
+                                            columnFillArgb = columnFillArgb,
+                                            totalFillArgb = matrixDesignArgb(selectedDesign)
+                                        )
+                                    }.onSuccess {
+                                        ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ تقرير الجرد Excel")
+                                    }.onFailure {
+                                        Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء Excel", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            ) { Text("حفظ Excel") }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TextButton(onClick = {
+                                runCatching { buildCurrentReportJson() }
+                                    .onSuccess { raw ->
+                                        runCatching { saveLocalMatrixReport(context, raw) }
+                                            .onSuccess {
+                                                localReports = loadLocalMatrixReports(context)
+                                                Toast.makeText(context, "تم تحديث مرجع الشهر محلياً: " + it.displayName, Toast.LENGTH_LONG).show()
+                                            }
+                                            .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
+                                    }
+                                    .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
+                            }) { Text("حفظ مرجع محلي") }
+                            TextButton(onClick = {
+                                runCatching { buildCurrentReportJson() }
+                                    .onSuccess { raw ->
+                                        scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) { saveLocalMatrixReport(context, raw) }
+                                        }.onSuccess { saved ->
+                                            localReports = withContext(Dispatchers.IO) { loadLocalMatrixReports(context) }
+                                            viewModel.uploadMonthlyReportReference(
+                                                context = context,
+                                                reportName = saved.displayName,
+                                                category = saved.category,
+                                                categoryKey = saved.categoryKey,
+                                                month = saved.month,
+                                                year = saved.year,
+                                                reportJson = saved.json.toString()
+                                            )
+                                        }.onFailure {
+                                            Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ المرجع محلياً", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                    }
+                                    .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
+                            }) { Text("حفظ محلي + سحابي") }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val payload = runCatching { buildCurrentReportJson() }.getOrElse {
+                                        Toast.makeText(context, it.localizedMessage ?: "تحقق من بيانات التقرير", Toast.LENGTH_LONG).show()
+                                        return@launch
+                                    }
+                                    runCatching {
+                                        viewModel.saveReportTemplate(ownerKey, "inventory_matrix_v1", reportTitle, payload)
+                                    }.onSuccess {
+                                        Toast.makeText(context, "تم حفظ تصميم التقرير ضمن التصاميم المحفوظة.", Toast.LENGTH_SHORT).show()
+                                    }.onFailure {
+                                        Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ التصميم", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }) { Text("حفظ التصميم") }
+                        }
+                    }
+
+                    "saved" -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("مراجع الجرد الشهرية المحفوظة على هذا الجهاز", fontWeight = FontWeight.Bold)
+                            if (localReports.isEmpty()) {
+                                Text("لا توجد مراجع شهرية محفوظة محلياً بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            localReports.forEach { report ->
+                                val isUploaded = cloudReferences.any {
+                                    it.categoryKey == report.categoryKey && it.month == report.month && it.year == report.year &&
+                                        it.revision > 0L && it.revision == report.json.optLong("revision", 0L)
+                                }
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(report.displayName, fontWeight = FontWeight.Bold)
+                                        Text("الفئة: " + report.category + " — " + monthDisplay(report.month, report.year), style = MaterialTheme.typography.bodySmall)
+                                        Text(if (isUploaded) "محفوظ محلياً وسحابياً" else "محفوظ محلياً فقط", style = MaterialTheme.typography.labelSmall, color = if (isUploaded) Color(0xFF25824A) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            IconButton(onClick = {
+                                                scope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { createPdfForReport(report.json) } }
+                                                        .onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
+                                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذرت معاينة المرجع", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }) { Icon(Icons.Default.Visibility, contentDescription = "معاينة " + report.displayName) }
+                                            IconButton(onClick = {
+                                                scope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { createPdfForReport(report.json) } }
+                                                        .onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ " + report.displayName + " PDF") }
+                                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء PDF", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }) { Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ PDF") }
+                                            IconButton(onClick = {
+                                                scope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { createExcelForReport(report.json) } }
+                                                        .onSuccess { ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ " + report.displayName + " Excel") }
+                                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء Excel", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }) { Icon(Icons.Default.TableChart, contentDescription = "حفظ Excel") }
+                                            TextButton(onClick = {
+                                                if (report.file.name in compareSelection) compareSelection.remove(report.file.name)
+                                                else if (compareSelection.size < 2) compareSelection.add(report.file.name)
+                                            }) { Text(if (report.file.name in compareSelection) "تم التحديد" else "قارن") }
+                                            if (!isUploaded) {
+                                                TextButton(onClick = {
+                                                    viewModel.uploadMonthlyReportReference(
+                                                        context, report.displayName, report.category, report.categoryKey,
+                                                        report.month, report.year, report.json.toString()
+                                                    )
+                                                }) { Text("رفع إلى Drive") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { localReports = loadLocalMatrixReports(context); compareSelection.clear(); viewModel.refreshMonthlyReportReferences(context) }) { Text("تحديث") }
+                            Button(
+                                enabled = compareSelection.size == 2,
+                                onClick = {
+                                    val chosen = compareSelection.mapNotNull { key -> localReports.firstOrNull { it.file.name == key } }
+                                    if (chosen.size == 2 && chosen[0].categoryKey == chosen[1].categoryKey) {
+                                        comparison = buildMatrixComparison(chosen[0], chosen[1])
+                                        page = "compare"
+                                    } else {
+                                        Toast.makeText(context, "اختر تقريرين من الفئة نفسها للمقارنة.", Toast.LENGTH_LONG).show()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("مقارنة التقريرين المحددين") }
+                        }
+                    }
+
+                    "compare" -> {
+                        val result = comparison
+                        if (result == null) {
+                            Text("اختر تقريرين من قائمة المراجع المحلية أولاً.")
+                        } else {
+                            Column(
+                                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(result.title, fontWeight = FontWeight.Bold)
+                                Text("القيمة الموجبة تعني زيادة، والسالبة تعني نقصاً.", style = MaterialTheme.typography.bodySmall)
+                                MatrixTablePreview(
+                                    headers = result.headers,
+                                    groups = result.groups,
+                                    statuses = result.statuses,
+                                    rows = result.rows,
+                                    totals = result.totals
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { page = "saved" }) { Text("العودة للمراجع") }
+                            Button(onClick = {
+                                val r = comparison ?: return@Button
+                                runCatching {
+                                    ExcelWorkbookWriter.create(
+                                        context, r.title, r.headers, r.rows + listOf(r.totals),
+                                        totalRowIndices = setOf(r.rows.size),
+                                        headerRows = r.headerRows,
+                                        headerMergeRanges = r.headerMergeRanges,
+                                        verticalHeaderColumns = (2 until r.headers.size).toSet(),
+                                        columnFillArgb = r.columnFillArgb,
+                                        totalFillArgb = matrixDesignArgb(selectedDesign)
+                                    )
+                                }.onSuccess {
+                                    ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ فروقات الجرد Excel")
+                                }.onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء ملف الفروقات", Toast.LENGTH_LONG).show() }
+                            }) { Text("حفظ الفروقات Excel") }
+                            OutlinedButton(onClick = {
+                                val r = comparison ?: return@OutlinedButton
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            MatrixReportFiles.createPdf(
+                                                context, r.title, r.headers, r.headerRows, r.groups,
+                                                r.rows, r.totals, r.ranks, r.names, r.roles, selectedDesign
+                                            )
+                                        }
+                                    }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ فروقات الجرد PDF") }
+                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء ملف الفروقات PDF", Toast.LENGTH_LONG).show() }
+                                }
+                            }) { Text("حفظ الفروقات PDF") }
+                        }
+                    }
+
+                    "cloud" -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("مراجع الجرد الموجودة في Google Drive", fontWeight = FontWeight.Bold)
+                            if (cloudBusy) Text("جارٍ الاتصال بـ Google Drive...")
+                            if (!cloudError.isNullOrBlank()) Text(cloudError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                            if (remoteOnlyReports.isEmpty()) {
+                                Text("لا توجد تقارير سحابية غير محفوظة محلياً.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            remoteOnlyReports.forEach { remote ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(remote.name, fontWeight = FontWeight.Bold)
+                                        Text("الفئة: " + remote.category + " — " + monthDisplay(remote.month, remote.year), style = MaterialTheme.typography.bodySmall)
+                                        Button(
+                                            enabled = !cloudBusy,
+                                            onClick = { viewModel.downloadMonthlyReportReference(context, remote) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("تنزيل وحفظ محلياً") }
+                                    }
+                                }
+                            }
+                            Text("مراجع هذا الجهاز التي لم تُرفع إلى السحابة", fontWeight = FontWeight.Bold)
+                            localReports.filter { local ->
+                                cloudReferences.none {
+                                    it.categoryKey == local.categoryKey && it.month == local.month && it.year == local.year &&
+                                        it.revision > 0L && it.revision == local.json.optLong("revision", 0L)
+                                }
+                            }.forEach { local ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                                        Text(local.displayName, fontWeight = FontWeight.SemiBold)
+                                        TextButton(
+                                            enabled = !cloudBusy,
+                                            onClick = {
+                                                viewModel.uploadMonthlyReportReference(
+                                                    context, local.displayName, local.category, local.categoryKey,
+                                                    local.month, local.year, local.json.toString()
+                                                )
+                                            }
+                                        ) { Text("رفع هذا التقرير إلى Google Drive") }
+                                    }
+                                }
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = !cloudBusy,
+                                onClick = { viewModel.refreshMonthlyReportReferences(context) }
+                            ) { Text("تحديث القائمة") }
+                            Button(onClick = { page = "saved" }, modifier = Modifier.weight(1f)) { Text("المراجع المحلية") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatrixNavButton(text: String, selected: Boolean, onClick: () -> Unit) {
+    if (selected) {
+        Button(onClick = onClick) { Text(text) }
+    } else {
+        OutlinedButton(onClick = onClick) { Text(text) }
+    }
+}
+
+@Composable
+private fun MatrixTablePreview(
+    headers: List<String>,
+    groups: List<MatrixHeaderGroup>,
+    statuses: List<String>,
+    rows: List<List<String>>,
+    totals: List<String>,
+    simpleHeaders: Boolean = false,
+    design: String = "blue"
+) {
+    val borderColor = MaterialTheme.colorScheme.outline
+    val totalFill = matrixDesignTotalColor(design)
+    val serialWidth = 38.dp
+    val itemWidth = 142.dp
+    val statusWidth = 54.dp
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            if (simpleHeaders) {
+                Row {
+                    headers.forEachIndexed { index, header ->
+                        val width = if (index == 0) serialWidth else if (index == 1) itemWidth else statusWidth
+                        Box(
+                            modifier = Modifier.width(width).height(72.dp).border(0.8.dp, borderColor),
+                            contentAlignment = Alignment.Center
+                        ) { Text(header, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            } else {
+                Row {
+                    listOf("م" to serialWidth, "اسم الصنف" to itemWidth).forEach { (label, width) ->
+                        Box(
+                            modifier = Modifier.width(width).height(112.dp).background(totalFill).border(0.8.dp, borderColor),
+                            contentAlignment = Alignment.Center
+                        ) { Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
+                    }
+                    groups.forEach { group ->
+                        val groupStatusCount = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
+                        Column {
+                            Box(
+                                modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp).background(totalFill).border(0.8.dp, borderColor),
+                                contentAlignment = Alignment.Center
+                            ) { Text(group.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                            Row {
+                                repeat(groupStatusCount) { statusIndex ->
+                                    val status = statuses.getOrNull(statusIndex).orEmpty()
+                                    val tint = matrixStatusColor(statuses.indexOf(status).coerceAtLeast(0))
+                                    Box(
+                                        modifier = Modifier.width(statusWidth).height(78.dp).background(tint).border(0.8.dp, borderColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(status, modifier = Modifier.graphicsLayer { rotationZ = 90f }.width(74.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            rows.forEach { row ->
+                Row {
+                    row.forEachIndexed { index, value ->
+                        val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
+                        val status = if (index >= 2 && !simpleHeaders) {
+                            val header = headers.getOrNull(index).orEmpty()
+                            statuses.firstOrNull { header.endsWith("— " + it) }.orEmpty()
+                        } else ""
+                        val statusIndex = statuses.indexOf(status)
+                        val tint = if (index < 2) totalFill else Color.White
+                        Box(
+                            modifier = Modifier.width(width).height(30.dp).background(tint).border(0.5.dp, borderColor).padding(horizontal = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal, maxLines = 1) }
+                    }
+                }
+            }
+            Row {
+                Box(
+                    modifier = Modifier.width(serialWidth + itemWidth).height(32.dp).background(totalFill).border(0.8.dp, borderColor),
+                    contentAlignment = Alignment.Center
+                ) { Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall) }
+                totals.drop(2).forEachIndexed { index, value ->
+                    val status = statuses.getOrNull(index % statuses.size.coerceAtLeast(1)).orEmpty()
+                    val statusIndex = statuses.indexOf(status)
+                    val tint = totalFill
+                    Box(
+                        modifier = Modifier.width(statusWidth).height(32.dp).background(tint).border(0.8.dp, borderColor),
+                        contentAlignment = Alignment.Center
+                    ) { Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+                }
+            }
+        }
+    }
+}
+
+private object MatrixReportFiles {
+    fun createPdf(
+        context: Context,
+        title: String,
+        headers: List<String>,
+        headerRows: List<List<String>>,
+        groups: List<MatrixHeaderGroup>,
+        rows: List<List<String>>,
+        totals: List<String>,
+        ranks: List<String>,
+        names: List<String>,
+        roles: List<String>,
+        design: String = "blue"
+    ): File {
+        val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
+        val margin = 22f
+        val widths = buildList {
+            add(38f)
+            add(148f)
+            repeat((headers.size - 2).coerceAtLeast(0)) { add(52f) }
+        }
+        val pageWidth = maxOf(1190f, widths.sum() + margin * 2).toInt()
+        val pageHeight = 842
+        val tableTop = 46f
+        val groupHeaderHeight = 38f
+        val statusHeaderHeight = 88f
+        val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
+        val rowHeight = 22f
+        val totalFill = when (design) {
+            "green" -> android.graphics.Color.rgb(221, 235, 221)
+            "sand" -> android.graphics.Color.rgb(240, 230, 213)
+            else -> android.graphics.Color.rgb(221, 232, 244)
+        }
+        val rowsPerPage = 18
+        val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
+        val pdf = PdfDocument()
+
+        fun leftOf(column: Int): Float = pageWidth - margin - widths.take(column + 1).sum()
+        fun rightOf(column: Int): Float = pageWidth - margin - widths.take(column).sum()
+
+        fun drawCell(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, fillColor: Int, paint: Paint) {
+            paint.style = Paint.Style.FILL
+            paint.color = fillColor
+            canvas.drawRect(left, top, right, bottom, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = android.graphics.Color.BLACK
+            paint.strokeWidth = 0.65f
+            canvas.drawRect(left, top, right, bottom, paint)
+            paint.style = Paint.Style.FILL
+        }
+
+        fun drawCentered(canvas: Canvas, text: String, centerX: Float, baseline: Float, paint: Paint, maxChars: Int = 40) {
+            canvas.drawText(text.take(maxChars), centerX, baseline, paint)
+        }
+
+        pages.forEachIndexed { pageIndex, pageRows ->
+            val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
+            val page = pdf.startPage(info)
+            val canvas = page.canvas
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK
+                textSize = 9f
+                textAlign = Paint.Align.CENTER
+            }
+            val boldPaint = Paint(paint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+            val titlePaint = Paint(boldPaint).apply { textSize = 17f }
+            val headerPaint = Paint(boldPaint).apply { textSize = 10f }
+            val verticalPaint = Paint(boldPaint).apply { textSize = 10f }
+            val cellPaint = Paint(paint).apply { textSize = 8.5f }
+            val totalPaint = Paint(boldPaint).apply { textSize = 9f }
+
+            drawCentered(canvas, title, pageWidth / 2f, 28f, titlePaint, 90)
+
+            // The two identity columns are merged vertically across both header rows.
+            listOf("م", "اسم الصنف").forEachIndexed { column, label ->
+                drawCell(canvas, leftOf(column), tableTop, rightOf(column),
+                    tableTop + groupHeaderHeight + statusHeaderHeight,
+                    totalFill, paint)
+                drawCentered(canvas, label, (leftOf(column) + rightOf(column)) / 2f,
+                    tableTop + (groupHeaderHeight + statusHeaderHeight) / 2f + 4f, headerPaint, 24)
+            }
+
+            // Warehouse names occupy one merged cell per group; states form the second row.
+            groups.forEach { group ->
+                if (group.startIndex >= headers.size || group.endIndex >= headers.size) return@forEach
+                val groupLeft = leftOf(group.endIndex)
+                val groupRight = rightOf(group.startIndex)
+                drawCell(canvas, groupLeft, tableTop, groupRight, tableTop + groupHeaderHeight,
+                    totalFill, paint)
+                drawCentered(canvas, group.label, (groupLeft + groupRight) / 2f, tableTop + 24f, headerPaint, 38)
+
+                for (column in group.startIndex..group.endIndex) {
+                    val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
+                    val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(statusText)?.coerceAtLeast(0) ?: 0
+                    val tint = matrixStatusPdfColor(statusIndex)
+                    drawCell(canvas, leftOf(column), tableTop + groupHeaderHeight, rightOf(column),
+                        tableTop + groupHeaderHeight + statusHeaderHeight, tint, paint)
+                    val cx = (leftOf(column) + rightOf(column)) / 2f
+                    val cy = tableTop + groupHeaderHeight + statusHeaderHeight / 2f
+                    canvas.save()
+                    canvas.rotate(90f, cx, cy)
+                    drawCentered(canvas, statusText, cx, cy + 3f, verticalPaint, 24)
+                    canvas.restore()
+                }
+            }
+
+            // Body rows follow the same right-to-left physical order as the source report.
+            pageRows.forEachIndexed { rowIndex, row ->
+                val y = dataTop + rowIndex * rowHeight
+                row.forEachIndexed { column, value ->
+                    val status = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
+                    val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(status) ?: -1
+                    val fill = if (column < 2) totalFill else android.graphics.Color.WHITE
+                    drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
+                    val cx = (leftOf(column) + rightOf(column)) / 2f
+                    drawCentered(canvas, value, cx, y + 14.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
+                }
+            }
+
+            if (pageIndex == pages.lastIndex) {
+                val y = dataTop + pageRows.size * rowHeight
+                if (totals.size >= 2) {
+                    val mergedLeft = leftOf(1)
+                    val mergedRight = rightOf(0)
+                    drawCell(canvas, mergedLeft, y, mergedRight, y + rowHeight,
+                        totalFill, paint)
+                    drawCentered(canvas, "الإجمالي", (mergedLeft + mergedRight) / 2f, y + 14.5f, totalPaint, 20)
+                    for (column in 2 until totals.size) {
+                        val status = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
+                        val statusIndex = headerRows.getOrNull(1)?.filter { it.isNotBlank() }?.distinct()?.indexOf(status) ?: -1
+                        val tint = totalFill
+                        drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, tint, paint)
+                        drawCentered(canvas, totals[column], (leftOf(column) + rightOf(column)) / 2f, y + 14.5f, totalPaint, 18)
+                    }
+                }
+            }
+
+            // Signature blocks repeat on each page; no underline is drawn beneath them.
+            val signatureTop = pageHeight - 112f
+            val signatureWidth = (pageWidth - margin * 2) / 5f
+            for (i in 0 until 5) {
+                val centerX = pageWidth - margin - signatureWidth * i - signatureWidth / 2f
+                val rank = ranks.getOrNull(i).orEmpty().ifBlank { "الرتبة/" }
+                val name = names.getOrNull(i).orEmpty().ifBlank { "الاسم" }
+                val role = roles.getOrNull(i).orEmpty().ifBlank { "الصفة" }
+                drawCentered(canvas, rank, centerX, signatureTop + 12f, boldPaint, 22)
+                drawCentered(canvas, name, centerX, signatureTop + 31f, boldPaint, 24)
+                drawCentered(canvas, role, centerX, signatureTop + 50f, boldPaint, 24)
+            }
+
+            // Footer: centered page number only.
+            paint.textAlign = Paint.Align.CENTER
+            drawCentered(canvas, "صفحة " + (pageIndex + 1) + " من " + pages.size,
+                pageWidth / 2f, pageHeight - 13f, cellPaint, 32)
+            pdf.finishPage(page)
+        }
+
+        FileOutputStream(file).use { pdf.writeTo(it) }
+        pdf.close()
+        return file
+    }
+}

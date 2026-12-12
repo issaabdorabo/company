@@ -65,41 +65,146 @@ object ReportGenerator {
         val subUnitQuantities: Map<String, Double> = emptyMap(),
         val isTotalRow: Boolean = false,
         val totalLabelColumnId: String? = null,
-        val totalLabelEntityName: String? = null
+        val totalLabelEntityName: String? = null,
+        val totalColumnIds: Set<String> = setOf("stock", "total_quantity", "min_stock", "price", "total_value", "warehouse", "beneficiary", "receiver", "disburser", "sub_unit"),
+        val totalLabelSpan: Int = 1,
+        val totalAggregationModes: Map<String, String> = emptyMap(),
+        val totalAggregateValues: Map<String, Map<String, Double>> = emptyMap()
     )
 
     fun appendTotalsRow(
         rows: List<ReportRowData>,
         labelColumn: ReportColumn?,
-        labelEntityName: String? = null
+        labelEntityName: String? = null,
+        includedTotalColumns: Set<ReportColumn> = setOf(
+            ReportColumn.CURRENT_STOCK, ReportColumn.TOTAL_QUANTITY, ReportColumn.MIN_STOCK,
+            ReportColumn.PURCHASE_PRICE, ReportColumn.TOTAL_VALUE, ReportColumn.WAREHOUSE,
+            ReportColumn.BENEFICIARY, ReportColumn.RECEIVER, ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
+        ),
+        totalLabelSpan: Int = 1,
+        aggregationModes: Map<String, String> = emptyMap()
     ): List<ReportRowData> {
         val sourceRows = rows.filterNot { it.isTotalRow }
         if (sourceRows.isEmpty()) return sourceRows
 
-        fun sumDimension(selector: (ReportRowData) -> Map<String, Double>): Map<String, Double> =
-            sourceRows.flatMap { selector(it).entries }
-                .groupBy { it.key }
-                .mapValues { (_, values) -> values.sumOf { it.value } }
+        val modes = if (aggregationModes.isEmpty()) {
+            includedTotalColumns.associate { it.id to "SUM" }
+        } else aggregationModes
+
+        fun scalarValues(column: ReportColumn): List<Double> = sourceRows.map { row ->
+            when (column) {
+                ReportColumn.CURRENT_STOCK -> row.quantity
+                ReportColumn.TOTAL_QUANTITY -> row.totalQuantity
+                ReportColumn.MIN_STOCK -> row.minStockLevel
+                ReportColumn.PURCHASE_PRICE -> row.unitPrice
+                ReportColumn.TOTAL_VALUE -> row.totalValue
+                else -> 0.0
+            }
+        }
+
+        fun textValue(row: ReportRowData, column: ReportColumn): String = when (column) {
+            ReportColumn.SERIAL -> "1"
+            ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
+            ReportColumn.ITEM_NAME -> row.itemName
+            ReportColumn.SERIAL_NUMBER -> row.serialNumber
+            ReportColumn.SUB_UNIT -> row.subUnit
+            ReportColumn.ITEM_STATUS -> row.itemStatus
+            ReportColumn.ITEM_UNIT -> row.itemUnit
+            ReportColumn.WAREHOUSE -> row.warehouseName
+            ReportColumn.BENEFICIARY -> row.beneficiaryName
+            ReportColumn.RECEIVER -> row.receiverName
+            ReportColumn.DISBURSER -> row.disburserName
+            ReportColumn.VOUCHER_DATE -> row.voucherDate
+            else -> ""
+        }
+
+        fun dimensionValues(row: ReportRowData, column: ReportColumn): Map<String, Double> = when (column) {
+            ReportColumn.WAREHOUSE -> row.warehouseQuantities
+            ReportColumn.BENEFICIARY -> if (row.entityQuantities.isNotEmpty()) row.entityQuantities
+                else if (row.beneficiaryName.isNotBlank()) mapOf(row.beneficiaryName to row.quantity) else emptyMap()
+            ReportColumn.RECEIVER -> row.receiverQuantities
+            ReportColumn.DISBURSER -> row.disburserQuantities
+            ReportColumn.SUB_UNIT -> row.subUnitQuantities
+            else -> emptyMap()
+        }
+
+        fun combine(values: List<Double>, mode: String): Double? = when (mode) {
+            "SUM" -> values.sum()
+            "COUNT" -> values.size.toDouble()
+            "AVERAGE" -> values.takeIf { it.isNotEmpty() }?.average()
+            else -> null
+        }
+
+        val dimensionColumns = setOf(
+            ReportColumn.WAREHOUSE, ReportColumn.BENEFICIARY, ReportColumn.RECEIVER,
+            ReportColumn.DISBURSER, ReportColumn.SUB_UNIT
+        )
+        val numericColumns = setOf(
+            ReportColumn.CURRENT_STOCK, ReportColumn.TOTAL_QUANTITY, ReportColumn.MIN_STOCK,
+            ReportColumn.PURCHASE_PRICE, ReportColumn.TOTAL_VALUE
+        )
+        val aggregateValues = linkedMapOf<String, MutableMap<String, Double>>()
+        val configuredColumnIds = modes.keys.map { it.substringBefore("::") }.distinct()
+
+        configuredColumnIds.forEach { columnId ->
+            val column = ReportColumn.values().firstOrNull { it.id == columnId } ?: return@forEach
+            val baseMode = modes[column.id]
+            if (column in dimensionColumns) {
+                val names = sourceRows.flatMap { dimensionValues(it, column).keys }.distinct()
+                val valuesByName = aggregateValues.getOrPut(column.id) { linkedMapOf() }
+                names.forEach { name ->
+                    val mode = modes["${column.id}::${name}"] ?: baseMode ?: "HIDDEN"
+                    if (mode != "HIDDEN") {
+                        val values = sourceRows.mapNotNull { dimensionValues(it, column)[name] }
+                        combine(values, mode)?.let { valuesByName[name] = it }
+                    }
+                }
+                if (baseMode != null && baseMode != "HIDDEN") {
+                    // One horizontal dimension column represents the per-row combined quantity;
+                    // vertical layouts use the per-entity values stored above.
+                    val rowValues = sourceRows.mapNotNull { row ->
+                        dimensionValues(row, column).values.takeIf { it.isNotEmpty() }?.sum()
+                    }
+                    combine(rowValues, baseMode)?.let { valuesByName[""] = it }
+                }
+            } else {
+                val mode = baseMode ?: return@forEach
+                if (mode == "HIDDEN") return@forEach
+                val value = when {
+                    column in numericColumns -> combine(scalarValues(column), mode)
+                    mode == "COUNT" -> sourceRows.count { textValue(it, column).isNotBlank() }.toDouble()
+                    else -> null
+                }
+                if (value != null) aggregateValues.getOrPut(column.id) { linkedMapOf() }[""] = value
+            }
+        }
 
         val totalQuantity = sourceRows.sumOf { it.quantity }
         val totalValue = sourceRows.sumOf { it.totalValue }
         val label = labelColumn ?: ReportColumn.SERIAL
+        val visibleColumnIds = modes.filterValues { it != "HIDDEN" }
+            .keys.map { it.substringBefore("::") }.toSet()
         val totalRow = ReportRowData(
             quantity = totalQuantity,
             totalQuantity = sourceRows.sumOf { it.totalQuantity },
             minStockLevel = sourceRows.sumOf { it.minStockLevel },
             unitPrice = if (totalQuantity != 0.0) totalValue / totalQuantity else 0.0,
             totalValue = totalValue,
-            entityQuantities = sumDimension { it.entityQuantities },
-            warehouseQuantities = sumDimension { it.warehouseQuantities },
-            receiverQuantities = sumDimension { it.receiverQuantities },
-            disburserQuantities = sumDimension { it.disburserQuantities },
-            subUnitQuantities = sumDimension { it.subUnitQuantities },
             isTotalRow = true,
             totalLabelColumnId = label.id,
-            totalLabelEntityName = labelEntityName
+            totalLabelEntityName = labelEntityName,
+            totalColumnIds = visibleColumnIds,
+            totalLabelSpan = totalLabelSpan.coerceAtLeast(1),
+            totalAggregationModes = modes,
+            totalAggregateValues = aggregateValues.mapValues { it.value.toMap() }
         )
         return sourceRows + totalRow
+    }
+
+    private fun formatAggregateValue(value: Double, mode: String): String = when (mode) {
+        "COUNT" -> "%.0f".format(value)
+        "AVERAGE" -> "%.2f".format(value)
+        else -> if (value % 1.0 == 0.0) value.toLong().toString() else "%.2f".format(value)
     }
 
     fun reportCellText(row: ReportRowData, column: ReportColumn, rowIndex: Int): String {
@@ -107,6 +212,11 @@ object ReportGenerator {
             if (row.totalLabelColumnId == column.id && row.totalLabelEntityName == null) {
                 return "الإجمالي"
             }
+            if (column.id !in row.totalColumnIds) return ""
+            val mode = row.totalAggregationModes[column.id] ?: return ""
+            if (mode == "HIDDEN") return ""
+            val value = row.totalAggregateValues[column.id]?.get("") ?: return ""
+            return formatAggregateValue(value, mode)
             return when (column) {
                 ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
                 ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
@@ -148,6 +258,15 @@ object ReportGenerator {
         ) {
             return "الإجمالي"
         }
+        if (row.isTotalRow && column.id !in row.totalColumnIds) return ""
+        if (row.isTotalRow) {
+            val mode = row.totalAggregationModes["${column.id}::${entityName}"]
+                ?: row.totalAggregationModes[column.id]
+                ?: return "-"
+            if (mode == "HIDDEN") return "-"
+            val value = row.totalAggregateValues[column.id]?.get(entityName) ?: return "-"
+            return formatAggregateValue(value, mode)
+        }
         val values = when (column) {
             ReportColumn.WAREHOUSE -> row.warehouseQuantities
             ReportColumn.RECEIVER -> row.receiverQuantities
@@ -181,6 +300,8 @@ object ReportGenerator {
         columnDisplayModes: Map<ReportColumn, String> = emptyMap(),
         columnEntityValues: Map<ReportColumn, List<String>> = emptyMap(),
         pageOrientation: PageOrientation = PageOrientation.PORTRAIT,
+        columnWidths: Map<ReportColumn, Int> = emptyMap(),
+        totalLabelSpan: Int = 1,
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         val pdfDocument = PdfDocument()
@@ -227,7 +348,7 @@ object ReportGenerator {
         val pdfCols = mutableListOf<PdfColDef>()
         for (col in baseColumns) {
             val colTitle = customColumnTitles[col] ?: col.titleAr
-            val weight = when (col) {
+            val weight = columnWidths[col]?.takeIf { it > 0 }?.toFloat() ?: when (col) {
                 ReportColumn.SERIAL -> 0.5f
                 ReportColumn.ITEM_NAME -> 2.4f
                 ReportColumn.ITEM_UNIT -> 0.8f
@@ -243,7 +364,7 @@ object ReportGenerator {
             val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
             if (dedicatedValues.isNotEmpty()) {
                 dedicatedValues.forEach { entityName ->
-                    pdfCols.add(PdfColDef(column = col, title = entityName, weight = 1.0f) { row, _ ->
+                    pdfCols.add(PdfColDef(column = col, title = entityName, weight = weight) { row, _ ->
                         reportDimensionCellText(row, col, entityName)
                     })
                 }
@@ -256,7 +377,7 @@ object ReportGenerator {
         }
         if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
             entityColumns.forEach { entityName ->
-                pdfCols.add(PdfColDef(column = null, title = entityName, weight = 1.0f) { row, _ ->
+                pdfCols.add(PdfColDef(column = ReportColumn.BENEFICIARY, title = entityName, weight = columnWidths[ReportColumn.BENEFICIARY]?.toFloat() ?: 1.0f) { row, _ ->
                     reportDimensionCellText(row, ReportColumn.BENEFICIARY, entityName)
                 })
             }
@@ -295,16 +416,27 @@ object ReportGenerator {
         val bodyStartY = tableTop + headerHeight
         val bodyHeight = tableBottom - bodyStartY
 
-        data class PdfRowLayout(val rowIndex: Int, val cellLines: List<List<String>>, val lineCount: Int)
+        data class PdfRowLayout(val rowIndex: Int, val cellLines: List<List<String>>, val lineCount: Int, val totalLabelIndex: Int?, val totalLabelSpan: Int)
         data class PdfRowSlice(val layout: PdfRowLayout, val startLine: Int, val lineCount: Int, val height: Float)
 
         paint.textSize = 9f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         val rowLayouts = rows.mapIndexed { rowIndex, row ->
+            val labelIndex = if (row.isTotalRow) pdfCols.indices.firstOrNull { index ->
+                val column = pdfCols[index]
+                column.column?.id == row.totalLabelColumnId &&
+                    (row.totalLabelEntityName == null || column.title == row.totalLabelEntityName)
+            } else null
+            val labelSpan = if (labelIndex != null) row.totalLabelSpan.coerceIn(1, pdfCols.size - labelIndex) else 1
             val cellLines = pdfCols.mapIndexed { colIndex, col ->
-                wrapToColumn(col.getValue(row, rowIndex), colWidths[colIndex] - 8f)
+                if (labelIndex != null && colIndex > labelIndex && colIndex < labelIndex + labelSpan) {
+                    emptyList()
+                } else {
+                    val width = if (labelIndex == colIndex) colWidths.drop(colIndex).take(labelSpan).sum() else colWidths[colIndex]
+                    wrapToColumn(col.getValue(row, rowIndex), width - 8f)
+                }
             }
-            PdfRowLayout(rowIndex, cellLines, (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1))
+            PdfRowLayout(rowIndex, cellLines, (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1), labelIndex, labelSpan)
         }
 
         // Split very tall rows too, so their content is never discarded at a page boundary.
@@ -382,13 +514,11 @@ object ReportGenerator {
             paint.textSize = 9.5f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textAlign = Paint.Align.RIGHT
-            var cumRightX = pageWidth - margin
             pdfCols.forEachIndexed { index, _ ->
-                val rightX = cumRightX - 4f
+                val rightX = pageWidth - margin - colWidths.take(index).sum() - 4f
                 headerLines[index].forEachIndexed { lineIndex, line ->
                     canvas.drawText(line, rightX, tableTop + lineIndex * 10f, paint)
                 }
-                cumRightX -= colWidths[index]
             }
         }
 
@@ -402,25 +532,42 @@ object ReportGenerator {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
 
             slices.forEach { slice ->
-                if (slice.layout.rowIndex % 2 == 1) {
+                // currentY is the text baseline; each slice occupies one exact,
+                // non-overlapping rectangle from baseline - 9pt through its height.
+                val rowTop = currentY - 9f
+                val rowBottom = rowTop + slice.height
+                val isTotalRow = rows.getOrNull(slice.layout.rowIndex)?.isTotalRow == true
+                if (isTotalRow) {
+                    paint.color = Color.rgb(219, 234, 254)
+                    canvas.drawRect(margin, rowTop, pageWidth - margin, rowBottom, paint)
+                } else if (slice.layout.rowIndex % 2 == 1) {
                     paint.color = Color.rgb(248, 250, 252)
-                    canvas.drawRect(margin, currentY - 10f, pageWidth - margin, currentY + slice.height - 3f, paint)
+                    canvas.drawRect(margin, rowTop, pageWidth - margin, rowBottom, paint)
                 }
                 paint.color = Color.rgb(30, 41, 59)
+                paint.typeface = if (isTotalRow) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
                 paint.textAlign = Paint.Align.RIGHT
-                var cumRightRowX = pageWidth - margin
                 pdfCols.forEachIndexed { index, _ ->
-                    val rightX = cumRightRowX - 4f
-                    slice.layout.cellLines.getOrNull(index).orEmpty()
-                        .drop(slice.startLine)
-                        .take(slice.lineCount)
-                        .forEachIndexed { lineIndex, line ->
-                            canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
-                        }
-                    cumRightRowX -= colWidths[index]
+                    val labelIndex = slice.layout.totalLabelIndex
+                    val labelSpan = slice.layout.totalLabelSpan
+                    if (labelIndex == null || index <= labelIndex || index >= labelIndex + labelSpan) {
+                        val rightEdge = pageWidth - margin - colWidths.take(index).sum()
+                        val width = if (labelIndex == index) colWidths.drop(index).take(labelSpan).sum() else colWidths[index]
+                        val rightX = rightEdge - 4f
+                        val leftX = rightEdge - width + 4f
+                        canvas.save()
+                        canvas.clipRect(leftX, rowTop, rightEdge - 1f, rowBottom)
+                        slice.layout.cellLines.getOrNull(index).orEmpty()
+                            .drop(slice.startLine)
+                            .take(slice.lineCount)
+                            .forEachIndexed { lineIndex, line ->
+                                canvas.drawText(line, rightX, currentY + lineIndex * 10f, paint)
+                            }
+                        canvas.restore()
+                    }
                 }
-                paint.color = Color.rgb(226, 232, 240)
-                canvas.drawLine(margin, currentY + slice.height - 3f, pageWidth - margin, currentY + slice.height - 3f, paint)
+                paint.color = Color.rgb(203, 213, 225)
+                canvas.drawLine(margin, rowBottom, pageWidth - margin, rowBottom, paint)
                 currentY += slice.height
             }
 
@@ -532,90 +679,51 @@ object ReportGenerator {
         orgName: String = "",
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
-        val reportsDir = File(context.cacheDir, "reports")
-        if (!reportsDir.exists()) reportsDir.mkdirs()
-
-        val fileName = "report_${System.currentTimeMillis()}.csv"
-        val file = File(reportsDir, fileName)
-
+        require(selectedColumns.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val orderedBase = columnOrder ?: ReportColumn.values().toList()
         val baseColumns = orderedBase.filter { selectedColumns.contains(it) }
-
-        val sb = StringBuilder()
-        // UTF-8 BOM for Microsoft Excel Arabic rendering
-        sb.append("\uFEFF")
-
-        // Metadata Header mirrors PDF: hiding the editor restores the basic headings.
-        fun csvEscape(value: String) = value.replace("\"", "\"\"")
-        val useCustomHeaders = headerSettings.customizationEnabled
-        val organizationHeader = if (useCustomHeaders) {
-            headerSettings.organizationName.trim().ifBlank { orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" } }
-        } else orgName.ifBlank { "المؤسسة العامة للتوريد والمخازن" }
-        val reportHeader = if (useCustomHeaders) headerSettings.reportTitle.trim().ifBlank { title } else title
-        val reportDateTime = if (useCustomHeaders) {
-            headerSettings.reportDateTime.trim().ifBlank { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date()) }
-        } else SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
-        if (!useCustomHeaders || headerSettings.showOrganizationName) {
-            sb.append("\"${csvEscape(organizationHeader)}\"\n")
-        }
-        if (!useCustomHeaders || headerSettings.showReportTitle) {
-            sb.append("\"${csvEscape(reportHeader)}\"\n")
-        }
-        if (!useCustomHeaders || headerSettings.showReportDateTime) {
-            sb.append("\"تاريخ التقرير والوقت:\",\"${csvEscape(reportDateTime)}\"\n")
-        }
-        sb.append("\"المستخدم:\",\"$appUserName\"\n")
-        val dateFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
-        sb.append("\"تاريخ الاستخراج:\",\"${dateFormat.format(Date())}\"\n")
-        sb.append("\"المطور:\",\"طور بواسطة عيسى عبدربه 771438740\"\n\n")
-
-        // Column headers
         val excelHeaders = mutableListOf<String>()
-        for (col in baseColumns) {
-            val titleText = customColumnTitles[col] ?: col.titleAr
-            val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
-            if (dedicatedValues.isNotEmpty()) {
-                for (ent in dedicatedValues) excelHeaders.add("\"$ent\"")
-            } else {
-                excelHeaders.add("\"$titleText\"")
-            }
+        baseColumns.forEach { column ->
+            val customTitle = customColumnTitles[column] ?: column.titleAr
+            val dimensionValues = if (column == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[column].orEmpty()
+            if (dimensionValues.isNotEmpty()) excelHeaders.addAll(dimensionValues)
+            else excelHeaders.add(customTitle)
         }
-        if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
-            for (ent in entityColumns) {
-                excelHeaders.add("\"$ent\"")
-            }
+        if (entityColumns.isNotEmpty() && ReportColumn.BENEFICIARY !in baseColumns) {
+            excelHeaders.addAll(entityColumns)
         }
-        sb.append(excelHeaders.joinToString(","))
-        sb.append("\n")
 
-        // Data rows
-        rows.forEachIndexed { index, row ->
-            val rowValues = mutableListOf<String>()
-            for (col in baseColumns) {
-                val dedicatedValues = if (col == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[col].orEmpty()
-                if (dedicatedValues.isNotEmpty()) {
-                    for (ent in dedicatedValues) {
-                        val valStr = reportDimensionCellText(row, col, ent)
-                        rowValues.add("\"${valStr.replace("\"", "\"\"")}\"")
+        val excelRows = rows.mapIndexed { rowIndex, row ->
+            buildList {
+                baseColumns.forEach { column ->
+                    val dimensionValues = if (column == ReportColumn.BENEFICIARY) entityColumns else columnEntityValues[column].orEmpty()
+                    if (dimensionValues.isNotEmpty()) {
+                        dimensionValues.forEach { entity ->
+                            add(reportDimensionCellText(row, column, entity))
+                        }
+                    } else {
+                        add(reportCellText(row, column, rowIndex).let { formatColumnValue(column, it, columnDisplayModes) })
                     }
-                } else {
-                    val raw = reportCellText(row, col, index)
-                        .let { formatColumnValue(col, it, columnDisplayModes) }
-                    rowValues.add("\"${raw.replace("\"", "\"\"")}\"")
+                }
+                if (entityColumns.isNotEmpty() && ReportColumn.BENEFICIARY !in baseColumns) {
+                    entityColumns.forEach { entity ->
+                        add(reportDimensionCellText(row, ReportColumn.BENEFICIARY, entity))
+                    }
                 }
             }
-            if (entityColumns.isNotEmpty() && baseColumns.none { it == ReportColumn.BENEFICIARY }) {
-                for (ent in entityColumns) {
-                    val valStr = reportDimensionCellText(row, ReportColumn.BENEFICIARY, ent)
-                    rowValues.add("\"${valStr.replace("\"", "\"\"")}\"")
-                }
-            }
-            sb.append(rowValues.joinToString(","))
-            sb.append("\n")
         }
-
-        file.writeText(sb.toString(), Charsets.UTF_8)
-        return file
+        val totalRows = rows.mapIndexedNotNull { index, row -> index.takeIf { row.isTotalRow } }.toSet()
+        val effectiveTitle = if (headerSettings.customizationEnabled) {
+            headerSettings.reportTitle.trim().ifBlank { title }
+        } else title
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = effectiveTitle,
+            headers = excelHeaders,
+            rows = excelRows,
+            totalRowIndices = totalRows,
+            mergeTotalLabelAcrossFirstTwoColumns = true
+        )
     }
 
     fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {

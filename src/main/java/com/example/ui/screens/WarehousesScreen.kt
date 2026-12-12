@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.AppNavigationGuard
 import com.example.data.model.Item
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
@@ -88,7 +91,8 @@ import kotlinx.coroutines.launch
 fun WarehousesScreen(
     viewModel: InventoryViewModel,
     snapshot: StockSnapshot?,
-    onOpenPersonnelReports: () -> Unit = {}
+    onOpenPersonnelReports: () -> Unit = {},
+    onNavigationGuardChanged: (AppNavigationGuard?) -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
@@ -100,6 +104,8 @@ fun WarehousesScreen(
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
     var searchQuery by remember { mutableStateOf("") }
+    var warehouseSort by remember { mutableStateOf("name") }
+    val warehouseListState = rememberLazyListState()
     var showEditDialog by remember { mutableStateOf(false) }
     var warehouseToEdit by remember { mutableStateOf<Warehouse?>(null) }
 
@@ -116,12 +122,30 @@ fun WarehousesScreen(
 
     val warehouses = snapshot?.warehouses ?: emptyList()
     val allCatalogItems = snapshot?.items ?: emptyList()
-    val filteredWarehouses = remember(warehouses, searchQuery) {
-        if (searchQuery.isBlank()) warehouses
-        else warehouses.filter {
-            it.name.contains(searchQuery, ignoreCase = true) ||
-            it.location.contains(searchQuery, ignoreCase = true) ||
-            it.managerName.contains(searchQuery, ignoreCase = true)
+    val globalWarehouseVisibility = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    val visibleWarehouseIds = remember(warehouses, devicePermissions, globalWarehouseVisibility) {
+        if (globalWarehouseVisibility) warehouses.map { it.id }.toSet()
+        else devicePermissions.warehousePermissions.filter { it.canView }.map { it.warehouseId }.toSet()
+    }
+    val visibleWarehouses = remember(warehouses, visibleWarehouseIds) {
+        warehouses.filter { it.id in visibleWarehouseIds }
+    }
+    LaunchedEffect(visibleWarehouseIds) {
+        selectedWarehouseForDetails?.let { selected ->
+            if (selected.id !in visibleWarehouseIds) selectedWarehouseForDetails = null
+        }
+        warehouseForDirectItemAdd?.let { selected ->
+            if (selected.id !in visibleWarehouseIds) warehouseForDirectItemAdd = null
+        }
+    }
+    val filteredWarehouses = remember(visibleWarehouses, searchQuery, warehouseSort, snapshot) {
+        val matching = if (searchQuery.isBlank()) visibleWarehouses else visibleWarehouses.filter {
+            it.name.contains(searchQuery, ignoreCase = true) || it.location.contains(searchQuery, ignoreCase = true) || it.managerName.contains(searchQuery, ignoreCase = true)
+        }
+        when (warehouseSort) {
+            "stock" -> matching.sortedBy { snapshot?.warehouseSummaries?.firstOrNull { summary -> summary.warehouseId == it.id }?.totalQuantity ?: 0.0 }
+            else -> matching.sortedBy { it.name.lowercase() }
         }
     }
 
@@ -139,7 +163,8 @@ fun WarehousesScreen(
                 warehouse = currentWarehouseForDetails,
                 viewModel = viewModel,
                 snapshot = snapshot,
-                onBack = { selectedWarehouseForDetails = null }
+                onBack = { selectedWarehouseForDetails = null },
+                onNavigationGuardChanged = onNavigationGuardChanged
             )
         }
         return
@@ -147,6 +172,13 @@ fun WarehousesScreen(
 
     Scaffold(
         floatingActionButton = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FloatingActionButton(
+                onClick = { coroutineScope.launch { warehouseListState.animateScrollToItem(0) } },
+                modifier = Modifier.size(46.dp),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول مخزن") }
             FloatingActionButton(
                 onClick = {
                     viewModel.checkPermission(
@@ -163,6 +195,7 @@ fun WarehousesScreen(
                 modifier = Modifier.testTag("add_warehouse_fab")
             ) {
                 Icon(Icons.Default.Add, contentDescription = "إضافة مخزن جديد")
+            }
             }
         }
     ) { padding ->
@@ -212,6 +245,10 @@ fun WarehousesScreen(
                 singleLine = true
             )
 
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.material3.FilterChip(selected = warehouseSort == "name", onClick = { warehouseSort = "name"; coroutineScope.launch { warehouseListState.animateScrollToItem(0) } }, label = { Text("ترتيب أبجدي") })
+                androidx.compose.material3.FilterChip(selected = warehouseSort == "stock", onClick = { warehouseSort = "stock"; coroutineScope.launch { warehouseListState.animateScrollToItem(0) } }, label = { Text("حسب المخزون") })
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
             if (filteredWarehouses.isEmpty()) {
@@ -239,6 +276,7 @@ fun WarehousesScreen(
                 }
             } else {
                 LazyColumn(
+                    state = warehouseListState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {

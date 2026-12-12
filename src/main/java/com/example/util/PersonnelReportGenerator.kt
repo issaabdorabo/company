@@ -35,126 +35,20 @@ object PersonnelReportGenerator {
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
-        val directory = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(directory, "personnel_${System.currentTimeMillis()}.xlsx")
-
-        fun xmlEscape(value: String): String = value
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&apos;")
-
-        fun columnName(index: Int): String {
-            var value = index + 1
-            val result = StringBuilder()
-            while (value > 0) {
-                val remainder = (value - 1) % 26
-                result.insert(0, ('A'.code + remainder).toChar())
-                value = (value - 1) / 26
-            }
-            return result.toString()
-        }
-
-        val reportDate = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
-            ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
-        val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
-        val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
-        val allRows = buildList {
-            if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) add(listOf(effectiveOrganization))
-            if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) add(listOf(effectiveTitle))
-            if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) add(listOf("تاريخ التقرير: $reportDate"))
-            add(listOf("المستخدم: $userName"))
-            add(emptyList())
-            add(headers)
-            rows.forEach { add(it) }
-            if (totalsEnabled) {
-                val totalRow = if (summaryMode && headers.size > 1) {
-                    List(headers.size) { index ->
-                        when {
-                            index == 0 -> "الإجمالي"
-                            index == headers.lastIndex -> totalPeopleCount.toString()
-                            else -> ""
-                        }
-                    }
-                } else if (headers.size > 1) {
-                    List(headers.size) { index ->
-                        when (index) {
-                            0 -> "إجمالي الأفراد"
-                            1 -> totalPeopleCount.toString()
-                            else -> ""
-                        }
-                    }
-                } else {
-                    listOf("إجمالي الأفراد: $totalPeopleCount")
-                }
-                add(totalRow)
-            }
-        }
-
-        val sheetXml = buildString {
-            append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-            append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
-            append("""<sheetViews><sheetView workbookViewId="0" rightToLeft="1" showGridLines="1"/></sheetViews>""")
-            append("""<sheetFormatPr defaultRowHeight="20"/><sheetData>""")
-            allRows.forEachIndexed { rowIndex, row ->
-                val rowNumber = rowIndex + 1
-                append("""<row r="${rowNumber}">""")
-                row.forEachIndexed { columnIndex, value ->
-                    if (value.isNotEmpty()) {
-                        val cellReference = columnName(columnIndex) + rowNumber
-                        append("""<c r="${cellReference}" t="inlineStr"><is><t xml:space="preserve">""")
-                        append(xmlEscape(value))
-                        append("""</t></is></c>""")
-                    }
-                }
-                append("</row>")
-            }
-            append("</sheetData></worksheet>")
-        }
-
-        val entries = linkedMapOf(
-            "[Content_Types].xml" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-                  <Default Extension="xml" ContentType="application/xml"/>
-                  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-                  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-                </Types>
-            """.trimIndent(),
-            "_rels/.rels" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-                </Relationships>
-            """.trimIndent(),
-            "xl/workbook.xml" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-                  <bookViews><workbookView/></bookViews>
-                  <sheets><sheet name="تقرير البشرية" sheetId="1" r:id="rId1"/></sheets>
-                </workbook>
-            """.trimIndent(),
-            "xl/_rels/workbook.xml.rels" to """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-                </Relationships>
-            """.trimIndent(),
-            "xl/worksheets/sheet1.xml" to sheetXml
+        val effectiveTitle = if (headerSettings.customizationEnabled) {
+            headerSettings.reportTitle.trim().ifBlank { title }
+        } else title
+        val totalRows = rows.mapIndexedNotNull { index, row ->
+            index.takeIf { row.any { it.startsWith("الإجمالي") } }
+        }.toSet()
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = effectiveTitle,
+            headers = headers,
+            rows = rows,
+            totalRowIndices = totalRows,
+            mergeTotalLabelAcrossFirstTwoColumns = true
         )
-
-        FileOutputStream(file).use { fileStream ->
-            ZipOutputStream(fileStream).use { zip ->
-                entries.forEach { (name, content) ->
-                    zip.putNextEntry(ZipEntry(name))
-                    zip.write(content.toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
-                }
-            }
-        }
-        return file
     }
 
     fun generateExcelCompatibleCsv(
@@ -167,30 +61,20 @@ object PersonnelReportGenerator {
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
-        val directory = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(directory, "personnel_${System.currentTimeMillis()}.csv")
-        fun escape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
-        file.writeText(
-            buildString {
-                append('\uFEFF')
-                val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
-                val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
-                val effectiveDate = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
-                    ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
-                if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) append(escape(effectiveOrganization)).append('\n')
-                if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) append(escape(effectiveTitle)).append('\n')
-                if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) append(escape("تاريخ التقرير: $effectiveDate")).append('\n')
-                append(escape("المستخدم: $userName")).append("\n\n")
-                append(headers.joinToString(",") { escape(it) }).append('\n')
-                rows.forEach { row ->
-                    append(headers.indices.joinToString(",") { index ->
-                        escape(row.getOrNull(index).orEmpty())
-                    }).append('\n')
-                }
-            },
-            Charsets.UTF_8
+        val effectiveTitle = if (headerSettings.customizationEnabled) {
+            headerSettings.reportTitle.trim().ifBlank { title }
+        } else title
+        val totalRows = rows.mapIndexedNotNull { index, row ->
+            index.takeIf { row.any { it.startsWith("الإجمالي") } }
+        }.toSet()
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = effectiveTitle,
+            headers = headers,
+            rows = rows,
+            totalRowIndices = totalRows,
+            mergeTotalLabelAcrossFirstTwoColumns = true
         )
-        return file
     }
 
     fun generatePdf(
@@ -203,6 +87,8 @@ object PersonnelReportGenerator {
         landscape: Boolean,
         totalsEnabled: Boolean = true,
         totalPeopleCount: Int = rows.size,
+        columnWidths: List<Float> = emptyList(),
+        totalLabelSpan: Int = 1,
         headerSettings: ReportHeaderSettings = ReportHeaderSettings()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
@@ -210,7 +96,12 @@ object PersonnelReportGenerator {
         val pageHeight = if (landscape) 595f else 842f
         val margin = 22f
         val usableWidth = pageWidth - margin * 2
-        val columnWidth = usableWidth / headers.size.coerceAtLeast(1)
+        val requestedWidths = headers.indices.map { index ->
+            columnWidths.getOrNull(index)?.takeIf { it.isFinite() && it > 0f } ?: 100f
+        }
+        val requestedWidthSum = requestedWidths.sum().coerceAtLeast(1f)
+        val pageColumnWidths = requestedWidths.map { it / requestedWidthSum * usableWidth }
+        fun columnRight(index: Int): Float = pageWidth - margin - pageColumnWidths.take(index).sum()
         val document = PdfDocument()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val timestamp = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
@@ -222,7 +113,10 @@ object PersonnelReportGenerator {
         val tableBottom = pageHeight - footerHeight
         val bodyTextSize = if (headers.size > 8) 7.2f else 8.5f
         val rowPadding = 7f
-        val lineSpacing = bodyTextSize * 1.45f
+        paint.textSize = bodyTextSize
+        val bodyFontMetrics = paint.fontMetrics
+        val lineSpacing = maxOf(bodyTextSize * 1.5f, bodyFontMetrics.descent - bodyFontMetrics.ascent + 2f)
+        val firstLineBaselineOffset = rowPadding - bodyFontMetrics.ascent
         var pageNumber = 0
         var page: PdfDocument.Page? = null
         var canvas: Canvas? = null
@@ -237,7 +131,7 @@ object PersonnelReportGenerator {
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
             headers.forEachIndexed { index, label ->
-                val right = pageWidth - margin - index * columnWidth - 3f
+                val right = columnRight(index) - 3f
                 c.drawText(label.take(26), right, top + 4f, paint)
             }
             paint.color = Color.rgb(203, 213, 225)
@@ -316,6 +210,10 @@ object PersonnelReportGenerator {
             paint.textSize = 8f
             paint.typeface = Typeface.DEFAULT
             c.drawText("ورقة $pageNumber", pageWidth / 2f, pageHeight - 11f, paint)
+            paint.textAlign = Paint.Align.RIGHT
+            paint.textSize = 7.5f
+            paint.color = Color.GRAY
+            c.drawText("تطوير البرنامج: عيسى عبدربه", pageWidth - margin, pageHeight - 11f, paint)
             document.finishPage(page!!)
             page = null
             canvas = null
@@ -353,9 +251,17 @@ object PersonnelReportGenerator {
 
         startPage()
         rows.forEachIndexed { rowIndex, row ->
+            val totalLabelIndex = if (row.any { it.startsWith("الإجمالي") }) row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 } else null
+            val mergedTotalSpan = if (totalLabelIndex != null) totalLabelSpan.coerceIn(1, headers.size - totalLabelIndex) else 1
             val cells = headers.indices.map { index ->
                 paint.textSize = bodyTextSize
-                wrapText(row.getOrNull(index).orEmpty(), (columnWidth - 8f).coerceAtLeast(18f))
+                when {
+                    totalLabelIndex != null && index > totalLabelIndex && index < totalLabelIndex + mergedTotalSpan -> emptyList()
+                    else -> {
+                        val width = if (index == totalLabelIndex) pageColumnWidths.drop(index).take(mergedTotalSpan).sum() else pageColumnWidths[index]
+                        wrapText(row.getOrNull(index).orEmpty(), (width - 8f).coerceAtLeast(18f))
+                    }
+                }
             }
             val maxLines = cells.maxOfOrNull { it.size } ?: 1
             val rowHeight = maxLines * lineSpacing + rowPadding * 2f + 8f
@@ -367,28 +273,31 @@ object PersonnelReportGenerator {
             val isTotalRow = row.any { it.startsWith("الإجمالي") }
             if (isTotalRow) {
                 paint.color = Color.rgb(219, 234, 254)
-                c.drawRect(margin, y - 8f, pageWidth - margin, y + rowHeight - 4f, paint)
+                c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
             } else if (rowIndex % 2 == 1) {
                 paint.color = Color.rgb(248, 250, 252)
-                c.drawRect(margin, y - 8f, pageWidth - margin, y + rowHeight - 4f, paint)
+                c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
             }
             paint.color = Color.rgb(30, 41, 59)
             paint.typeface = if (isTotalRow) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
             cells.forEachIndexed { columnIndex, lines ->
-                val columnRight = pageWidth - margin - columnIndex * columnWidth
-                val textRight = columnRight - 4f
-                val columnLeft = columnRight - columnWidth + 4f
-                c.save()
-                c.clipRect(columnLeft, y - 4f, columnRight - 1f, y + rowHeight - 3f)
-                lines.forEachIndexed { lineIndex, line ->
-                    c.drawText(line, textRight, y + rowPadding + bodyTextSize + lineIndex * lineSpacing, paint)
+                if (totalLabelIndex == null || columnIndex <= totalLabelIndex || columnIndex >= totalLabelIndex + mergedTotalSpan) {
+                    val columnRight = columnRight(columnIndex)
+                    val width = if (columnIndex == totalLabelIndex) pageColumnWidths.drop(columnIndex).take(mergedTotalSpan).sum() else pageColumnWidths[columnIndex]
+                    val textRight = columnRight - 4f
+                    val columnLeft = columnRight - width + 4f
+                    c.save()
+                    c.clipRect(columnLeft, y, columnRight - 1f, y + rowHeight)
+                    lines.forEachIndexed { lineIndex, line ->
+                        c.drawText(line, textRight, y + firstLineBaselineOffset + lineIndex * lineSpacing, paint)
+                    }
+                    c.restore()
                 }
-                c.restore()
             }
             paint.color = Color.rgb(226, 232, 240)
-            c.drawLine(margin, y + rowHeight - 4f, pageWidth - margin, y + rowHeight - 4f, paint)
+            c.drawLine(margin, y + rowHeight, pageWidth - margin, y + rowHeight, paint)
             y += rowHeight
         }
         if (totalsEnabled && rows.isNotEmpty()) {
@@ -397,7 +306,7 @@ object PersonnelReportGenerator {
                 startPage()
             }
             paint.color = Color.rgb(226, 232, 240)
-            canvas!!.drawRect(margin, y - 6f, pageWidth - margin, y + 21f, paint)
+            canvas!!.drawRect(margin, y, pageWidth - margin, y + 26f, paint)
             paint.color = Color.rgb(15, 23, 42)
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = bodyTextSize

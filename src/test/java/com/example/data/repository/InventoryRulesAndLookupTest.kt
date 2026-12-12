@@ -9,6 +9,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.PersonnelRecord
 import com.example.data.model.SmallerUnit
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
@@ -70,6 +71,73 @@ class InventoryRulesAndLookupTest {
         val query = normalizeWarehouseSmartSearch("وحده 2")
         assertTrue(note.contains(query))
         assertEquals("الرقم المميز 2", normalizeWarehouseSmartSearch("الرقم المميّز ٢"))
+    }
+
+    @Test
+    fun personnelRankOptions_areSavedAndCannotBeDeletedWhileInUse() = runBlocking {
+        val warehouseId = repo.ensurePersonnelWarehouse()
+        val rankId = repo.savePersonnelLookupOption(warehouseId, "RANK", "رقيب")
+        assertEquals(rankId, repo.savePersonnelLookupOption(warehouseId, "RANK", " رقيب "))
+
+        val rankOption = repo.allPersonnelLookupOptions.first().first { it.id == rankId }
+        assertEquals("رقيب", rankOption.name)
+
+        val person = repo.savePersonnelRecord(
+            PersonnelRecord(
+                warehouseId = warehouseId,
+                personNumber = "P-001",
+                personName = "فرد اختبار",
+                rank = "رقيب"
+            )
+        )
+        var deletionWasBlocked = false
+        try {
+            repo.deletePersonnelLookupOption(rankOption)
+        } catch (_: IllegalArgumentException) {
+            deletionWasBlocked = true
+        }
+        assertTrue(deletionWasBlocked)
+        assertTrue(repo.allPersonnelLookupOptions.first().any { it.id == rankId })
+
+        repo.deletePersonnelRecord(person.id)
+        repo.deletePersonnelLookupOption(rankOption)
+        assertFalse(repo.allPersonnelLookupOptions.first().any { it.id == rankId })
+    }
+
+    @Test
+    fun serialStockIncrease_canCreateBlankSerialUnitsLocallyWithoutCloud() = runBlocking {
+        val warehouseId = repo.insertWarehouse(Warehouse(name = "مخزن الوحدات التسلسلية", managerName = "أمين"))
+        val itemId = repo.insertItem(
+            Item(
+                name = "جهاز تسلسلي",
+                unit = "وحدة",
+                hasSerialNumbers = true,
+                openingStock = 0.0
+            )
+        )
+
+        val adjustmentId = repo.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = 3.0,
+            reasonNote = "إضافة وحدات أثناء عدم توفر الإنترنت",
+            actorName = "اختبار محلي",
+            actorDeviceName = "جهاز الاختبار"
+        )
+        assertTrue(adjustmentId != null)
+
+        val reconciliation = repo.ensureSerialUnitsForStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            expectedCount = 3
+        )
+        val savedUnits = repo.getSerialsList(warehouseId, itemId)
+
+        assertTrue(reconciliation.changed)
+        assertEquals(3, reconciliation.records.size)
+        assertEquals(3, savedUnits.size)
+        assertTrue(savedUnits.all { it.serialNumber.isBlank() && it.status == "موجود" })
+        assertEquals(listOf(1, 2, 3), savedUnits.map { it.unitIndex })
     }
 
     @Test

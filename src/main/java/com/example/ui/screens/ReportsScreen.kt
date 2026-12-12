@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +49,8 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +90,8 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
+import com.example.util.ExcelWorkbookWriter
+import com.example.util.PersonnelReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
 import java.io.File
@@ -92,6 +99,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -115,6 +124,7 @@ fun ReportsScreen(
     val parties by viewModel.parties.collectAsState()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val isMainDevice by viewModel.isMainDevice.collectAsState()
     val itemStatuses by viewModel.itemStatuses.collectAsState()
     val serialSubUnits by viewModel.serialSubUnits.collectAsState()
     val allSerialRecords by viewModel.serialRecords.collectAsState()
@@ -153,7 +163,65 @@ fun ReportsScreen(
     val selectedSerialStatuses = remember { mutableStateListOf<String>() }
     val selectedSerialSubUnits = remember { mutableStateListOf<String>() }
     val selectedFuelTypes = remember { mutableStateListOf("بترول", "ديزل") }
+    var fuelSortColumn by remember { mutableStateOf("warehouse") }
+    var fuelSortAscending by remember { mutableStateOf(true) }
     var showReportTotals by remember { mutableStateOf(true) }
+    var pendingExcelExport by remember { mutableStateOf<File?>(null) }
+    val excelSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        val source = pendingExcelExport
+        if (uri != null && source != null) {
+            reportScope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            source.inputStream().use { input -> input.copyTo(output) }
+                        } ?: error("تعذر فتح ملف Excel للحفظ")
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "تم حفظ ملف Excel", Toast.LENGTH_SHORT).show()
+                    runCatching {
+                        ReportGenerator.viewFile(context, source, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    }.onFailure {
+                        ReportGenerator.shareFile(
+                            context, source,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "فتح تقرير Excel باستخدام تطبيق"
+                        )
+                    }
+                }.onFailure {
+                    Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ ملف Excel", Toast.LENGTH_LONG).show()
+                }
+                pendingExcelExport = null
+            }
+        } else {
+            pendingExcelExport = null
+        }
+    }
+    val selectedTotalModes = remember {
+        mutableStateMapOf<String, String>().apply {
+            listOf(
+                ReportGenerator.ReportColumn.CURRENT_STOCK,
+                ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                ReportGenerator.ReportColumn.MIN_STOCK,
+                ReportGenerator.ReportColumn.PURCHASE_PRICE,
+                ReportGenerator.ReportColumn.TOTAL_VALUE,
+                ReportGenerator.ReportColumn.WAREHOUSE,
+                ReportGenerator.ReportColumn.BENEFICIARY,
+                ReportGenerator.ReportColumn.RECEIVER,
+                ReportGenerator.ReportColumn.DISBURSER,
+                ReportGenerator.ReportColumn.SUB_UNIT
+            ).forEach { put(it.id, "SUM") }
+        }
+    }
+    var expandedTotalColumnMenu by remember { mutableStateOf<String?>(null) }
+    val totalLabelSpan = 2
+
+    fun setInventoryTotalMode(columnKey: String, mode: String) {
+        selectedTotalModes[columnKey] = mode
+        expandedTotalColumnMenu = null
+    }
 
     // Multi-entity layout display mode: HORIZONTAL (single unified column) vs VERTICAL (dedicated column per entity)
     var entitiesDisplayMode by remember { mutableStateOf("HORIZONTAL") }
@@ -213,6 +281,8 @@ fun ReportsScreen(
         }
     }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var showMatrixReportMenu by remember { mutableStateOf(false) }
+    var showMatrixReportDialog by remember { mutableStateOf(false) }
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var savedTemplates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
@@ -224,30 +294,67 @@ fun ReportsScreen(
     }
 
     val visibleWarehouses = snapshot?.warehouses ?: emptyList()
-    val warehouses = if (devicePermissions.isMainDevice || (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())) {
+    val warehouses = if (isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    ) {
         visibleWarehouses
     } else {
-        visibleWarehouses.filter { warehouse -> devicePermissions.warehousePermissions.any { it.warehouseId == warehouse.id && it.canView && it.canReports } }
+        visibleWarehouses.filter { warehouse ->
+            devicePermissions.warehousePermissions.any {
+                it.warehouseId == warehouse.id && it.canView && it.canReports
+            }
+        }
     }
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
-    val allItems = snapshot?.items ?: emptyList()
+    val globalReportAccess = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    // Use the catalogue's current item category as the source of truth; stock snapshot
+    // category fields may be stale after an item is reclassified.
+    val snapshotCategoryByItemId = (snapshot?.items ?: emptyList()).associate {
+        it.id to it.category.ifBlank { "عام" }
+    }
+    val reportWarehouseItemPairs = (snapshot?.warehouseItemStocks ?: emptyList())
+        .asSequence()
+        .filter { it.warehouseId in reportWarehouseIds }
+        .filter { stock ->
+            if (globalReportAccess) {
+                true
+            } else {
+                val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == stock.warehouseId }
+                val actualCategory = snapshotCategoryByItemId[stock.itemId] ?: stock.category.ifBlank { "عام" }
+                grant?.canView == true && grant.canReports &&
+                    (!grant.restrictItemCategories || actualCategory in grant.visibleItemCategories)
+            }
+        }
+        .map { it.warehouseId to it.itemId }
+        .toSet()
+    val reportItemIds = reportWarehouseItemPairs.map { it.second }.toSet()
+    val allItems = (snapshot?.items ?: emptyList()).filter { globalReportAccess || it.id in reportItemIds }
     val itemCategoryById = remember(allItems) {
         allItems.associate { it.id to it.category.ifBlank { "عام" } }
     }
     val allItemCategories = remember(allItems) {
-        (allItems.map { it.category.ifBlank { "عام" } } + "عام")
-            .distinct().sorted()
+        allItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
+    }
+    LaunchedEffect(snapshot, warehouses, reportItemIds, allItemCategories) {
+        if (snapshot != null) {
+            val allowedWarehouseIds = warehouses.map { it.id }.toSet()
+            selectedWarehouseIds.retainAll { it in allowedWarehouseIds }
+            selectedItemIds.retainAll { it in reportItemIds }
+            selectedItemCategories.retainAll { it in allItemCategories }
+        }
     }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
-    val serialStatusOptions = remember(itemStatuses, allSerialRecords) {
-        (itemStatuses.map { it.name } + allSerialRecords.map { it.status })
+    val reportSerialRecords = allSerialRecords.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
+    val serialStatusOptions = remember(itemStatuses, reportSerialRecords) {
+        (itemStatuses.map { it.name } + reportSerialRecords.map { it.status })
             .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val serialSubUnitOptions = remember(serialSubUnits, allSerialRecords) {
-        (serialSubUnits.map { it.name } + allSerialRecords.map { it.subUnit })
-            .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val serialSubUnitOptions = remember(reportSerialRecords) {
+        reportSerialRecords.map { it.subUnit }.map { it.trim() }
+            .filter { it.isNotBlank() }.distinct().sorted()
     }
-    val serialById = remember(allSerialRecords) { allSerialRecords.associateBy { it.id } }
+    val serialById = remember(reportSerialRecords) { reportSerialRecords.associateBy { it.id } }
     val allVouchers = (snapshot?.vouchers ?: emptyList()).filter { v ->
         (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in reportWarehouseIds) &&
             (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in reportWarehouseIds)
@@ -309,6 +416,11 @@ fun ReportsScreen(
         put("selectedSerialSubUnits", JSONArray(selectedSerialSubUnits.toList()))
         put("selectedFuelTypes", JSONArray(selectedFuelTypes.toList()))
         put("showReportTotals", showReportTotals)
+        put("totalColumns", JSONArray(selectedTotalModes.filterValues { it != "HIDDEN" }.keys.toList()))
+        put("totalColumnModes", JSONObject().apply {
+            selectedTotalModes.forEach { (columnKey, mode) -> put(columnKey, mode) }
+        })
+        put("totalLabelSpan", 2)
         put("orientation", reportPageOrientation.name)
         put("selectedColumns", JSONArray(selectedColumns.map { it.name }))
         put("columnOrder", JSONArray(columnOrder.map { it.name }))
@@ -357,6 +469,19 @@ fun ReportsScreen(
         selectedSerialSubUnits.clear(); selectedSerialSubUnits.addAll(strings("selectedSerialSubUnits"))
         selectedFuelTypes.clear(); selectedFuelTypes.addAll(strings("selectedFuelTypes"))
         showReportTotals = json.optBoolean("showReportTotals", true)
+        selectedTotalModes.clear()
+        val legacyTotalColumns = strings("totalColumns").map { key ->
+            runCatching { ReportGenerator.ReportColumn.valueOf(key).id }.getOrElse { key }
+        }
+        val restoredTotalModes = json.optJSONObject("totalColumnModes")
+        if (restoredTotalModes != null) {
+            restoredTotalModes.keys().forEach { key ->
+                selectedTotalModes[key] = restoredTotalModes.optString(key, "HIDDEN")
+            }
+        } else {
+            legacyTotalColumns.forEach { selectedTotalModes[it] = "SUM" }
+        }
+        // Totals label position and merge span are fixed to the first two columns.
         reportPageOrientation = runCatching {
             ReportGenerator.PageOrientation.valueOf(json.optString("orientation", ReportGenerator.PageOrientation.PORTRAIT.name))
         }.getOrDefault(ReportGenerator.PageOrientation.PORTRAIT)
@@ -412,7 +537,10 @@ fun ReportsScreen(
         selectedItemCategories.toList(),
         selectedSerialStatuses.toList(),
         selectedSerialSubUnits.toList(),
-        allSerialRecords,
+        reportSerialRecords,
+        reportWarehouseIds,
+        reportWarehouseItemPairs,
+        globalReportAccess,
         entitiesDisplayMode,
         warehouseDisplayMode,
         receiverDisplayMode,
@@ -423,6 +551,9 @@ fun ReportsScreen(
         val serialFiltersActive = selectedSerialStatuses.isNotEmpty() || selectedSerialSubUnits.isNotEmpty()
         val matchesItemCategory: (Long) -> Boolean = { itemId ->
             selectedItemCategories.isEmpty() || (itemCategoryById[itemId] ?: "عام") in selectedItemCategories
+        }
+        val itemAllowedInWarehouse: (Long?, Long) -> Boolean = { warehouseId, itemId ->
+            warehouseId != null && (globalReportAccess || (warehouseId to itemId) in reportWarehouseItemPairs)
         }
         val matchesSerialFilter: (Long, String, String, String) -> Boolean = { itemId, serialNumber, itemStatus, unitSub ->
             if (!serialFiltersActive) true
@@ -443,7 +574,10 @@ fun ReportsScreen(
 
         when (selectedReportCategory) {
             "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK" -> {
-                val rawStocks = (snapshot?.warehouseItemStocks ?: emptyList()).filter { it.warehouseId in reportWarehouseIds }
+                val rawStocks = (snapshot?.warehouseItemStocks ?: emptyList()).filter {
+                    it.warehouseId in reportWarehouseIds &&
+                        (globalReportAccess || (it.warehouseId to it.itemId) in reportWarehouseItemPairs)
+                }
                 val filteredStocks = rawStocks.filter { itemStock ->
                     val matchesWarehouse = selectedWarehouseIds.isEmpty() || selectedWarehouseIds.contains(itemStock.warehouseId)
                     val matchesItem = selectedItemIds.isEmpty() || selectedItemIds.contains(itemStock.itemId)
@@ -459,7 +593,7 @@ fun ReportsScreen(
 
                 for (stock in filteredStocks) {
                     if (serialFiltersActive) {
-                        val matchingSerials = allSerialRecords
+                        val matchingSerials = reportSerialRecords
                             .filter { it.warehouseId == stock.warehouseId && it.itemId == stock.itemId && it.disbursedVoucherId == null }
                             .filter { matchesSerialFilter(stock.itemId, it.serialNumber, it.status, it.subUnit) }
                             .sortedBy { it.unitIndex }
@@ -552,13 +686,20 @@ fun ReportsScreen(
                     val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                     for (itm in vWithItems.items) {
                         val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                            ?: allSerialRecords.firstOrNull {
+                            ?: reportSerialRecords.firstOrNull {
                                 it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
                                     it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
                             }
                         val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
                         val lineSubUnit = serialRecord?.subUnit.orEmpty()
-                        if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                        val itemAllowedForMovement = when (targetType) {
+                            VoucherType.INWARD -> itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                            VoucherType.DISBURSEMENT -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId)
+                            VoucherType.TRANSFER -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId) &&
+                                itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                        }
+                        if (itemAllowedForMovement &&
+                            (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
                             matchesItemCategory(itm.itemId) &&
                             matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
                         ) {
@@ -612,13 +753,20 @@ fun ReportsScreen(
                             val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                             for (itm in vWithItems.items) {
                                 val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                                    ?: allSerialRecords.firstOrNull {
+                                    ?: reportSerialRecords.firstOrNull {
                                         it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
                                             it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
                                     }
                                 val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
                                 val lineSubUnit = serialRecord?.subUnit.orEmpty()
-                                if ((selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
+                                val itemAllowedForMovement = when (v.voucherType) {
+                                    VoucherType.INWARD -> itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                                    VoucherType.DISBURSEMENT -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId)
+                                    VoucherType.TRANSFER -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId) &&
+                                        itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
+                                }
+                                if (itemAllowedForMovement &&
+                                    (selectedItemIds.isEmpty() || selectedItemIds.contains(itm.itemId)) &&
                                     matchesItemCategory(itm.itemId) &&
                                     matchesSerialFilter(itm.itemId, itm.serialNumber, lineStatus, lineSubUnit)
                                 ) {
@@ -741,16 +889,56 @@ fun ReportsScreen(
         })
     }
 
-    val reportTotalLabelColumn = ReportGenerator.ReportColumn.values().firstOrNull { column ->
-        selectedColumns.contains(column) && column !in setOf(
+    val numericTotalColumnOptions = remember(sortedReportData) {
+        val candidates = listOf(
             ReportGenerator.ReportColumn.CURRENT_STOCK,
             ReportGenerator.ReportColumn.TOTAL_QUANTITY,
             ReportGenerator.ReportColumn.MIN_STOCK,
             ReportGenerator.ReportColumn.PURCHASE_PRICE,
-            ReportGenerator.ReportColumn.TOTAL_VALUE
+            ReportGenerator.ReportColumn.TOTAL_VALUE,
+            ReportGenerator.ReportColumn.WAREHOUSE,
+            ReportGenerator.ReportColumn.BENEFICIARY,
+            ReportGenerator.ReportColumn.RECEIVER,
+            ReportGenerator.ReportColumn.DISBURSER,
+            ReportGenerator.ReportColumn.SUB_UNIT
         )
+        candidates.filter { column ->
+            sortedReportData.any { row ->
+                when (column) {
+                    ReportGenerator.ReportColumn.CURRENT_STOCK,
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                    ReportGenerator.ReportColumn.MIN_STOCK,
+                    ReportGenerator.ReportColumn.PURCHASE_PRICE,
+                    ReportGenerator.ReportColumn.TOTAL_VALUE -> true
+                    ReportGenerator.ReportColumn.WAREHOUSE -> row.warehouseQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.BENEFICIARY -> row.entityQuantities.isNotEmpty() || row.beneficiaryName.isNotBlank()
+                    ReportGenerator.ReportColumn.RECEIVER -> row.receiverQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.DISBURSER -> row.disburserQuantities.isNotEmpty()
+                    ReportGenerator.ReportColumn.SUB_UNIT -> row.subUnitQuantities.isNotEmpty()
+                    else -> false
+                }
+            }
+        }
     }
-
+    LaunchedEffect(numericTotalColumnOptions, selectedColumns.toList()) {
+        selectedColumns.forEach { column ->
+            if (column.id !in selectedTotalModes) {
+                selectedTotalModes[column.id] = if (column in numericTotalColumnOptions) "SUM" else "HIDDEN"
+            }
+        }
+    }
+    val reportTotalLabelColumn = columnOrder.firstOrNull { it in selectedColumns }
+        ?: ReportGenerator.ReportColumn.SERIAL
+    val reportPreviewVisibleColumnCount = columnOrder.filter { selectedColumns.contains(it) }.sumOf { column ->
+        when (column) {
+            ReportGenerator.ReportColumn.BENEFICIARY -> if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.size else 1
+            ReportGenerator.ReportColumn.WAREHOUSE -> if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) selectedWarehouseIds.size else 1
+            ReportGenerator.ReportColumn.RECEIVER -> if (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) selectedReceivers.size else 1
+            ReportGenerator.ReportColumn.DISBURSER -> if (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) selectedDisbursers.size else 1
+            ReportGenerator.ReportColumn.SUB_UNIT -> if (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1) selectedSerialSubUnits.size else 1
+            else -> 1
+        }
+    } + if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1 && ReportGenerator.ReportColumn.BENEFICIARY !in selectedColumns) selectedBeneficiaryEntities.size else 0
     val reportTotalLabelEntityName = when (reportTotalLabelColumn) {
         ReportGenerator.ReportColumn.BENEFICIARY ->
             if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.firstOrNull() else null
@@ -767,17 +955,78 @@ fun ReportsScreen(
         else -> null
     }
 
+    data class TotalColumnTab(
+        val key: String,
+        val title: String,
+        val column: ReportGenerator.ReportColumn,
+        val supportsMath: Boolean
+    )
+    val totalColumnTabs = buildList {
+        columnOrder.filter { it in selectedColumns }.forEach { column ->
+            val expandedNames = when (column) {
+                ReportGenerator.ReportColumn.BENEFICIARY ->
+                    if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
+                ReportGenerator.ReportColumn.WAREHOUSE ->
+                    if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) {
+                        selectedWarehouseIds.mapNotNull { id -> warehouses.firstOrNull { it.id == id }?.name }
+                    } else emptyList()
+                ReportGenerator.ReportColumn.RECEIVER ->
+                    if (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) selectedReceivers.toList() else emptyList()
+                ReportGenerator.ReportColumn.DISBURSER ->
+                    if (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) selectedDisbursers.toList() else emptyList()
+                ReportGenerator.ReportColumn.SUB_UNIT ->
+                    if (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1) selectedSerialSubUnits.toList() else emptyList()
+                else -> emptyList()
+            }
+            if (expandedNames.isNotEmpty()) {
+                expandedNames.forEach { name ->
+                    add(TotalColumnTab("${column.id}::${name}", name, column, column in numericTotalColumnOptions))
+                }
+            } else {
+                add(TotalColumnTab(column.id, column.titleAr, column, column in numericTotalColumnOptions))
+            }
+        }
+        if (entitiesDisplayMode == "VERTICAL" &&
+            selectedBeneficiaryEntities.size > 1 &&
+            ReportGenerator.ReportColumn.BENEFICIARY !in selectedColumns
+        ) {
+            selectedBeneficiaryEntities.forEach { name ->
+                add(
+                    TotalColumnTab(
+                        "${ReportGenerator.ReportColumn.BENEFICIARY.id}::${name}",
+                        name,
+                        ReportGenerator.ReportColumn.BENEFICIARY,
+                        ReportGenerator.ReportColumn.BENEFICIARY in numericTotalColumnOptions
+                    )
+                )
+            }
+        }
+    }
+    LaunchedEffect(totalColumnTabs) {
+        totalColumnTabs.forEach { tab ->
+            if (tab.key !in selectedTotalModes) {
+                selectedTotalModes[tab.key] = if (tab.supportsMath) {
+                    selectedTotalModes[tab.column.id] ?: "SUM"
+                } else "HIDDEN"
+            }
+        }
+    }
+
     val reportRowsForOutput = remember(
         sortedReportData,
         showReportTotals,
         reportTotalLabelColumn,
-        reportTotalLabelEntityName
+        reportTotalLabelEntityName,
+        selectedTotalModes.toMap(),
+        totalLabelSpan
     ) {
         if (showReportTotals) {
             ReportGenerator.appendTotalsRow(
                 rows = sortedReportData,
                 labelColumn = reportTotalLabelColumn,
-                labelEntityName = reportTotalLabelEntityName
+                labelEntityName = reportTotalLabelEntityName,
+                totalLabelSpan = totalLabelSpan,
+                aggregationModes = selectedTotalModes.toMap()
             )
         } else {
             sortedReportData
@@ -787,7 +1036,9 @@ fun ReportsScreen(
     val fuelReportRows = remember(
         snapshot,
         allItems,
-        allSerialRecords,
+        reportSerialRecords,
+        reportWarehouseItemPairs,
+        globalReportAccess,
         warehouses,
         selectedWarehouseIds.toList(),
         selectedItemIds.toList(),
@@ -801,6 +1052,7 @@ fun ReportsScreen(
         val rows = mutableListOf<FuelReportLine>()
         (snapshot?.warehouseItemStocks ?: emptyList()).forEach { stock ->
             if (stock.warehouseId !in reportWarehouseIds) return@forEach
+            if (!globalReportAccess && (stock.warehouseId to stock.itemId) !in reportWarehouseItemPairs) return@forEach
             if (selectedWarehouseIds.isNotEmpty() && stock.warehouseId !in selectedWarehouseIds) return@forEach
             if (selectedItemIds.isNotEmpty() && stock.itemId !in selectedItemIds) return@forEach
             if (stock.currentStock <= 0.0001) return@forEach
@@ -812,7 +1064,7 @@ fun ReportsScreen(
             ) return@forEach
             val warehouseName = warehouseById[stock.warehouseId]?.name ?: "مخزن رقم ${stock.warehouseId}"
             if (item.hasSerialNumbers) {
-                var serialRows = allSerialRecords.filter {
+                var serialRows = reportSerialRecords.filter {
                     it.warehouseId == stock.warehouseId &&
                         it.itemId == stock.itemId &&
                         it.disbursedVoucherId == null
@@ -884,6 +1136,57 @@ fun ReportsScreen(
         }
         rows.sortedWith(compareBy({ it.warehouseName }, { it.itemName }, { it.subUnit }))
     }
+    val sortedFuelReportRows = remember(fuelReportRows, fuelSortColumn, fuelSortAscending) {
+        val comparator = when (fuelSortColumn) {
+            "item" -> compareBy<FuelReportLine> { it.itemName.lowercase(Locale.getDefault()) }
+            "subUnit" -> compareBy<FuelReportLine> { it.subUnit.lowercase(Locale.getDefault()) }
+            else -> compareBy<FuelReportLine> { it.warehouseName.lowercase(Locale.getDefault()) }
+        }
+        if (fuelSortAscending) fuelReportRows.sortedWith(comparator)
+        else fuelReportRows.sortedWith(comparator.reversed())
+    }
+    fun buildFuelReportTable(): Pair<List<String>, List<List<String>>> {
+        val headers = buildList {
+            add("م")
+            add("المخزن")
+            add("الصنف / الآلية")
+            add("الوحدة الفرعية")
+            add("عدد الآليات")
+            add("نوع الوقود")
+            add("سعة الخزان (لتر)")
+            if ("بترول" in selectedFuelTypes) add("بترول (لتر)")
+            if ("ديزل" in selectedFuelTypes) add("ديزل (لتر)")
+        }
+        val rows = sortedFuelReportRows.mapIndexed { index, row ->
+            buildList {
+                add((index + 1).toString())
+                add(row.warehouseName)
+                add(row.itemName)
+                add(row.subUnit)
+                add("%.0f".format(row.machineCount))
+                add(row.fuelType)
+                add("%.1f".format(row.tankCapacityLiters))
+                if ("بترول" in selectedFuelTypes) add(if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "")
+                if ("ديزل" in selectedFuelTypes) add(if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "")
+            }
+        }.toMutableList()
+        if (showReportTotals && rows.isNotEmpty()) {
+            val petrol = sortedFuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
+            val diesel = sortedFuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
+            rows.add(buildList {
+                add("الإجمالي")
+                add("")
+                add("")
+                add("")
+                add("%.0f".format(sortedFuelReportRows.sumOf { it.machineCount }))
+                add("")
+                add("")
+                if ("بترول" in selectedFuelTypes) add("%.1f".format(petrol))
+                if ("ديزل" in selectedFuelTypes) add("%.1f".format(diesel))
+            })
+        }
+        return headers to rows
+    }
 
     // Dynamic title based on report category
     val dynamicReportTitle = remember(selectedReportCategory) {
@@ -918,6 +1221,21 @@ fun ReportsScreen(
             TabRow(selectedTabIndex = 0) {
                 Tab(selected = true, onClick = {}, text = { Text("تقارير المخزون") })
                 Tab(selected = false, onClick = onOpenPersonnelReports, text = { Text("البشرية") })
+            }
+        }
+        if (isMainDevice || devicePermissions.isMainDevice) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("النماذج الخاصة", fontWeight = FontWeight.Bold)
+                        Box {
+                            OutlinedButton(onClick = { showMatrixReportMenu = true }) { Text("النموذج الأول — تقرير جرد المخازن") }
+                            DropdownMenu(expanded = showMatrixReportMenu, onDismissRequest = { showMatrixReportMenu = false }) {
+                                DropdownMenuItem(text = { Text("النموذج الأول") }, onClick = { showMatrixReportMenu = false; showMatrixReportDialog = true })
+                            }
+                        }
+                    }
+                }
             }
         }
         // Shared configurable header controls; its preview updates as the settings change.
@@ -1253,6 +1571,15 @@ fun ReportsScreen(
                             Checkbox(checked = showReportTotals, onCheckedChange = { showReportTotals = it })
                             Text("إظهار صف الإجمالي أسفل آخر آلية")
                         }
+                        Text("فرز الأصناف حسب", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                            FilterChip(selected = fuelSortColumn == "warehouse", onClick = { fuelSortColumn = "warehouse" }, label = { Text("المخزن") })
+                            FilterChip(selected = fuelSortColumn == "item", onClick = { fuelSortColumn = "item" }, label = { Text("الصنف") })
+                            FilterChip(selected = fuelSortColumn == "subUnit", onClick = { fuelSortColumn = "subUnit" }, label = { Text("الوحدة الفرعية") })
+                            TextButton(onClick = { fuelSortAscending = !fuelSortAscending }) {
+                                Text(if (fuelSortAscending) "تصاعدي ↑" else "تنازلي ↓")
+                            }
+                        }
                         Text(
                             "الفلاتر الحالية للمخازن والأصناف والوحدات الفرعية تنطبق على هذا التقرير أيضاً.",
                             style = MaterialTheme.typography.labelSmall,
@@ -1261,12 +1588,12 @@ fun ReportsScreen(
 
                         if (selectedFuelTypes.isEmpty()) {
                             Text("اختر البترول أو الديزل أو كليهما.")
-                        } else if (fuelReportRows.isEmpty()) {
+                        } else if (sortedFuelReportRows.isEmpty()) {
                             Text("لا توجد آليات مطابقة للفلاتر المحددة أو لم تُدخل بيانات نوع الوقود وسعة الخزان للأصناف.")
                         } else {
-                            val totalMachines = fuelReportRows.sumOf { it.machineCount }
-                            val petrolTotal = fuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
-                            val dieselTotal = fuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
+                            val totalMachines = sortedFuelReportRows.sumOf { it.machineCount }
+                            val petrolTotal = sortedFuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
+                            val dieselTotal = sortedFuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
                             val tableScroll = rememberScrollState()
                             Column(
                                 modifier = Modifier
@@ -1279,6 +1606,7 @@ fun ReportsScreen(
                                         .padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Text("م", modifier = Modifier.width(38.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     Text("المخزن", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     Text("الصنف / الآلية", modifier = Modifier.width(145.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     Text("الوحدة الفرعية", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
@@ -1291,13 +1619,14 @@ fun ReportsScreen(
                                         Text("ديزل (لتر)", modifier = Modifier.width(95.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
-                                fuelReportRows.forEachIndexed { index, row ->
+                                sortedFuelReportRows.forEachIndexed { index, row ->
                                     Row(
                                         modifier = Modifier
                                             .background(if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                                             .padding(vertical = 8.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Text((index + 1).toString(), modifier = Modifier.width(38.dp), style = MaterialTheme.typography.bodySmall)
                                         Text(row.warehouseName, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
                                         Text(row.itemName, modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, softWrap = true)
                                         Text(row.subUnit, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
@@ -1326,7 +1655,7 @@ fun ReportsScreen(
                                             .padding(vertical = 9.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("الإجمالي", modifier = Modifier.width(105.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                        Text("الإجمالي", modifier = Modifier.width(143.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
                                         Text("—", modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall)
                                         Text("—", modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall)
                                         Text("%.0f".format(totalMachines), modifier = Modifier.width(82.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
@@ -1341,38 +1670,73 @@ fun ReportsScreen(
                                 }
                             }
 
+                            val fuelTable = buildFuelReportTable()
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val file = PersonnelReportGenerator.generatePdf(
+                                            context = context,
+                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
+                                            title = dynamicReportTitle,
+                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
+                                            headers = fuelTable.first,
+                                            rows = fuelTable.second,
+                                            landscape = true,
+                                            totalsEnabled = false,
+                                            totalPeopleCount = sortedFuelReportRows.size,
+                                            totalLabelSpan = 2,
+                                            headerSettings = reportHeaderSettings
+                                        )
+                                        ReportGenerator.viewFile(context, file, "application/pdf")
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("معاينة PDF")
+                                }
+                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val file = PersonnelReportGenerator.generatePdf(
+                                            context = context,
+                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
+                                            title = dynamicReportTitle,
+                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
+                                            headers = fuelTable.first,
+                                            rows = fuelTable.second,
+                                            landscape = true,
+                                            totalsEnabled = false,
+                                            totalPeopleCount = sortedFuelReportRows.size,
+                                            totalLabelSpan = 2,
+                                            headerSettings = reportHeaderSettings
+                                        )
+                                        ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة تقرير الوقود PDF")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("حفظ PDF")
+                                }
+                            }
                             Button(
                                 onClick = {
-                                    val csv = buildString {
-                                        val headers = mutableListOf("المخزن", "الصنف", "الوحدة الفرعية", "عدد الآليات", "سعة الخزان (لتر)")
-                                        if ("بترول" in selectedFuelTypes) headers.add("بترول (لتر)")
-                                        if ("ديزل" in selectedFuelTypes) headers.add("ديزل (لتر)")
-                                        appendLine(headers.joinToString(";"))
-                                        fuelReportRows.forEach { row ->
-                                            val cells = mutableListOf(
-                                                row.warehouseName,
-                                                row.itemName,
-                                                row.subUnit,
-                                                "%.0f".format(row.machineCount),
-                                                "%.1f".format(row.tankCapacityLiters)
-                                            )
-                                            if ("بترول" in selectedFuelTypes) cells.add(if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "")
-                                            if ("ديزل" in selectedFuelTypes) cells.add(if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "")
-                                            appendLine(cells.joinToString(";") { "\"" + it.replace("\"", "\"\"") + "\"" })
-                                        }
-                                        if (showReportTotals) {
-                                            val totals = mutableListOf("الإجمالي", "", "", "%.0f".format(totalMachines), "")
-                                            if ("بترول" in selectedFuelTypes) totals.add("%.1f".format(petrolTotal))
-                                            if ("ديزل" in selectedFuelTypes) totals.add("%.1f".format(dieselTotal))
-                                            appendLine(totals.joinToString(";"))
-                                        }
-                                    }
-                                    val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-                                    val file = File(dir, "machinery_fuel_report_${System.currentTimeMillis()}.csv")
-                                    file.writeText("\uFEFF" + csv, Charsets.UTF_8)
-                                    ReportGenerator.shareFile(context, file, "text/csv", "مشاركة تقرير الوقود")
+                                    val file = ExcelWorkbookWriter.create(
+                                        context = context,
+                                        title = dynamicReportTitle,
+                                        headers = fuelTable.first,
+                                        rows = fuelTable.second,
+                                        totalRowIndices = fuelTable.second.indices.filter { index ->
+                                            fuelTable.second[index].firstOrNull().orEmpty().startsWith("الإجمالي")
+                                        }.toSet(),
+                                        mergeTotalLabelAcrossFirstTwoColumns = true
+                                    )
+                                    pendingExcelExport = file
+                                    excelSaveLauncher.launch(file.name)
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
                             ) {
                                 Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -1508,6 +1872,44 @@ fun ReportsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    if (showReportTotals) {
+                        Text("اختر إعداد الإجمالي لكل عمود ظاهر في المعاينة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            items(totalColumnTabs, key = { it.key }) { tab ->
+                                val mode = selectedTotalModes[tab.key] ?: "HIDDEN"
+                                Box {
+                                    FilterChip(
+                                        selected = mode != "HIDDEN",
+                                        onClick = { expandedTotalColumnMenu = tab.key },
+                                        label = { Text(tab.title, fontSize = 10.sp, maxLines = 1) }
+                                    )
+                                    DropdownMenu(
+                                        expanded = expandedTotalColumnMenu == tab.key,
+                                        onDismissRequest = { expandedTotalColumnMenu = null }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("إظهار الإجمالي") },
+                                            enabled = tab.supportsMath,
+                                            onClick = { setInventoryTotalMode(tab.key, "SUM") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("إظهار عدد الأصناف") },
+                                            onClick = { setInventoryTotalMode(tab.key, "COUNT") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("إظهار المتوسط الحسابي") },
+                                            enabled = tab.supportsMath,
+                                            onClick = { setInventoryTotalMode(tab.key, "AVERAGE") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("إخفاء الإجمالي") },
+                                            onClick = { setInventoryTotalMode(tab.key, "HIDDEN") }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
 
                     val activeEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
@@ -1543,6 +1945,8 @@ fun ReportsScreen(
                                     ),
                                     columnEntityValues = activeDimensionColumns,
                                     pageOrientation = reportPageOrientation,
+                                    columnWidths = columnWidths.toMap(),
+                                    totalLabelSpan = totalLabelSpan,
                                     headerSettings = reportHeaderSettings
                                 )
                                 lastGeneratedPdfFile = file
@@ -1577,6 +1981,8 @@ fun ReportsScreen(
                                     ),
                                     columnEntityValues = activeDimensionColumns,
                                     pageOrientation = reportPageOrientation,
+                                    columnWidths = columnWidths.toMap(),
+                                    totalLabelSpan = totalLabelSpan,
                                     headerSettings = reportHeaderSettings
                                 )
                                 lastGeneratedPdfFile = file
@@ -1612,8 +2018,9 @@ fun ReportsScreen(
                                     orgName = orgName,
                                     headerSettings = reportHeaderSettings
                                 )
-                                Toast.makeText(context, "تم تصدير ملف إكسل CSV بنجاح", Toast.LENGTH_SHORT).show()
-                                ReportGenerator.shareFile(context, file, "text/csv", "مشاركة تقرير إكسل")
+                                Toast.makeText(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
+                                pendingExcelExport = file
+                                excelSaveLauncher.launch(file.name)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                             modifier = Modifier.weight(1f).testTag("export_excel_btn"),
@@ -1632,8 +2039,42 @@ fun ReportsScreen(
         if (selectedReportCategory != "FUEL_REQUIRED") {
         // 6. Direct Live On-Screen Table Preview with Word Wrapping & Multi-Entity Pivot Columns
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(modifier = Modifier.padding(14.dp)) {
+            Card(
+                modifier = Modifier.fillMaxWidth().aspectRatio(
+                    if (reportPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE) 842f / 595f else 595f / 842f
+                ),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                val previewActiveCols = columnOrder.filter { selectedColumns.contains(it) }
+                val previewEntityCols = if (entitiesDisplayMode == "VERTICAL" && selectedBeneficiaryEntities.size > 1) selectedBeneficiaryEntities.toList() else emptyList()
+                val previewWarehouseCols = if (warehouseDisplayMode == "VERTICAL" && selectedWarehouseIds.size > 1) selectedWarehouseIds.mapNotNull { id -> warehouses.find { it.id == id }?.name } else emptyList()
+                val previewReceiverCols = if (receiverDisplayMode == "VERTICAL" && selectedReceivers.size > 1) selectedReceivers.toList() else emptyList()
+                val previewDisburserCols = if (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) selectedDisbursers.toList() else emptyList()
+                val previewSubUnitCols = if (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1) selectedSerialSubUnits.toList() else emptyList()
+                val previewCells = buildList<Pair<ReportGenerator.ReportColumn, String?>> {
+                    previewActiveCols.forEach { column ->
+                        val expanded = when (column) {
+                            ReportGenerator.ReportColumn.BENEFICIARY -> previewEntityCols
+                            ReportGenerator.ReportColumn.WAREHOUSE -> previewWarehouseCols
+                            ReportGenerator.ReportColumn.RECEIVER -> previewReceiverCols
+                            ReportGenerator.ReportColumn.DISBURSER -> previewDisburserCols
+                            ReportGenerator.ReportColumn.SUB_UNIT -> previewSubUnitCols
+                            else -> emptyList()
+                        }
+                        if (expanded.isEmpty()) add(column to null) else expanded.forEach { add(column to it) }
+                    }
+                    if (previewEntityCols.isNotEmpty() && ReportGenerator.ReportColumn.BENEFICIARY !in previewActiveCols) {
+                        previewEntityCols.forEach { add(ReportGenerator.ReportColumn.BENEFICIARY to it) }
+                    }
+                }
+                fun previewCellWidth(column: ReportGenerator.ReportColumn): Int = columnWidths[column] ?: when (column) {
+                    ReportGenerator.ReportColumn.BENEFICIARY -> 130
+                    ReportGenerator.ReportColumn.WAREHOUSE -> 110
+                    ReportGenerator.ReportColumn.RECEIVER, ReportGenerator.ReportColumn.DISBURSER -> 105
+                    ReportGenerator.ReportColumn.SUB_UNIT -> 95
+                    else -> 110
+                }
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1711,31 +2152,54 @@ fun ReportsScreen(
                                     .padding(vertical = 8.dp, horizontal = 4.dp)
                             ) {
                                 activeCols.forEach { col ->
-                                    if (selectedHeaderColumn == col) {
-                                        Row(
-                                            modifier = Modifier.width((columnWidths[col] ?: 110).dp).horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            IconButton(onClick = { resizeReportColumn(col, -8) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(19.dp))
-                                            }
-                                            IconButton(onClick = { moveReportColumn(col, -1) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(19.dp))
-                                            }
-                                            IconButton(onClick = { moveReportColumn(col, 1) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(19.dp))
-                                            }
-                                            IconButton(onClick = { resizeReportColumn(col, 8) }, modifier = Modifier.size(30.dp)) {
-                                                Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(19.dp))
-                                            }
-                                        }
+                                    val colWidth = (columnWidths[col] ?: 110).dp
+                                    val expandedNames = when (col) {
+                                        ReportGenerator.ReportColumn.BENEFICIARY -> activeEntityCols
+                                        ReportGenerator.ReportColumn.WAREHOUSE -> activeWarehouseCols
+                                        ReportGenerator.ReportColumn.RECEIVER -> activeReceiverCols
+                                        ReportGenerator.ReportColumn.DISBURSER -> activeDisburserCols
+                                        ReportGenerator.ReportColumn.SUB_UNIT -> activeSubUnitCols
+                                        else -> emptyList()
                                     }
-                                    if (col == ReportGenerator.ReportColumn.BENEFICIARY && activeEntityCols.isNotEmpty()) {
-                                        activeEntityCols.forEach { entName ->
+                                    val headerNames = expandedNames.ifEmpty { listOf(col.titleAr) }
+                                    headerNames.forEachIndexed { headerIndex, headerName ->
+                                        Column(
+                                            modifier = Modifier.width(colWidth),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            if (selectedHeaderColumn == col && headerIndex == 0) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, -8) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, 8) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, -1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, 1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
                                             Text(
-                                                text = entName,
-                                                modifier = Modifier.width((columnWidths[col] ?: 130).dp).combinedClickable(
+                                                text = headerName,
+                                                modifier = Modifier.fillMaxWidth().combinedClickable(
                                                     onClick = { selectedHeaderColumn = null },
                                                     onLongClick = { selectedHeaderColumn = col }
                                                 ).padding(horizontal = 4.dp),
@@ -1746,45 +2210,46 @@ fun ReportsScreen(
                                                 maxLines = 2
                                             )
                                         }
-                                    } else if (col == ReportGenerator.ReportColumn.WAREHOUSE && activeWarehouseCols.isNotEmpty()) {
-                                        activeWarehouseCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 110).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else if (col == ReportGenerator.ReportColumn.RECEIVER && activeReceiverCols.isNotEmpty()) {
-                                        activeReceiverCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 105).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else if (col == ReportGenerator.ReportColumn.DISBURSER && activeDisburserCols.isNotEmpty()) {
-                                        activeDisburserCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 105).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else if (col == ReportGenerator.ReportColumn.SUB_UNIT && activeSubUnitCols.isNotEmpty()) {
-                                        activeSubUnitCols.forEach { name -> Text(name, modifier = Modifier.width((columnWidths[col] ?: 95).dp).combinedClickable(onClick = { selectedHeaderColumn = null }, onLongClick = { selectedHeaderColumn = col }).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, softWrap = true, maxLines = 2) }
-                                    } else {
-                                        val colWidth = (columnWidths[col] ?: 110).dp
-                                        Text(
-                                            text = col.titleAr,
-                                            modifier = Modifier.width(colWidth).combinedClickable(
-                                                onClick = { selectedHeaderColumn = null },
-                                                onLongClick = { selectedHeaderColumn = col }
-                                            ).padding(horizontal = 4.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            softWrap = true,
-                                            maxLines = 2
-                                        )
                                     }
                                 }
 
                                 if (activeEntityCols.isNotEmpty() && activeCols.none { it == ReportGenerator.ReportColumn.BENEFICIARY }) {
-                                    activeEntityCols.forEach { entName ->
-                                        Text(
-                                            text = entName,
-                                            modifier = Modifier.width((columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp).combinedClickable(
-                                                onClick = { selectedHeaderColumn = null },
-                                                onLongClick = { selectedHeaderColumn = ReportGenerator.ReportColumn.BENEFICIARY }
-                                            ).padding(horizontal = 4.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            softWrap = true,
-                                            maxLines = 2
-                                        )
+                                    activeEntityCols.forEachIndexed { index, entName ->
+                                        Column(
+                                            modifier = Modifier.width((columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            if (selectedHeaderColumn == ReportGenerator.ReportColumn.BENEFICIARY && index == 0) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(Modifier.size(24.dp).clickable { resizeReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, -8) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(Modifier.size(24.dp).clickable { resizeReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, 8) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(Modifier.size(24.dp).clickable { moveReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, -1) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(Modifier.size(24.dp).clickable { moveReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, 1) }, contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = entName,
+                                                modifier = Modifier.fillMaxWidth().combinedClickable(
+                                                    onClick = { selectedHeaderColumn = null },
+                                                    onLongClick = { selectedHeaderColumn = ReportGenerator.ReportColumn.BENEFICIARY }
+                                                ).padding(horizontal = 4.dp),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                softWrap = true,
+                                                maxLines = 2
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1802,99 +2267,38 @@ fun ReportsScreen(
                                         .padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    activeCols.forEach { col ->
-                                        if (col == ReportGenerator.ReportColumn.BENEFICIARY && activeEntityCols.isNotEmpty()) {
-                                            activeEntityCols.forEach { entName ->
-                                                val displayVal = ReportGenerator.reportDimensionCellText(
-                                                    rowItem,
-                                                    ReportGenerator.ReportColumn.BENEFICIARY,
-                                                    entName
-                                                )
-                                                Text(
-                                                    text = displayVal,
-                                                    modifier = Modifier.width((columnWidths[col] ?: 130).dp).padding(horizontal = 4.dp),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    softWrap = true,
-                                                    maxLines = 4
-                                                )
-                                            }
-                                        } else if (col == ReportGenerator.ReportColumn.WAREHOUSE && activeWarehouseCols.isNotEmpty()) {
-                                            activeWarehouseCols.forEach { name ->
-                                                Text(
-                                                    ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.WAREHOUSE, name),
-                                                    modifier = Modifier.width((columnWidths[col] ?: 110).dp).padding(horizontal = 4.dp),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
-                                                    softWrap = true
-                                                )
-                                            }
-                                        } else if (col == ReportGenerator.ReportColumn.RECEIVER && activeReceiverCols.isNotEmpty()) {
-                                            activeReceiverCols.forEach { name ->
-                                                Text(
-                                                    ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.RECEIVER, name),
-                                                    modifier = Modifier.width((columnWidths[col] ?: 105).dp).padding(horizontal = 4.dp),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
-                                                    softWrap = true
-                                                )
-                                            }
-                                        } else if (col == ReportGenerator.ReportColumn.DISBURSER && activeDisburserCols.isNotEmpty()) {
-                                            activeDisburserCols.forEach { name ->
-                                                Text(
-                                                    ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.DISBURSER, name),
-                                                    modifier = Modifier.width((columnWidths[col] ?: 105).dp).padding(horizontal = 4.dp),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
-                                                    softWrap = true
-                                                )
-                                            }
-                                        } else if (col == ReportGenerator.ReportColumn.SUB_UNIT && activeSubUnitCols.isNotEmpty()) {
-                                            activeSubUnitCols.forEach { name ->
-                                                Text(
-                                                    ReportGenerator.reportDimensionCellText(rowItem, ReportGenerator.ReportColumn.SUB_UNIT, name),
-                                                    modifier = Modifier.width((columnWidths[col] ?: 95).dp).padding(horizontal = 4.dp),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = if (rowItem.isTotalRow) FontWeight.ExtraBold else FontWeight.Normal,
-                                                    softWrap = true
-                                                )
-                                            }
-                                        } else {
-                                            val colWidth = (columnWidths[col] ?: 110).dp
-                                            val text = if (
-                                                col == ReportGenerator.ReportColumn.SUB_UNIT &&
-                                                subUnitDisplayMode == "VERTICAL" &&
-                                                !rowItem.isTotalRow
-                                            ) {
-                                                rowItem.subUnit.split("،", ",", " | ", "\n")
-                                                    .map { it.trim() }
-                                                    .filter { it.isNotBlank() }
-                                                    .joinToString("\n")
-                                            } else {
-                                                ReportGenerator.reportCellText(rowItem, col, index)
-                                            }
-                                            Text(
-                                                text = text,
-                                                modifier = Modifier.width(colWidth).padding(horizontal = 4.dp),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = if (rowItem.isTotalRow || col == ReportGenerator.ReportColumn.ITEM_NAME) FontWeight.ExtraBold else FontWeight.Normal,
-                                                softWrap = true,
-                                                maxLines = Int.MAX_VALUE
-                                            )
+                                    val totalLabelCellIndex = if (rowItem.isTotalRow) {
+                                        previewCells.indexOfFirst { (column, entity) ->
+                                            column.id == rowItem.totalLabelColumnId &&
+                                                (rowItem.totalLabelEntityName == null || entity == rowItem.totalLabelEntityName)
+                                        }.takeIf { it >= 0 }
+                                    } else null
+                                    val mergedCellCount = if (totalLabelCellIndex != null) {
+                                        rowItem.totalLabelSpan.coerceIn(1, previewCells.size - totalLabelCellIndex)
+                                    } else 1
+                                    previewCells.forEachIndexed { cellIndex, (column, entityName) ->
+                                        if (totalLabelCellIndex != null && cellIndex > totalLabelCellIndex && cellIndex < totalLabelCellIndex + mergedCellCount) {
+                                            return@forEachIndexed
                                         }
-                                    }
-
-                                    if (activeEntityCols.isNotEmpty() && activeCols.none { it == ReportGenerator.ReportColumn.BENEFICIARY }) {
-                                        activeEntityCols.forEach { entName ->
-                                            val q = rowItem.entityQuantities[entName] ?: if (rowItem.beneficiaryName == entName) rowItem.quantity else null
-                                            val displayVal = if (q != null && q > 0) "%.0f".format(q) else "-"
-                                            Text(
-                                                text = displayVal,
-                                                modifier = Modifier.width(130.dp).padding(horizontal = 4.dp),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                softWrap = true,
-                                                maxLines = 4
-                                            )
+                                        val cellWidth = if (cellIndex == totalLabelCellIndex) {
+                                            previewCells.drop(cellIndex).take(mergedCellCount).sumOf { previewCellWidth(it.first) }
+                                        } else previewCellWidth(column)
+                                        val displayText = when {
+                                            cellIndex == totalLabelCellIndex -> "الإجمالي"
+                                            entityName != null -> ReportGenerator.reportDimensionCellText(rowItem, column, entityName)
+                                            column == ReportGenerator.ReportColumn.SUB_UNIT &&
+                                                subUnitDisplayMode == "VERTICAL" && !rowItem.isTotalRow ->
+                                                rowItem.subUnit.split("،", ",", " | ", "\n").map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
+                                            else -> ReportGenerator.reportCellText(rowItem, column, index)
                                         }
+                                        Text(
+                                            text = displayText.ifBlank { "—" },
+                                            modifier = Modifier.width(cellWidth.dp).padding(horizontal = 4.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (rowItem.isTotalRow || column == ReportGenerator.ReportColumn.ITEM_NAME) FontWeight.ExtraBold else FontWeight.Normal,
+                                            softWrap = true,
+                                            maxLines = Int.MAX_VALUE
+                                        )
                                     }
                                 }
                             }
@@ -2251,6 +2655,19 @@ fun ReportsScreen(
         )
     }
 
+    if (showMatrixReportDialog && (isMainDevice || devicePermissions.isMainDevice)) {
+        WarehouseMatrixReportDialog(
+            viewModel = viewModel,
+            warehouses = warehouses,
+            items = allItems,
+            stocks = snapshot?.warehouseItemStocks.orEmpty().filter { it.warehouseId in reportWarehouseIds },
+            serials = reportSerialRecords,
+            categories = allItemCategories,
+            statuses = serialStatusOptions,
+            ownerKey = templateOwnerKey,
+            onDismiss = { showMatrixReportDialog = false }
+        )
+    }
 }
 
 @Composable

@@ -27,7 +27,11 @@ data class WarehousePermission(
     val restrictItemCategories: Boolean = false,
     val visibleItemCategories: List<String> = emptyList(),
     val restrictPersonnelMainUnits: Boolean = false,
-    val visiblePersonnelMainUnits: List<String> = emptyList()
+    val visiblePersonnelMainUnits: List<String> = emptyList(),
+    val showPersonnelStatusInCards: Boolean = true,
+    val showPersonnelNotesInCards: Boolean = true,
+    val showPersonnelStatusInReports: Boolean = true,
+    val showPersonnelNotesInReports: Boolean = true
 )
 
 data class DevicePermissions(

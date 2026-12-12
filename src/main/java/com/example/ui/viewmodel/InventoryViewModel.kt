@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.InventoryApp
 import com.example.data.cloud.CloudBackupItem
+import com.example.data.cloud.CloudMonthlyReportReference
 import com.example.data.preferences.SavedReportTemplate
 import com.example.data.cloud.CreatedDeviceCredentials
 import com.example.data.cloud.DevicePermissions
@@ -75,6 +76,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -385,6 +387,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _cloudBackupsState = MutableStateFlow<CloudBackupUiState>(CloudBackupUiState.SignedOut)
     val cloudBackupsState: StateFlow<CloudBackupUiState> = _cloudBackupsState.asStateFlow()
+    private val _monthlyReportCloudReferences = MutableStateFlow<List<CloudMonthlyReportReference>>(emptyList())
+    val monthlyReportCloudReferences: StateFlow<List<CloudMonthlyReportReference>> = _monthlyReportCloudReferences.asStateFlow()
+    private val _monthlyReportCloudBusy = MutableStateFlow(false)
+    val monthlyReportCloudBusy: StateFlow<Boolean> = _monthlyReportCloudBusy.asStateFlow()
+    private val _monthlyReportCloudError = MutableStateFlow<String?>(null)
+    val monthlyReportCloudError: StateFlow<String?> = _monthlyReportCloudError.asStateFlow()
+    private val _downloadedMonthlyReportJson = MutableStateFlow<String?>(null)
+    val downloadedMonthlyReportJson: StateFlow<String?> = _downloadedMonthlyReportJson.asStateFlow()
 
     private val _isCloudBackupBusy = MutableStateFlow(false)
     val isCloudBackupBusy: StateFlow<Boolean> = _isCloudBackupBusy.asStateFlow()
@@ -857,8 +867,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    private fun hasValidatedInternetConnection(): Boolean {
+        val activeNetwork = connectivityManager?.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     private fun isTransientCloudFailure(error: Throwable): Boolean {
-        val message = (error.message ?: error.toString()).lowercase()
+        val causes = generateSequence(error) { it.cause }.toList()
+        if (causes.any { it is java.io.IOException }) return true
+        val message = causes.joinToString(" ") { it.message.orEmpty() }.lowercase()
         return listOf(
             "timeout", "timed out", "network", "offline", "connection", "unreachable",
             "unknownhost", "unknown host", "unable to resolve host", "socket",
@@ -913,19 +932,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             )
             viewModelScope.launch {
                 try {
-                    try {
-                        val cloudVerified = withTimeoutOrNull(2_500L) {
-                            verifySupabaseWarehousePermission(action, warehouseIds)
-                            true
+                    if (!hasValidatedInternetConnection()) {
+                        // A serial-unit stock increase is a local Room transaction followed by
+                        // durable outbox events. Do not make its success depend on a cloud preflight.
+                        _lastSyncError.value = "لا يوجد اتصال بالإنترنت؛ تم السماح بالعملية وفق الصلاحية المحلية وستتم المزامنة عند عودة الاتصال."
+                    } else {
+                        try {
+                            val cloudVerified = withTimeoutOrNull(2_500L) {
+                                verifySupabaseWarehousePermission(action, warehouseIds)
+                                true
+                            }
+                            if (cloudVerified == null) {
+                                _lastSyncError.value = "الاتصال بطيء؛ تم اعتماد الصلاحية المحلية مؤقتاً وحفظ العملية للمزامنة عند عودة الاتصال."
+                            }
+                        } catch (cloudError: Exception) {
+                            // Transient cloud failures must not block an operation that passed
+                            // the local permission check; its durable event is revalidated on sync.
+                            if (!isTransientCloudFailure(cloudError)) throw cloudError
+                            _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
                         }
-                        if (cloudVerified == null) {
-                            _lastSyncError.value = "الاتصال بطيء؛ تم اعتماد الصلاحية المحلية مؤقتاً وحفظ العملية للمزامنة عند عودة الاتصال."
-                        }
-                    } catch (cloudError: Exception) {
-                        // Offline work is allowed only after the local grant check above.
-                        // Supabase revalidates the event before accepting the durable event when connectivity returns.
-                        if (!isTransientCloudFailure(cloudError)) throw cloudError
-                        _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
                     }
                     operation()
                 } catch (error: Exception) {
@@ -1081,6 +1106,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             val p = row.permissions
                             fun flag(key: String, default: Boolean = false) =
                                 p[key]?.let { runCatching { it.toString().toBooleanStrict() }.getOrNull() } ?: default
+                            fun stringList(key: String): List<String> =
+                                p[key]?.let { value ->
+                                    runCatching {
+                                        kotlinx.serialization.json.Json.decodeFromString<List<String>>(value.toString())
+                                    }.getOrDefault(emptyList())
+                                }.orEmpty().filter { it.isNotBlank() }
                             WarehousePermission(
                                 warehouseId = row.localId,
                                 canView = flag("canView", true),
@@ -1099,7 +1130,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canCorrectPersonnelExcel = flag("canCorrectPersonnelExcel"),
                                 canCorrectPersonnelArmingExcel = flag("canCorrectPersonnelArmingExcel"),
                                 canSavePersonnelReports = flag("canSavePersonnelReports"),
-                                canSavePersonnelArmingReports = flag("canSavePersonnelArmingReports")
+                                canSavePersonnelArmingReports = flag("canSavePersonnelArmingReports"),
+                                restrictItemCategories = flag("restrictItemCategories"),
+                                visibleItemCategories = stringList("visibleItemCategories"),
+                                restrictPersonnelMainUnits = flag("restrictPersonnelMainUnits"),
+                                visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits"),
+                                showPersonnelStatusInCards = flag("showPersonnelStatusInCards", true),
+                                showPersonnelNotesInCards = flag("showPersonnelNotesInCards", true),
+                                showPersonnelStatusInReports = flag("showPersonnelStatusInReports", true),
+                                showPersonnelNotesInReports = flag("showPersonnelNotesInReports", true)
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -1288,7 +1327,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
                             canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
                             canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
-                            canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
+                            canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false,
+                            restrictItemCategories = configured?.restrictItemCategories ?: false,
+                            visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
+                            restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
+                            visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
+                            showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
+                            showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
+                            showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
+                            showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
@@ -1314,6 +1361,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                         put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
+                        put("restrictItemCategories", kotlinx.serialization.json.JsonPrimitive(grant.restrictItemCategories))
+                        put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                        put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
+                        put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                        put("showPersonnelStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInCards))
+                        put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
+                        put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
+                        put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
@@ -1566,7 +1621,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
                     canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
                     canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
-                    canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
+                    canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false,
+                    restrictItemCategories = configured?.restrictItemCategories ?: false,
+                    visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
+                    restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
+                    visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
+                    showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
+                    showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
+                    showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
+                    showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1595,6 +1658,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canCorrectPersonnelArmingExcel", kotlinx.serialization.json.JsonPrimitive(grant.canCorrectPersonnelArmingExcel))
                 put("canSavePersonnelReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelReports))
                 put("canSavePersonnelArmingReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelArmingReports))
+                put("restrictItemCategories", kotlinx.serialization.json.JsonPrimitive(grant.restrictItemCategories))
+                put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
+                put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("showPersonnelStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInCards))
+                put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
+                put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
+                put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
@@ -1741,6 +1812,56 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 preferences.incrementSyncRevision()
                 _userMessage.emit("تم إلغاء ارتباط الجهاز (${removed.deviceName}) في السحابة")
             }
+        }
+    }
+
+    /**
+     * Removes a linked-device card only after server-side access has been revoked.
+     * The revoked server record is retained to prevent an old installation from
+     * regaining access when its local device card is deleted.
+     */
+    fun deleteSubDeviceSlot(slotId: String) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("حذف الأجهزة المرتبطة متاح للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+            val target = current.firstOrNull { it.id == slotId } ?: return@launch
+
+            if (!target.isKicked) {
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                if (workspaceId.isBlank()) {
+                    _lastSyncError.value = "هوية مساحة العمل في Supabase غير موجودة"
+                    _userMessage.emit("تعذر حذف ${target.deviceName}: ${_lastSyncError.value}")
+                    return@launch
+                }
+                try {
+                    cloudOperationRepository.revokeWorkspaceMember(workspaceId, slotId)
+                } catch (error: Exception) {
+                    _lastSyncError.value = error.localizedMessage ?: "تعذر إيقاف الجهاز في Supabase"
+                    _userMessage.emit("لم يتم حذف ${target.deviceName}: ${_lastSyncError.value}")
+                    return@launch
+                }
+            }
+
+            current.removeAll { it.id == slotId }
+            preferences.saveLinkedSubDevices(current)
+            preferences.incrementSyncRevision()
+            repository.recordOperation(OperationAuditLog(
+                actorName = userName.value.ifBlank { "المسؤول" },
+                deviceName = "الجهاز الرئيسي",
+                operationType = "DELETE_DEVICE",
+                title = "حذف جهاز مرتبط",
+                details = "تمت إزالة بطاقة الجهاز ${target.deviceName} من قائمة الأجهزة بعد ضمان إيقاف عضويته السحابية"
+            ))
+            notificationManager.notifyOperation(
+                "حذف جهاز مرتبط",
+                "تم حذف ${target.deviceName} من قائمة الأجهزة",
+                false
+            )
+            _lastSyncError.value = null
+            _userMessage.emit("تم حذف ${target.deviceName} من قائمة الأجهزة وإيقاف وصوله السحابي")
         }
     }
 
@@ -2397,6 +2518,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                 actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
             )
+            // Keep serialized-unit records in step with the locally committed stock balance.
+            // This is deliberately done before any cloud notification so offline stock increases
+            // cannot leave the item with a higher balance but missing unit rows.
+            if (item?.hasSerialNumbers == true && newQuantity > currentQuantity + 0.0001) {
+                val reconciliation = repository.ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = newQuantity.toInt().coerceAtLeast(0)
+                )
+                if (reconciliation.changed) {
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_SERIALS,
+                        notificationTitle = "إضافة وحدات تسلسلية للصنف: $itemName",
+                        notificationDetails = "تم إنشاء ${reconciliation.records.size} وحدة تسلسلية لتطابق الرصيد المحلي الجديد",
+                        warehouseIds = setOf(warehouseId),
+                        targetItemIds = setOf(itemId)
+                    )
+                }
+            }
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = adjustmentVoucherId,
                 operationType = "ADJUST_STOCK",
@@ -3589,6 +3729,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             is PendingPostConsentAction.RenameBackup -> renameCloudBackup(context, action.item, action.newName)
             is PendingPostConsentAction.RestoreBackup -> restoreCloudBackup(context, action.item)
             is PendingPostConsentAction.DeleteBackup -> deleteCloudBackup(context, action.item)
+            is PendingPostConsentAction.ListMonthlyReports -> refreshMonthlyReportReferences(context)
+            is PendingPostConsentAction.UploadMonthlyReport -> uploadMonthlyReportReference(context, action.reportName, action.category, action.categoryKey, action.month, action.year, action.reportJson)
+            is PendingPostConsentAction.DownloadMonthlyReport -> downloadMonthlyReportReference(context, action.item)
             null -> Unit
         }
     }
@@ -3684,6 +3827,96 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
+    }
+
+    fun refreshMonthlyReportReferences(context: Context) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim()
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            val result = executeWithGoogleToken(
+                context = context,
+                email = email,
+                postConsentAction = PendingPostConsentAction.ListMonthlyReports(email)
+            ) { token -> cloudBackupRepo.listMonthlyReportReferences(token, email) }
+            result?.onSuccess { _monthlyReportCloudReferences.value = it }
+                ?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر جلب تقارير الجرد من Google Drive" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun uploadMonthlyReportReference(
+        context: Context,
+        reportName: String,
+        category: String,
+        categoryKey: String,
+        month: Int,
+        year: Int,
+        reportJson: String
+    ) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim()
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            val action = PendingPostConsentAction.UploadMonthlyReport(
+                email, reportName, category, categoryKey, month, year, reportJson
+            )
+            val result = executeWithGoogleToken(context, email, action) { token ->
+                cloudBackupRepo.upsertMonthlyReportReference(
+                    accessToken = token,
+                    accountEmail = email,
+                    reportName = reportName,
+                    category = category,
+                    categoryKey = categoryKey,
+                    month = month,
+                    year = year,
+                    reportJson = reportJson,
+                    revision = org.json.JSONObject(reportJson).optLong("revision", 0L)
+                )
+            }
+            result?.onSuccess { uploaded ->
+                _monthlyReportCloudReferences.value = (_monthlyReportCloudReferences.value.filterNot {
+                    it.categoryKey == categoryKey && it.month == month && it.year == year
+                } + uploaded).sortedByDescending { it.updatedAtMillis }
+            }?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر رفع مرجع الجرد الشهري" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun downloadMonthlyReportReference(context: Context, item: CloudMonthlyReportReference) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim().ifBlank { item.userEmail }
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            _downloadedMonthlyReportJson.value = null
+            val result = executeWithGoogleToken(
+                context = context,
+                email = email,
+                postConsentAction = PendingPostConsentAction.DownloadMonthlyReport(email, item)
+            ) { token -> cloudBackupRepo.downloadMonthlyReportReference(token, item.id) }
+            result?.onSuccess { _downloadedMonthlyReportJson.value = it }
+                ?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر تنزيل تقرير الجرد من Google Drive" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun clearDownloadedMonthlyReportJson() {
+        _downloadedMonthlyReportJson.value = null
     }
 
     fun createCloudBackup(context: Context, name: String) {
@@ -3931,6 +4164,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         data class RenameBackup(val email: String, val item: CloudBackupItem, val newName: String) : PendingPostConsentAction
         data class RestoreBackup(val email: String, val item: CloudBackupItem) : PendingPostConsentAction
         data class DeleteBackup(val email: String, val item: CloudBackupItem) : PendingPostConsentAction
+        data class ListMonthlyReports(val email: String) : PendingPostConsentAction
+        data class UploadMonthlyReport(val email: String, val reportName: String, val category: String, val categoryKey: String, val month: Int, val year: Int, val reportJson: String) : PendingPostConsentAction
+        data class DownloadMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
     }
 
     fun runLocalDatabaseCheck() {
@@ -4178,13 +4414,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onAllowed: () -> Unit
     ) {
         val action = if (armingOnly) DeviceAction.SAVE_PERSONNEL_ARMING_REPORT else DeviceAction.SAVE_PERSONNEL_REPORT
-        runAuthorizedAction(
+        val deniedMessage = if (armingOnly) {
+            "لا تملك صلاحية حفظ تقرير التسليح"
+        } else {
+            "لا تملك صلاحية حفظ تقارير البشرية"
+        }
+        // Reports are rendered entirely on-device. Check the cached device grant locally
+        // so preview, PDF and Excel export remain available without an Internet connection.
+        checkPermission(
             action = action,
             warehouseIds = setOf(warehouseId),
-            deniedMessage = if (armingOnly) "لا تملك صلاحية حفظ تقرير التسليح" else "لا تملك صلاحية حفظ تقارير البشرية"
-        ) {
-            onAllowed()
-        }
+            onDenied = { viewModelScope.launch { _userMessage.emit(deniedMessage) } },
+            onAllowed = onAllowed
+        )
     }
 
     fun savePersonnelLookupOption(
@@ -4452,6 +4694,71 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         if (hasPendingCloudChange) {
             requestSerialCloudSync()
         }
+        return saved
+    }
+
+    /** Main-device-only Excel import: increase stock, create stable unit rows, then fill their details. */
+    suspend fun importSerialUnitDetails(
+        warehouseId: Long,
+        itemId: Long,
+        details: List<ItemUnitSerialRecord>
+    ): List<ItemUnitSerialRecord> {
+        check(isMainDevice.value) { "استيراد الوحدات من Excel متاح للمستخدم الرئيسي فقط" }
+        require(details.isNotEmpty()) { "لا توجد وحدات صالحة للاستيراد" }
+        val item = items.value.firstOrNull { it.id == itemId }
+            ?: throw IllegalArgumentException("الصنف المحدد غير موجود")
+        require(item.hasSerialNumbers) { "الصنف «${item.name}» لا يدعم الأرقام التسلسلية" }
+        // The workbook row identifies a destination warehouse, not an existing membership.
+        // Ensure/reactivate the association before applying the stock adjustment and serial rows.
+        repository.ensureWarehouseItemAssociation(warehouseId, itemId)
+        val current = repository.getWarehouseItemStockQty(warehouseId, itemId)
+        require(kotlin.math.abs(current - current.toInt()) < 0.0001) { "رصيد الصنف يجب أن يكون عدداً صحيحاً قبل استيراد الوحدات" }
+        // Reconcile the existing stock before adding imported units. Never use takeLast()
+        // after increasing stock: when stale/extra records exist that could overwrite them.
+        val existingRecords = repository.ensureSerialUnitsForStock(
+            warehouseId = warehouseId, itemId = itemId, expectedCount = current.toInt()
+        ).records
+        val firstNewUnitIndex = (existingRecords.maxOfOrNull { it.unitIndex } ?: 0) + 1
+        val target = current + details.size
+        val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+        val adjustmentId = repository.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = target,
+            reasonNote = "استيراد تفاصيل الوحدات من ملف Excel",
+            actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+            actorDeviceName = "الجهاز الرئيسي"
+        )
+        // Always create new identities for imported units; existing unit IDs and metadata stay intact.
+        val completed = details.mapIndexed { index, detail ->
+            ItemUnitSerialRecord(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                unitIndex = firstNewUnitIndex + index,
+                serialNumber = detail.serialNumber.trim(),
+                subUnit = detail.subUnit.trim(),
+                status = detail.status.trim().ifBlank { "موجود" },
+                statusDate = detail.statusDate.trim(),
+                fuelTypeOverride = detail.fuelTypeOverride,
+                fuelTankCapacityOverride = detail.fuelTankCapacityOverride,
+                notes = detail.notes.trim()
+            )
+        }
+        val saved = saveSerialsAndGet(completed)
+        val voucherQueued = queueGeneratedStockVoucher(
+            voucherId = adjustmentId,
+            operationType = "ADJUST_STOCK",
+            title = "استيراد وحدات للصنف: ${item.name}",
+            details = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName) للصنف (${item.name}) من Excel"
+        )
+        notifyAndPropagate(
+            action = DeviceAction.ADJUST_STOCK,
+            cloudAuditViaVoucherEvent = voucherQueued,
+            notificationTitle = "استيراد وحدات للصنف: ${item.name}",
+            notificationDetails = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName)",
+            warehouseIds = setOf(warehouseId),
+            targetItemIds = setOf(itemId)
+        )
         return saved
     }
 
