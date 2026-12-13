@@ -590,6 +590,19 @@ fun PersonnelWarehouseScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            onClick = {
+                                val visibleIds = filtered.map { it.id }
+                                if (visibleIds.all { it in selectedPersonnelIds }) {
+                                    selectedPersonnelIds.removeAll(visibleIds.toSet())
+                                } else {
+                                    visibleIds.forEach { if (it !in selectedPersonnelIds) selectedPersonnelIds.add(it) }
+                                }
+                            }
+                        ) {
+                            val allVisibleSelected = filtered.isNotEmpty() && filtered.all { it.id in selectedPersonnelIds }
+                            Text(if (allVisibleSelected) "إلغاء تحديد الكل" else "تحديد الكل")
+                        }
                         TextButton(onClick = { selectedPersonnelIds.clear() }) {
                             Text("إلغاء التحديد")
                         }

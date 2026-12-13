@@ -1469,7 +1469,12 @@ private fun MatrixColorPreviewCell(
             ),
         contentAlignment = Alignment.Center
     ) {
-        content()
+        val fillBrightness = fill.red * 0.299f + fill.green * 0.587f + fill.blue * 0.114f
+        CompositionLocalProvider(
+            LocalContentColor provides if (fillBrightness > 0.58f) Color(0xFF17212B) else Color.White
+        ) {
+            content()
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 MATRIX_PREVIEW_PALETTE.chunked(4).forEach { colors ->
@@ -1536,8 +1541,8 @@ private fun MatrixTablePreview(
                         .fillMaxWidth()
                         .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    color = Color.White,
+                    contentColor = Color(0xFF17212B),
                     shadowElevation = 2.dp
                 ) {
                     Column(
@@ -1556,7 +1561,7 @@ private fun MatrixTablePreview(
                             reportSubtitle,
                             modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color(0xFF526273),
                             textAlign = TextAlign.Center
                         )
 
@@ -1694,7 +1699,7 @@ private fun MatrixTablePreview(
                             modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = Color(0xFF526273)
                         )
                     }
                 }
