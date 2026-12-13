@@ -584,7 +584,7 @@ fun PersonnelWarehouseScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "تم تحديد ${selectedPersonnelIds.size} فرد",
+                        "تم تحديد ${selectedPersonnelIds.size} فرد — يمكنك الضغط على بطاقات أخرى لإضافتها إلى التحديد",
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
@@ -610,6 +610,14 @@ fun PersonnelWarehouseScreen(
                 label = { Text("بحث برقم الفرد أو رقم السلاح أو الاسم أو الملاحظة") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
             )
+            if (canManagePersonnel && selectedPersonnelIds.isEmpty()) {
+                Text(
+                    "لتحديد فرد، اضغط مطولاً على بطاقته. يمكنك تحديد عدة بطاقات، ثم حذفها دفعة واحدة.",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val showBackToTop by remember {
