@@ -254,7 +254,11 @@ private fun deleteLocalMatrixReport(context: Context, report: LocalMonthlyMatrix
             }.getOrDefault(false)
         }
     val targets = matchingFiles.ifEmpty { listOf(report.file) }
-    return targets.all { file -> !file.exists() || file.delete() }
+    var deletedAll = true
+    targets.forEach { file ->
+        if (file.exists() && !file.delete()) deletedAll = false
+    }
+    return deletedAll
 }
 
 private fun saveLocalMatrixReport(context: Context, rawJson: String): LocalMonthlyMatrixReport {
@@ -1106,6 +1110,10 @@ internal fun WarehouseMatrixReportDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text("مراجع الجرد الشهرية المحفوظة على هذا الجهاز", fontWeight = FontWeight.Bold)
+                            if (cloudBusy) Text("جارٍ تنفيذ عملية سحابية...")
+                            if (!cloudError.isNullOrBlank()) {
+                                Text(cloudError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                            }
                             if (localReports.isEmpty()) {
                                 Text("لا توجد مراجع شهرية محفوظة محلياً بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }

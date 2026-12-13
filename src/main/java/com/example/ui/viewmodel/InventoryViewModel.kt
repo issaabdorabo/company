@@ -3944,22 +3944,30 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _monthlyReportCloudBusy.value = true
             _monthlyReportCloudError.value = null
-            val result = executeWithGoogleToken(
-                context = context,
-                email = email,
-                postConsentAction = PendingPostConsentAction.DeleteMonthlyReport(email, item)
-            ) { token ->
-                cloudBackupRepo.deleteCloudBackup(token, item.id)
-            }
-            result?.onSuccess {
-                _monthlyReportCloudReferences.value =
-                    _monthlyReportCloudReferences.value.filterNot { it.id == item.id }
-                _userMessage.emit("تم حذف مرجع الجرد «${item.name}» من Google Drive.")
-            }?.onFailure { error ->
+            try {
+                val result = executeWithGoogleToken(
+                    context = context,
+                    email = email,
+                    postConsentAction = PendingPostConsentAction.DeleteMonthlyReport(email, item)
+                ) { token ->
+                    cloudBackupRepo.deleteCloudBackup(token, item.id)
+                }
+                result?.onSuccess {
+                    _monthlyReportCloudReferences.value =
+                        _monthlyReportCloudReferences.value.filterNot { it.id == item.id }
+                    _userMessage.emit("تم حذف مرجع الجرد «${item.name}» من Google Drive.")
+                }?.onFailure { error ->
+                    _monthlyReportCloudError.value =
+                        error.localizedMessage ?: "تعذر حذف مرجع الجرد من Google Drive."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 _monthlyReportCloudError.value =
                     error.localizedMessage ?: "تعذر حذف مرجع الجرد من Google Drive."
+            } finally {
+                _monthlyReportCloudBusy.value = false
             }
-            _monthlyReportCloudBusy.value = false
         }
     }
 

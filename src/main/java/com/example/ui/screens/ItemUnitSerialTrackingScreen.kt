@@ -576,6 +576,7 @@ fun ItemUnitSerialTrackingScreen(
                     } else {
                         IconButton(
                             enabled = hasSelectedSavedUnits,
+                            modifier = Modifier.testTag("exclude_selected_serial_units_btn"),
                             onClick = {
                                 exclusionDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
                                 exclusionReason = ""
@@ -1880,7 +1881,7 @@ private fun UnitSerialCard(
                             visualTransformation = VisualTransformation.None,
                             interactionSource = serialNumberInteractionSource,
                             label = { Text("الرقم المميز / السيريال", fontSize = 11.sp) },
-                            placeholder = { Text("SN-000$unitNumber", fontSize = 10.sp) },
+                            placeholder = { Text("الرقم المميز", fontSize = 10.sp) },
                             contentPadding = PaddingValues(start = 4.dp, top = 3.dp, end = 4.dp, bottom = 1.dp)
                         )
                     }
