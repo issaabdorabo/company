@@ -95,6 +95,7 @@ object SerialUnitXlsxImporter {
         }
         if (value.isBlank()) return ""
         if (value.matches(Regex("[0-9]+"))) return value
+        Regex("^([0-9]+)\\.0+$").matchEntire(value)?.groupValues?.get(1)?.let { return it }
         val number = runCatching { java.math.BigDecimal(value) }.getOrNull()
         require(number != null && number.signum() >= 0 && number.stripTrailingZeros().scale() <= 0) {
             "الرقم المميز في الصف $rowNumber يجب أن يكون عدداً صحيحاً دون كسور."

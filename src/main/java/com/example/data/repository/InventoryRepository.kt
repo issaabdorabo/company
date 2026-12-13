@@ -1665,11 +1665,15 @@ class InventoryRepository(
                 }
                 return@forEach
             }
+            val decimalIntegerPart = Regex("^([0-9]+)\\.0+$").matchEntire(normalized)?.groupValues?.get(1)
             val numeric = runCatching { java.math.BigDecimal(normalized) }.getOrNull() ?: return@forEach
             if (numeric.signum() < 0) return@forEach
             val exact = numeric.stripTrailingZeros()
-            if (exact.scale() <= 0) {
-                val canonical = runCatching { exact.toBigIntegerExact().toString() }.getOrNull() ?: return@forEach
+            if (decimalIntegerPart != null || exact.scale() <= 0) {
+                // Preserve leading zeros when an Excel text cell carries them (e.g. 00123.0).
+                val canonical = decimalIntegerPart
+                    ?: runCatching { exact.toBigIntegerExact().toString() }.getOrNull()
+                    ?: return@forEach
                 if (canonical != record.serialNumber) {
                     itemUnitSerialDao.updateSerialNumberById(record.id, canonical, now)
                     repaired++
