@@ -1672,16 +1672,21 @@ fun ItemUnitSerialTrackingScreen(
     }
 }
 
-private fun normalizeSerialDigits(value: String): String = buildString(value.length) {
-    value.forEach { character ->
-        val digit = when (character) {
-            in '٠'..'٩' -> '0' + (character - '٠')
-            in '۰'..'۹' -> '0' + (character - '۰')
-            in '０'..'９' -> '0' + (character - '０')
-            else -> character
+private fun normalizeSerialDigits(value: String): String? {
+    val normalized = buildString(value.length) {
+        value.forEach { character ->
+            append(
+                when (character) {
+                    in '٠'..'٩' -> '0' + (character - '٠')
+                    in '۰'..'۹' -> '0' + (character - '۰')
+                    in '０'..'９' -> '0' + (character - '０')
+                    else -> character
+                }
+            )
         }
-        if (digit in '0'..'9') append(digit)
     }
+    // Never strip a decimal separator and concatenate both sides (e.g. 123.0 -> 1230).
+    return normalized.takeIf { it.all { digit -> digit in '0'..'9' } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -1848,7 +1853,9 @@ private fun UnitSerialCard(
                 BasicTextField(
                     value = serialRecord.serialNumber,
                     onValueChange = { entered ->
-                        onUpdate(serialRecord.copy(serialNumber = normalizeSerialDigits(entered)))
+                        normalizeSerialDigits(entered)?.let { normalized ->
+                            onUpdate(serialRecord.copy(serialNumber = normalized))
+                        }
                     },
                     modifier = Modifier
                         .width(190.dp)
@@ -1880,7 +1887,7 @@ private fun UnitSerialCard(
                             visualTransformation = VisualTransformation.None,
                             interactionSource = serialNumberInteractionSource,
                             label = { Text("الرقم المميز / السيريال", fontSize = 11.sp) },
-                            placeholder = { Text("الرقم المميز", fontSize = 10.sp) },
+                            placeholder = { Text("أرقام صحيحة فقط", fontSize = 10.sp) },
                             contentPadding = PaddingValues(start = 4.dp, top = 3.dp, end = 4.dp, bottom = 1.dp)
                         )
                     }
