@@ -40,7 +40,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -331,6 +330,19 @@ private fun jsonColorInts(json: JSONObject, key: String): Map<Int, Int> =
         }.getOrNull()
     }.toMap()
 
+private fun jsonNamedColorStrings(json: JSONObject, key: String): Map<String, String> {
+    val colors = json.optJSONObject(key) ?: return emptyMap()
+    return colors.keys().asSequence().mapNotNull { name ->
+        val value = colors.optString(name).removePrefix("#")
+        if (value.matches(Regex("[0-9A-Fa-f]{8}"))) name to value else null
+    }.toMap()
+}
+
+private fun jsonNamedColorInts(json: JSONObject, key: String): Map<String, Int> =
+    jsonNamedColorStrings(json, key).mapNotNull { (name, value) ->
+        runCatching { name to android.graphics.Color.parseColor("#$value") }.getOrNull()
+    }.toMap()
+
 private fun jsonColorInt(json: JSONObject, key: String, default: Int): Int {
     val hex = json.optString(key).removePrefix("#")
     if (!hex.matches(Regex("[0-9A-Fa-f]{8}"))) return default
@@ -428,6 +440,7 @@ internal fun WarehouseMatrixReportDialog(
     var statusToReorder by remember { mutableStateOf<String?>(null) }
     var identityFill by remember { mutableStateOf(Color(MATRIX_TOTAL_FILL)) }
     val statusHeaderFills = remember { mutableStateMapOf<Int, Color>() }
+    val statusColorFills = remember { mutableStateMapOf<String, Color>() }
     val columnFills = remember { mutableStateMapOf<Int, Color>() }
     val today = remember { Calendar.getInstance() }
     var selectedMonth by remember { mutableStateOf(today.get(Calendar.MONTH) + 1) }
@@ -555,6 +568,10 @@ internal fun WarehouseMatrixReportDialog(
     fun colorToArgb(color: Color): String = String.format(Locale.US, "%08X", color.toArgb())
     val columnFillArgb = columnFills.mapValues { (_, color) -> colorToArgb(color) }
     val statusHeaderFillArgb = statusHeaderFills.mapValues { (_, color) -> colorToArgb(color) }
+    val statusColorArgb = statusColorFills.mapValues { (_, color) -> colorToArgb(color) }
+    val statusColorByColumnArgb = statusHeaderRow.mapIndexedNotNull { index, status ->
+        statusColorArgb[status]?.let { index to it }
+    }.toMap()
     val tableRows = rows.mapIndexed { index, row ->
         buildList {
             add((index + 1).toString())
@@ -614,6 +631,9 @@ internal fun WarehouseMatrixReportDialog(
             put("statusHeaderFillArgb", JSONObject().apply {
                 statusHeaderFillArgb.forEach { (column, color) -> put(column.toString(), color) }
             })
+            put("statusColorArgb", JSONObject().apply {
+                statusColorArgb.forEach { (status, color) -> put(status, color) }
+            })
             put("revision", System.currentTimeMillis())
             put("monthKey", year.toString() + "-" + selectedMonth.toString().padStart(2, '0'))
             put("warehouses", JSONArray(chosenWarehouses.map { JSONObject().put("id", it.id).put("name", it.name) }))
@@ -652,7 +672,8 @@ internal fun WarehouseMatrixReportDialog(
             jsonSignatures(json, "role"),
             identityFillArgb = jsonColorInt(json, "identityFillArgb", android.graphics.Color.rgb(221, 232, 244)),
             statusHeaderFillArgb = jsonColorInts(json, "statusHeaderFillArgb"),
-            columnFillArgb = jsonColorInts(json, "columnFillArgb")
+            columnFillArgb = jsonColorInts(json, "columnFillArgb"),
+            statusColorArgb = jsonNamedColorInts(json, "statusColorArgb")
         )
     }
 
@@ -661,6 +682,11 @@ internal fun WarehouseMatrixReportDialog(
         val reportRows = jsonRows(json)
         val reportTotals = jsonArrayStrings(json, "totals")
         val merges = jsonArrayStrings(json, "headerMergeRanges")
+        val savedStatusColors = jsonNamedColorStrings(json, "statusColorArgb")
+        val savedStatusHeaders = jsonHeaderRows(json).getOrNull(1).orEmpty()
+        val savedStatusColumnColors = savedStatusHeaders.mapIndexedNotNull { index, status ->
+            savedStatusColors[status]?.let { index to it }
+        }.toMap()
         return ExcelWorkbookWriter.create(
             context = context,
             title = json.optString("reportTitle").ifBlank { json.optString("reportName") },
@@ -670,8 +696,8 @@ internal fun WarehouseMatrixReportDialog(
             headerRows = jsonHeaderRows(json),
             headerMergeRanges = merges,
             verticalHeaderColumns = (2 until reportHeaders.size).toSet(),
-            columnFillArgb = jsonColumnColors(json),
-            headerFillArgb = jsonColorStrings(json, "statusHeaderFillArgb"),
+            columnFillArgb = jsonColumnColors(json) + savedStatusColumnColors,
+            headerFillArgb = jsonColorStrings(json, "statusHeaderFillArgb") + savedStatusColumnColors,
             totalFillArgb = json.optString("identityFillArgb").takeIf { it.matches(Regex("[0-9A-Fa-f]{8}")) }
                 ?: "FFDDE8F4"
         )
@@ -703,8 +729,7 @@ internal fun WarehouseMatrixReportDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        MaterialTheme(colorScheme = lightColorScheme()) {
-            Surface(
+        Surface(
             modifier = Modifier.fillMaxSize().padding(6.dp),
             shape = RoundedCornerShape(26.dp),
             color = Color.White,
@@ -982,11 +1007,10 @@ internal fun WarehouseMatrixReportDialog(
                                 totals = totals,
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
+                                statusColorFills = statusColorFills.toMap(),
                                 columnFills = columnFills.toMap(),
                                 onIdentityColor = { color -> identityFill = color },
-                                onStatusHeaderColor = { column, color ->
-                                    statusHeaderFills[column] = color
-                                },
+                                onStatusColor = { status, color -> statusColorFills[status] = color },
                                 onColumnColor = { column, color -> columnFills[column] = color }
                             )
                             Text(
@@ -1012,7 +1036,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     tableRows, totals, signatureRanks, signatureNames, signatureRoles,
                                                     identityFillArgb = identityFill.toArgb(),
                                                     statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
-                                                    columnFillArgb = columnFills.mapValues { it.value.toArgb() }
+                                                    columnFillArgb = columnFills.mapValues { it.value.toArgb() },
+                                                     statusColorArgb = statusColorFills.mapValues { it.value.toArgb() }
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1031,7 +1056,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     tableRows, totals, signatureRanks, signatureNames, signatureRoles,
                                                     identityFillArgb = identityFill.toArgb(),
                                                     statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
-                                                    columnFillArgb = columnFills.mapValues { it.value.toArgb() }
+                                                    columnFillArgb = columnFills.mapValues { it.value.toArgb() },
+                                                     statusColorArgb = statusColorFills.mapValues { it.value.toArgb() }
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
@@ -1051,8 +1077,8 @@ internal fun WarehouseMatrixReportDialog(
                                             headerRows = matrixHeaderRows,
                                             headerMergeRanges = headerMergeRanges,
                                             verticalHeaderColumns = verticalHeaderColumns,
-                                            columnFillArgb = columnFillArgb,
-                                            headerFillArgb = statusHeaderFillArgb,
+                                            columnFillArgb = columnFillArgb + statusColorByColumnArgb,
+                                            headerFillArgb = statusHeaderFillArgb + statusColorByColumnArgb,
                                             totalFillArgb = colorToArgb(identityFill)
                                         )
                                     }.onSuccess {
@@ -1322,7 +1348,6 @@ internal fun WarehouseMatrixReportDialog(
                 }
             }
         }
-        }
     }
 
     pendingLocalReportDelete?.let { report ->
@@ -1450,12 +1475,13 @@ private fun MatrixTablePreview(
     totals: List<String>,
     identityFill: Color = Color(0xFFEAF2F8),
     statusHeaderFills: Map<Int, Color> = emptyMap(),
+    statusColorFills: Map<String, Color> = emptyMap(),
     columnFills: Map<Int, Color> = emptyMap(),
     onIdentityColor: (Color) -> Unit = {},
-    onStatusHeaderColor: (Int, Color) -> Unit = { _, _ -> },
+    onStatusColor: (String, Color) -> Unit = { _, _ -> },
     onColumnColor: (Int, Color) -> Unit = { _, _ -> }
 ) {
-    var pendingStatusColor by remember { mutableStateOf<Pair<Int, Color>?>(null) }
+    var pendingStatusColor by remember { mutableStateOf<Pair<String, Color>?>(null) }
     val borderColor = MaterialTheme.colorScheme.outline
     val serialWidth = 38.dp
     val itemWidth = 142.dp
@@ -1497,10 +1523,12 @@ private fun MatrixTablePreview(
                                     ?: statuses.getOrNull(statusOffset).orEmpty()
                                 MatrixColorPreviewCell(
                                     modifier = Modifier.width(statusWidth).height(statusCellHeight),
-                                    fill = statusHeaderFills[columnIndex] ?: Color(0xFFF8FAFC),
+                                    fill = statusColorFills[status]
+                                        ?: statusHeaderFills[columnIndex]
+                                        ?: Color(0xFFF8FAFC),
                                     borderColor = borderColor,
                                     longPressOnly = false,
-                                    onColorSelected = { pendingStatusColor = columnIndex to it }
+                                    onColorSelected = { pendingStatusColor = status to it }
                                 ) {
                                     Text(
                                         status,
@@ -1522,7 +1550,9 @@ private fun MatrixTablePreview(
                 Row {
                     row.forEachIndexed { index, value ->
                         val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
-                        val fill = if (index < 2) identityFill else columnFills[index] ?: Color.White
+                        val status = headers.getOrNull(index)?.substringAfter("— ")?.trim().orEmpty()
+                        val fill = if (index < 2) identityFill
+                            else statusColorFills[status] ?: columnFills[index] ?: Color.White
                         MatrixColorPreviewCell(
                             modifier = Modifier.width(width).height(30.dp),
                             fill = fill,
@@ -1559,23 +1589,18 @@ private fun MatrixTablePreview(
 
     val pendingColor = pendingStatusColor
     if (pendingColor != null) {
-        val (columnIndex, color) = pendingColor
+        val (status, color) = pendingColor
         AlertDialog(
             onDismissRequest = { pendingStatusColor = null },
             title = { Text("تطبيق لون الحالة") },
-            text = { Text("هل تريد تطبيق اللون على خانة الحالة فقط أم على العمود بالكامل حتى ما قبل صف الإجمالي؟") },
+            text = {
+                Text("سيتم تطبيق اللون المختار على جميع الخلايا التي تحمل الحالة «$status» في كل المخازن وعمود الإجمالي.")
+            },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = {
-                        onStatusHeaderColor(columnIndex, color)
-                        pendingStatusColor = null
-                    }) { Text("الخانة فقط") }
-                    TextButton(onClick = {
-                        onStatusHeaderColor(columnIndex, color)
-                        onColumnColor(columnIndex, color)
-                        pendingStatusColor = null
-                    }) { Text("العمود بالكامل") }
-                }
+                Button(onClick = {
+                    onStatusColor(status, color)
+                    pendingStatusColor = null
+                }) { Text("تطبيق على جميع خلايا الحالة") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingStatusColor = null }) { Text("إلغاء") }
@@ -1598,7 +1623,8 @@ private object MatrixReportFiles {
         roles: List<String>,
         identityFillArgb: Int = android.graphics.Color.rgb(221, 232, 244),
         statusHeaderFillArgb: Map<Int, Int> = emptyMap(),
-        columnFillArgb: Map<Int, Int> = emptyMap()
+        columnFillArgb: Map<Int, Int> = emptyMap(),
+        statusColorArgb: Map<String, Int> = emptyMap()
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -1682,7 +1708,8 @@ private object MatrixReportFiles {
 
                 for (column in group.startIndex..group.endIndex) {
                     val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
-                    val tint = statusHeaderFillArgb[column]
+                    val tint = statusColorArgb[statusText]
+                        ?: statusHeaderFillArgb[column]
                         ?: android.graphics.Color.rgb(248, 250, 252)
                     drawCell(canvas, leftOf(column), tableTop + groupHeaderHeight, rightOf(column),
                         tableTop + groupHeaderHeight + statusHeaderHeight, tint, paint)
@@ -1699,8 +1726,11 @@ private object MatrixReportFiles {
             pageRows.forEachIndexed { rowIndex, row ->
                 val y = dataTop + rowIndex * rowHeight
                 row.forEachIndexed { column, value ->
+                    val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
                     val fill = if (column < 2) totalFill
-                        else columnFillArgb[column] ?: android.graphics.Color.WHITE
+                        else statusColorArgb[statusText]
+                            ?: columnFillArgb[column]
+                            ?: android.graphics.Color.WHITE
                     drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
                     val cx = (leftOf(column) + rightOf(column)) / 2f
                     drawCentered(canvas, value, cx, y + 14.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
