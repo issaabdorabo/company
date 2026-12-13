@@ -1330,7 +1330,7 @@ fun ReportsScreen(
                     key == "warehouse" -> group.first().warehouseName
                     key.startsWith("warehouse::") -> {
                         val warehouseName = key.removePrefix("warehouse::")
-                        "%.1f".format(group.filter { it.warehouseName == warehouseName }.sumOf { it.requiredLiters })
+                        "%.0f".format(group.filter { it.warehouseName == warehouseName }.sumOf { it.machineCount })
                     }
                     key == "machineCount" -> "%.0f".format(group.sumOf { it.machineCount })
                     key == "fuelType" -> group.first().fuelType
@@ -1353,7 +1353,7 @@ fun ReportsScreen(
                     column.key == "warehouse" -> ""
                     column.key.startsWith("warehouse::") -> {
                         val warehouseName = column.key.removePrefix("warehouse::")
-                        "%.1f".format(sortedFuelReportRows.filter { it.warehouseName == warehouseName }.sumOf { it.requiredLiters })
+                        "%.0f".format(sortedFuelReportRows.filter { it.warehouseName == warehouseName }.sumOf { it.machineCount })
                     }
                     column.key == "machineCount" -> "%.0f".format(sortedFuelReportRows.sumOf { it.machineCount })
                     column.key == "petrol" -> "%.1f".format(petrol)
