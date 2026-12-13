@@ -2296,7 +2296,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                                         val animatedBarRatio by animateFloatAsState(
                                                             targetValue = targetBarRatio,
                                                             animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
-                                                            label = "personnel_bar_$groupIndex_${entry.mainUnit}_${entry.categoryLabel}"
+                                                            label = "personnel_bar_${groupIndex}_${entry.mainUnit}_${entry.categoryLabel}"
                                                         )
                                                         val barHeight = (availableBarHeight.value * animatedBarRatio)
                                                             .coerceAtLeast(if (entry.value > 0) 1f else 0f).dp
