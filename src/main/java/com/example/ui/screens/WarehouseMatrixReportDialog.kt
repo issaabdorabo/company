@@ -1009,12 +1009,6 @@ internal fun WarehouseMatrixReportDialog(
                             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(reportTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                category + " — " + chosenWarehouses.size + " مخزن — " + chosenStatuses.size + " حالة — " +
-                                    monthDisplay(selectedMonth, selectedYear.toIntOrNull() ?: today.get(Calendar.YEAR)),
-                                style = MaterialTheme.typography.bodySmall
-                            )
                             MatrixTablePreview(
                                 reportTitle = reportTitle,
                                 reportSubtitle = category + " — " + chosenWarehouses.size + " مخزن — " +
@@ -1043,11 +1037,6 @@ internal fun WarehouseMatrixReportDialog(
                                     statusDataColorFills[status] = color
                                 },
                                 onColumnColor = { column, color -> columnFills[column] = color }
-                            )
-                            Text(
-                                "تُكرر خانات التوقيع أسفل كل صفحة. رقم الصفحة في منتصف الهامش السفلي.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Row(
@@ -1713,15 +1702,24 @@ private fun MatrixTablePreview(
             title = { Text("تطبيق لون الحالة") },
             text = { Text("اختر طريقة تطبيق اللون للحالة «$status».") },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = {
-                        onStatusLabelOnly(status, color)
-                        pendingStatusColor = null
-                    }) { Text("الحالة فقط بدون أعمدة البيانات") }
-                    TextButton(onClick = {
-                        onStatusLabelAndData(status, color)
-                        pendingStatusColor = null
-                    }) { Text("الحالة مع أعمدة البيانات") }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            onStatusLabelOnly(status, color)
+                            pendingStatusColor = null
+                        }
+                    ) { Text("الحالة فقط بدون أعمدة البيانات") }
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            onStatusLabelAndData(status, color)
+                            pendingStatusColor = null
+                        }
+                    ) { Text("الحالة مع أعمدة البيانات") }
                 }
             },
             dismissButton = {
