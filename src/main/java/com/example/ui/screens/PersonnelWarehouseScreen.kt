@@ -577,18 +577,22 @@ fun PersonnelWarehouseScreen(
                 }
             }
 
-            if (selectedPersonnelIds.isNotEmpty() && canManagePersonnel) {
+            if (canManagePersonnel && filtered.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "تم تحديد ${selectedPersonnelIds.size} فرد — يمكنك الضغط على بطاقات أخرى لإضافتها إلى التحديد",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    if (selectedPersonnelIds.isNotEmpty()) {
+                        Text(
+                            "تم تحديد ${selectedPersonnelIds.size} فرد",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        Text("إدارة التحديد", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton(
                             onClick = {
@@ -606,10 +610,12 @@ fun PersonnelWarehouseScreen(
                         TextButton(onClick = { selectedPersonnelIds.clear() }) {
                             Text("إلغاء التحديد")
                         }
-                        Button(onClick = { showBulkDeleteConfirm = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("حذف المحدد")
+                        if (selectedPersonnelIds.isNotEmpty()) {
+                            Button(onClick = { showBulkDeleteConfirm = true }) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("حذف المحدد")
+                            }
                         }
                     }
                 }
