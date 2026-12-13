@@ -440,7 +440,8 @@ internal fun WarehouseMatrixReportDialog(
     var statusToReorder by remember { mutableStateOf<String?>(null) }
     var identityFill by remember { mutableStateOf(Color(MATRIX_TOTAL_FILL)) }
     val statusHeaderFills = remember { mutableStateMapOf<Int, Color>() }
-    val statusColorFills = remember { mutableStateMapOf<String, Color>() }
+    val statusLabelColorFills = remember { mutableStateMapOf<String, Color>() }
+    val statusDataColorFills = remember { mutableStateMapOf<String, Color>() }
     val columnFills = remember { mutableStateMapOf<Int, Color>() }
     val today = remember { Calendar.getInstance() }
     var selectedMonth by remember { mutableStateOf(today.get(Calendar.MONTH) + 1) }
@@ -568,9 +569,13 @@ internal fun WarehouseMatrixReportDialog(
     fun colorToArgb(color: Color): String = String.format(Locale.US, "%08X", color.toArgb())
     val columnFillArgb = columnFills.mapValues { (_, color) -> colorToArgb(color) }
     val statusHeaderFillArgb = statusHeaderFills.mapValues { (_, color) -> colorToArgb(color) }
-    val statusColorArgb = statusColorFills.mapValues { (_, color) -> colorToArgb(color) }
-    val statusColorByColumnArgb = statusHeaderRow.mapIndexedNotNull { index, status ->
-        statusColorArgb[status]?.let { index to it }
+    val statusLabelColorArgb = statusLabelColorFills.mapValues { (_, color) -> colorToArgb(color) }
+    val statusDataColorArgb = statusDataColorFills.mapValues { (_, color) -> colorToArgb(color) }
+    val statusLabelColorByColumnArgb = statusHeaderRow.mapIndexedNotNull { index, status ->
+        statusLabelColorArgb[status]?.let { index to it }
+    }.toMap()
+    val statusDataColorByColumnArgb = statusHeaderRow.mapIndexedNotNull { index, status ->
+        statusDataColorArgb[status]?.let { index to it }
     }.toMap()
     val tableRows = rows.mapIndexed { index, row ->
         buildList {
@@ -631,8 +636,11 @@ internal fun WarehouseMatrixReportDialog(
             put("statusHeaderFillArgb", JSONObject().apply {
                 statusHeaderFillArgb.forEach { (column, color) -> put(column.toString(), color) }
             })
-            put("statusColorArgb", JSONObject().apply {
-                statusColorArgb.forEach { (status, color) -> put(status, color) }
+            put("statusHeaderColorArgb", JSONObject().apply {
+                statusLabelColorArgb.forEach { (status, color) -> put(status, color) }
+            })
+            put("statusDataColorArgb", JSONObject().apply {
+                statusDataColorArgb.forEach { (status, color) -> put(status, color) }
             })
             put("revision", System.currentTimeMillis())
             put("monthKey", year.toString() + "-" + selectedMonth.toString().padStart(2, '0'))
@@ -673,7 +681,10 @@ internal fun WarehouseMatrixReportDialog(
             identityFillArgb = jsonColorInt(json, "identityFillArgb", android.graphics.Color.rgb(221, 232, 244)),
             statusHeaderFillArgb = jsonColorInts(json, "statusHeaderFillArgb"),
             columnFillArgb = jsonColorInts(json, "columnFillArgb"),
-            statusColorArgb = jsonNamedColorInts(json, "statusColorArgb")
+            statusHeaderColorArgb = jsonNamedColorInts(json, "statusColorArgb") +
+                jsonNamedColorInts(json, "statusHeaderColorArgb"),
+            statusDataColorArgb = jsonNamedColorInts(json, "statusColorArgb") +
+                jsonNamedColorInts(json, "statusDataColorArgb")
         )
     }
 
@@ -682,10 +693,15 @@ internal fun WarehouseMatrixReportDialog(
         val reportRows = jsonRows(json)
         val reportTotals = jsonArrayStrings(json, "totals")
         val merges = jsonArrayStrings(json, "headerMergeRanges")
-        val savedStatusColors = jsonNamedColorStrings(json, "statusColorArgb")
+        val legacyStatusColors = jsonNamedColorStrings(json, "statusColorArgb")
+        val savedStatusHeaderColors = legacyStatusColors + jsonNamedColorStrings(json, "statusHeaderColorArgb")
+        val savedStatusDataColors = legacyStatusColors + jsonNamedColorStrings(json, "statusDataColorArgb")
         val savedStatusHeaders = jsonHeaderRows(json).getOrNull(1).orEmpty()
-        val savedStatusColumnColors = savedStatusHeaders.mapIndexedNotNull { index, status ->
-            savedStatusColors[status]?.let { index to it }
+        val savedStatusHeaderColumnColors = savedStatusHeaders.mapIndexedNotNull { index, status ->
+            savedStatusHeaderColors[status]?.let { index to it }
+        }.toMap()
+        val savedStatusDataColumnColors = savedStatusHeaders.mapIndexedNotNull { index, status ->
+            savedStatusDataColors[status]?.let { index to it }
         }.toMap()
         return ExcelWorkbookWriter.create(
             context = context,
@@ -696,8 +712,8 @@ internal fun WarehouseMatrixReportDialog(
             headerRows = jsonHeaderRows(json),
             headerMergeRanges = merges,
             verticalHeaderColumns = (2 until reportHeaders.size).toSet(),
-            columnFillArgb = jsonColumnColors(json) + savedStatusColumnColors,
-            headerFillArgb = jsonColorStrings(json, "statusHeaderFillArgb") + savedStatusColumnColors,
+            columnFillArgb = jsonColumnColors(json) + savedStatusDataColumnColors,
+            headerFillArgb = jsonColorStrings(json, "statusHeaderFillArgb") + savedStatusHeaderColumnColors,
             totalFillArgb = json.optString("identityFillArgb").takeIf { it.matches(Regex("[0-9A-Fa-f]{8}")) }
                 ?: "FFDDE8F4"
         )
@@ -732,8 +748,8 @@ internal fun WarehouseMatrixReportDialog(
         Surface(
             modifier = Modifier.fillMaxSize().padding(6.dp),
             shape = RoundedCornerShape(26.dp),
-            color = Color.White,
-            contentColor = Color(0xFF202124),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             tonalElevation = 8.dp
         ) {
             Column(
@@ -1000,17 +1016,32 @@ internal fun WarehouseMatrixReportDialog(
                                 style = MaterialTheme.typography.bodySmall
                             )
                             MatrixTablePreview(
+                                reportTitle = reportTitle,
+                                reportSubtitle = category + " — " + chosenWarehouses.size + " مخزن — " +
+                                    chosenStatuses.size + " حالة — " +
+                                    monthDisplay(selectedMonth, selectedYear.toIntOrNull() ?: today.get(Calendar.YEAR)),
                                 headers = headers,
                                 groups = matrixHeaderGroups,
                                 statuses = chosenStatuses,
                                 rows = tableRows,
                                 totals = totals,
+                                ranks = signatureRanks.toList(),
+                                names = signatureNames.toList(),
+                                roles = signatureRoles.toList(),
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
-                                statusColorFills = statusColorFills.toMap(),
+                                statusLabelColorFills = statusLabelColorFills.toMap(),
+                                statusDataColorFills = statusDataColorFills.toMap(),
                                 columnFills = columnFills.toMap(),
                                 onIdentityColor = { color -> identityFill = color },
-                                onStatusColor = { status, color -> statusColorFills[status] = color },
+                                onStatusLabelOnly = { status, color ->
+                                    statusLabelColorFills[status] = color
+                                    statusDataColorFills.remove(status)
+                                },
+                                onStatusLabelAndData = { status, color ->
+                                    statusLabelColorFills[status] = color
+                                    statusDataColorFills[status] = color
+                                },
                                 onColumnColor = { column, color -> columnFills[column] = color }
                             )
                             Text(
@@ -1037,7 +1068,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     identityFillArgb = identityFill.toArgb(),
                                                     statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
                                                     columnFillArgb = columnFills.mapValues { it.value.toArgb() },
-                                                     statusColorArgb = statusColorFills.mapValues { it.value.toArgb() }
+                                                     statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
+                                                     statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() }
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1057,7 +1089,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     identityFillArgb = identityFill.toArgb(),
                                                     statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
                                                     columnFillArgb = columnFills.mapValues { it.value.toArgb() },
-                                                     statusColorArgb = statusColorFills.mapValues { it.value.toArgb() }
+                                                     statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
+                                                     statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() }
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
@@ -1077,8 +1110,8 @@ internal fun WarehouseMatrixReportDialog(
                                             headerRows = matrixHeaderRows,
                                             headerMergeRanges = headerMergeRanges,
                                             verticalHeaderColumns = verticalHeaderColumns,
-                                            columnFillArgb = columnFillArgb + statusColorByColumnArgb,
-                                            headerFillArgb = statusHeaderFillArgb + statusColorByColumnArgb,
+                                            columnFillArgb = columnFillArgb + statusDataColorByColumnArgb,
+                                            headerFillArgb = statusHeaderFillArgb + statusLabelColorByColumnArgb,
                                             totalFillArgb = colorToArgb(identityFill)
                                         )
                                     }.onSuccess {
@@ -1468,17 +1501,24 @@ private fun MatrixColorPreviewCell(
 
 @Composable
 private fun MatrixTablePreview(
+    reportTitle: String,
+    reportSubtitle: String,
     headers: List<String>,
     groups: List<MatrixHeaderGroup>,
     statuses: List<String>,
     rows: List<List<String>>,
     totals: List<String>,
+    ranks: List<String>,
+    names: List<String>,
+    roles: List<String>,
     identityFill: Color = Color(0xFFEAF2F8),
     statusHeaderFills: Map<Int, Color> = emptyMap(),
-    statusColorFills: Map<String, Color> = emptyMap(),
+    statusLabelColorFills: Map<String, Color> = emptyMap(),
+    statusDataColorFills: Map<String, Color> = emptyMap(),
     columnFills: Map<Int, Color> = emptyMap(),
     onIdentityColor: (Color) -> Unit = {},
-    onStatusColor: (String, Color) -> Unit = { _, _ -> },
+    onStatusLabelOnly: (String, Color) -> Unit = { _, _ -> },
+    onStatusLabelAndData: (String, Color) -> Unit = { _, _ -> },
     onColumnColor: (Int, Color) -> Unit = { _, _ -> }
 ) {
     var pendingStatusColor by remember { mutableStateOf<Pair<String, Color>?>(null) }
@@ -1488,100 +1528,178 @@ private fun MatrixTablePreview(
     val statusWidth = 54.dp
     val maxStatusLines = statuses.maxOfOrNull { ((it.length + 8) / 9).coerceIn(1, 6) } ?: 1
     val statusCellHeight = maxOf(78, maxStatusLines * 18 + 8).coerceAtMost(150).dp
+    val rowsPerPage = 18
+    val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            Row {
-                MatrixColorPreviewCell(
-                    modifier = Modifier.width(serialWidth).height(112.dp),
-                    fill = identityFill,
-                    borderColor = borderColor,
-                    longPressOnly = true,
-                    onColorSelected = onIdentityColor
-                ) { Text("م", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
-                MatrixColorPreviewCell(
-                    modifier = Modifier.width(itemWidth).height(112.dp),
-                    fill = identityFill,
-                    borderColor = borderColor,
-                    longPressOnly = true,
-                    onColorSelected = onIdentityColor
-                ) { Text("اسم الصنف", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
-                groups.forEach { group ->
-                    val groupStatusCount = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
-                    Column {
-                        MatrixColorPreviewCell(
-                            modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp),
-                            fill = identityFill,
-                            borderColor = borderColor,
-                            longPressOnly = true,
-                            onColorSelected = onIdentityColor
-                        ) { Text(group.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                        Row {
-                            repeat(groupStatusCount) { statusOffset ->
-                                val columnIndex = group.startIndex + statusOffset
-                                val status = headers.getOrNull(columnIndex)?.substringAfter("— ")?.trim()
-                                    ?.takeIf { candidate -> statuses.any { it == candidate } }
-                                    ?: statuses.getOrNull(statusOffset).orEmpty()
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            pages.forEachIndexed { pageIndex, pageRows ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 2.dp
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Repeat report heading and table headers at the top of each preview page.
+                        Text(
+                            reportTitle,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            reportSubtitle,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            Row {
                                 MatrixColorPreviewCell(
-                                    modifier = Modifier.width(statusWidth).height(statusCellHeight),
-                                    fill = statusColorFills[status]
-                                        ?: statusHeaderFills[columnIndex]
-                                        ?: Color(0xFFF8FAFC),
+                                    modifier = Modifier.width(serialWidth).height(112.dp),
+                                    fill = identityFill,
                                     borderColor = borderColor,
-                                    longPressOnly = false,
-                                    onColorSelected = { pendingStatusColor = status to it }
-                                ) {
-                                    Text(
-                                        status,
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp),
-                                        fontSize = 10.sp,
-                                        lineHeight = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        softWrap = true,
-                                        maxLines = 6
-                                    )
+                                    longPressOnly = true,
+                                    onColorSelected = onIdentityColor
+                                ) { Text("م", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
+                                MatrixColorPreviewCell(
+                                    modifier = Modifier.width(itemWidth).height(112.dp),
+                                    fill = identityFill,
+                                    borderColor = borderColor,
+                                    longPressOnly = true,
+                                    onColorSelected = onIdentityColor
+                                ) { Text("اسم الصنف", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
+                                groups.forEach { group ->
+                                    val groupStatusCount = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
+                                    Column {
+                                        MatrixColorPreviewCell(
+                                            modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp),
+                                            fill = identityFill,
+                                            borderColor = borderColor,
+                                            longPressOnly = true,
+                                            onColorSelected = onIdentityColor
+                                        ) {
+                                            Text(group.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                        Row {
+                                            repeat(groupStatusCount) { statusOffset ->
+                                                val columnIndex = group.startIndex + statusOffset
+                                                val status = headers.getOrNull(columnIndex)?.substringAfter("— ")?.trim()
+                                                    ?.takeIf { candidate -> statuses.any { it == candidate } }
+                                                    ?: statuses.getOrNull(statusOffset).orEmpty()
+                                                MatrixColorPreviewCell(
+                                                    modifier = Modifier.width(statusWidth).height(statusCellHeight),
+                                                    fill = statusLabelColorFills[status]
+                                                        ?: statusHeaderFills[columnIndex]
+                                                        ?: Color(0xFFF8FAFC),
+                                                    borderColor = borderColor,
+                                                    longPressOnly = true,
+                                                    onColorSelected = { pendingStatusColor = status to it }
+                                                ) {
+                                                    Text(
+                                                        status,
+                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp),
+                                                        fontSize = 10.sp,
+                                                        lineHeight = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        textAlign = TextAlign.Center,
+                                                        softWrap = true,
+                                                        maxLines = 6
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            pageRows.forEach { row ->
+                                Row {
+                                    row.forEachIndexed { index, value ->
+                                        val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
+                                        val status = headers.getOrNull(index)?.substringAfter("— ")?.trim().orEmpty()
+                                        val fill = if (index < 2) identityFill
+                                            else statusDataColorFills[status] ?: columnFills[index] ?: Color.White
+                                        MatrixColorPreviewCell(
+                                            modifier = Modifier.width(width).height(26.dp),
+                                            fill = fill,
+                                            borderColor = borderColor,
+                                            longPressOnly = true,
+                                            onColorSelected = { if (index < 2) onIdentityColor(it) else onColumnColor(index, it) }
+                                        ) {
+                                            Text(
+                                                value,
+                                                modifier = Modifier.padding(horizontal = 2.dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (pageIndex == pages.lastIndex) {
+                                Row {
+                                    MatrixColorPreviewCell(
+                                        modifier = Modifier.width(serialWidth + itemWidth).height(28.dp),
+                                        fill = identityFill,
+                                        borderColor = borderColor,
+                                        longPressOnly = true,
+                                        onColorSelected = onIdentityColor
+                                    ) {
+                                        Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    totals.drop(2).forEach { value ->
+                                        MatrixColorPreviewCell(
+                                            modifier = Modifier.width(statusWidth).height(28.dp),
+                                            fill = identityFill,
+                                            borderColor = borderColor,
+                                            longPressOnly = true,
+                                            onColorSelected = onIdentityColor
+                                        ) {
+                                            Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-            }
-            rows.forEach { row ->
-                Row {
-                    row.forEachIndexed { index, value ->
-                        val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
-                        val status = headers.getOrNull(index)?.substringAfter("— ")?.trim().orEmpty()
-                        val fill = if (index < 2) identityFill
-                            else statusColorFills[status] ?: columnFills[index] ?: Color.White
-                        MatrixColorPreviewCell(
-                            modifier = Modifier.width(width).height(30.dp),
-                            fill = fill,
-                            borderColor = borderColor,
-                            longPressOnly = true,
-                            onColorSelected = { if (index < 2) onIdentityColor(it) else onColumnColor(index, it) }
+
+                        // The five signature blocks are visible at the bottom of every page.
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(value, modifier = Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.bodySmall, fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                            repeat(5) { index ->
+                                Column(
+                                    modifier = Modifier.width(112.dp).padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(ranks.getOrNull(index).orEmpty().ifBlank { "الرتبة/" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    Text(names.getOrNull(index).orEmpty().ifBlank { "الاسم" }, style = MaterialTheme.typography.labelSmall)
+                                    Text(roles.getOrNull(index).orEmpty().ifBlank { "الصفة" }, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
+                        Text(
+                            "صفحة ${pageIndex + 1} من ${pages.size}",
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                }
-            }
-            Row {
-                MatrixColorPreviewCell(
-                    modifier = Modifier.width(serialWidth + itemWidth).height(32.dp),
-                    fill = identityFill,
-                    borderColor = borderColor,
-                    longPressOnly = true,
-                    onColorSelected = onIdentityColor
-                ) { Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall) }
-                totals.drop(2).forEachIndexed { index, value ->
-                    val columnIndex = index + 2
-                    MatrixColorPreviewCell(
-                        modifier = Modifier.width(statusWidth).height(32.dp),
-                        fill = identityFill,
-                        borderColor = borderColor,
-                        longPressOnly = true,
-                        onColorSelected = onIdentityColor
-                    ) { Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
                 }
             }
         }
@@ -1593,14 +1711,18 @@ private fun MatrixTablePreview(
         AlertDialog(
             onDismissRequest = { pendingStatusColor = null },
             title = { Text("تطبيق لون الحالة") },
-            text = {
-                Text("سيتم تطبيق اللون المختار على جميع الخلايا التي تحمل الحالة «$status» في كل المخازن وعمود الإجمالي.")
-            },
+            text = { Text("اختر طريقة تطبيق اللون للحالة «$status».") },
             confirmButton = {
-                Button(onClick = {
-                    onStatusColor(status, color)
-                    pendingStatusColor = null
-                }) { Text("تطبيق على جميع خلايا الحالة") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        onStatusLabelOnly(status, color)
+                        pendingStatusColor = null
+                    }) { Text("الحالة فقط بدون أعمدة البيانات") }
+                    TextButton(onClick = {
+                        onStatusLabelAndData(status, color)
+                        pendingStatusColor = null
+                    }) { Text("الحالة مع أعمدة البيانات") }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { pendingStatusColor = null }) { Text("إلغاء") }
@@ -1624,7 +1746,8 @@ private object MatrixReportFiles {
         identityFillArgb: Int = android.graphics.Color.rgb(221, 232, 244),
         statusHeaderFillArgb: Map<Int, Int> = emptyMap(),
         columnFillArgb: Map<Int, Int> = emptyMap(),
-        statusColorArgb: Map<String, Int> = emptyMap()
+        statusHeaderColorArgb: Map<String, Int> = emptyMap(),
+        statusDataColorArgb: Map<String, Int> = emptyMap()
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -1708,7 +1831,7 @@ private object MatrixReportFiles {
 
                 for (column in group.startIndex..group.endIndex) {
                     val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
-                    val tint = statusColorArgb[statusText]
+                    val tint = statusHeaderColorArgb[statusText]
                         ?: statusHeaderFillArgb[column]
                         ?: android.graphics.Color.rgb(248, 250, 252)
                     drawCell(canvas, leftOf(column), tableTop + groupHeaderHeight, rightOf(column),
@@ -1728,7 +1851,7 @@ private object MatrixReportFiles {
                 row.forEachIndexed { column, value ->
                     val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
                     val fill = if (column < 2) totalFill
-                        else statusColorArgb[statusText]
+                        else statusDataColorArgb[statusText]
                             ?: columnFillArgb[column]
                             ?: android.graphics.Color.WHITE
                     drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
