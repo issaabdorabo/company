@@ -304,6 +304,8 @@ fun PersonnelWarehouseScreen(
     var selectedStatus by remember { mutableStateOf<String?>(null) }
     var selectedSubUnit by remember { mutableStateOf<String?>(null) }
     var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
+    val selectedPersonnelIds = remember(warehouse.id) { mutableStateListOf<Long>() }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     LaunchedEffect(showHomeOnly) {
         selectedPersonnelIds.clear()
         selectedMainUnit = null
@@ -330,8 +332,6 @@ fun PersonnelWarehouseScreen(
     var editorRecord by remember { mutableStateOf<PersonnelRecord?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var recordToDelete by remember { mutableStateOf<PersonnelRecord?>(null) }
-    val selectedPersonnelIds = remember(warehouse.id) { mutableStateListOf<Long>() }
-    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var showLookupDialog by remember { mutableStateOf(false) }
     var excelMode by remember { mutableStateOf("IMPORT") }
     var showExcelHeadersDialog by remember { mutableStateOf(false) }
