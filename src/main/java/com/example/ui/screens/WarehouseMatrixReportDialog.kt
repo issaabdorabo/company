@@ -241,6 +241,22 @@ private fun loadLocalMatrixReports(context: Context): List<LocalMonthlyMatrixRep
         .mapNotNull { versions -> versions.maxByOrNull { it.file.lastModified() } }
         .sortedWith(compareByDescending<LocalMonthlyMatrixReport> { it.year }.thenByDescending { it.month }.thenBy { it.category })
 
+private fun deleteLocalMatrixReport(context: Context, report: LocalMonthlyMatrixReport): Boolean {
+    val directory = matrixLocalDirectory(context)
+    val matchingFiles = directory.listFiles { file -> file.isFile && file.extension.equals("json", true) }
+        .orEmpty()
+        .filter { file ->
+            runCatching {
+                val candidate = parseMatrixReport(JSONObject(file.readText(Charsets.UTF_8)), file)
+                candidate.categoryKey == report.categoryKey &&
+                    candidate.month == report.month &&
+                    candidate.year == report.year
+            }.getOrDefault(false)
+        }
+    val targets = matchingFiles.ifEmpty { listOf(report.file) }
+    return targets.all { file -> !file.exists() || file.delete() }
+}
+
 private fun saveLocalMatrixReport(context: Context, rawJson: String): LocalMonthlyMatrixReport {
     val json = JSONObject(rawJson)
     val category = json.optString("category").trim()
@@ -445,6 +461,8 @@ internal fun WarehouseMatrixReportDialog(
     var page by remember { mutableStateOf("setup") }
     var isSaving by remember { mutableStateOf(false) }
     var localReports by remember { mutableStateOf(loadLocalMatrixReports(context)) }
+    var pendingLocalReportDelete by remember { mutableStateOf<LocalMonthlyMatrixReport?>(null) }
+    var pendingCloudReportDelete by remember { mutableStateOf<CloudMonthlyReportReference?>(null) }
     val compareSelection = remember { mutableStateListOf<String>() }
     var comparison by remember { mutableStateOf<MatrixComparison?>(null) }
 
@@ -683,7 +701,8 @@ internal fun WarehouseMatrixReportDialog(
         Surface(
             modifier = Modifier.fillMaxSize().padding(6.dp),
             shape = RoundedCornerShape(26.dp),
-            color = Color(0xFFF6F7FA),
+            color = Color.White,
+            contentColor = Color(0xFF202124),
             tonalElevation = 8.dp
         ) {
             Column(
@@ -1091,10 +1110,14 @@ internal fun WarehouseMatrixReportDialog(
                                 Text("لا توجد مراجع شهرية محفوظة محلياً بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             localReports.forEach { report ->
-                                val isUploaded = cloudReferences.any {
-                                    it.categoryKey == report.categoryKey && it.month == report.month && it.year == report.year &&
-                                        it.revision > 0L && it.revision == report.json.optLong("revision", 0L)
+                                val cloudCopy = cloudReferences.firstOrNull {
+                                    it.categoryKey == report.categoryKey &&
+                                        it.month == report.month &&
+                                        it.year == report.year
                                 }
+                                val isUploaded = cloudCopy != null &&
+                                    cloudCopy.revision > 0L &&
+                                    cloudCopy.revision == report.json.optLong("revision", 0L)
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(report.displayName, fontWeight = FontWeight.Bold)
@@ -1133,6 +1156,15 @@ internal fun WarehouseMatrixReportDialog(
                                                         report.month, report.year, report.json.toString()
                                                     )
                                                 }) { Text("رفع إلى Drive") }
+                                            }
+                                            TextButton(
+                                                onClick = { pendingLocalReportDelete = report }
+                                            ) { Text("حذف محلي") }
+                                            if (cloudCopy != null) {
+                                                TextButton(
+                                                    enabled = !cloudBusy,
+                                                    onClick = { pendingCloudReportDelete = cloudCopy }
+                                                ) { Text("حذف سحابي") }
                                             }
                                         }
                                     }
@@ -1229,11 +1261,20 @@ internal fun WarehouseMatrixReportDialog(
                                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(remote.name, fontWeight = FontWeight.Bold)
                                         Text("الفئة: " + remote.category + " — " + monthDisplay(remote.month, remote.year), style = MaterialTheme.typography.bodySmall)
-                                        Button(
-                                            enabled = !cloudBusy,
-                                            onClick = { viewModel.downloadMonthlyReportReference(context, remote) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) { Text("تنزيل وحفظ محلياً") }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Button(
+                                                enabled = !cloudBusy,
+                                                onClick = { viewModel.downloadMonthlyReportReference(context, remote) },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("تنزيل محلياً") }
+                                            TextButton(
+                                                enabled = !cloudBusy,
+                                                onClick = { pendingCloudReportDelete = remote }
+                                            ) { Text("حذف سحابي") }
+                                        }
                                     }
                                 }
                             }
@@ -1271,6 +1312,60 @@ internal fun WarehouseMatrixReportDialog(
                 }
             }
         }
+    }
+
+    pendingLocalReportDelete?.let { report ->
+        AlertDialog(
+            onDismissRequest = { pendingLocalReportDelete = null },
+            title = { Text("حذف التقرير محلياً") },
+            text = {
+                Text("سيتم حذف «${report.displayName}» من هذا الجهاز فقط. لن تتأثر النسخة الموجودة في Google Drive.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = report
+                    pendingLocalReportDelete = null
+                    scope.launch {
+                        val deleted = runCatching {
+                            withContext(Dispatchers.IO) { deleteLocalMatrixReport(context, target) }
+                        }.getOrDefault(false)
+                        if (deleted) {
+                            localReports = withContext(Dispatchers.IO) { loadLocalMatrixReports(context) }
+                            compareSelection.remove(target.file.name)
+                            Toast.makeText(context, "تم حذف التقرير محلياً.", Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(context, "تعذر حذف التقرير المحلي.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("حذف محلي") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingLocalReportDelete = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    pendingCloudReportDelete?.let { report ->
+        AlertDialog(
+            onDismissRequest = { pendingCloudReportDelete = null },
+            title = { Text("حذف التقرير سحابياً") },
+            text = {
+                Text("سيتم حذف «${report.name}» من Google Drive نهائياً. ستبقى النسخة المحلية على هذا الجهاز دون تغيير.")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !cloudBusy,
+                    onClick = {
+                        val target = report
+                        pendingCloudReportDelete = null
+                        viewModel.deleteMonthlyReportReference(context, target)
+                    }
+                ) { Text("حذف سحابياً") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCloudReportDelete = null }) { Text("إلغاء") }
+            }
+        )
     }
 }
 

@@ -552,9 +552,14 @@ fun ItemUnitSerialTrackingScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "إضافة وحدات للصنف", tint = MaterialTheme.colorScheme.primary)
                     }
+                    val hasSelectedSavedUnits = serialsList.any { record ->
+                        record.id > 0L &&
+                            record.id in selectedSerialRecordIds &&
+                            record.isExcluded == initiallyExcluded
+                    }
                     if (!initiallyExcluded) {
                         IconButton(
-                            enabled = selectedSerialRecordIds.isNotEmpty(),
+                            enabled = hasSelectedSavedUnits,
                             onClick = { showDeleteSelectedConfirm = true },
                             modifier = Modifier.testTag("delete_selected_serial_units_btn")
                         ) {
@@ -563,21 +568,27 @@ fun ItemUnitSerialTrackingScreen(
                     }
                     if (initiallyExcluded) {
                         IconButton(
-                            enabled = selectedSerialRecordIds.isNotEmpty(),
+                            enabled = hasSelectedSavedUnits,
                             onClick = { showRestoreExcludedConfirm = true }
                         ) {
                             Icon(Icons.Default.Reply, contentDescription = "إعادة الوحدات المحددة إلى الفعلي", tint = SuccessGreen)
                         }
                     } else {
                         IconButton(
-                            enabled = selectedSerialRecordIds.isNotEmpty(),
+                            enabled = hasSelectedSavedUnits,
                             onClick = {
                                 exclusionDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
                                 exclusionReason = ""
                                 exclusionAttachmentsJson = "[]"
                                 showExcludeSelectedDialog = true
                             }
-                        ) { Icon(Icons.Default.Inventory2, contentDescription = "نقل الوحدات المحددة إلى المستبعدات", tint = WarningOrange) }
+                        ) {
+                            Icon(
+                                Icons.Default.Inventory2,
+                                contentDescription = "نقل الوحدات المحددة إلى المستبعدات",
+                                tint = WarningOrange
+                            )
+                        }
                     }
                     // Disbursement is launched from the Ammo category tab; transfer is not available from serial-unit details.
                     IconButton(onClick = ::loadDuplicateSerialNumbers, enabled = !isCheckingDuplicateSerials) {
@@ -1073,7 +1084,7 @@ fun ItemUnitSerialTrackingScreen(
                                                 style = MaterialTheme.typography.bodyMedium
                                             )
                                             Text(
-                                                "المخزن: " + entry.warehouseName + " • الوحدة: " + entry.unitIndex,
+                                                "المخزن: " + entry.warehouseName,
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                             Text(
@@ -1747,23 +1758,9 @@ private fun UnitSerialCard(
                     checked = isSelected,
                     onCheckedChange = { onToggleSelect() }
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "$unitNumber",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
                 Text(
                     text = itemName,
-                    modifier = Modifier.width(104.dp),
+                    modifier = Modifier.width(118.dp),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

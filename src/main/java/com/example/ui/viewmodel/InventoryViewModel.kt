@@ -3772,6 +3772,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             is PendingPostConsentAction.ListMonthlyReports -> refreshMonthlyReportReferences(context)
             is PendingPostConsentAction.UploadMonthlyReport -> uploadMonthlyReportReference(context, action.reportName, action.category, action.categoryKey, action.month, action.year, action.reportJson)
             is PendingPostConsentAction.DownloadMonthlyReport -> downloadMonthlyReportReference(context, action.item)
+            is PendingPostConsentAction.DeleteMonthlyReport -> deleteMonthlyReportReference(context, action.item)
             null -> Unit
         }
     }
@@ -3929,6 +3930,35 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     it.categoryKey == categoryKey && it.month == month && it.year == year
                 } + uploaded).sortedByDescending { it.updatedAtMillis }
             }?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر رفع مرجع الجرد الشهري" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun deleteMonthlyReportReference(context: Context, item: CloudMonthlyReportReference) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim().ifBlank { item.userEmail }
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            val result = executeWithGoogleToken(
+                context = context,
+                email = email,
+                postConsentAction = PendingPostConsentAction.DeleteMonthlyReport(email, item)
+            ) { token ->
+                cloudBackupRepo.deleteCloudBackup(token, item.id)
+            }
+            result?.onSuccess {
+                _monthlyReportCloudReferences.value =
+                    _monthlyReportCloudReferences.value.filterNot { it.id == item.id }
+                _userMessage.emit("تم حذف مرجع الجرد «${item.name}» من Google Drive.")
+            }?.onFailure { error ->
+                _monthlyReportCloudError.value =
+                    error.localizedMessage ?: "تعذر حذف مرجع الجرد من Google Drive."
+            }
             _monthlyReportCloudBusy.value = false
         }
     }
@@ -4207,6 +4237,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         data class ListMonthlyReports(val email: String) : PendingPostConsentAction
         data class UploadMonthlyReport(val email: String, val reportName: String, val category: String, val categoryKey: String, val month: Int, val year: Int, val reportJson: String) : PendingPostConsentAction
         data class DownloadMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
+        data class DeleteMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
     }
 
     fun runLocalDatabaseCheck() {
