@@ -1517,7 +1517,10 @@ private fun MatrixTablePreview(
     val statusWidth = 54.dp
     val maxStatusLines = statuses.maxOfOrNull { ((it.length + 8) / 9).coerceIn(1, 6) } ?: 1
     val statusCellHeight = maxOf(78, maxStatusLines * 18 + 8).coerceAtMost(150).dp
-    val rowsPerPage = 18
+    val maxStatusLength = statuses.maxOfOrNull { it.length } ?: 0
+    val pdfStatusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(220f))
+    val rowsPerPage = ((842f - 112f - (46f + 38f + pdfStatusHeaderHeight) - 22f - 16f) / 22f)
+        .toInt().coerceIn(1, 18)
     val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
