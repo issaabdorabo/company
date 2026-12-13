@@ -4,6 +4,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -302,6 +305,7 @@ fun PersonnelWarehouseScreen(
     var selectedSubUnit by remember { mutableStateOf<String?>(null) }
     var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(showHomeOnly) {
+        selectedPersonnelIds.clear()
         selectedMainUnit = null
         selectedStatus = null
         selectedSubUnit = null
@@ -326,6 +330,8 @@ fun PersonnelWarehouseScreen(
     var editorRecord by remember { mutableStateOf<PersonnelRecord?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var recordToDelete by remember { mutableStateOf<PersonnelRecord?>(null) }
+    val selectedPersonnelIds = remember(warehouse.id) { mutableStateListOf<Long>() }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var showLookupDialog by remember { mutableStateOf(false) }
     var excelMode by remember { mutableStateOf("IMPORT") }
     var showExcelHeadersDialog by remember { mutableStateOf(false) }
@@ -339,6 +345,11 @@ fun PersonnelWarehouseScreen(
     var showLookupDeleteConfirm by remember { mutableStateOf<PersonnelLookupOption?>(null) }
     var lookupDeleteError by remember { mutableStateOf<String?>(null) }
     var reportSaveError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(records.map { it.id }) {
+        val validIds = records.mapTo(mutableSetOf()) { it.id }
+        selectedPersonnelIds.removeAll { it !in validIds }
+    }
 
     val filtered = remember(recordsForDisplay, searchQuery, selectedMainUnit, selectedStatus, selectedSubUnit, selectedArmedStatus, sortOrders.toList()) {
         val query = searchQuery.trim()
@@ -566,6 +577,31 @@ fun PersonnelWarehouseScreen(
                 }
             }
 
+            if (selectedPersonnelIds.isNotEmpty() && canManagePersonnel) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "تم تحديد ${selectedPersonnelIds.size} فرد",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { selectedPersonnelIds.clear() }) {
+                            Text("إلغاء التحديد")
+                        }
+                        Button(onClick = { showBulkDeleteConfirm = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("حذف المحدد")
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -735,10 +771,17 @@ fun PersonnelWarehouseScreen(
                                 person = person,
                                 canEdit = canManagePersonnel || canEditPersonnelArming,
                                 canDelete = canManagePersonnel,
+                                selected = person.id in selectedPersonnelIds,
+                                selectionMode = selectedPersonnelIds.isNotEmpty(),
+                                canSelect = canManagePersonnel,
+                                onToggleSelection = {
+                                    if (person.id in selectedPersonnelIds) selectedPersonnelIds.remove(person.id)
+                                    else selectedPersonnelIds.add(person.id)
+                                },
                                 showStatus = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInCards != false,
                                 showNotes = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInCards != false,
                                 onEdit = { editorRecord = person; showEditor = true },
-                                onDelete = if (canManagePersonnel) ({ recordToDelete = person }) else null
+                                onDelete = if (canManagePersonnel && selectedPersonnelIds.isEmpty()) ({ recordToDelete = person }) else null
                             )
                         }
                     }
@@ -770,6 +813,31 @@ fun PersonnelWarehouseScreen(
             onDismiss = { showEditor = false },
             onSave = { record ->
                 viewModel.savePersonnelRecord(record) { showEditor = false }
+            }
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        val selectedCount = selectedPersonnelIds.size
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = { Text("حذف الأفراد المحددين") },
+            text = {
+                Text("هل تريد حذف $selectedCount سجل فرد من مخزن البشرية؟ لا يمكن التراجع عن هذا الإجراء.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ids = selectedPersonnelIds.toSet()
+                        showBulkDeleteConfirm = false
+                        viewModel.deletePersonnelRecords(warehouse.id, ids) { deleted ->
+                            if (deleted) selectedPersonnelIds.clear()
+                        }
+                    }
+                ) { Text("تأكيد حذف المحدد") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("إلغاء") }
             }
         )
     }
@@ -995,24 +1063,47 @@ fun PersonnelWarehouseScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PersonnelRecordCard(
     person: PersonnelRecord,
     canEdit: Boolean,
     canDelete: Boolean,
+    selected: Boolean,
+    selectionMode: Boolean,
+    canSelect: Boolean,
+    onToggleSelection: () -> Unit,
     showStatus: Boolean = true,
     showNotes: Boolean = true,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                enabled = canSelect,
+                onClick = { if (selectionMode) onToggleSelection() },
+                onLongClick = { onToggleSelection() }
+            ),
         shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
+        ),
+        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 4.dp else 2.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (canSelect && (selectionMode || selected)) {
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = { onToggleSelection() },
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                     Text(person.personNumber, fontWeight = FontWeight.ExtraBold, color = Color(0xFF2563EB))
                     if (person.rank.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
@@ -1028,12 +1119,14 @@ private fun PersonnelRecordCard(
                         maxLines = 1
                     )
                 }
-                Row {
-                    if (canEdit) {
-                        IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
-                    }
-                    if (canDelete && onDelete != null) {
-                        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
+                if (!selectionMode) {
+                    Row {
+                        if (canEdit) {
+                            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
+                        }
+                        if (canDelete && onDelete != null) {
+                            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
             }

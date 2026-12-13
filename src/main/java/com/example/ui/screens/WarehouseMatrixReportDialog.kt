@@ -1259,11 +1259,16 @@ internal fun WarehouseMatrixReportDialog(
                                 Text(result.title, fontWeight = FontWeight.Bold)
                                 Text("القيمة الموجبة تعني زيادة، والسالبة تعني نقصاً.", style = MaterialTheme.typography.bodySmall)
                                 MatrixTablePreview(
+                                    reportTitle = result.title,
+                                    reportSubtitle = "مقارنة بين التقريرين — القيمة الموجبة تعني زيادة والسالبة تعني نقصاً",
                                     headers = result.headers,
                                     groups = result.groups,
                                     statuses = result.statuses,
                                     rows = result.rows,
-                                    totals = result.totals
+                                    totals = result.totals,
+                                    ranks = emptyList(),
+                                    names = emptyList(),
+                                    roles = emptyList()
                                 )
                             }
                         }

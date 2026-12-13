@@ -4415,6 +4415,59 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun deletePersonnelRecords(
+        warehouseId: Long,
+        recordIds: Set<Long>,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val safeIds = recordIds.filter { it > 0L }.toSet()
+        if (safeIds.isEmpty()) {
+            onDone(false)
+            return
+        }
+        checkPermission(
+            action = DeviceAction.DELETE_PERSONNEL,
+            warehouseIds = setOf(warehouseId),
+            onDenied = {
+                viewModelScope.launch {
+                    _userMessage.emit("لا تملك صلاحية حذف بيانات الأفراد في هذا المخزن")
+                    onDone(false)
+                }
+            }
+        ) {
+            viewModelScope.launch {
+                try {
+                    val deletedCount = repository.deletePersonnelRecords(warehouseId, safeIds)
+                    if (deletedCount > 0) {
+                        onDone(true)
+                        runCatching {
+                            notifyAndPropagate(
+                                action = DeviceAction.DELETE_PERSONNEL,
+                                notificationTitle = "حذف عدة أفراد من مخزن البشرية",
+                                notificationDetails = "تم حذف $deletedCount سجل فرد بعد تحديدها يدوياً من بطاقات الأفراد",
+                                warehouseIds = setOf(warehouseId),
+                                deletedPersonnelIds = safeIds
+                            )
+                        }.onFailure { syncError ->
+                            _lastSyncError.value =
+                                "حُذفت السجلات محلياً، وتعذر إرسال إشعار الحذف للمزامنة: " +
+                                    (syncError.localizedMessage ?: "خطأ غير معروف")
+                        }
+                        _userMessage.emit("تم حذف $deletedCount سجل فرد بنجاح")
+                    } else {
+                        onDone(false)
+                        _userMessage.emit("لم يتم العثور على سجلات الأفراد المحددة للحذف")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    onDone(false)
+                    _userMessage.emit(error.localizedMessage ?: "تعذر حذف الأفراد المحددين")
+                }
+            }
+        }
+    }
+
     fun importPersonnelRows(
         warehouseId: Long,
         rows: List<PersonnelRecord>,

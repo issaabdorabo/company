@@ -239,6 +239,12 @@ class InventoryRepository(
         personnelRecordDao.deleteById(recordId)
     }
 
+    suspend fun deletePersonnelRecords(warehouseId: Long, recordIds: Collection<Long>): Int =
+        withContext(Dispatchers.IO) {
+            val ids = recordIds.filter { it > 0L }.distinct()
+            if (ids.isEmpty()) 0 else personnelRecordDao.deleteByIds(warehouseId, ids)
+        }
+
     suspend fun importPersonnelRecords(
         warehouseId: Long,
         importedRows: List<PersonnelRecord>,

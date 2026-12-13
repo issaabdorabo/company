@@ -595,6 +595,9 @@ interface PersonnelRecordDao {
     @Query("DELETE FROM personnel_records WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM personnel_records WHERE warehouseId = :warehouseId AND id IN (:ids)")
+    suspend fun deleteByIds(warehouseId: Long, ids: List<Long>): Int
+
     @Query("DELETE FROM personnel_records WHERE warehouseId = :warehouseId")
     suspend fun deleteForWarehouse(warehouseId: Long)
 
