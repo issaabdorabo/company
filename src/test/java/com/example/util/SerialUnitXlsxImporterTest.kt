@@ -31,6 +31,23 @@ class SerialUnitXlsxImporterTest {
     }
 
     @Test
+    fun wholeNumberSerialsImportAsIntegersEvenWhenExcelStoresDecimalText() {
+        assertEquals("817", SerialUnitXlsxImporter.normalizeWholeNumberSerial("817.0", 2))
+        assertEquals("817", SerialUnitXlsxImporter.normalizeWholeNumberSerial("٨١٧٫٠".replace('٫', '.'), 3))
+        assertEquals("00123", SerialUnitXlsxImporter.normalizeWholeNumberSerial("00123", 4))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun fractionalSerialNumbersAreRejectedDuringImport() {
+        SerialUnitXlsxImporter.parse(
+            PersonnelExcelSheet(
+                headers = SerialUnitXlsxImporter.requiredHeaders,
+                rows = listOf(excelRow("817.5"))
+            )
+        )
+    }
+
+    @Test
     fun explicitStatusColumnIsParsedForEachUnit() {
         val rows = SerialUnitXlsxImporter.parse(
             PersonnelExcelSheet(

@@ -165,6 +165,33 @@ fun ReportsScreen(
     val selectedFuelTypes = remember { mutableStateListOf("بترول", "ديزل") }
     var fuelSortColumn by remember { mutableStateOf("warehouse") }
     var fuelSortAscending by remember { mutableStateOf(true) }
+    val fuelColumnTitles = remember {
+        linkedMapOf(
+            "serial" to "م",
+            "item" to "الصنف / الآلية",
+            "subUnit" to "الوحدة الفرعية",
+            "warehouse" to "المخزن",
+            "machineCount" to "عدد الآليات",
+            "fuelType" to "نوع الوقود",
+            "tankCapacity" to "سعة الخزان (لتر)",
+            "petrol" to "بترول (لتر)",
+            "diesel" to "ديزل (لتر)"
+        )
+    }
+    val fuelColumnOrder = remember {
+        mutableStateListOf("serial", "item", "subUnit", "warehouse", "machineCount", "fuelType", "tankCapacity", "petrol", "diesel")
+    }
+    val fuelSelectedColumns = remember {
+        mutableStateListOf("serial", "item", "subUnit", "warehouse", "machineCount", "fuelType", "tankCapacity", "petrol", "diesel")
+    }
+    val fuelColumnWidths = remember {
+        mutableStateMapOf(
+            "serial" to 42, "item" to 150, "subUnit" to 105, "warehouse" to 125,
+            "machineCount" to 85, "fuelType" to 82, "tankCapacity" to 100, "petrol" to 100, "diesel" to 100
+        )
+    }
+    var fuelPageOrientation by remember { mutableStateOf(ReportGenerator.PageOrientation.LANDSCAPE) }
+    var fuelWarehouseDisplayMode by remember { mutableStateOf("HORIZONTAL") }
     var showReportTotals by remember { mutableStateOf(true) }
     var pendingExcelExport by remember { mutableStateOf<File?>(null) }
     val excelSaveLauncher = rememberLauncherForActivityResult(
@@ -306,7 +333,10 @@ fun ReportsScreen(
         savedTemplates = runCatching { viewModel.getSavedReportTemplates(templateOwnerKey, "inventory") }.getOrDefault(emptyList())
     }
 
-    val visibleWarehouses = snapshot?.warehouses ?: emptyList()
+    // The Humanity warehouse stores personnel records, not inventory items.
+    val visibleWarehouses = (snapshot?.warehouses ?: emptyList()).filterNot {
+        it.name.trim().equals("البشرية", ignoreCase = true)
+    }
     val warehouses = if (isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
     ) {
@@ -683,9 +713,15 @@ fun ReportsScreen(
                 }
 
                 for (stock in filteredStocks) {
-                    if (serialFiltersActive) {
+                    val itemHasSerialNumbers = stock.itemId in serialEnabledItemIds
+                    if (serialFiltersActive || itemHasSerialNumbers) {
                         val matchingSerials = reportSerialRecords
-                            .filter { it.warehouseId == stock.warehouseId && it.itemId == stock.itemId && it.disbursedVoucherId == null && !it.isExcluded }
+                            .filter {
+                                it.warehouseId == stock.warehouseId &&
+                                    it.itemId == stock.itemId &&
+                                    it.disbursedVoucherId == null &&
+                                    !it.isExcluded
+                            }
                             .filter { matchesSerialFilter(stock.itemId, it.serialNumber, it.status, it.subUnit) }
                             .sortedBy { it.unitIndex }
                         matchingSerials.forEach { serial ->
@@ -709,6 +745,28 @@ fun ReportsScreen(
                                     totalValue = stock.purchasePrice,
                                     warehouseQuantities = mapOf(stock.warehouseName to 1.0),
                                     subUnitQuantities = serial.subUnit.takeIf { it.isNotBlank() }?.let { mapOf(it to 1.0) } ?: emptyMap()
+                                )
+                            )
+                        }
+                        // Preserve the warehouse balance if a legacy serialized item has
+                        // no serial rows yet and the user did not activate serial filters.
+                        if (matchingSerials.isEmpty() && !serialFiltersActive) {
+                            rows.add(
+                                ReportGenerator.ReportRowData(
+                                    voucherNumber = "-",
+                                    warehouseName = stock.warehouseName,
+                                    itemName = stock.itemName,
+                                    itemUnit = stock.itemUnit,
+                                    beneficiaryName = "-",
+                                    receiverName = "-",
+                                    disburserName = "-",
+                                    voucherDate = "-",
+                                    quantity = stock.currentStock,
+                                    totalQuantity = stock.currentStock,
+                                    minStockLevel = stock.minStockLevel,
+                                    unitPrice = stock.purchasePrice,
+                                    totalValue = stock.currentStock * stock.purchasePrice,
+                                    warehouseQuantities = mapOf(stock.warehouseName to stock.currentStock)
                                 )
                             )
                         }
@@ -1799,14 +1857,10 @@ fun ReportsScreen(
                         } else if (sortedFuelReportRows.isEmpty()) {
                             Text("لا توجد آليات مطابقة للفلاتر المحددة أو لم تُدخل بيانات نوع الوقود وسعة الخزان للأصناف.")
                         } else {
-                            val totalMachines = sortedFuelReportRows.sumOf { it.machineCount }
-                            val petrolTotal = sortedFuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
-                            val dieselTotal = sortedFuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
+                            val fuelTable = buildFuelReportTable()
                             val tableScroll = rememberScrollState()
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(tableScroll)
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(tableScroll)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1814,71 +1868,42 @@ fun ReportsScreen(
                                         .padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("م", modifier = Modifier.width(38.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    Text("المخزن", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    Text("الصنف / الآلية", modifier = Modifier.width(145.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    Text("الوحدة الفرعية", modifier = Modifier.width(105.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    Text("عدد الآليات", modifier = Modifier.width(82.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    Text("سعة الخزان", modifier = Modifier.width(85.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    if ("بترول" in selectedFuelTypes) {
-                                        Text("بترول (لتر)", modifier = Modifier.width(95.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    if ("ديزل" in selectedFuelTypes) {
-                                        Text("ديزل (لتر)", modifier = Modifier.width(95.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    fuelTable.columns.forEach { column ->
+                                        Text(
+                                            column.title,
+                                            modifier = Modifier.width((fuelColumnWidths[column.key.substringBefore("::")] ?: 100).dp),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
                                     }
                                 }
-                                sortedFuelReportRows.forEachIndexed { index, row ->
+                                fuelTable.rows.forEachIndexed { rowIndex, row ->
+                                    val isTotal = showReportTotals && rowIndex == fuelTable.rows.lastIndex
                                     Row(
                                         modifier = Modifier
-                                            .background(if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                            .background(
+                                                if (isTotal) MaterialTheme.colorScheme.secondaryContainer
+                                                else if (rowIndex % 2 == 0) MaterialTheme.colorScheme.surface
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                            )
+                                            .padding(vertical = if (isTotal) 9.dp else 8.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text((index + 1).toString(), modifier = Modifier.width(38.dp), style = MaterialTheme.typography.bodySmall)
-                                        Text(row.warehouseName, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
-                                        Text(row.itemName, modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, softWrap = true)
-                                        Text(row.subUnit, modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall, softWrap = true)
-                                        Text("%.0f".format(row.machineCount), modifier = Modifier.width(82.dp), style = MaterialTheme.typography.bodySmall)
-                                        Text("%.1f".format(row.tankCapacityLiters), modifier = Modifier.width(85.dp), style = MaterialTheme.typography.bodySmall)
-                                        if ("بترول" in selectedFuelTypes) {
+                                        row.forEachIndexed { columnIndex, value ->
+                                            val column = fuelTable.columns[columnIndex]
                                             Text(
-                                                if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "—",
-                                                modifier = Modifier.width(95.dp),
-                                                style = MaterialTheme.typography.bodySmall
+                                                value,
+                                                modifier = Modifier.width((fuelColumnWidths[column.key.substringBefore("::")] ?: 100).dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (isTotal) FontWeight.ExtraBold else
+                                                    if (column.key == "item") FontWeight.SemiBold else FontWeight.Normal,
+                                                softWrap = true
                                             )
-                                        }
-                                        if ("ديزل" in selectedFuelTypes) {
-                                            Text(
-                                                if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "—",
-                                                modifier = Modifier.width(95.dp),
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                    }
-                                }
-                                if (showReportTotals) {
-                                    Row(
-                                        modifier = Modifier
-                                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                                            .padding(vertical = 9.dp, horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("الإجمالي", modifier = Modifier.width(143.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
-                                        Text("—", modifier = Modifier.width(145.dp), style = MaterialTheme.typography.bodySmall)
-                                        Text("—", modifier = Modifier.width(105.dp), style = MaterialTheme.typography.bodySmall)
-                                        Text("%.0f".format(totalMachines), modifier = Modifier.width(82.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
-                                        Text("—", modifier = Modifier.width(85.dp), style = MaterialTheme.typography.bodySmall)
-                                        if ("بترول" in selectedFuelTypes) {
-                                            Text("%.1f".format(petrolTotal), modifier = Modifier.width(95.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
-                                        }
-                                        if ("ديزل" in selectedFuelTypes) {
-                                            Text("%.1f".format(dieselTotal), modifier = Modifier.width(95.dp), fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
                                 }
                             }
 
-                            val fuelTable = buildFuelReportTable()
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                 OutlinedButton(
                                     modifier = Modifier.weight(1f),
@@ -1888,12 +1913,15 @@ fun ReportsScreen(
                                             organizationName = orgName.ifBlank { "مخزني الذكي" },
                                             title = dynamicReportTitle,
                                             userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = fuelTable.first,
-                                            rows = fuelTable.second,
-                                            landscape = true,
+                                            headers = fuelTable.columns.map { it.title },
+                                            rows = fuelTable.rows,
+                                            landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
                                             totalsEnabled = false,
                                             totalPeopleCount = sortedFuelReportRows.size,
                                             totalLabelSpan = 2,
+                                            columnWidths = fuelTable.columns.map {
+                                                (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
+                                            },
                                             headerSettings = reportHeaderSettings
                                         )
                                         ReportGenerator.viewFile(context, file, "application/pdf")
@@ -1911,12 +1939,15 @@ fun ReportsScreen(
                                             organizationName = orgName.ifBlank { "مخزني الذكي" },
                                             title = dynamicReportTitle,
                                             userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = fuelTable.first,
-                                            rows = fuelTable.second,
-                                            landscape = true,
+                                            headers = fuelTable.columns.map { it.title },
+                                            rows = fuelTable.rows,
+                                            landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
                                             totalsEnabled = false,
                                             totalPeopleCount = sortedFuelReportRows.size,
                                             totalLabelSpan = 2,
+                                            columnWidths = fuelTable.columns.map {
+                                                (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
+                                            },
                                             headerSettings = reportHeaderSettings
                                         )
                                         ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة تقرير الوقود PDF")
@@ -1933,12 +1964,15 @@ fun ReportsScreen(
                                     val file = ExcelWorkbookWriter.create(
                                         context = context,
                                         title = dynamicReportTitle,
-                                        headers = fuelTable.first,
-                                        rows = fuelTable.second,
-                                        totalRowIndices = fuelTable.second.indices.filter { index ->
-                                            fuelTable.second[index].firstOrNull().orEmpty().startsWith("الإجمالي")
+                                        headers = fuelTable.columns.map { it.title },
+                                        rows = fuelTable.rows,
+                                        totalRowIndices = fuelTable.rows.indices.filter { index ->
+                                            fuelTable.rows[index].firstOrNull().orEmpty().startsWith("الإجمالي")
                                         }.toSet(),
-                                        mergeTotalLabelAcrossFirstTwoColumns = true
+                                        mergeTotalLabelAcrossFirstTwoColumns = false,
+                                        columnWidths = fuelTable.columns.map {
+                                            fuelColumnWidths[it.key.substringBefore("::")] ?: 100
+                                        }
                                     )
                                     pendingExcelExport = file
                                     excelSaveLauncher.launch(file.name)

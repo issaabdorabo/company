@@ -24,7 +24,8 @@ object ExcelWorkbookWriter {
         verticalHeaderColumns: Set<Int> = emptySet(),
         columnFillArgb: Map<Int, String> = emptyMap(),
         headerFillArgb: Map<Int, String> = emptyMap(),
-        totalFillArgb: String = "FFDDE8F4"
+        totalFillArgb: String = "FFDDE8F4",
+        columnWidths: List<Int> = emptyList()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -44,9 +45,12 @@ object ExcelWorkbookWriter {
 
         val widths = headers.indices.map { index ->
             val headerText = headerRows.lastOrNull()?.getOrNull(index).orEmpty().ifBlank { headers[index] }
-            val longest = (listOf(headerText) + normalizedRows.map { it[index] })
-                .maxOfOrNull { it.length } ?: 12
-            longest.coerceIn(10, 34).toDouble() + 2.0
+            columnWidths.getOrNull(index)?.takeIf { it > 0 }?.coerceIn(8, 80)?.toDouble()
+                ?: run {
+                    val longest = (listOf(headerText) + normalizedRows.map { it[index] })
+                        .maxOfOrNull { it.length } ?: 12
+                    longest.coerceIn(10, 34).toDouble() + 2.0
+                }
         }
 
         val worksheet = buildString {
