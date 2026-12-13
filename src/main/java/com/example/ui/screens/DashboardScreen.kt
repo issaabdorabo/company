@@ -2213,6 +2213,10 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 Text("لا توجد سجلات لعرض الرسم البياني.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val plotHeight = 104.dp
+                // Reserve a dedicated strip above each bar for its value label so tall bars
+                // never push the label outside the chart viewport.
+                val barLabelSpace = 18.dp
+                val availableBarHeight = (plotHeight - barLabelSpace).coerceAtLeast(4.dp)
                 val grouped = chartDimension != "mainUnit"
                 val labelHeight = 44.dp
                 val groupWidths = chartData.map { group ->
@@ -2288,7 +2292,14 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                                     contentAlignment = Alignment.BottomCenter
                                                 ) {
                                                     if (entry.value > 0) {
-                                                        val barHeight = (entry.value.toFloat() / chartAxisMaximum.toFloat() * plotHeight.value).coerceAtLeast(1f).dp
+                                                        val targetBarRatio = (entry.value.toFloat() / chartAxisMaximum.toFloat()).coerceIn(0f, 1f)
+                                                        val animatedBarRatio by animateFloatAsState(
+                                                            targetValue = targetBarRatio,
+                                                            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+                                                            label = "personnel_bar_$groupIndex_${entry.mainUnit}_${entry.categoryLabel}"
+                                                        )
+                                                        val barHeight = (availableBarHeight.value * animatedBarRatio)
+                                                            .coerceAtLeast(if (entry.value > 0) 1f else 0f).dp
                                                         Box(
                                                             modifier = Modifier.width(if (grouped) 20.dp else 30.dp).height(barHeight)
                                                                 .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
@@ -2298,7 +2309,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                                             Text(
                                                                 entry.value.toString(),
                                                                 modifier = Modifier.align(Alignment.TopCenter)
-                                                                    .offset(y = (plotHeight - barHeight - 13.dp).coerceAtLeast(0.dp)),
+                                                                    .offset(y = (plotHeight - barHeight - 14.dp).coerceAtLeast(0.dp)),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 fontWeight = FontWeight.Black,
                                                                 color = barColor,

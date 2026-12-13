@@ -551,6 +551,22 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         runCatching { connectivityManager?.registerDefaultNetworkCallback(connectivityCallback) }
         startMultiDeviceCoordinator()
+        viewModelScope.launch {
+            delay(1_500L)
+            runCatchingCancellable { repository.normalizeLegacySerialIdentifiers() }
+                .onSuccess { (repaired, fractional) ->
+                    if (repaired > 0) {
+                        requestSerialCloudSync()
+                        _userMessage.emit("تم تصحيح $repaired رقم مميز قديماً كان محفوظاً بصيغة عشرية.")
+                    }
+                    if (fractional > 0) {
+                        _userMessage.emit("يوجد $fractional رقم مميز كسري قديم لم يتم تقريبه حتى لا تتغير هوية الوحدة؛ راجعه يدوياً.")
+                    }
+                }
+                .onFailure { error ->
+                    _lastSyncError.value = "تعذر فحص الأرقام المميزة القديمة: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                }
+        }
     }
 
     private fun startMultiDeviceCoordinator() {

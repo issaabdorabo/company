@@ -1674,14 +1674,13 @@ fun ItemUnitSerialTrackingScreen(
 
 private fun normalizeSerialDigits(value: String): String = buildString(value.length) {
     value.forEach { character ->
-        append(
-            when (character) {
-                in '٠'..'٩' -> '0' + (character - '٠')
-                in '۰'..'۹' -> '0' + (character - '۰')
-                in '０'..'９' -> '0' + (character - '０')
-                else -> character
-            }
-        )
+        val digit = when (character) {
+            in '٠'..'٩' -> '0' + (character - '٠')
+            in '۰'..'۹' -> '0' + (character - '۰')
+            in '０'..'９' -> '0' + (character - '０')
+            else -> character
+        }
+        if (digit in '0'..'9') append(digit)
     }
 }
 
@@ -1864,7 +1863,7 @@ private fun UnitSerialCard(
                             }
                         }
                         .testTag("serial_number_input_$unitNumber"),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     interactionSource = serialNumberInteractionSource,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

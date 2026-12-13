@@ -529,6 +529,9 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     suspend fun getAllSerialsList(): List<ItemUnitSerialRecord>
 
+    @Query("UPDATE item_unit_serials SET serialNumber = :serialNumber, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateSerialNumberById(id: Long, serialNumber: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     fun observeAllSerials(): Flow<List<ItemUnitSerialRecord>>
 

@@ -428,6 +428,13 @@ fun ReportsScreen(
         put("selectedSerialStatuses", JSONArray(selectedSerialStatuses.toList()))
         put("selectedSerialSubUnits", JSONArray(selectedSerialSubUnits.toList()))
         put("selectedFuelTypes", JSONArray(selectedFuelTypes.toList()))
+        put("fuelSortColumn", fuelSortColumn)
+        put("fuelSortAscending", fuelSortAscending)
+        put("fuelPageOrientation", fuelPageOrientation.name)
+        put("fuelWarehouseDisplayMode", fuelWarehouseDisplayMode)
+        put("fuelSelectedColumns", JSONArray(fuelSelectedColumns.toList()))
+        put("fuelColumnOrder", JSONArray(fuelColumnOrder.toList()))
+        put("fuelColumnWidths", JSONObject().apply { fuelColumnWidths.forEach { (key, value) -> put(key, value) } })
         put("showReportTotals", showReportTotals)
         put("totalColumns", JSONArray(selectedTotalModes.filterValues { it != "HIDDEN" }.keys.toList()))
         put("totalColumnModes", JSONObject().apply {
@@ -481,6 +488,28 @@ fun ReportsScreen(
         selectedSerialStatuses.clear(); selectedSerialStatuses.addAll(strings("selectedSerialStatuses"))
         selectedSerialSubUnits.clear(); selectedSerialSubUnits.addAll(strings("selectedSerialSubUnits"))
         selectedFuelTypes.clear(); selectedFuelTypes.addAll(strings("selectedFuelTypes"))
+        fuelSortColumn = json.optString("fuelSortColumn", "warehouse")
+        fuelSortAscending = json.optBoolean("fuelSortAscending", true)
+        fuelPageOrientation = runCatching {
+            ReportGenerator.PageOrientation.valueOf(json.optString("fuelPageOrientation", ReportGenerator.PageOrientation.LANDSCAPE.name))
+        }.getOrDefault(ReportGenerator.PageOrientation.LANDSCAPE)
+        fuelWarehouseDisplayMode = json.optString("fuelWarehouseDisplayMode", "HORIZONTAL")
+        val savedFuelColumns = strings("fuelSelectedColumns")
+        if (savedFuelColumns.isNotEmpty()) {
+            fuelSelectedColumns.clear()
+            fuelSelectedColumns.addAll(savedFuelColumns.filter { it in fuelColumnTitles.keys }.distinct())
+        }
+        val savedFuelOrder = strings("fuelColumnOrder")
+        if (savedFuelOrder.isNotEmpty()) {
+            fuelColumnOrder.clear()
+            fuelColumnOrder.addAll((savedFuelOrder.filter { it in fuelColumnTitles.keys } + fuelColumnTitles.keys).distinct())
+        }
+        val savedFuelWidths = json.optJSONObject("fuelColumnWidths") ?: JSONObject()
+        savedFuelWidths.keys().forEach { key ->
+            if (key in fuelColumnTitles.keys) {
+                fuelColumnWidths[key] = savedFuelWidths.optInt(key, fuelColumnWidths[key] ?: 100).coerceIn(42, 280)
+            }
+        }
         showReportTotals = json.optBoolean("showReportTotals", true)
         selectedTotalModes.clear()
         val legacyTotalColumns = strings("totalColumns").map { key ->
@@ -1207,47 +1236,75 @@ fun ReportsScreen(
         if (fuelSortAscending) fuelReportRows.sortedWith(comparator)
         else fuelReportRows.sortedWith(comparator.reversed())
     }
-    fun buildFuelReportTable(): Pair<List<String>, List<List<String>>> {
-        val headers = buildList {
-            add("م")
-            add("المخزن")
-            add("الصنف / الآلية")
-            add("الوحدة الفرعية")
-            add("عدد الآليات")
-            add("نوع الوقود")
-            add("سعة الخزان (لتر)")
-            if ("بترول" in selectedFuelTypes) add("بترول (لتر)")
-            if ("ديزل" in selectedFuelTypes) add("ديزل (لتر)")
+    fun buildFuelReportTable(): FuelReportTable {
+        val warehouseNames = sortedFuelReportRows.map { it.warehouseName }.distinct()
+        val selectedKeys = fuelColumnOrder.filter { key ->
+            key in fuelSelectedColumns &&
+                (key != "petrol" || "بترول" in selectedFuelTypes) &&
+                (key != "diesel" || "ديزل" in selectedFuelTypes)
         }
-        val rows = sortedFuelReportRows.mapIndexed { index, row ->
-            buildList {
-                add((index + 1).toString())
-                add(row.warehouseName)
-                add(row.itemName)
-                add(row.subUnit)
-                add("%.0f".format(row.machineCount))
-                add(row.fuelType)
-                add("%.1f".format(row.tankCapacityLiters))
-                if ("بترول" in selectedFuelTypes) add(if (row.fuelType == "بترول") "%.1f".format(row.requiredLiters) else "")
-                if ("ديزل" in selectedFuelTypes) add(if (row.fuelType == "ديزل") "%.1f".format(row.requiredLiters) else "")
+        val visibleKeys = selectedKeys.ifEmpty { listOf("item") }
+        val columns = visibleKeys.flatMap { key ->
+            if (key == "warehouse" && fuelWarehouseDisplayMode == "VERTICAL" && warehouseNames.size > 1) {
+                warehouseNames.map { name -> FuelReportDisplayColumn("warehouse::$name", name) }
+            } else {
+                listOf(FuelReportDisplayColumn(key, fuelColumnTitles[key].orEmpty()))
+            }
+        }
+
+        val groupedRows: List<List<FuelReportLine>> = if (
+            fuelWarehouseDisplayMode == "VERTICAL" && warehouseNames.size > 1
+        ) {
+            sortedFuelReportRows.groupBy {
+                listOf(it.itemName, it.subUnit, it.fuelType, it.tankCapacityLiters.toString())
+            }.values.toList()
+        } else {
+            sortedFuelReportRows.map { listOf(it) }
+        }
+
+        val rows = groupedRows.mapIndexed { rowIndex, group ->
+            columns.map { column ->
+                val key = column.key
+                when {
+                    key == "serial" -> (rowIndex + 1).toString()
+                    key == "item" -> group.first().itemName
+                    key == "subUnit" -> group.first().subUnit
+                    key == "warehouse" -> group.first().warehouseName
+                    key.startsWith("warehouse::") -> {
+                        val warehouseName = key.removePrefix("warehouse::")
+                        "%.1f".format(group.filter { it.warehouseName == warehouseName }.sumOf { it.requiredLiters })
+                    }
+                    key == "machineCount" -> "%.0f".format(group.sumOf { it.machineCount })
+                    key == "fuelType" -> group.first().fuelType
+                    key == "tankCapacity" -> "%.1f".format(group.first().tankCapacityLiters)
+                    key == "petrol" -> "%.1f".format(group.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters })
+                    key == "diesel" -> "%.1f".format(group.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters })
+                    else -> ""
+                }
             }
         }.toMutableList()
+
         if (showReportTotals && rows.isNotEmpty()) {
             val petrol = sortedFuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
             val diesel = sortedFuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
-            rows.add(buildList {
-                add("الإجمالي")
-                add("")
-                add("")
-                add("")
-                add("%.0f".format(sortedFuelReportRows.sumOf { it.machineCount }))
-                add("")
-                add("")
-                if ("بترول" in selectedFuelTypes) add("%.1f".format(petrol))
-                if ("ديزل" in selectedFuelTypes) add("%.1f".format(diesel))
+            rows.add(columns.mapIndexed { index, column ->
+                when {
+                    index == 0 -> "الإجمالي"
+                    column.key == "serial" -> ""
+                    column.key == "item" -> "الإجمالي"
+                    column.key == "warehouse" -> ""
+                    column.key.startsWith("warehouse::") -> {
+                        val warehouseName = column.key.removePrefix("warehouse::")
+                        "%.1f".format(sortedFuelReportRows.filter { it.warehouseName == warehouseName }.sumOf { it.requiredLiters })
+                    }
+                    column.key == "machineCount" -> "%.0f".format(sortedFuelReportRows.sumOf { it.machineCount })
+                    column.key == "petrol" -> "%.1f".format(petrol)
+                    column.key == "diesel" -> "%.1f".format(diesel)
+                    else -> ""
+                }
             })
         }
-        return headers to rows
+        return FuelReportTable(columns, rows)
     }
 
     // Dynamic title based on report category
@@ -1640,6 +1697,87 @@ fun ReportsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = showReportTotals, onCheckedChange = { showReportTotals = it })
                             Text("إظهار صف الإجمالي أسفل آخر آلية")
+                        }
+                        Text("اتجاه ورقة التقرير", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            FilterChip(
+                                selected = fuelPageOrientation == ReportGenerator.PageOrientation.PORTRAIT,
+                                onClick = { fuelPageOrientation = ReportGenerator.PageOrientation.PORTRAIT },
+                                label = { Text("طولي") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
+                                onClick = { fuelPageOrientation = ReportGenerator.PageOrientation.LANDSCAPE },
+                                label = { Text("عرضي") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Text("طريقة عرض المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            FilterChip(
+                                selected = fuelWarehouseDisplayMode == "HORIZONTAL",
+                                onClick = { fuelWarehouseDisplayMode = "HORIZONTAL" },
+                                label = { Text("أفقي: صف لكل مخزن") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = fuelWarehouseDisplayMode == "VERTICAL",
+                                onClick = { fuelWarehouseDisplayMode = "VERTICAL" },
+                                label = { Text("عمودي: عمود لكل مخزن") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Text("الأعمدة الظاهرة وترتيبها وعرضها", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        fuelColumnOrder.forEachIndexed { orderIndex, key ->
+                            val enabled = key in fuelSelectedColumns &&
+                                (key != "petrol" || "بترول" in selectedFuelTypes) &&
+                                (key != "diesel" || "ديزل" in selectedFuelTypes)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Checkbox(
+                                    checked = key in fuelSelectedColumns,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            if (key !in fuelSelectedColumns) fuelSelectedColumns.add(key)
+                                        } else {
+                                            fuelSelectedColumns.remove(key)
+                                        }
+                                    }
+                                )
+                                Text(
+                                    fuelColumnTitles[key].orEmpty(),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(
+                                    enabled = orderIndex > 0,
+                                    onClick = {
+                                        val moved = fuelColumnOrder.removeAt(orderIndex)
+                                        fuelColumnOrder.add(orderIndex - 1, moved)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) { Text("↑") }
+                                TextButton(
+                                    enabled = orderIndex < fuelColumnOrder.lastIndex,
+                                    onClick = {
+                                        val moved = fuelColumnOrder.removeAt(orderIndex)
+                                        fuelColumnOrder.add(orderIndex + 1, moved)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) { Text("↓") }
+                                IconButton(
+                                    onClick = { fuelColumnWidths[key] = ((fuelColumnWidths[key] ?: 100) - 10).coerceAtLeast(42) }
+                                ) { Icon(Icons.Default.Remove, contentDescription = "تصغير عرض العمود", modifier = Modifier.size(16.dp)) }
+                                Text("${fuelColumnWidths[key] ?: 100}", style = MaterialTheme.typography.labelSmall)
+                                IconButton(
+                                    onClick = { fuelColumnWidths[key] = ((fuelColumnWidths[key] ?: 100) + 10).coerceAtMost(280) }
+                                ) { Icon(Icons.Default.Add, contentDescription = "تكبير عرض العمود", modifier = Modifier.size(16.dp)) }
+                            }
                         }
                         Text("فرز الأصناف حسب", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2795,6 +2933,12 @@ private fun formatColumnLayout(value: String, mode: String): String {
     return value.split("،", ",", " | ", "\n").map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
 }
 
+
+private data class FuelReportDisplayColumn(val key: String, val title: String)
+private data class FuelReportTable(
+    val columns: List<FuelReportDisplayColumn>,
+    val rows: List<List<String>>
+)
 
 private data class FuelReportLine(
     val warehouseName: String,

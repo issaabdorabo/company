@@ -578,15 +578,19 @@ internal fun WarehouseMatrixReportDialog(
     val statusDataColorByColumnArgb = statusHeaderRow.mapIndexedNotNull { index, status ->
         statusDataColorArgb[status]?.let { index to it }
     }.toMap()
+    fun formatMatrixDetailCount(value: Double): String =
+        if (kotlin.math.abs(value) < 0.0001) "" else formatMatrixCount(value)
+
     val tableRows = rows.mapIndexed { index, row ->
         buildList {
             add((index + 1).toString())
             add(row.item.name)
             chosenWarehouses.forEach { warehouse ->
                 chosenStatuses.forEach { status ->
-                    add(formatMatrixCount(row.counts[warehouse.id]?.get(status) ?: 0.0))
+                    add(formatMatrixDetailCount(row.counts[warehouse.id]?.get(status) ?: 0.0))
                 }
             }
+            // The right-most totals columns intentionally keep zero values visible.
             chosenStatuses.forEach { status ->
                 add(formatMatrixCount(chosenWarehouses.sumOf { row.counts[it.id]?.get(status) ?: 0.0 }))
             }

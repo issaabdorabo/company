@@ -53,7 +53,7 @@ object SerialUnitXlsxImporter {
         val rows = sheet.rows.mapIndexedNotNull { index, row ->
             fun cell(header: String): String = row[actualHeaders.getValue(header)].orEmpty().trim()
             val item = cell("الصنف")
-            val serial = cell("الرقم المميز")
+            val serial = normalizeWholeNumberSerial(cell("الرقم المميز"), index + 2)
             val subUnit = cell("الوحدة الفرعية")
             val status = cell("الحالة")
             val main = cell("الوحدة الرئيسية")
@@ -77,6 +77,29 @@ object SerialUnitXlsxImporter {
         }
         require(rows.isNotEmpty()) { "لا توجد صفوف وحدات صالحة للاستيراد." }
         return rows
+    }
+
+    /** Converts exact integer Excel cells such as 120.0 to "120"; rejects fractions. */
+    fun normalizeWholeNumberSerial(raw: String, rowNumber: Int): String {
+        val value = buildString(raw.trim().length) {
+            raw.trim().forEach { ch ->
+                append(
+                    when (ch) {
+                        in '٠'..'٩' -> '0' + (ch - '٠')
+                        in '۰'..'۹' -> '0' + (ch - '۰')
+                        in '０'..'９' -> '0' + (ch - '０')
+                        else -> ch
+                    }
+                )
+            }
+        }
+        if (value.isBlank()) return ""
+        if (value.matches(Regex("[0-9]+"))) return value
+        val number = runCatching { java.math.BigDecimal(value) }.getOrNull()
+        require(number != null && number.signum() >= 0 && number.stripTrailingZeros().scale() <= 0) {
+            "الرقم المميز في الصف $rowNumber يجب أن يكون عدداً صحيحاً دون كسور."
+        }
+        return number.stripTrailingZeros().toBigIntegerExact().toString()
     }
 
     private fun normalizeDate(raw: String): String {

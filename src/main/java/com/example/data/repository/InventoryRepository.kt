@@ -1632,6 +1632,55 @@ class InventoryRepository(
         (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1
     }
 
+    /**
+     * Repairs legacy numeric Excel identifiers stored as decimal text (for example "123.0").
+     * Only exact non-negative integers are rewritten; fractional identifiers are left intact
+     * because rounding them could change the identity of a unit.
+     * Returns Pair(repairedRows, fractionalRowsNeedingManualReview).
+     */
+    suspend fun normalizeLegacySerialIdentifiers(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val all = itemUnitSerialDao.getAllSerialsList()
+        var repaired = 0
+        var fractional = 0
+        val now = System.currentTimeMillis()
+        fun normalizeDigits(value: String): String = buildString(value.length) {
+            value.forEach { ch ->
+                append(
+                    when (ch) {
+                        in '٠'..'٩' -> '0' + (ch - '٠')
+                        in '۰'..'۹' -> '0' + (ch - '۰')
+                        in '０'..'９' -> '0' + (ch - '０')
+                        else -> ch
+                    }
+                )
+            }
+        }
+        all.forEach { record ->
+            val raw = record.serialNumber.trim()
+            val normalized = normalizeDigits(raw)
+            if (normalized.isBlank() || normalized.matches(Regex("[0-9]+"))) {
+                if (normalized != record.serialNumber) {
+                    itemUnitSerialDao.updateSerialNumberById(record.id, normalized, now)
+                    repaired++
+                }
+                return@forEach
+            }
+            val numeric = runCatching { java.math.BigDecimal(normalized) }.getOrNull() ?: return@forEach
+            if (numeric.signum() < 0) return@forEach
+            val exact = numeric.stripTrailingZeros()
+            if (exact.scale() <= 0) {
+                val canonical = runCatching { exact.toBigIntegerExact().toString() }.getOrNull() ?: return@forEach
+                if (canonical != record.serialNumber) {
+                    itemUnitSerialDao.updateSerialNumberById(record.id, canonical, now)
+                    repaired++
+                }
+            } else {
+                fractional++
+            }
+        }
+        repaired to fractional
+    }
+
     suspend fun saveSerialsAndReturn(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         if (serials.isEmpty()) return@withContext emptyList()
         database.withTransaction {
