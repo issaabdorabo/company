@@ -1972,7 +1972,8 @@ fun ReportsScreen(
                                         mergeTotalLabelAcrossFirstTwoColumns = false,
                                         columnWidths = fuelTable.columns.map {
                                             fuelColumnWidths[it.key.substringBefore("::")] ?: 100
-                                        }
+                                        },
+                                        pageOrientation = if (fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE) "landscape" else "portrait"
                                     )
                                     pendingExcelExport = file
                                     excelSaveLauncher.launch(file.name)
