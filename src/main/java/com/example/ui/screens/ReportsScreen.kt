@@ -1377,8 +1377,8 @@ fun ReportsScreen(
             "DISBURSEMENT" -> "تقرير أوامر الصرف للجهات المستفيدة"
             "TRANSFER" -> "تقرير التحويلات المخزنية"
             "ITEM_FLOW" -> "تقرير حركة الوارد والمنصرف للأصناف"
-            "FUEL_REQUIRED" -> "تقرير احتياج وقود الآليات",
-            "AMMUNITION" -> "كشف الذخائر حسب الوحدات الفرعية",
+            "FUEL_REQUIRED" -> "تقرير احتياج وقود الآليات"
+            "AMMUNITION" -> "كشف الذخائر حسب الوحدات الفرعية"
             "EXCLUDED_STOCK" -> "تقرير الوحدات المستبعدة"
             else -> "تقرير المخزون"
         }
@@ -1404,19 +1404,23 @@ fun ReportsScreen(
         (serialSubUnits.map { it.name } + ammunitionSerials.map { it.subUnit })
             .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val ammunitionExcelRows = remember(ammunitionItemIds, allItems, ammunitionSubUnits, ammunitionSerials) {
-        val ammoItems = allItems.filter { it.id in ammunitionItemIds }.sortedBy { it.name.lowercase(Locale.ROOT) }
-        val dataRows = ammoItems.mapIndexed { index, item ->
-            listOf((index + 1).toString(), item.name) +
-                ammunitionSubUnits.map { subUnit ->
-                    ammunitionSerials.count { it.itemId == item.id && it.subUnit.trim() == subUnit }.toString()
-                }
+    val ammunitionExcelRows: List<List<String>> =
+        remember(ammunitionItemIds, allItems, ammunitionSubUnits, ammunitionSerials) {
+            val ammoItems = allItems.filter { it.id in ammunitionItemIds }
+                .sortedBy { it.name.lowercase(Locale.ROOT) }
+            val dataRows: List<List<String>> = ammoItems.mapIndexed { index, item ->
+                listOf((index + 1).toString(), item.name) +
+                    ammunitionSubUnits.map { subUnit ->
+                        ammunitionSerials.count {
+                            it.itemId == item.id && it.subUnit.trim() == subUnit
+                        }.toString()
+                    }
+            }
+            val totalRow: List<String> = listOf("الإجمالي", "") + ammunitionSubUnits.map { subUnit ->
+                ammunitionSerials.count { it.subUnit.trim() == subUnit }.toString()
+            }
+            dataRows + listOf(totalRow)
         }
-        val totalRow = listOf("الإجمالي", "") + ammunitionSubUnits.map { subUnit ->
-            ammunitionSerials.count { it.subUnit.trim() == subUnit }.toString()
-        }
-        dataRows + totalRow
-    }
 
     val selectedWarehouseTitle = remember(warehouses, selectedWarehouseIds.size) {
         if (selectedWarehouseIds.isEmpty()) "كافة المخازن"
