@@ -27,7 +27,8 @@ object ExcelWorkbookWriter {
         headerFillArgb: Map<Int, String> = emptyMap(),
         totalFillArgb: String = "FFDDE8F4",
         columnWidths: List<Int> = emptyList(),
-        pageOrientation: String = "landscape"
+        pageOrientation: String = "landscape",
+        colorTotalCellsByColumn: Boolean = false
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -90,6 +91,7 @@ object ExcelWorkbookWriter {
                             verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex && headerColorIndex >= 0 ->
                                 7 + statusColors.size * 2 + headerColorIndex
                             verticalHeaderColumns.contains(index) && headerIndex == effectiveHeaderRows.lastIndex -> 6
+                            headerColorIndex >= 0 -> 7 + statusColors.size + headerColorIndex
                             index < 2 -> 3
                             else -> 2
                         }
@@ -108,6 +110,8 @@ object ExcelWorkbookWriter {
                     }
                     val dataColorIndex = statusColors.indexOf(normalizedColumnColors[columnIndex])
                     val style = when {
+                        isTotal && colorTotalCellsByColumn && dataColorIndex >= 0 ->
+                            7 + statusColors.size + dataColorIndex
                         isTotal -> 5
                         columnIndex < 2 -> 3
                         dataColorIndex >= 0 -> 7 + dataColorIndex
