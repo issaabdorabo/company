@@ -215,12 +215,12 @@ object PersonnelModelTwoReportGenerator {
                 val y = bodyTop + pageRows.size * rowHeight
                 drawCell(canvas, left(1), y, right(0), y + rowHeight, reportColors[0], boldPaint)
                 drawText(canvas, "الإجمالي", left(1), right(0), y + 16f, boldPaint)
-                table.groups.forEach { group ->
+                table.groups.forEachIndexed { groupIndex, group ->
                     val l = left(group.third)
                     val r = right(group.second)
                     val combined = (table.totals[group.second].toIntOrNull() ?: 0) +
                         (table.totals[group.third].toIntOrNull() ?: 0)
-                    drawCell(canvas, l, y, r, y + rowHeight, reportColors[0], boldPaint)
+                    drawCell(canvas, l, y, r, y + rowHeight, reportColors[groupIndex % reportColors.size], boldPaint)
                     drawText(canvas, combined.toString(), l, r, y + 16f, boldPaint)
                 }
                 if (showSignatures) {
@@ -323,7 +323,8 @@ object PersonnelModelTwoReportGenerator {
             headerFillArgb = headerFills,
             totalFillArgb = "FFDDE8F4",
             columnWidths = table.headers.indices.map { if (it == 0) 7 else if (it == 1) 24 else 10 },
-            pageOrientation = "landscape"
+            pageOrientation = "landscape",
+            colorTotalCellsByColumn = true
         )
     }
 }
