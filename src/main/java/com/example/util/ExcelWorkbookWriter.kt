@@ -28,7 +28,8 @@ object ExcelWorkbookWriter {
         columnWidths: List<Int> = emptyList(),
         pageOrientation: String = "landscape",
         colorTotalCellsByColumn: Boolean = false,
-        rowMergeRangesByRow: Map<Int, List<String>> = emptyMap()
+        rowMergeRangesByRow: Map<Int, List<String>> = emptyMap(),
+        showPageNumbers: Boolean = true
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -142,7 +143,9 @@ object ExcelWorkbookWriter {
             append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/>")
             val orientation = if (pageOrientation.equals("portrait", ignoreCase = true)) "portrait" else "landscape"
             append("<pageSetup orientation=\"").append(orientation).append("\" fitToWidth=\"1\" fitToHeight=\"0\"/>")
-            append("<headerFooter><oddFooter>&amp;Cصفحة &amp;P من &amp;N</oddFooter></headerFooter>")
+            if (showPageNumbers) {
+                append("<headerFooter><oddFooter>&amp;Cصفحة &amp;P من &amp;N</oddFooter></headerFooter>")
+            }
             append("</worksheet>")
         }
 
