@@ -1410,7 +1410,7 @@ fun PersonnelReportsTabScreen(
                                 onDismissRequest = { modelTwoYearMenuExpanded = false }
                             ) {
                                 val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                                (currentYear - 10..currentYear + 1).forEach { yearValue ->
+                                (1950..currentYear + 1).forEach { yearValue ->
                                     DropdownMenuItem(
                                         text = { Text(yearValue.toString()) },
                                         onClick = {
