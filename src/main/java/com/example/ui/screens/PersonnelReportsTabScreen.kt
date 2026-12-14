@@ -342,6 +342,16 @@ fun PersonnelReportsTabScreen(
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingFile by remember { mutableStateOf<File?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    val modelTwoMonthNames = listOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+    )
+    var showPersonnelModelTwoDialog by remember { mutableStateOf(false) }
+    var modelTwoMonthIndex by remember { mutableStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) }
+    var modelTwoYear by remember { mutableStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
+    var modelTwoShowSignatures by remember { mutableStateOf(true) }
+    var modelTwoMonthMenuExpanded by remember { mutableStateOf(false) }
+    var modelTwoYearMenuExpanded by remember { mutableStateOf(false) }
 
     val limitedColumns = listOf("sequence", "personNumber", "classification", "rank", "personName", "armedStatus", "weaponNumber", "notes")
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
@@ -797,14 +807,14 @@ fun PersonnelReportsTabScreen(
         }
     }
 
-    fun previewPersonnelModelTwo() {
+    fun exportPersonnelModelTwo(asPdf: Boolean, previewOnly: Boolean = false) {
         val warehouseId = personnelWarehouse?.id
         if (warehouseId == null) {
             saveError = "لم يتم العثور على مخزن البشرية"
             return
         }
         if (!canSaveAllColumns) {
-            saveError = "لا تملك صلاحية معاينة النموذج الثاني للبشرية"
+            saveError = "لا تملك صلاحية حفظ التقرير التفصيلي للبشرية"
             return
         }
         if (filtered.isEmpty()) {
@@ -815,21 +825,41 @@ fun PersonnelReportsTabScreen(
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) {
-                        PersonnelModelTwoReportGenerator.generatePdf(
-                            context = context,
-                            organizationName = organizationName.ifBlank { "مخزني الذكي" },
-                            reportTitle = title.ifBlank { "تقرير البشرية" },
-                            userName = userName.ifBlank { "مستخدم التطبيق" },
-                            records = filtered,
-                            mainUnits = filtered.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted(),
-                            statuses = modelTwoStatuses,
-                            headerSettings = reportHeaderSettings
-                        )
+                        val units = filtered.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+                        if (asPdf) {
+                            PersonnelModelTwoReportGenerator.generatePdf(
+                                context = context,
+                                records = filtered,
+                                mainUnits = units,
+                                statuses = modelTwoStatuses,
+                                monthIndex = modelTwoMonthIndex,
+                                year = modelTwoYear,
+                                showSignatures = modelTwoShowSignatures
+                            )
+                        } else {
+                            PersonnelModelTwoReportGenerator.generateXlsx(
+                                context = context,
+                                records = filtered,
+                                mainUnits = units,
+                                statuses = modelTwoStatuses,
+                                monthIndex = modelTwoMonthIndex,
+                                year = modelTwoYear,
+                                showSignatures = modelTwoShowSignatures
+                            )
+                        }
                     }
                 }.onSuccess { file ->
-                    runCatching { ReportGenerator.viewFile(context, file, "application/pdf") }
-                        .onFailure { saveError = it.localizedMessage ?: "تعذر فتح معاينة النموذج الثاني" }
-                }.onFailure { saveError = it.localizedMessage ?: "تعذر إنشاء النموذج الثاني للبشرية" }
+                    if (previewOnly) {
+                        runCatching { ReportGenerator.viewFile(context, file, "application/pdf") }
+                            .onFailure { saveError = it.localizedMessage ?: "تعذر فتح معاينة التقرير التفصيلي" }
+                    } else {
+                        pendingFile = file
+                        if (asPdf) pdfLauncher.launch("الجاهزية_العددية_البشرية.pdf")
+                        else excelLauncher.launch("الجاهزية_العددية_البشرية.xlsx")
+                    }
+                }.onFailure { error ->
+                    saveError = error.localizedMessage ?: "تعذر إنشاء التقرير التفصيلي للبشرية"
+                }
             }
         }
     }
@@ -1200,13 +1230,13 @@ fun PersonnelReportsTabScreen(
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = canSaveAllColumns && filtered.isNotEmpty(),
-                    onClick = { previewPersonnelModelTwo() },
+                    onClick = { showPersonnelModelTwoDialog = true },
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                 ) {
                     Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("معاينة النموذج الثاني البشرية")
+                    Text("نموذج تفصيلي")
                 }
                 if (!canSaveAllColumns && !canSaveArmingOnly) {
                     Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -1337,6 +1367,101 @@ fun PersonnelReportsTabScreen(
         }
 
 
+    }
+
+    if (showPersonnelModelTwoDialog) {
+        AlertDialog(
+            onDismissRequest = { showPersonnelModelTwoDialog = false },
+            title = { Text("إعداد التقرير التفصيلي") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { modelTwoMonthMenuExpanded = true }
+                            ) { Text(modelTwoMonthNames[modelTwoMonthIndex], maxLines = 1) }
+                            DropdownMenu(
+                                expanded = modelTwoMonthMenuExpanded,
+                                onDismissRequest = { modelTwoMonthMenuExpanded = false }
+                            ) {
+                                modelTwoMonthNames.forEachIndexed { index, month ->
+                                    DropdownMenuItem(
+                                        text = { Text(month) },
+                                        onClick = {
+                                            modelTwoMonthIndex = index
+                                            modelTwoMonthMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { modelTwoYearMenuExpanded = true }
+                            ) { Text(modelTwoYear.toString()) }
+                            DropdownMenu(
+                                expanded = modelTwoYearMenuExpanded,
+                                onDismissRequest = { modelTwoYearMenuExpanded = false }
+                            ) {
+                                val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                                (currentYear - 10..currentYear + 1).forEach { yearValue ->
+                                    DropdownMenuItem(
+                                        text = { Text(yearValue.toString()) },
+                                        onClick = {
+                                            modelTwoYear = yearValue
+                                            modelTwoYearMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { modelTwoShowSignatures = !modelTwoShowSignatures }
+                    ) {
+                        Text(if (modelTwoShowSignatures) "إخفاء التواقيع الأربعة" else "إظهار التواقيع الأربعة")
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                        onClick = {
+                            showPersonnelModelTwoDialog = false
+                            exportPersonnelModelTwo(asPdf = true, previewOnly = true)
+                        }
+                    ) { Text("معاينة PDF", fontSize = 10.sp) }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                        onClick = {
+                            showPersonnelModelTwoDialog = false
+                            exportPersonnelModelTwo(asPdf = true)
+                        }
+                    ) { Text("حفظ PDF", fontSize = 10.sp) }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                        onClick = {
+                            showPersonnelModelTwoDialog = false
+                            exportPersonnelModelTwo(asPdf = false)
+                        }
+                    ) { Text("حفظ Excel", fontSize = 10.sp) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPersonnelModelTwoDialog = false }) { Text("إغلاق") }
+            }
+        )
     }
 
     if (showSaveTemplateDialog) {
