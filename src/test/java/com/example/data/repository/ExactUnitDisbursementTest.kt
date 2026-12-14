@@ -23,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE)
+@Config(sdk = [36], manifest = Config.NONE)
 class ExactUnitDisbursementTest {
 
     private lateinit var db: AppDatabase
