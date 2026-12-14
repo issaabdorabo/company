@@ -374,7 +374,7 @@ object PersonnelModelTwoReportGenerator {
             headers = table.headers,
             rows = rows,
             totalRowIndices = setOf(columnTotalsRowIndex, groupedTotalsRowIndex),
-            mergeTotalLabelAcrossFirstTwoColumns = true,
+            mergeTotalLabelAcrossFirstTwoColumns = false,
             headerRows = listOf(groupedHeader, table.subHeaders),
             headerMergeRanges = headerMerges,
             rowMergeRangesByRow = rowMerges,
