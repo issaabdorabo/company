@@ -2426,7 +2426,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteExcludedSerialUnitsForItem(
         warehouseId: Long,
         itemId: Long,
-        onDone: () -> Unit = {}
+        onDone: () -> Unit = {},
+        serialRecordIds: Set<Long>? = null
     ) {
         runAuthorizedAction(
             action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
@@ -2435,7 +2436,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val itemName = items.value.find { it.id == itemId }?.name ?: "الصنف"
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "المخزن"
-            val deleted = repository.deleteExcludedSerialUnitsForItem(warehouseId, itemId)
+            val deleted = repository.deleteExcludedSerialUnitsForItem(warehouseId, itemId, serialRecordIds)
             if (deleted.isEmpty()) {
                 _userMessage.emit("لا توجد وحدات مستبعدة لحذفها لهذا الصنف")
                 onDone()
