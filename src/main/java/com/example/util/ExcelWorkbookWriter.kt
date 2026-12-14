@@ -21,14 +21,14 @@ object ExcelWorkbookWriter {
         mergeTotalLabelAcrossFirstTwoColumns: Boolean = true,
         headerRows: List<List<String>> = emptyList(),
         headerMergeRanges: List<String> = emptyList(),
-        rowMergeRangesByRow: Map<Int, List<String>> = emptyMap(),
         verticalHeaderColumns: Set<Int> = emptySet(),
         columnFillArgb: Map<Int, String> = emptyMap(),
         headerFillArgb: Map<Int, String> = emptyMap(),
         totalFillArgb: String = "FFDDE8F4",
         columnWidths: List<Int> = emptyList(),
         pageOrientation: String = "landscape",
-        colorTotalCellsByColumn: Boolean = false
+        colorTotalCellsByColumn: Boolean = false,
+        rowMergeRangesByRow: Map<Int, List<String>> = emptyMap()
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
