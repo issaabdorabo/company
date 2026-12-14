@@ -680,7 +680,7 @@ fun WarehouseDetailsScreen(
                                 } else {
                                     if (serialRows.isNotEmpty()) {
                                         viewModel.checkPermission(
-                                            action = DeviceAction.DELETE_SERIAL_UNITS,
+                                            action = DeviceAction.EDIT_SERIALS,
                                             warehouseIds = setOf(warehouse.id),
                                             onDenied = { restrictedActionName = "حذف الوحدات المحددة" }
                                         ) {
