@@ -109,7 +109,7 @@ object PersonnelModelTwoReportGenerator {
 
     private fun reportTitle(monthIndex: Int, year: Int): String {
         val month = monthNames.getOrElse(monthIndex.coerceIn(0, 11)) { monthNames.first() }
-        return "الجاهزية العددية البشرية لشهر \$month \$year"
+        return "الجاهزية العددية البشرية لشهر $month $year"
     }
 
     fun generatePdf(
@@ -235,7 +235,7 @@ object PersonnelModelTwoReportGenerator {
             }
             document.finishPage(page)
         }
-        val file = File(context.cacheDir, "personnel_detailed_\${System.currentTimeMillis()}.pdf")
+        val file = File(context.cacheDir, "personnel_detailed_${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { document.writeTo(it) }
         document.close()
         return file
@@ -277,7 +277,7 @@ object PersonnelModelTwoReportGenerator {
         }
         val totalExcelRow = totalRowIndex + 4
         rowMerges[totalRowIndex] = table.groups.map { (_, start, end) ->
-            "\${columnName(start + 1)}$totalExcelRow:\${columnName(end + 1)}$totalExcelRow"
+            "${columnName(start + 1)}$totalExcelRow:${columnName(end + 1)}$totalExcelRow"
         }
         if (showSignatures) {
             rows += List(table.headers.size) { "" }
@@ -289,7 +289,7 @@ object PersonnelModelTwoReportGenerator {
                 val start = signature * table.headers.size / 4
                 val end = ((signature + 1) * table.headers.size / 4 - 1).coerceAtLeast(start)
                 signatureRow[start] = "الرتبة/ الاسم/ الصفة"
-                signatureMerges += "\${columnName(start + 1)}$signatureExcelRow:\${columnName(end + 1)}$signatureExcelRow"
+                signatureMerges += "${columnName(start + 1)}$signatureExcelRow:${columnName(end + 1)}$signatureExcelRow"
             }
             rows += signatureRow
             rowMerges[signatureRowIndex] = signatureMerges
@@ -306,7 +306,7 @@ object PersonnelModelTwoReportGenerator {
         }
         val headerMerges = mutableListOf("A2:A3", "B2:B3")
         table.groups.forEach { (_, start, end) ->
-            headerMerges += "\${columnName(start + 1)}2:\${columnName(end + 1)}2"
+            headerMerges += "${columnName(start + 1)}2:${columnName(end + 1)}2"
         }
         return ExcelWorkbookWriter.create(
             context = context,
