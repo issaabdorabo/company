@@ -132,6 +132,61 @@ internal fun refreshStaleSerialSnapshotEvents(
 }
 
 /**
+ * Serial uniqueness is checked by a deferred database constraint at commit.
+ * If an offline deletion is queued after an older serial edit, uploading the edit
+ * first makes the still-active cloud copy collide with the newly edited unit.
+ * Upload serial tombstones before the first active serial snapshot; leave every
+ * unrelated event and the relative order of non-tombstone events unchanged.
+ */
+internal fun prioritizeSerialDeletionSnapshots(queuedEvents: JSONArray): JSONArray {
+    fun serialRows(event: JSONObject): JSONArray? {
+        val payload = event.optJSONObject("payload") ?: return null
+        if (payload.optString("kind") != "ENTITY_SNAPSHOT") return null
+        return payload.optJSONArray("records")
+    }
+
+    fun containsSerialTombstone(event: JSONObject): Boolean {
+        val rows = serialRows(event) ?: return false
+        return (0 until rows.length()).any { index ->
+            val row = rows.optJSONObject(index) ?: return@any false
+            row.optString("entity_type") == "serial" && row.optBoolean("is_deleted", false)
+        }
+    }
+
+    fun containsActiveSerial(event: JSONObject): Boolean {
+        val rows = serialRows(event) ?: return false
+        return (0 until rows.length()).any { index ->
+            val row = rows.optJSONObject(index) ?: return@any false
+            row.optString("entity_type") == "serial" && !row.optBoolean("is_deleted", false)
+        }
+    }
+
+    val original = (0 until queuedEvents.length()).mapNotNull { index ->
+        queuedEvents.optJSONObject(index)?.let { JSONObject(it.toString()) }
+    }
+    val firstActiveIndex = original.indexOfFirst(::containsActiveSerial)
+    if (firstActiveIndex < 0) {
+        return JSONArray().also { result -> original.forEach { result.put(it) } }
+    }
+
+    val movedIndexes = original.indices.filter { index ->
+        index > firstActiveIndex && containsSerialTombstone(original[index])
+    }.toSet()
+    if (movedIndexes.isEmpty()) {
+        return JSONArray().also { result -> original.forEach { result.put(it) } }
+    }
+
+    val moved = original.filterIndexed { index, _ -> index in movedIndexes }
+    val reordered = buildList {
+        original.forEachIndexed { index, event ->
+            if (index == firstActiveIndex) addAll(moved)
+            if (index !in movedIndexes) add(event)
+        }
+    }
+    return JSONArray().also { result -> reordered.forEach { result.put(it) } }
+}
+
+/**
  * Local-first operation transport. Room remains the inventory source of truth.
  * The owner publishes a scoped bootstrap snapshot; later changes travel as operation events.
  * Pending events are stored in an app-private durable file until acknowledged.
@@ -755,6 +810,10 @@ class SupabaseSyncEngine(
                 queue = replaceQueuePreservingConcurrentEvents(baseQueue, refreshed)
             }
         }
+
+        // A serial deletion must reach the cloud before an older queued edit can
+        // be rejected by the deferred duplicate-number constraint.
+        queue = prioritizeSerialDeletionSnapshots(queue)
 
         // The 11->12 database migration stores the IDs it removed locally.
         // The owner must publish those tombstones once so older Supabase catalog
