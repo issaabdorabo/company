@@ -1935,10 +1935,19 @@ class InventoryRepository(
      */
     suspend fun deleteExcludedSerialUnitsForItem(
         warehouseId: Long,
-        itemId: Long
+        itemId: Long,
+        serialRecordIds: Set<Long>? = null
     ): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         database.withTransaction {
-            val excludedRows = itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId)
+            val allExcludedRows = itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId)
+                .distinctBy { it.id }
+            val excludedRows = if (serialRecordIds == null) allExcludedRows
+            else allExcludedRows.filter { it.id in serialRecordIds }
+            if (serialRecordIds != null) {
+                require(excludedRows.size == serialRecordIds.size) {
+                    "تغيرت بعض الوحدات المستبعدة؛ حدّث القائمة ثم أعد المحاولة"
+                }
+            }
             excludedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
             excludedRows
         }
