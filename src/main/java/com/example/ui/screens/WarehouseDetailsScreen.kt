@@ -677,7 +677,19 @@ fun WarehouseDetailsScreen(
                                         action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                                         warehouseIds = setOf(warehouse.id),
                                         onDenied = { restrictedActionName = "حذف الوحدات المستبعدة" }
-                                    ) { beginWarehouseItemDeletion(stockRows) }
+                                    ) {
+                                        if (serialRows.isNotEmpty()) {
+                                            serialRows.groupBy { it.itemId }.forEach { (itemId, rows) ->
+                                                viewModel.deleteExcludedSerialUnitsForItem(
+                                                    warehouseId = warehouse.id,
+                                                    itemId = itemId,
+                                                    serialRecordIds = rows.map { it.id }.toSet()
+                                                )
+                                            }
+                                        } else {
+                                            beginWarehouseItemDeletion(stockRows)
+                                        }
+                                    }
                                 } else {
                                     if (serialRows.isNotEmpty()) {
                                         viewModel.checkPermission(
@@ -1294,7 +1306,7 @@ private fun WarehouseInventorySpreadsheet(
         }
     }
     val selectedRows = visibleRows.filter { (it.stock.itemId.toString() + ":" + (it.serial?.id?.toString() ?: "base")) in selectedRowKeys }
-    val selectedStocks = (if (isExcluded) selectedRows else selectedRows.filter { it.serial == null })
+    val selectedStocks = selectedRows.filter { it.serial == null }
         .map { it.stock }.distinctBy { it.itemId }
     val selectedSerials = selectedRows.mapNotNull { it.serial }.distinctBy { it.id }
 
