@@ -1192,6 +1192,7 @@ private fun WarehouseInventorySpreadsheet(
     var editingField by remember { mutableStateOf<String?>(null) }
     var editorValue by remember { mutableStateOf("") }
     var editorDropdownExpanded by remember { mutableStateOf(false) }
+    var pendingExcludeRows by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
 
     val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded) {
         buildList {
@@ -1344,7 +1345,7 @@ private fun WarehouseInventorySpreadsheet(
             ) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف", fontSize = 11.sp) }
             OutlinedButton(
                 enabled = selectedSerials.isNotEmpty() && !isExcluded,
-                onClick = { onExcludeSelection(selectedSerials) },
+                onClick = { pendingExcludeRows = selectedSerials },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
             ) { Icon(Icons.Default.SwapHoriz, contentDescription = null); Text("للمستبعدات", fontSize = 11.sp) }
@@ -1483,6 +1484,26 @@ private fun WarehouseInventorySpreadsheet(
                 }
             }
         }
+    }
+
+    if (pendingExcludeRows.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { pendingExcludeRows = emptyList() },
+            title = { Text("تأكيد نقل الوحدات إلى المستبعدات") },
+            text = {
+                Text("سيتم نقل " + pendingExcludeRows.size + " وحدة محددة من المخزن الفعلي إلى شاشة المستبعدات، وسيتم تخفيض الرصيد الفعلي المقابل. هل تريد المتابعة؟")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val selected = pendingExcludeRows
+                    pendingExcludeRows = emptyList()
+                    onExcludeSelection(selected)
+                }) { Text("تأكيد النقل") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { pendingExcludeRows = emptyList() }) { Text("إلغاء") }
+            }
+        )
     }
 
     val currentEditingRecord = editingRecord
