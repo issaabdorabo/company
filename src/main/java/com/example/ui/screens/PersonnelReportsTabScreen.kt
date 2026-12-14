@@ -85,6 +85,7 @@ import com.example.ui.theme.DangerRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelReportGenerator
+import com.example.util.PersonnelModelTwoReportGenerator
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -236,6 +237,12 @@ fun PersonnelReportsTabScreen(
     val statuses = remember(recordsForReport, showHomeOnly) {
         if (showHomeOnly) listOf("منزل")
         else recordsForReport.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val modelTwoStatuses = remember(options, statuses) {
+        (options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + statuses)
+            .filterNot { it.equals("منزل", true) }
+            .filter { it.isNotBlank() }
+            .distinct()
     }
     val canSaveAllColumns = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
@@ -790,6 +797,43 @@ fun PersonnelReportsTabScreen(
         }
     }
 
+    fun previewPersonnelModelTwo() {
+        val warehouseId = personnelWarehouse?.id
+        if (warehouseId == null) {
+            saveError = "لم يتم العثور على مخزن البشرية"
+            return
+        }
+        if (!canSaveAllColumns) {
+            saveError = "لا تملك صلاحية معاينة النموذج الثاني للبشرية"
+            return
+        }
+        if (filtered.isEmpty()) {
+            saveError = "لا توجد سجلات أفراد مطابقة للفلاتر الحالية"
+            return
+        }
+        viewModel.authorizePersonnelReportExport(warehouseId, armingOnly = false) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        PersonnelModelTwoReportGenerator.generatePdf(
+                            context = context,
+                            organizationName = organizationName.ifBlank { "مخزني الذكي" },
+                            reportTitle = title.ifBlank { "تقرير البشرية" },
+                            userName = userName.ifBlank { "مستخدم التطبيق" },
+                            records = filtered,
+                            mainUnits = filtered.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted(),
+                            statuses = modelTwoStatuses,
+                            headerSettings = reportHeaderSettings
+                        )
+                    }
+                }.onSuccess { file ->
+                    runCatching { ReportGenerator.viewFile(context, file, "application/pdf") }
+                        .onFailure { saveError = it.localizedMessage ?: "تعذر فتح معاينة النموذج الثاني" }
+                }.onFailure { saveError = it.localizedMessage ?: "تعذر إنشاء النموذج الثاني للبشرية" }
+            }
+        }
+    }
+
     fun exportReport(asPdf: Boolean) {
         val warehouseId = personnelWarehouse?.id
         if (warehouseId == null) {
@@ -1152,6 +1196,17 @@ fun PersonnelReportsTabScreen(
                         Spacer(Modifier.width(3.dp))
                         Text("Excel", fontSize = 11.sp)
                     }
+                }
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canSaveAllColumns && filtered.isNotEmpty(),
+                    onClick = { previewPersonnelModelTwo() },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) {
+                    Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("معاينة النموذج الثاني البشرية")
                 }
                 if (!canSaveAllColumns && !canSaveArmingOnly) {
                     Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

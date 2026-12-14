@@ -455,8 +455,12 @@ internal fun WarehouseMatrixReportDialog(
     val statusOrderPrefs = remember(context) {
         context.getSharedPreferences("monthly_inventory_matrix_status_order", Context.MODE_PRIVATE)
     }
-    val savedStatusOrder = remember(statuses) {
-        statusOrderPrefs.getString("order", "").orEmpty().split("|").filter { it in statuses }
+    val categoryDesignPrefs = remember(context) {
+        context.getSharedPreferences("monthly_inventory_matrix_category_designs", Context.MODE_PRIVATE)
+    }
+    val categoryDesignKey = remember(category) { "design_" + matrixCategoryKey(category) }
+    val savedStatusOrder = remember(statuses, category) {
+        statusOrderPrefs.getString("order_" + matrixCategoryKey(category), "").orEmpty().split("|").filter { it in statuses }
     }
     // Selection and display order are separate states. Reordering one status must
     // never change which status a checkbox refers to.
@@ -469,8 +473,8 @@ internal fun WarehouseMatrixReportDialog(
     val selectedStatuses = remember(statuses) {
         mutableStateListOf<String>().apply { addAll(statuses) }
     }
-    LaunchedEffect(statusOrder.toList()) {
-        statusOrderPrefs.edit().putString("order", statusOrder.joinToString("|")).apply()
+    LaunchedEffect(category, statusOrder.toList()) {
+        statusOrderPrefs.edit().putString("order_" + matrixCategoryKey(category), statusOrder.joinToString("|")).apply()
     }
     val signatureRanks = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("rank_$index", "").orEmpty()) } } }
     val signatureNames = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("name_$index", "").orEmpty()) } } }
@@ -502,6 +506,60 @@ internal fun WarehouseMatrixReportDialog(
             ).show()
         }
         viewModel.clearDownloadedMonthlyReportJson()
+    }
+
+    LaunchedEffect(category, statuses, warehouses) {
+        if (category.isBlank()) return@LaunchedEffect
+        val saved = runCatching { JSONObject(categoryDesignPrefs.getString(categoryDesignKey, "{}").orEmpty()) }
+            .getOrElse { JSONObject() }
+        if (saved.length() == 0) return@LaunchedEffect
+        saved.optString("reportTitle").takeIf { it.isNotBlank() }?.let { reportTitle = it }
+        saved.optJSONArray("warehouses")?.let { array ->
+            val validIds = warehouses.filterNot { it.name.trim() == "البشرية" }.map { it.id }.toSet()
+            val restored = (0 until array.length()).map { array.optLong(it) }.filter { it in validIds }
+            if (restored.isNotEmpty()) {
+                selectedWarehouses.clear()
+                selectedWarehouses.addAll(restored)
+            }
+        }
+        saved.optJSONArray("statuses")?.let { array ->
+            val restored = (0 until array.length()).map { array.optString(it) }.filter { it in statuses }
+            if (restored.isNotEmpty()) {
+                selectedStatuses.clear()
+                selectedStatuses.addAll(restored)
+            }
+        }
+        saved.optJSONArray("statusOrder")?.let { array ->
+            val restored = (0 until array.length()).map { array.optString(it) }.filter { it in statuses }
+            if (restored.isNotEmpty()) {
+                statusOrder.clear()
+                statusOrder.addAll((restored + statuses).distinct())
+            }
+        }
+        if (saved.has("identityFill")) identityFill = Color(saved.optInt("identityFill", MATRIX_TOTAL_FILL))
+        fun restoreColorMap(key: String): Map<Int, Color> {
+            val json = saved.optJSONObject(key) ?: return emptyMap()
+            return json.keys().asSequence().mapNotNull { item ->
+                item.toIntOrNull()?.let { index -> index to Color(json.optInt(item)) }
+            }.toMap()
+        }
+        statusHeaderFills.clear(); statusHeaderFills.putAll(restoreColorMap("statusHeaderFills"))
+        columnFills.clear(); columnFills.putAll(restoreColorMap("columnFills"))
+        fun restoreNamedColorMap(key: String): Map<String, Color> {
+            val json = saved.optJSONObject(key) ?: return emptyMap()
+            return json.keys().asSequence().associateWith { Color(json.optInt(it)) }
+        }
+        statusLabelColorFills.clear(); statusLabelColorFills.putAll(restoreNamedColorMap("statusLabelColorFills"))
+        statusDataColorFills.clear(); statusDataColorFills.putAll(restoreNamedColorMap("statusDataColorFills"))
+        val signatures = saved.optJSONArray("signatures")
+        if (signatures != null) {
+            repeat(5) { index ->
+                val row = signatures.optJSONObject(index) ?: JSONObject()
+                signatureRanks[index] = row.optString("rank")
+                signatureNames[index] = row.optString("name")
+                signatureRoles[index] = row.optString("role")
+            }
+        }
     }
 
     val chosenWarehouses = warehouses.filter {
@@ -617,6 +675,30 @@ internal fun WarehouseMatrixReportDialog(
         matrixHeaderGroups.forEach { group ->
             add(excelColumn(group.startIndex) + "2:" + excelColumn(group.endIndex) + "2")
         }
+    }
+
+    fun saveCurrentCategoryDesign() {
+        if (category.isBlank()) {
+            Toast.makeText(context, "اختر الفئة أولاً.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val design = JSONObject().apply {
+            put("category", category)
+            put("reportTitle", reportTitle)
+            put("warehouses", JSONArray(selectedWarehouses.toList()))
+            put("statuses", JSONArray(chosenStatuses))
+            put("statusOrder", JSONArray(statusOrder.toList()))
+            put("identityFill", identityFill.toArgb())
+            put("statusHeaderFills", JSONObject().apply { statusHeaderFills.forEach { (key, value) -> put(key.toString(), value.toArgb()) } })
+            put("columnFills", JSONObject().apply { columnFills.forEach { (key, value) -> put(key.toString(), value.toArgb()) } })
+            put("statusLabelColorFills", JSONObject().apply { statusLabelColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
+            put("statusDataColorFills", JSONObject().apply { statusDataColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
+            put("signatures", JSONArray((0 until 5).map { index ->
+                JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
+            }))
+        }
+        categoryDesignPrefs.edit().putString(categoryDesignKey, design.toString()).apply()
+        Toast.makeText(context, "تم حفظ تصميم فئة «$category».", Toast.LENGTH_LONG).show()
     }
 
     fun buildCurrentReportJson(): String {
@@ -816,6 +898,11 @@ internal fun WarehouseMatrixReportDialog(
                                     }
                                 }
                             }
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { saveCurrentCategoryDesign() },
+                                enabled = category.isNotBlank()
+                            ) { Text("حفظ تصميم هذه الفئة") }
                             Text("الفترة المرجعية للجرد الشهري", fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(modifier = Modifier.weight(1f)) {
