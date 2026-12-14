@@ -1193,6 +1193,8 @@ private fun WarehouseInventorySpreadsheet(
     var editorValue by remember { mutableStateOf("") }
     var editorDropdownExpanded by remember { mutableStateOf(false) }
     var pendingExcludeRows by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
+    var pendingDeleteStockRows by remember { mutableStateOf<List<WarehouseItemStock>>(emptyList()) }
+    var pendingDeleteSerialRows by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
 
     val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded) {
         buildList {
@@ -1339,7 +1341,10 @@ private fun WarehouseInventorySpreadsheet(
             ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة", fontSize = 11.sp) }
             OutlinedButton(
                 enabled = selectedRows.isNotEmpty(),
-                onClick = { onDeleteSelection(selectedStocks, selectedSerials) },
+                onClick = {
+                    pendingDeleteStockRows = selectedStocks
+                    pendingDeleteSerialRows = selectedSerials
+                },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
             ) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف", fontSize = 11.sp) }
@@ -1484,6 +1489,38 @@ private fun WarehouseInventorySpreadsheet(
                 }
             }
         }
+    }
+
+    if (pendingDeleteStockRows.isNotEmpty() || pendingDeleteSerialRows.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingDeleteStockRows = emptyList()
+                pendingDeleteSerialRows = emptyList()
+            },
+            title = { Text("تأكيد حذف الصفوف المحددة") },
+            text = {
+                Text(
+                    "هل تريد حذف " +
+                        (pendingDeleteStockRows.size + pendingDeleteSerialRows.size) +
+                        " صفاً محدداً؟ سيتم حذف صفوف الوحدات المختارة فقط، وقد يؤدي حذف الوحدة الفعلية إلى تخفيض الرصيد."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val stocks = pendingDeleteStockRows
+                    val serials = pendingDeleteSerialRows
+                    pendingDeleteStockRows = emptyList()
+                    pendingDeleteSerialRows = emptyList()
+                    onDeleteSelection(stocks, serials)
+                }) { Text("تأكيد الحذف") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = {
+                    pendingDeleteStockRows = emptyList()
+                    pendingDeleteSerialRows = emptyList()
+                }) { Text("إلغاء") }
+            }
+        )
     }
 
     if (pendingExcludeRows.isNotEmpty()) {
