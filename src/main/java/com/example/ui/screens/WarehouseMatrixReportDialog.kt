@@ -487,6 +487,7 @@ internal fun WarehouseMatrixReportDialog(
     var localReports by remember { mutableStateOf(loadLocalMatrixReports(context)) }
     var pendingLocalReportDelete by remember { mutableStateOf<LocalMonthlyMatrixReport?>(null) }
     var pendingCloudReportDelete by remember { mutableStateOf<CloudMonthlyReportReference?>(null) }
+    var pendingCategoryDesignDelete by remember { mutableStateOf<String?>(null) }
     val compareSelection = remember { mutableStateListOf<String>() }
     var comparison by remember { mutableStateOf<MatrixComparison?>(null) }
 
@@ -860,6 +861,9 @@ internal fun WarehouseMatrixReportDialog(
                 ) {
                     MatrixNavButton("الإعدادات", page == "setup") { page = "setup" }
                     MatrixNavButton("المعاينة المباشرة", page == "preview") { page = "preview" }
+                    MatrixNavButton("التصاميم المحفوظة", page == "designs") {
+                        page = "designs"
+                    }
                     MatrixNavButton("المراجع المحلية", page == "saved") {
                         localReports = loadLocalMatrixReports(context)
                         page = "saved"
@@ -1246,6 +1250,39 @@ internal fun WarehouseMatrixReportDialog(
                         }
                     }
 
+                    "designs" -> {
+                        val savedDesignCategories = categories.filter { savedCategory ->
+                            categoryDesignPrefs.contains("design_" + matrixCategoryKey(savedCategory))
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("التصاميم المحفوظة حسب الفئة", fontWeight = FontWeight.Bold)
+                            if (savedDesignCategories.isEmpty()) {
+                                Text("لا توجد تصاميم محفوظة حتى الآن.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                savedDesignCategories.forEach { savedCategory ->
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(savedCategory, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                            TextButton(onClick = {
+                                                category = savedCategory
+                                                page = "setup"
+                                            }) { Text("استخدام") }
+                                            TextButton(onClick = { pendingCategoryDesignDelete = savedCategory }) {
+                                                Text("حذف")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "saved" -> {
                         Column(
                             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1467,6 +1504,24 @@ internal fun WarehouseMatrixReportDialog(
                 }
             }
         }
+    }
+
+    pendingCategoryDesignDelete?.let { savedCategory ->
+        AlertDialog(
+            onDismissRequest = { pendingCategoryDesignDelete = null },
+            title = { Text("حذف تصميم الفئة") },
+            text = { Text("هل تريد حذف التصميم المحفوظ للفئة «$savedCategory»؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    categoryDesignPrefs.edit().remove("design_" + matrixCategoryKey(savedCategory)).apply()
+                    pendingCategoryDesignDelete = null
+                    Toast.makeText(context, "تم حذف تصميم الفئة.", Toast.LENGTH_SHORT).show()
+                }) { Text("حذف التصميم") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCategoryDesignDelete = null }) { Text("إلغاء") }
+            }
+        )
     }
 
     pendingLocalReportDelete?.let { report ->

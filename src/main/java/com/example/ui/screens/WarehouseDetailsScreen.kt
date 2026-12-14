@@ -812,39 +812,14 @@ fun WarehouseDetailsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        LazyColumn(
-                            state = warehouseItemsListState,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 16.dp)
-                        ) {
-                            items(ammunitionItems, key = { it.itemId }) { itemStock ->
-                                WarehouseItemCard(
-                                    itemStock = itemStock,
-                                    warehouseId = warehouse.id,
-                                    isExcluded = showExcludedSection,
-                                    allVouchers = allVouchers,
-                                    onEdit = {
-                                        viewModel.checkPermission(
-                                            action = DeviceAction.ADJUST_STOCK,
-                                            warehouseIds = setOf(warehouse.id),
-                                            onDenied = { restrictedActionName = "تعديل رصيد أو حد الطلب للصنف" }
-                                        ) { itemToAdjust = itemStock }
-                                    },
-                                    onDelete = {
-                                        viewModel.checkPermission(
-                                            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
-                                            warehouseIds = setOf(warehouse.id),
-                                            onDenied = { restrictedActionName = "حذف الصنف من المخزن" }
-                                        ) { beginWarehouseItemDeletion(listOf(itemStock)) }
-                                    },
-                                    onSerialTracking = {
-                                        serialScreenShowsExcluded = showExcludedSection
-                                        selectedItemForSerials = itemStock
-                                    }
-                                )
-                            }
-                        }
+                        WarehouseAmmunitionSpreadsheet(
+                            items = ammunitionItems,
+                            serialRecords = serialRecords,
+                            warehouseId = warehouse.id,
+                            isExcluded = showExcludedSection,
+                            configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
             }
@@ -1058,8 +1033,7 @@ fun WarehouseDetailsScreen(
                         warehouseId = warehouse.id,
                         itemId = targetItem.itemId
                     ) {
-                        itemToDeleteFromWarehouse = null
-                        showStep2DeleteConfirm = false
+                        finishWarehouseItemDeletion()
                     }
                 },
                 onDismiss = {
@@ -1543,7 +1517,13 @@ private fun WarehouseInventorySpreadsheet(
                                     (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" },
                                     modifier = Modifier.width(cellWidth)
                                         .combinedClickable(
-                                            onClick = { },
+                                            onClick = {
+                                                if (editable && value(row, key).isBlank()) {
+                                                    editingRecord = row.serial
+                                                    editingField = key
+                                                    editorValue = ""
+                                                }
+                                            },
                                             onLongClick = {
                                                 if (key == "item") {
                                                     selectionMode = true
@@ -1814,6 +1794,79 @@ private fun WarehouseInventorySpreadsheet(
                 OutlinedButton(onClick = { editingRecord = null; editingField = null }) { Text("إلغاء") }
             }
         )
+    }
+}
+
+@Composable
+private fun WarehouseAmmunitionSpreadsheet(
+    items: List<WarehouseItemStock>,
+    serialRecords: List<ItemUnitSerialRecord>,
+    warehouseId: Long,
+    isExcluded: Boolean,
+    configuredSubUnits: List<String>,
+    modifier: Modifier = Modifier
+) {
+    val activeRecords = remember(items, serialRecords, warehouseId, isExcluded) {
+        val itemIds = items.map { it.itemId }.toSet()
+        serialRecords.filter { record ->
+            record.warehouseId == warehouseId &&
+                record.itemId in itemIds &&
+                record.isExcluded == isExcluded &&
+                record.disbursedVoucherId == null
+        }
+    }
+    val subUnits = remember(activeRecords, configuredSubUnits) {
+        (configuredSubUnits + activeRecords.map { it.subUnit })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+            .ifEmpty { listOf("بدون وحدة") }
+    }
+    val cellWidths = remember(subUnits) { listOf(54.dp, 160.dp) + subUnits.map { 112.dp } }
+
+    Column(modifier = modifier.verticalScroll(rememberScrollState())) {
+        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            Row(
+                modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("م", "الصنف").plus(subUnits).forEachIndexed { index, title ->
+                    Text(
+                        title,
+                        modifier = Modifier.width(cellWidths[index]).padding(horizontal = 6.dp, vertical = 9.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2
+                    )
+                }
+            }
+            HorizontalDivider()
+            items.sortedBy { it.itemName.lowercase(Locale.ROOT) }.forEachIndexed { index, stock ->
+                val itemUnits = activeRecords.filter { it.itemId == stock.itemId }
+                Row(
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text((index + 1).toString(), modifier = Modifier.width(cellWidths[0]).padding(6.dp), fontSize = 11.sp)
+                    Text(stock.itemName, modifier = Modifier.width(cellWidths[1]).padding(6.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    subUnits.forEachIndexed { subIndex, subUnit ->
+                        val count = if (subUnit == "بدون وحدة") {
+                            itemUnits.count { it.subUnit.isBlank() }
+                        } else {
+                            itemUnits.count { it.subUnit.trim() == subUnit }
+                        }
+                        Text(
+                            count.toString(),
+                            modifier = Modifier.width(cellWidths[subIndex + 2]).padding(6.dp),
+                            fontSize = 11.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
     }
 }
 

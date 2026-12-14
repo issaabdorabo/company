@@ -158,7 +158,7 @@ object PersonnelModelTwoReportGenerator {
         fun right(index: Int) = pageWidth - margin - widths.take(index).sum()
         val outsideTotalGroup = table.groups.lastOrNull { it.first == "إجمالي الخارج" }
         fun columnColor(column: Int): Int = when {
-            column == 1 -> reportColors[0]
+            column == 0 || column == 1 -> reportColors[0]
             outsideTotalGroup != null && column in outsideTotalGroup.second..outsideTotalGroup.third -> reportColors[1]
             else -> white
         }
@@ -210,7 +210,11 @@ object PersonnelModelTwoReportGenerator {
                     groupTop + (groupHeight + subHeight) / 2f + 4f, headerPaint)
             }
             table.groups.forEach { group ->
-                val fill = if (group.first == "إجمالي الخارج") reportColors[1] else reportColors[0]
+                val fill = when (group.first) {
+                    "القوة", "إجمالي الخارج" -> reportColors[1]
+                    "الموجود" -> android.graphics.Color.rgb(220, 245, 224)
+                    else -> reportColors[0]
+                }
                 val l = left(group.third)
                 val r = right(group.second)
                 drawCell(canvas, l, groupTop, r, subTop, fill, headerPaint)
@@ -235,26 +239,22 @@ object PersonnelModelTwoReportGenerator {
             }
             if (pageIndex == pages.lastIndex) {
                 val columnTotalsTop = bodyTop + pageRows.size * rowHeight
-                drawCell(canvas, left(1), columnTotalsTop, right(0), columnTotalsTop + rowHeight, reportColors[0], boldPaint)
-                drawText(canvas, "إجمالي كل عمود", left(1), right(0), columnTotalsTop + 16f, boldPaint)
+                val groupedTotalsTop = columnTotalsTop + rowHeight
+                drawCell(canvas, left(1), columnTotalsTop, right(0), groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
+                drawText(canvas, "الإجمالي", left(1), right(0), columnTotalsTop + rowHeight + 4f, boldPaint)
                 for (column in 2 until table.headers.size) {
                     drawCell(
                         canvas, left(column), columnTotalsTop, right(column), columnTotalsTop + rowHeight,
-                        columnColor(column), boldPaint
+                        reportColors[0], boldPaint
                     )
                     drawText(canvas, table.totals[column], left(column), right(column), columnTotalsTop + 16f, boldPaint)
                 }
-
-                val groupedTotalsTop = columnTotalsTop + rowHeight
-                drawCell(canvas, left(1), groupedTotalsTop, right(0), groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
-                drawText(canvas, "إجمالي ضابط وفرد", left(1), right(0), groupedTotalsTop + 16f, boldPaint)
                 table.groups.forEach { group ->
                     val l = left(group.third)
                     val r = right(group.second)
                     val combined = (table.totals[group.second].toIntOrNull() ?: 0) +
                         (table.totals[group.third].toIntOrNull() ?: 0)
-                    val fill = if (group.first == "إجمالي الخارج") reportColors[1] else reportColors[0]
-                    drawCell(canvas, l, groupedTotalsTop, r, groupedTotalsTop + rowHeight, fill, boldPaint)
+                    drawCell(canvas, l, groupedTotalsTop, r, groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
                     drawText(canvas, combined.toString(), l, r, groupedTotalsTop + 16f, boldPaint)
                 }
                 if (showSignatures) {
@@ -301,7 +301,7 @@ object PersonnelModelTwoReportGenerator {
         rows += columnTotalsRow
 
         val groupedTotalsRow = MutableList(table.headers.size) { "" }
-        groupedTotalsRow[0] = "إجمالي ضابط وفرد"
+        groupedTotalsRow[0] = ""
         table.groups.forEach { (_, start, end) ->
             groupedTotalsRow[start] = ((table.totals[start].toIntOrNull() ?: 0) +
                 (table.totals[end].toIntOrNull() ?: 0)).toString()
@@ -321,7 +321,9 @@ object PersonnelModelTwoReportGenerator {
             return out.reverse().toString()
         }
         val groupedTotalsExcelRow = groupedTotalsRowIndex + 4
-        rowMerges[groupedTotalsRowIndex] = table.groups.map { (_, start, end) ->
+        rowMerges[columnTotalsRowIndex] = listOf(
+            "A${columnTotalsRowIndex + 4}:B$groupedTotalsExcelRow"
+        ) + table.groups.map { (_, start, end) ->
             "${columnName(start + 1)}$groupedTotalsExcelRow:${columnName(end + 1)}$groupedTotalsExcelRow"
         }
         if (showSignatures) {
@@ -344,10 +346,18 @@ object PersonnelModelTwoReportGenerator {
         val headerFills = mutableMapOf<Int, String>()
         val mainUnitFill = reportColorHex[0]
         val outsideTotalFill = reportColorHex[1]
+        val presentFill = "FFDCF5E0"
         for (column in table.headers.indices) {
             headerFills[column] = mainUnitFill
         }
+        columnFills[0] = mainUnitFill
         columnFills[1] = mainUnitFill
+        table.groups.firstOrNull { it.first == "القوة" }?.let { group ->
+            for (column in group.second..group.third) headerFills[column] = outsideTotalFill
+        }
+        table.groups.firstOrNull { it.first == "الموجود" }?.let { group ->
+            for (column in group.second..group.third) headerFills[column] = presentFill
+        }
         table.groups.lastOrNull { it.first == "إجمالي الخارج" }?.let { outside ->
             for (column in outside.second..outside.third) {
                 columnFills[column] = outsideTotalFill
@@ -371,11 +381,11 @@ object PersonnelModelTwoReportGenerator {
             verticalHeaderColumns = (2 until table.headers.size).toSet(),
             columnFillArgb = columnFills,
             headerFillArgb = headerFills,
-            totalFillArgb = "FFDDE8F4",
+            totalFillArgb = mainUnitFill,
             columnWidths = table.headers.indices.map { if (it == 0) 7 else if (it == 1) 24 else 10 },
             pageOrientation = "landscape",
-            colorTotalCellsByColumn = true,
-            keepUncoloredTotalCellsWhite = true,
+            colorTotalCellsByColumn = false,
+            keepUncoloredTotalCellsWhite = false,
             showPageNumbers = false
         )
     }
