@@ -110,10 +110,12 @@ object PersonnelModelTwoReportGenerator {
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
         "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
     )
+    // Keep these as literal ARGB values so pure JVM tests can initialize this
+    // report generator without invoking Android's unmocked Color.rgb() methods.
     private val reportColors = listOf(
-        android.graphics.Color.rgb(219, 230, 245),
-        android.graphics.Color.rgb(255, 242, 199),
-        android.graphics.Color.rgb(250, 226, 215)
+        0xFFD9E6F5.toInt(),
+        0xFFFFF2C7.toInt(),
+        0xFFFAE2D7.toInt()
     )
     private val reportColorHex = listOf("FFD9E6F5", "FFFFF2C7", "FFFAE2D7")
 
