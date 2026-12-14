@@ -138,13 +138,32 @@ internal fun refreshStaleSerialSnapshotEvents(
  * Upload serial tombstones before the first active serial snapshot; leave every
  * unrelated event and the relative order of non-tombstone events unchanged.
  */
+internal fun prioritizeSerialDeletionOrder(
+    activeSerialEvents: List<Boolean>,
+    serialTombstoneEvents: List<Boolean>
+): List<Int> {
+    val originalIndexes = activeSerialEvents.indices.toList()
+    val firstActiveIndex = activeSerialEvents.indexOfFirst { it }
+    if (firstActiveIndex < 0) return originalIndexes
+    val movedIndexes = originalIndexes.filter { index ->
+        index > firstActiveIndex && serialTombstoneEvents.getOrElse(index) { false }
+    }.toSet()
+    if (movedIndexes.isEmpty()) return originalIndexes
+    val moved = originalIndexes.filter { it in movedIndexes }
+    return buildList {
+        originalIndexes.forEach { index ->
+            if (index == firstActiveIndex) addAll(moved)
+            if (index !in movedIndexes) add(index)
+        }
+    }
+}
+
 internal fun prioritizeSerialDeletionSnapshots(queuedEvents: JSONArray): JSONArray {
     fun serialRows(event: JSONObject): JSONArray? {
         val payload = event.optJSONObject("payload") ?: return null
         if (payload.optString("kind") != "ENTITY_SNAPSHOT") return null
         return payload.optJSONArray("records")
     }
-
     fun containsSerialTombstone(event: JSONObject): Boolean {
         val rows = serialRows(event) ?: return false
         return (0 until rows.length()).any { index ->
@@ -152,7 +171,6 @@ internal fun prioritizeSerialDeletionSnapshots(queuedEvents: JSONArray): JSONArr
             row.optString("entity_type") == "serial" && row.optBoolean("is_deleted", false)
         }
     }
-
     fun containsActiveSerial(event: JSONObject): Boolean {
         val rows = serialRows(event) ?: return false
         return (0 until rows.length()).any { index ->
@@ -160,30 +178,12 @@ internal fun prioritizeSerialDeletionSnapshots(queuedEvents: JSONArray): JSONArr
             row.optString("entity_type") == "serial" && !row.optBoolean("is_deleted", false)
         }
     }
-
-    val original = (0 until queuedEvents.length()).mapNotNull { index ->
-        queuedEvents.optJSONObject(index)?.let { JSONObject(it.toString()) }
-    }
-    val firstActiveIndex = original.indexOfFirst(::containsActiveSerial)
-    if (firstActiveIndex < 0) {
-        return JSONArray().also { result -> original.forEach { result.put(it) } }
-    }
-
-    val movedIndexes = original.indices.filter { index ->
-        index > firstActiveIndex && containsSerialTombstone(original[index])
-    }.toSet()
-    if (movedIndexes.isEmpty()) {
-        return JSONArray().also { result -> original.forEach { result.put(it) } }
-    }
-
-    val moved = original.filterIndexed { index, _ -> index in movedIndexes }
-    val reordered = buildList {
-        original.forEachIndexed { index, event ->
-            if (index == firstActiveIndex) addAll(moved)
-            if (index !in movedIndexes) add(event)
-        }
-    }
-    return JSONArray().also { result -> reordered.forEach { result.put(it) } }
+    val original = (0 until queuedEvents.length()).mapNotNull { index -> queuedEvents.optJSONObject(index) }
+    val order = prioritizeSerialDeletionOrder(
+        activeSerialEvents = original.map(::containsActiveSerial),
+        serialTombstoneEvents = original.map(::containsSerialTombstone)
+    )
+    return JSONArray().also { result -> order.forEach { index -> result.put(original[index]) } }
 }
 
 /**
