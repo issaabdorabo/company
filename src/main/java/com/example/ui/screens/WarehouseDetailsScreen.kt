@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
@@ -60,6 +62,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -77,11 +81,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -126,6 +135,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 internal fun normalizeWarehouseSmartSearch(value: String): String = buildString {
     value.lowercase(Locale.ROOT).forEach { char ->
@@ -154,7 +164,53 @@ fun WarehouseDetailsScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    BackHandler { onBack() }
+    val draftSerialUpdates = remember(warehouse.id) { mutableStateMapOf<Long, ItemUnitSerialRecord>() }
+    var showUnsavedChangesDialog by remember(warehouse.id) { mutableStateOf(false) }
+    var pendingExternalNavigation by remember(warehouse.id) { mutableStateOf<(() -> Unit)?>(null) }
+    val hasPendingSerialChanges = draftSerialUpdates.isNotEmpty()
+
+    fun continueRequestedWarehouseExit() {
+        val pending = pendingExternalNavigation
+        pendingExternalNavigation = null
+        if (pending != null) pending() else onBack()
+    }
+
+    fun savePendingSerialChanges(onSaved: () -> Unit = {}) {
+        val pending = draftSerialUpdates.values.toList()
+        if (pending.isEmpty()) {
+            onSaved()
+            return
+        }
+        viewModel.saveSerials(pending) {
+            draftSerialUpdates.clear()
+            onSaved()
+        }
+    }
+
+    fun requestWarehouseExit() {
+        if (hasPendingSerialChanges) showUnsavedChangesDialog = true else onBack()
+    }
+
+    val externalNavigationGuard: AppNavigationGuard = remember(hasPendingSerialChanges) {
+        { continueNavigation: () -> Unit ->
+            if (hasPendingSerialChanges) {
+                pendingExternalNavigation = continueNavigation
+                showUnsavedChangesDialog = true
+            } else {
+                continueNavigation()
+            }
+        }
+    }
+    SideEffect { onNavigationGuardChanged(externalNavigationGuard) }
+    DisposableEffect(Unit) {
+        onDispose { onNavigationGuardChanged(null) }
+    }
+    BackHandler {
+        if (showUnsavedChangesDialog) {
+            showUnsavedChangesDialog = false
+            pendingExternalNavigation = null
+        } else requestWarehouseExit()
+    }
 
     val appUserName by viewModel.userName.collectAsState()
     val orgName by viewModel.orgName.collectAsState()
@@ -181,18 +237,14 @@ fun WarehouseDetailsScreen(
     var showExcludedSection by remember { mutableStateOf(false) }
     var serialScreenShowsExcluded by remember { mutableStateOf(false) }
     val warehouseItemsListState = rememberLazyListState()
+    val warehouseTableScrollState = rememberScrollState()
     var showItemsReturnToTop by remember { mutableStateOf(false) }
-    LaunchedEffect(warehouseItemsListState) {
-        snapshotFlow { warehouseItemsListState.firstVisibleItemIndex to warehouseItemsListState.firstVisibleItemScrollOffset }
-            .collectLatest { (index, offset) ->
-                if (index > 0 || offset > 0) {
-                    showItemsReturnToTop = true
-                    delay(3_000L)
-                    showItemsReturnToTop = false
-                } else {
-                    showItemsReturnToTop = false
-                }
-            }
+    LaunchedEffect(warehouseItemsListState, warehouseTableScrollState) {
+        snapshotFlow {
+            warehouseItemsListState.firstVisibleItemIndex > 0 ||
+                warehouseItemsListState.firstVisibleItemScrollOffset > 0 ||
+                warehouseTableScrollState.value > 0
+        }.collectLatest { showItemsReturnToTop = it }
     }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
@@ -209,7 +261,6 @@ fun WarehouseDetailsScreen(
     var itemToDeleteFromWarehouse by remember { mutableStateOf<WarehouseItemStock?>(null) }
     var pendingBulkDeleteItems by remember { mutableStateOf<List<WarehouseItemStock>>(emptyList()) }
     var showStep2DeleteConfirm by remember { mutableStateOf(false) }
-    var itemForTableAddRows by remember { mutableStateOf<WarehouseItemStock?>(null) }
 
     // Sub-screen for unit repetition & serial number tracking
     var selectedItemForSerials by remember { mutableStateOf<WarehouseItemStock?>(null) }
@@ -478,7 +529,12 @@ fun WarehouseDetailsScreen(
         floatingActionButton = {
             if (showItemsReturnToTop) {
                 FloatingActionButton(
-                    onClick = { coroutineScope.launch { warehouseItemsListState.animateScrollToItem(0) } },
+                    onClick = {
+                        coroutineScope.launch {
+                            warehouseItemsListState.animateScrollToItem(0)
+                            warehouseTableScrollState.animateScrollTo(0)
+                        }
+                    },
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول صنف") }
@@ -501,8 +557,21 @@ fun WarehouseDetailsScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { requestWarehouseExit() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { savePendingSerialChanges() },
+                        enabled = hasPendingSerialChanges
+                    ) {
+                        Icon(
+                            Icons.Default.Save,
+                            contentDescription = "حفظ تعديلات الجدول",
+                            tint = if (hasPendingSerialChanges) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             )
@@ -608,14 +677,6 @@ fun WarehouseDetailsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)
             ) {
-                item {
-                    FilterChip(
-                        selected = selectedCategoryFilter == null,
-                        onClick = { selectedCategoryFilter = null },
-                        label = { Text("كل الفئات (${rawItemsInWarehouse.size})") },
-                        modifier = Modifier.testTag("warehouse_category_all_filter")
-                    )
-                }
                 items(categoryCounts.keys.toList()) { category ->
                     FilterChip(
                         selected = selectedCategoryFilter == category,
@@ -667,10 +728,20 @@ fun WarehouseDetailsScreen(
                             serialRecords = serialRecords,
                             vouchers = allVouchers,
                             isExcluded = showExcludedSection,
+                            verticalScrollState = warehouseTableScrollState,
                             itemStatuses = viewModel.itemStatuses.collectAsState().value.map { it.name },
                             subUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
-                            onSaveSerial = { record -> viewModel.saveSerials(listOf(record)) },
-                            onAddRows = { stock -> itemForTableAddRows = stock },
+                            draftSerialUpdates = draftSerialUpdates.toMap(),
+                            onDraftSerial = { record -> draftSerialUpdates[record.id] = record },
+                            onAddRows = { stock, count ->
+                                viewModel.adjustWarehouseStock(
+                                    warehouseId = warehouse.id,
+                                    itemId = stock.itemId,
+                                    newQuantity = stock.currentStock + count,
+                                    reasonNote = "إضافة $count صفوف من جدول المخزن",
+                                    onDone = {}
+                                )
+                            },
                             onDeleteSelection = { stockRows, serialRows ->
                                 if (showExcludedSection) {
                                     viewModel.checkPermission(
@@ -730,10 +801,6 @@ fun WarehouseDetailsScreen(
                                     }
                                 }
                             },
-                            onOpenSerials = { stock ->
-                                serialScreenShowsExcluded = showExcludedSection
-                                selectedItemForSerials = stock
-                            }
                         )
                     }
                     if (ammunitionItems.isNotEmpty()) {
@@ -782,6 +849,38 @@ fun WarehouseDetailsScreen(
                 }
             }
         }
+    }
+
+    if (showUnsavedChangesDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showUnsavedChangesDialog = false
+                pendingExternalNavigation = null
+            },
+            title = { Text("توجد تعديلات غير محفوظة") },
+            text = { Text("تم تعديل بيانات في جدول المخزن ولم تحفظها بعد. هل تريد حفظها قبل الرجوع أو الانتقال إلى شاشة أخرى؟") },
+            confirmButton = {
+                Button(onClick = {
+                    savePendingSerialChanges {
+                        showUnsavedChangesDialog = false
+                        continueRequestedWarehouseExit()
+                    }
+                }) { Text("حفظ والمتابعة") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        draftSerialUpdates.clear()
+                        showUnsavedChangesDialog = false
+                        continueRequestedWarehouseExit()
+                    }) { Text("متابعة دون حفظ") }
+                    TextButton(onClick = {
+                        showUnsavedChangesDialog = false
+                        pendingExternalNavigation = null
+                    }) { Text("متابعة التعديل") }
+                }
+            }
+        )
     }
 
     if (restrictedActionName != null) {
@@ -972,44 +1071,6 @@ fun WarehouseDetailsScreen(
         }
     }
 
-    itemForTableAddRows?.let { selectedStock ->
-        var countText by remember(selectedStock.itemId) { mutableStateOf("1") }
-        var countError by remember(selectedStock.itemId) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { itemForTableAddRows = null },
-            title = { Text("إضافة صفوف للصنف: " + selectedStock.itemName) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("أدخل عدد الوحدات الجديدة. تُنشأ الوحدات التسلسلية بهوية جديدة وبيانات فارغة عند كون الصنف تسلسلياً.")
-                    OutlinedTextField(
-                        value = countText,
-                        onValueChange = { countText = it.filter(Char::isDigit); countError = "" },
-                        label = { Text("عدد الصفوف") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
-                    )
-                    if (countError.isNotBlank()) Text(countError, color = DangerRed)
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val count = countText.toIntOrNull() ?: 0
-                    if (count <= 0) {
-                        countError = "أدخل عدداً صحيحاً أكبر من صفر"
-                    } else {
-                        viewModel.adjustWarehouseStock(
-                            warehouseId = warehouse.id,
-                            itemId = selectedStock.itemId,
-                            newQuantity = selectedStock.currentStock + count,
-                            reasonNote = "إضافة " + count + " صفوف من جدول المخزن"
-                        ) { itemForTableAddRows = null }
-                    }
-                }) { Text("إضافة") }
-            },
-            dismissButton = { OutlinedButton(onClick = { itemForTableAddRows = null }) { Text("إلغاء") } }
-        )
-    }
-
     // Disbursement Voucher Dialog with Fixed Warehouse
     if (showDisbursementDialog) {
         var autoVoucherNumber by remember { mutableStateOf("") }
@@ -1175,13 +1236,14 @@ private fun WarehouseInventorySpreadsheet(
     serialRecords: List<ItemUnitSerialRecord>,
     vouchers: List<VoucherWithItems>,
     isExcluded: Boolean,
+    verticalScrollState: androidx.compose.foundation.ScrollState,
     itemStatuses: List<String>,
     subUnits: List<String>,
-    onSaveSerial: (ItemUnitSerialRecord) -> Unit,
-    onAddRows: (WarehouseItemStock) -> Unit,
+    draftSerialUpdates: Map<Long, ItemUnitSerialRecord>,
+    onDraftSerial: (ItemUnitSerialRecord) -> Unit,
+    onAddRows: (WarehouseItemStock, Int) -> Unit,
     onDeleteSelection: (List<WarehouseItemStock>, List<ItemUnitSerialRecord>) -> Unit,
-    onExcludeSelection: (List<ItemUnitSerialRecord>) -> Unit,
-    onOpenSerials: (WarehouseItemStock) -> Unit
+    onExcludeSelection: (List<ItemUnitSerialRecord>) -> Unit
 ) {
     var search by remember { mutableStateOf("") }
     var sortKey by remember { mutableStateOf("sequence") }
@@ -1189,6 +1251,12 @@ private fun WarehouseInventorySpreadsheet(
     var filterColumn by remember { mutableStateOf<String?>(null) }
     var filterValue by remember { mutableStateOf<String?>(null) }
     val selectedRowKeys = remember { mutableStateListOf<String>() }
+    var selectionMode by remember { mutableStateOf(false) }
+    var showAddRowsDialog by remember { mutableStateOf(false) }
+    var selectedAddItemId by remember { mutableStateOf<Long?>(null) }
+    var addRowsCountText by remember { mutableStateOf("1") }
+    var addRowsError by remember { mutableStateOf("") }
+    var addItemDropdownExpanded by remember { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<ItemUnitSerialRecord?>(null) }
     var editingField by remember { mutableStateOf<String?>(null) }
     var editorValue by remember { mutableStateOf("") }
@@ -1197,7 +1265,7 @@ private fun WarehouseInventorySpreadsheet(
     var pendingDeleteStockRows by remember { mutableStateOf<List<WarehouseItemStock>>(emptyList()) }
     var pendingDeleteSerialRows by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
 
-    val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded) {
+    val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded, draftSerialUpdates) {
         buildList {
             items.forEach { stock ->
                 val latestLine = vouchers.asSequence()
@@ -1212,7 +1280,7 @@ private fun WarehouseInventorySpreadsheet(
                         it.itemId == stock.itemId &&
                         it.isExcluded == isExcluded &&
                         it.disbursedVoucherId == null
-                }.sortedBy { it.unitIndex }
+                }.map { draftSerialUpdates[it.id] ?: it }.sortedBy { it.unitIndex }
                 if (stock.hasSerialNumbers && matchingSerials.isNotEmpty()) {
                     matchingSerials.forEach { serial ->
                         val relatedReceiver = vouchers.asSequence()
@@ -1336,8 +1404,13 @@ private fun WarehouseInventorySpreadsheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(
-                enabled = selectedRows.map { it.stock.itemId }.distinct().size == 1,
-                onClick = { selectedRows.firstOrNull()?.stock?.let(onAddRows) },
+                enabled = items.isNotEmpty(),
+                onClick = {
+                    selectedAddItemId = items.firstOrNull()?.itemId
+                    addRowsCountText = "1"
+                    addRowsError = ""
+                    showAddRowsDialog = true
+                },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
             ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة", fontSize = 11.sp) }
             OutlinedButton(
@@ -1400,14 +1473,16 @@ private fun WarehouseInventorySpreadsheet(
         } else {
             Column(
                 modifier = Modifier.fillMaxSize().horizontalScroll(rememberScrollState())
-                    .verticalScroll(rememberScrollState())
             ) {
+                // Keep the column-title row fixed while only the table body scrolls.
                 Row(
                     modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                         .padding(vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("تحديد", modifier = Modifier.width(55.dp).padding(4.dp), fontWeight = FontWeight.Bold)
+                    if (selectionMode) {
+                        Text("تحديد", modifier = Modifier.width(55.dp).padding(4.dp), fontWeight = FontWeight.Bold)
+                    }
                     columns.forEach { key ->
                         Text(
                             (columnTitles[key] ?: key) + if (sortKey == key) if (ascending) " ↑" else " ↓" else "",
@@ -1418,15 +1493,10 @@ private fun WarehouseInventorySpreadsheet(
                                     "notes" -> 170.dp; "receiver" -> 130.dp; "fuel" -> 100.dp
                                     else -> 100.dp
                                 }
-                            ).combinedClickable(
-                                onClick = {
-                                    if (sortKey == key) ascending = !ascending
-                                    else { sortKey = key; ascending = true }
-                                },
-                                onLongClick = {
-                                    if (key == "item" || key == "serial" || key == "notes") return@combinedClickable
-                                }
-                            ).padding(5.dp),
+                            ).clickable {
+                                if (sortKey == key) ascending = !ascending
+                                else { sortKey = key; ascending = true }
+                            }.padding(5.dp),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2
@@ -1434,62 +1504,142 @@ private fun WarehouseInventorySpreadsheet(
                     }
                 }
                 HorizontalDivider()
-                visibleRows.forEachIndexed { visibleIndex, row ->
-                    val rowKey = row.stock.itemId.toString() + ":" + (row.serial?.id?.toString() ?: "base")
-                    val selected = rowKey in selectedRowKeys
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = selected,
-                            onCheckedChange = { checked ->
-                                if (checked) {
-                                    if (rowKey !in selectedRowKeys) selectedRowKeys.add(rowKey)
-                                } else selectedRowKeys.remove(rowKey)
-                            },
-                            modifier = Modifier.width(55.dp)
-                        )
-                        columns.forEach { key ->
-                            val cellWidth = when (key) {
-                                "sequence" -> 55.dp; "item" -> 150.dp; "serial" -> 120.dp
-                                "subUnit" -> 120.dp; "status" -> 100.dp; "date" -> 105.dp
-                                "notes" -> 170.dp; "receiver" -> 130.dp; "fuel" -> 100.dp
-                                else -> 100.dp
-                            }
-                            val editable = row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity")
-                            Text(
-                                (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" },
-                                modifier = Modifier.width(cellWidth)
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (key == "item" && row.stock.hasSerialNumbers) onOpenSerials(row.stock)
-                                        },
-                                        onLongClick = {
-                                            if (key == "item") {
-                                                if (rowKey in selectedRowKeys) selectedRowKeys.remove(rowKey)
-                                                else selectedRowKeys.add(rowKey)
-                                            } else if (editable) {
-                                                editingRecord = row.serial
-                                                editingField = key
-                                                editorValue = value(row, key)
-                                            }
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .verticalScroll(verticalScrollState)
+                ) {
+                    visibleRows.forEachIndexed { visibleIndex, row ->
+                        val rowKey = row.stock.itemId.toString() + ":" + (row.serial?.id?.toString() ?: "base")
+                        val selected = rowKey in selectedRowKeys
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (selectionMode) {
+                                Checkbox(
+                                    checked = selected,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            if (rowKey !in selectedRowKeys) selectedRowKeys.add(rowKey)
+                                        } else {
+                                            selectedRowKeys.remove(rowKey)
+                                            if (selectedRowKeys.isEmpty()) selectionMode = false
                                         }
-                                    )
-                                    .padding(horizontal = 5.dp, vertical = 7.dp),
-                                fontSize = 10.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = if (key == "item") FontWeight.SemiBold else FontWeight.Normal
-                            )
+                                    },
+                                    modifier = Modifier.width(55.dp)
+                                )
+                            }
+                            columns.forEach { key ->
+                                val cellWidth = when (key) {
+                                    "sequence" -> 55.dp; "item" -> 150.dp; "serial" -> 120.dp
+                                    "subUnit" -> 120.dp; "status" -> 100.dp; "date" -> 105.dp
+                                    "notes" -> 170.dp; "receiver" -> 130.dp; "fuel" -> 100.dp
+                                    else -> 100.dp
+                                }
+                                val editable = row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity")
+                                Text(
+                                    (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" },
+                                    modifier = Modifier.width(cellWidth)
+                                        .combinedClickable(
+                                            onClick = { },
+                                            onLongClick = {
+                                                if (key == "item") {
+                                                    selectionMode = true
+                                                    if (rowKey in selectedRowKeys) {
+                                                        selectedRowKeys.remove(rowKey)
+                                                        if (selectedRowKeys.isEmpty()) selectionMode = false
+                                                    } else {
+                                                        selectedRowKeys.add(rowKey)
+                                                    }
+                                                } else if (editable) {
+                                                    editingRecord = row.serial
+                                                    editingField = key
+                                                    editorValue = value(row, key)
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 5.dp, vertical = 7.dp),
+                                    fontSize = 10.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (key == "item") FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         }
+    }
+
+    if (showAddRowsDialog) {
+        val distinctAddItems = items.distinctBy { it.itemId }
+        val selectedAddItem = distinctAddItems.firstOrNull { it.itemId == selectedAddItemId }
+            ?: distinctAddItems.firstOrNull()
+        AlertDialog(
+            onDismissRequest = { showAddRowsDialog = false },
+            title = { Text("إضافة صفوف إلى فئة المخزن") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExposedDropdownMenuBox(
+                        expanded = addItemDropdownExpanded,
+                        onExpandedChange = { addItemDropdownExpanded = !addItemDropdownExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedAddItem?.itemName.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("اختر الصنف") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = addItemDropdownExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = addItemDropdownExpanded,
+                            onDismissRequest = { addItemDropdownExpanded = false }
+                        ) {
+                            distinctAddItems.forEach { stock ->
+                                DropdownMenuItem(
+                                    text = { Text(stock.itemName) },
+                                    onClick = {
+                                        selectedAddItemId = stock.itemId
+                                        addItemDropdownExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text("أدخل عدد الصفوف الجديدة لهذا الصنف:")
+                    OutlinedTextField(
+                        value = addRowsCountText,
+                        onValueChange = {
+                            addRowsCountText = it.filter(Char::isDigit)
+                            addRowsError = ""
+                        },
+                        label = { Text("عدد الصفوف") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                    if (addRowsError.isNotBlank()) Text(addRowsError, color = DangerRed)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val count = addRowsCountText.toIntOrNull() ?: 0
+                    if (selectedAddItem == null) {
+                        addRowsError = "لا يوجد صنف متاح في هذه الفئة"
+                    } else if (count <= 0) {
+                        addRowsError = "أدخل عدداً صحيحاً أكبر من صفر"
+                    } else {
+                        onAddRows(selectedAddItem, count)
+                        showAddRowsDialog = false
+                    }
+                }) { Text("إضافة") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showAddRowsDialog = false }) { Text("إلغاء") } }
+        )
     }
 
     if (pendingDeleteStockRows.isNotEmpty() || pendingDeleteSerialRows.isNotEmpty()) {
@@ -1586,6 +1736,46 @@ private fun WarehouseInventorySpreadsheet(
                                 }
                             }
                         }
+                    } else if (currentEditingField == "date") {
+                        var showStatusDatePicker by remember(currentEditingRecord.id) { mutableStateOf(false) }
+                        val initialDateMillis = remember(editorValue) {
+                            runCatching {
+                                SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).apply {
+                                    isLenient = false
+                                    timeZone = TimeZone.getTimeZone("UTC")
+                                }.parse(editorValue)?.time
+                            }.getOrNull() ?: System.currentTimeMillis()
+                        }
+                        OutlinedTextField(
+                            value = editorValue,
+                            onValueChange = { editorValue = it },
+                            label = { Text(columnTitles[currentEditingField] ?: "") },
+                            trailingIcon = {
+                                IconButton(onClick = { showStatusDatePicker = true }) {
+                                    Icon(Icons.Default.CalendarMonth, contentDescription = "اختيار التاريخ")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (showStatusDatePicker) {
+                            val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialDateMillis)
+                            DatePickerDialog(
+                                onDismissRequest = { showStatusDatePicker = false },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        pickerState.selectedDateMillis?.let { millis ->
+                                            editorValue = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).apply {
+                                                timeZone = TimeZone.getTimeZone("UTC")
+                                            }.format(Date(millis))
+                                        }
+                                        showStatusDatePicker = false
+                                    }) { Text("تأكيد") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showStatusDatePicker = false }) { Text("إلغاء") }
+                                }
+                            ) { DatePicker(state = pickerState) }
+                        }
                     } else {
                         OutlinedTextField(
                             value = editorValue,
@@ -1615,7 +1805,7 @@ private fun WarehouseInventorySpreadsheet(
                         "capacity" -> currentEditingRecord.copy(fuelTankCapacityOverride = editorValue.toDoubleOrNull())
                         else -> currentEditingRecord
                     }
-                    onSaveSerial(updated)
+                    onDraftSerial(updated)
                     editingRecord = null
                     editingField = null
                 }) { Text("حفظ") }

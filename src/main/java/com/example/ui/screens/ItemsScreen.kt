@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -66,6 +67,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -88,6 +91,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Item
 import com.example.data.model.ItemCategory
+import com.example.data.model.ItemStatus
+import com.example.data.model.SerialSubUnit
 import com.example.data.model.ItemStockInfo
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
@@ -133,6 +138,7 @@ private data class SerialExcelImportResult(
     val ignoredRows: Int,
     val issues: List<String>
 )
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemsScreen(
     viewModel: InventoryViewModel,
@@ -149,6 +155,11 @@ fun ItemsScreen(
     // Management Dialogs
     var showManageUnitsDialog by remember { mutableStateOf(false) }
     var showManageCategoriesDialog by remember { mutableStateOf(false) }
+    var showManageSerialOptionsDialog by remember { mutableStateOf(false) }
+    var serialOptionsTab by remember { mutableIntStateOf(0) }
+    var serialOptionName by remember { mutableStateOf("") }
+    var serialSubUnitToDelete by remember { mutableStateOf<SerialSubUnit?>(null) }
+    var itemStatusToDelete by remember { mutableStateOf<ItemStatus?>(null) }
 
     // Serial Tracking Overlay State & Quick Disbursement from Serials
     var serialTrackingTarget by remember { mutableStateOf<Pair<Warehouse, WarehouseItemStock>?>(null) }
@@ -521,6 +532,15 @@ fun ItemsScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("إدارة التصنيفات", fontSize = 12.sp)
                 }
+
+                if (isMainDevice || devicePermissions.isMainDevice) {
+                    IconButton(
+                        onClick = { showManageSerialOptionsDialog = true },
+                        modifier = Modifier.testTag("manage_serial_options_btn")
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = "إدارة الوحدات الفرعية والحالات")
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -733,6 +753,120 @@ fun ItemsScreen(
             categories = categoriesFromDb,
             viewModel = viewModel,
             onDismiss = { showManageCategoriesDialog = false }
+        )
+    }
+
+    if (showManageSerialOptionsDialog && (isMainDevice || devicePermissions.isMainDevice)) {
+        AlertDialog(
+            onDismissRequest = { showManageSerialOptionsDialog = false },
+            title = { Text("إدارة الوحدات الفرعية والحالات") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TabRow(selectedTabIndex = serialOptionsTab) {
+                        Tab(
+                            selected = serialOptionsTab == 0,
+                            onClick = { serialOptionsTab = 0; serialOptionName = "" },
+                            text = { Text("الوحدات الفرعية") }
+                        )
+                        Tab(
+                            selected = serialOptionsTab == 1,
+                            onClick = { serialOptionsTab = 1; serialOptionName = "" },
+                            text = { Text("الحالات") }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = serialOptionName,
+                            onValueChange = { serialOptionName = it },
+                            label = { Text(if (serialOptionsTab == 0) "اسم الوحدة الفرعية" else "اسم الحالة") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        IconButton(
+                            enabled = serialOptionName.isNotBlank(),
+                            onClick = {
+                                val name = serialOptionName.trim()
+                                if (serialOptionsTab == 0) {
+                                    viewModel.saveSerialSubUnit(name) { serialOptionName = "" }
+                                } else {
+                                    viewModel.saveItemStatus(name) { serialOptionName = "" }
+                                }
+                            }
+                        ) { Icon(Icons.Default.Add, contentDescription = "إضافة") }
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (serialOptionsTab == 0) {
+                            configuredSerialSubUnits.forEach { unit ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(unit.name, modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { serialSubUnitToDelete = unit }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "حذف الوحدة الفرعية", tint = DangerRed)
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        } else {
+                            configuredItemStatuses.forEach { status ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(status.name, modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { itemStatusToDelete = status }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "حذف الحالة", tint = DangerRed)
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showManageSerialOptionsDialog = false }) { Text("إغلاق") }
+            }
+        )
+    }
+
+    serialSubUnitToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { serialSubUnitToDelete = null },
+            title = { Text("حذف الوحدة الفرعية") },
+            text = { Text("هل تريد حذف «${target.name}» من قائمة الوحدات الفرعية؟") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deleteSerialSubUnit(target) { serialSubUnitToDelete = null }
+                }, colors = ButtonDefaults.buttonColors(containerColor = DangerRed)) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { serialSubUnitToDelete = null }) { Text("إلغاء") } }
+        )
+    }
+
+    itemStatusToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { itemStatusToDelete = null },
+            title = { Text("حذف الحالة") },
+            text = { Text("هل تريد حذف «${target.name}» من قائمة الحالات؟") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deleteItemStatusSafely(target) { itemStatusToDelete = null }
+                }, colors = ButtonDefaults.buttonColors(containerColor = DangerRed)) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { itemStatusToDelete = null }) { Text("إلغاء") } }
         )
     }
 

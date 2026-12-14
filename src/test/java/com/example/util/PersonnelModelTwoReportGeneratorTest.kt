@@ -41,6 +41,30 @@ class PersonnelModelTwoReportGeneratorTest {
         assertEquals("1", table.totals[11])
     }
 
+
+    @Test
+    fun duplicateArabicStatusSpellingsProduceOneStatusGroup() {
+        val table = buildPersonnelModelTwoTable(
+            records = listOf(
+                PersonnelRecord(warehouseId = 1, personNumber = "1", personName = "A", classification = "فرد", mainUnit = "الوحدة أ", personStatus = "إجازة")
+            ),
+            mainUnits = listOf("الوحدة أ"),
+            statuses = listOf("موجود", "إجازة", "اجازة", "الاجازة")
+        )
+
+        assertEquals(2, table.headers.count { it in setOf("إجازة", "اجازة", "الاجازة") })
+        assertEquals(1, table.groups.count { it.first in setOf("إجازة", "اجازة", "الاجازة") })
+    }
+
+    @Test
+    fun reportTitleKeepsFullMonthAndYear() {
+        val title = PersonnelModelTwoReportGenerator.reportTitle(monthIndex = 11, year = 2026)
+
+        org.junit.Assert.assertTrue(title.contains("ديسمبر"))
+        org.junit.Assert.assertTrue(title.contains("2026"))
+        org.junit.Assert.assertTrue(title.length > 32)
+    }
+
     @Test
     fun zeroBodyCellsStayBlankButTotalsShowZero() {
         val table = buildPersonnelModelTwoTable(

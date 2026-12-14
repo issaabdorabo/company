@@ -19,6 +19,16 @@ internal data class PersonnelModelTwoTable(
     val individualStrength: Int
 )
 
+internal fun normalizePersonnelModelTwoStatusName(value: String): String {
+    val compact = value.trim().lowercase(java.util.Locale.ROOT)
+        .filterNot { it.isWhitespace() || it in '\u064B'..'\u065F' || it == '\u0670' }
+        .replace("أ", "ا")
+        .replace("إ", "ا")
+        .replace("آ", "ا")
+        .replace("ة", "ه")
+    return compact.removePrefix("ال")
+}
+
 internal fun buildPersonnelModelTwoTable(
     records: List<PersonnelRecord>,
     mainUnits: List<String>,
@@ -26,7 +36,7 @@ internal fun buildPersonnelModelTwoTable(
 ): PersonnelModelTwoTable {
     val outsideStatuses = statuses.filterNot {
         it.equals("موجود", true) || it.equals("منزل", true)
-    }.distinct()
+    }.distinctBy(::normalizePersonnelModelTwoStatusName)
     val headers = buildList {
         add("م")
         add("الوحدة الرئيسية")
@@ -107,7 +117,7 @@ object PersonnelModelTwoReportGenerator {
     )
     private val reportColorHex = listOf("FFD9E6F5", "FFFFF2C7", "FFFAE2D7")
 
-    private fun reportTitle(monthIndex: Int, year: Int): String {
+    internal fun reportTitle(monthIndex: Int, year: Int): String {
         val month = monthNames.getOrElse(monthIndex.coerceIn(0, 11)) { monthNames.first() }
         return "الجاهزية العددية البشرية لشهر $month $year"
     }
@@ -135,7 +145,7 @@ object PersonnelModelTwoReportGenerator {
         val rowHeight = 24f
         val signatureHeight = if (showSignatures) 92f else 0f
         val tableTop = 56f
-        val rowsPerPage = ((pageHeight - tableTop - groupHeight - subHeight - signatureHeight - rowHeight - 24f) / rowHeight)
+        val rowsPerPage = ((pageHeight - tableTop - groupHeight - subHeight - signatureHeight - (rowHeight * 2f) - 24f) / rowHeight)
             .toInt().coerceAtLeast(1)
         val pages = table.rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val document = PdfDocument()
@@ -144,9 +154,11 @@ object PersonnelModelTwoReportGenerator {
 
         fun left(index: Int) = pageWidth - margin - widths.take(index + 1).sum()
         fun right(index: Int) = pageWidth - margin - widths.take(index).sum()
-        fun columnColor(column: Int): Int {
-            val groupIndex = table.groups.indexOfFirst { column in it.second..it.third }
-            return if (groupIndex >= 0) reportColors[groupIndex % reportColors.size] else white
+        val outsideTotalGroup = table.groups.lastOrNull { it.first == "إجمالي الخارج" }
+        fun columnColor(column: Int): Int = when {
+            column == 1 -> reportColors[0]
+            outsideTotalGroup != null && column in outsideTotalGroup.second..outsideTotalGroup.third -> reportColors[1]
+            else -> white
         }
         fun paint(color: Int, size: Float, bold: Boolean = false) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -165,8 +177,16 @@ object PersonnelModelTwoReportGenerator {
             canvas.drawRect(l, t, r, b, p)
             p.style = Paint.Style.FILL
         }
-        fun drawText(canvas: Canvas, value: String, l: Float, r: Float, y: Float, p: Paint) {
-            canvas.drawText(value.take(32), (l + r) / 2f, y, p)
+        fun drawText(
+            canvas: Canvas,
+            value: String,
+            l: Float,
+            r: Float,
+            y: Float,
+            p: Paint,
+            maxCharacters: Int = 32
+        ) {
+            canvas.drawText(value.take(maxCharacters), (l + r) / 2f, y, p)
         }
 
         pages.forEachIndexed { pageIndex, pageRows ->
@@ -177,7 +197,7 @@ object PersonnelModelTwoReportGenerator {
             val headerPaint = paint(android.graphics.Color.BLACK, 10f, true)
             val bodyPaint = paint(android.graphics.Color.BLACK, 9f)
             val boldPaint = paint(android.graphics.Color.BLACK, 9f, true)
-            drawText(canvas, reportTitle(monthIndex, year), margin, pageWidth - margin, titleTop + 18f, titlePaint)
+            drawText(canvas, reportTitle(monthIndex, year), margin, pageWidth - margin, titleTop + 18f, titlePaint, maxCharacters = 120)
 
             val groupTop = tableTop
             val subTop = groupTop + groupHeight
@@ -187,8 +207,8 @@ object PersonnelModelTwoReportGenerator {
                 drawText(canvas, table.headers[column], left(column), right(column),
                     groupTop + (groupHeight + subHeight) / 2f + 4f, headerPaint)
             }
-            table.groups.forEachIndexed { groupIndex, group ->
-                val fill = reportColors[groupIndex % reportColors.size]
+            table.groups.forEach { group ->
+                val fill = if (group.first == "إجمالي الخارج") reportColors[1] else reportColors[0]
                 val l = left(group.third)
                 val r = right(group.second)
                 drawCell(canvas, l, groupTop, r, subTop, fill, headerPaint)
@@ -212,19 +232,31 @@ object PersonnelModelTwoReportGenerator {
                 }
             }
             if (pageIndex == pages.lastIndex) {
-                val y = bodyTop + pageRows.size * rowHeight
-                drawCell(canvas, left(1), y, right(0), y + rowHeight, reportColors[0], boldPaint)
-                drawText(canvas, "الإجمالي", left(1), right(0), y + 16f, boldPaint)
-                table.groups.forEachIndexed { groupIndex, group ->
+                val columnTotalsTop = bodyTop + pageRows.size * rowHeight
+                drawCell(canvas, left(1), columnTotalsTop, right(0), columnTotalsTop + rowHeight, reportColors[0], boldPaint)
+                drawText(canvas, "إجمالي كل عمود", left(1), right(0), columnTotalsTop + 16f, boldPaint)
+                for (column in 2 until table.headers.size) {
+                    drawCell(
+                        canvas, left(column), columnTotalsTop, right(column), columnTotalsTop + rowHeight,
+                        columnColor(column), boldPaint
+                    )
+                    drawText(canvas, table.totals[column], left(column), right(column), columnTotalsTop + 16f, boldPaint)
+                }
+
+                val groupedTotalsTop = columnTotalsTop + rowHeight
+                drawCell(canvas, left(1), groupedTotalsTop, right(0), groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
+                drawText(canvas, "إجمالي ضابط وفرد", left(1), right(0), groupedTotalsTop + 16f, boldPaint)
+                table.groups.forEach { group ->
                     val l = left(group.third)
                     val r = right(group.second)
                     val combined = (table.totals[group.second].toIntOrNull() ?: 0) +
                         (table.totals[group.third].toIntOrNull() ?: 0)
-                    drawCell(canvas, l, y, r, y + rowHeight, reportColors[groupIndex % reportColors.size], boldPaint)
-                    drawText(canvas, combined.toString(), l, r, y + 16f, boldPaint)
+                    val fill = if (group.first == "إجمالي الخارج") reportColors[1] else reportColors[0]
+                    drawCell(canvas, l, groupedTotalsTop, r, groupedTotalsTop + rowHeight, fill, boldPaint)
+                    drawText(canvas, combined.toString(), l, r, groupedTotalsTop + 16f, boldPaint)
                 }
                 if (showSignatures) {
-                    val signatureTop = y + rowHeight + 28f
+                    val signatureTop = groupedTotalsTop + rowHeight + 28f
                     val signatureWidth = (pageWidth - margin * 2) / 4f
                     repeat(4) { index ->
                         val l = pageWidth - margin - (index + 1) * signatureWidth
@@ -256,14 +288,25 @@ object PersonnelModelTwoReportGenerator {
         groupedHeader[1] = "الوحدة الرئيسية"
         table.groups.forEach { (name, start, _) -> groupedHeader[start] = name }
         val rows = table.rows.toMutableList()
-        val totalsRow = MutableList(table.headers.size) { "" }
-        totalsRow[0] = "الإجمالي"
+        val columnTotalsRow = table.headers.indices.map { column ->
+            when (column) {
+                0 -> "الإجمالي"
+                1 -> ""
+                else -> table.totals[column]
+            }
+        }
+        val columnTotalsRowIndex = rows.size
+        rows += columnTotalsRow
+
+        val groupedTotalsRow = MutableList(table.headers.size) { "" }
+        groupedTotalsRow[0] = "إجمالي ضابط وفرد"
         table.groups.forEach { (_, start, end) ->
-            totalsRow[start] = ((table.totals[start].toIntOrNull() ?: 0) +
+            groupedTotalsRow[start] = ((table.totals[start].toIntOrNull() ?: 0) +
                 (table.totals[end].toIntOrNull() ?: 0)).toString()
         }
-        val totalRowIndex = rows.size
-        rows += totalsRow
+        val groupedTotalsRowIndex = rows.size
+        rows += groupedTotalsRow
+
         val rowMerges = linkedMapOf<Int, List<String>>()
         fun columnName(column: Int): String {
             var n = column
@@ -275,9 +318,9 @@ object PersonnelModelTwoReportGenerator {
             }
             return out.reverse().toString()
         }
-        val totalExcelRow = totalRowIndex + 4
-        rowMerges[totalRowIndex] = table.groups.map { (_, start, end) ->
-            "${columnName(start + 1)}$totalExcelRow:${columnName(end + 1)}$totalExcelRow"
+        val groupedTotalsExcelRow = groupedTotalsRowIndex + 4
+        rowMerges[groupedTotalsRowIndex] = table.groups.map { (_, start, end) ->
+            "${columnName(start + 1)}$groupedTotalsExcelRow:${columnName(end + 1)}$groupedTotalsExcelRow"
         }
         if (showSignatures) {
             rows += List(table.headers.size) { "" }
@@ -297,11 +340,16 @@ object PersonnelModelTwoReportGenerator {
 
         val columnFills = mutableMapOf<Int, String>()
         val headerFills = mutableMapOf<Int, String>()
-        table.groups.forEachIndexed { groupIndex, group ->
-            val color = reportColorHex[groupIndex % reportColorHex.size]
-            for (column in group.second..group.third) {
-                columnFills[column] = color
-                headerFills[column] = color
+        val mainUnitFill = reportColorHex[0]
+        val outsideTotalFill = reportColorHex[1]
+        for (column in table.headers.indices) {
+            headerFills[column] = mainUnitFill
+        }
+        columnFills[1] = mainUnitFill
+        table.groups.lastOrNull { it.first == "إجمالي الخارج" }?.let { outside ->
+            for (column in outside.second..outside.third) {
+                columnFills[column] = outsideTotalFill
+                headerFills[column] = outsideTotalFill
             }
         }
         val headerMerges = mutableListOf("A2:A3", "B2:B3")
@@ -313,7 +361,7 @@ object PersonnelModelTwoReportGenerator {
             title = reportTitle(monthIndex, year),
             headers = table.headers,
             rows = rows,
-            totalRowIndices = setOf(totalRowIndex),
+            totalRowIndices = setOf(columnTotalsRowIndex, groupedTotalsRowIndex),
             mergeTotalLabelAcrossFirstTwoColumns = true,
             headerRows = listOf(groupedHeader, table.subHeaders),
             headerMergeRanges = headerMerges,
@@ -325,6 +373,7 @@ object PersonnelModelTwoReportGenerator {
             columnWidths = table.headers.indices.map { if (it == 0) 7 else if (it == 1) 24 else 10 },
             pageOrientation = "landscape",
             colorTotalCellsByColumn = true,
+            keepUncoloredTotalCellsWhite = true,
             showPageNumbers = false
         )
     }

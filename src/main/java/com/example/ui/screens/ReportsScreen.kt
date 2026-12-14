@@ -1377,10 +1377,45 @@ fun ReportsScreen(
             "DISBURSEMENT" -> "تقرير أوامر الصرف للجهات المستفيدة"
             "TRANSFER" -> "تقرير التحويلات المخزنية"
             "ITEM_FLOW" -> "تقرير حركة الوارد والمنصرف للأصناف"
-            "FUEL_REQUIRED" -> "تقرير احتياج وقود الآليات"
+            "FUEL_REQUIRED" -> "تقرير احتياج وقود الآليات",
+            "AMMUNITION" -> "كشف الذخائر حسب الوحدات الفرعية",
             "EXCLUDED_STOCK" -> "تقرير الوحدات المستبعدة"
             else -> "تقرير المخزون"
         }
+    }
+
+    val ammunitionItemIds = remember(allItems, reportWarehouseItemPairs, selectedWarehouseIds.toList(), selectedItemIds.toList()) {
+        allItems.filter { item ->
+            item.category.trim().equals("ذخائر", ignoreCase = true) &&
+                (selectedItemIds.isEmpty() || item.id in selectedItemIds) &&
+                reportWarehouseItemPairs.any { pair ->
+                    pair.second == item.id && (selectedWarehouseIds.isEmpty() || pair.first in selectedWarehouseIds)
+                }
+        }.map { it.id }.toSet()
+    }
+    val ammunitionSerials = remember(reportSerialRecords, ammunitionItemIds, selectedWarehouseIds.toList()) {
+        reportSerialRecords.filter { serial ->
+            serial.itemId in ammunitionItemIds &&
+                (selectedWarehouseIds.isEmpty() || serial.warehouseId in selectedWarehouseIds) &&
+                !serial.isExcluded && serial.disbursedVoucherId == null
+        }
+    }
+    val ammunitionSubUnits = remember(serialSubUnits, ammunitionSerials) {
+        (serialSubUnits.map { it.name } + ammunitionSerials.map { it.subUnit })
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val ammunitionExcelRows = remember(ammunitionItemIds, allItems, ammunitionSubUnits, ammunitionSerials) {
+        val ammoItems = allItems.filter { it.id in ammunitionItemIds }.sortedBy { it.name.lowercase(Locale.ROOT) }
+        val dataRows = ammoItems.mapIndexed { index, item ->
+            listOf((index + 1).toString(), item.name) +
+                ammunitionSubUnits.map { subUnit ->
+                    ammunitionSerials.count { it.itemId == item.id && it.subUnit.trim() == subUnit }.toString()
+                }
+        }
+        val totalRow = listOf("الإجمالي", "") + ammunitionSubUnits.map { subUnit ->
+            ammunitionSerials.count { it.subUnit.trim() == subUnit }.toString()
+        }
+        dataRows + totalRow
     }
 
     val selectedWarehouseTitle = remember(warehouses, selectedWarehouseIds.size) {
@@ -1549,6 +1584,13 @@ fun ReportsScreen(
                                 selected = selectedReportCategory == "ITEM_FLOW",
                                 onClick = { selectedReportCategory = "ITEM_FLOW" },
                                 label = { Text("حركة صنف") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedReportCategory == "AMMUNITION",
+                                onClick = { selectedReportCategory = "AMMUNITION" },
+                                label = { Text("كشف الذخائر") }
                             )
                         }
                         item {
@@ -1776,6 +1818,88 @@ fun ReportsScreen(
             }
         }
 
+
+        if (selectedReportCategory == "AMMUNITION") {
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("كشف الذخائر حسب الوحدات الفرعية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "يعرض عدد الوحدات المسجلة لكل صنف تحت كل وحدة فرعية، بأعداد صحيحة فقط.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (ammunitionItemIds.isEmpty()) {
+                            Text("لا توجد أصناف من فئة الذخائر ضمن المخازن والفلاتر المحددة.")
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val headers = listOf("م", "الصنف") + ammunitionSubUnits
+                                headers.forEachIndexed { index, header ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            header,
+                                            modifier = Modifier.width(if (index == 0) 48.dp else if (index == 1) 160.dp else 104.dp).padding(7.dp),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                            ammunitionExcelRows.forEachIndexed { rowIndex, row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row.forEachIndexed { columnIndex, value ->
+                                        OutlinedTextField(
+                                            value = value,
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            singleLine = true,
+                                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                                keyboardType = if (columnIndex >= 2 && rowIndex < ammunitionExcelRows.lastIndex) androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text
+                                            ),
+                                            modifier = Modifier.width(if (columnIndex == 0) 48.dp else if (columnIndex == 1) 160.dp else 104.dp),
+                                            textStyle = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    val headers = listOf("م", "الصنف") + ammunitionSubUnits
+                                    val file = ExcelWorkbookWriter.create(
+                                        context = context,
+                                        title = dynamicReportTitle,
+                                        headers = headers,
+                                        rows = ammunitionExcelRows,
+                                        totalRowIndices = setOf(ammunitionExcelRows.lastIndex),
+                                        mergeTotalLabelAcrossFirstTwoColumns = false,
+                                        columnWidths = headers.mapIndexed { index, _ -> if (index == 0) 7 else if (index == 1) 24 else 12 },
+                                        pageOrientation = "landscape",
+                                        integerInputColumns = (2 until headers.size).toSet()
+                                    )
+                                    pendingExcelExport = file
+                                    excelSaveLauncher.launch(file.name)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
+                            ) {
+                                Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("تصدير كشف الذخائر إلى Excel")
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if (selectedReportCategory == "FUEL_REQUIRED") {
             item {
@@ -2045,7 +2169,7 @@ fun ReportsScreen(
             }
         }
 
-        if (selectedReportCategory != "FUEL_REQUIRED") {
+        if (selectedReportCategory != "FUEL_REQUIRED" && selectedReportCategory != "AMMUNITION") {
         // 3. Columns Selector Checkboxes
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -2091,7 +2215,7 @@ fun ReportsScreen(
         val showDisburserLayout = selectedDisbursers.size > 1
         val showEntityLayout = selectedBeneficiaryEntities.size > 1
         val showSubUnitLayout = selectedSerialSubUnits.size > 1
-        if (selectedReportCategory != "FUEL_REQUIRED" && (showWarehouseLayout || showReceiverLayout || showDisburserLayout || showEntityLayout || showSubUnitLayout)) {
+        if (selectedReportCategory != "FUEL_REQUIRED" && selectedReportCategory != "AMMUNITION" && (showWarehouseLayout || showReceiverLayout || showDisburserLayout || showEntityLayout || showSubUnitLayout)) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -2134,7 +2258,7 @@ fun ReportsScreen(
             }
         }
 
-        if (selectedReportCategory != "FUEL_REQUIRED") {
+        if (selectedReportCategory != "FUEL_REQUIRED" && selectedReportCategory != "AMMUNITION") {
         // 6. Export & Share Action Buttons (Direct Preview, Share PDF, Share Excel)
         item {
             Card(
@@ -2337,7 +2461,7 @@ fun ReportsScreen(
         }
 
         }
-        if (selectedReportCategory != "FUEL_REQUIRED") {
+        if (selectedReportCategory != "FUEL_REQUIRED" && selectedReportCategory != "AMMUNITION") {
         // 6. Direct Live On-Screen Table Preview with Word Wrapping & Multi-Entity Pivot Columns
         item {
             Card(
@@ -2887,6 +3011,7 @@ fun ReportsScreen(
                                 runCatching {
                                     viewModel.saveReportTemplate(templateOwnerKey, "inventory", name, payload)
                                     savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
+                                    privateModelsTab = 1
                                     showSaveTemplateDialog = false
                                 }
                         }

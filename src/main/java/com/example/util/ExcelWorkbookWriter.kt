@@ -29,7 +29,9 @@ object ExcelWorkbookWriter {
         pageOrientation: String = "landscape",
         colorTotalCellsByColumn: Boolean = false,
         rowMergeRangesByRow: Map<Int, List<String>> = emptyMap(),
-        showPageNumbers: Boolean = true
+        showPageNumbers: Boolean = true,
+        integerInputColumns: Set<Int> = emptySet(),
+        keepUncoloredTotalCellsWhite: Boolean = false
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -113,6 +115,7 @@ object ExcelWorkbookWriter {
                     val style = when {
                         isTotal && colorTotalCellsByColumn && dataColorIndex >= 0 ->
                             7 + statusColors.size + dataColorIndex
+                        isTotal && colorTotalCellsByColumn && keepUncoloredTotalCellsWhite && columnIndex >= 2 -> 4
                         isTotal -> 5
                         columnIndex < 2 -> 3
                         dataColorIndex >= 0 -> 7 + dataColorIndex
@@ -139,6 +142,39 @@ object ExcelWorkbookWriter {
                 append("<mergeCells count=\"").append(mergeRanges.size).append("\">")
                 mergeRanges.forEach { range -> append("<mergeCell ref=\"").append(range).append("\"/>") }
                 append("</mergeCells>")
+            }
+            if (integerInputColumns.isNotEmpty()) {
+                val editableRowNumbers = normalizedRows.indices
+                    .filterNot { it in detectedTotalRows }
+                    .map { it + effectiveHeaderRows.size + 2 }
+                if (editableRowNumbers.isNotEmpty()) {
+                    val rowRanges = mutableListOf<Pair<Int, Int>>()
+                    editableRowNumbers.forEach { rowNumber ->
+                        val previous = rowRanges.lastOrNull()
+                        if (previous != null && rowNumber == previous.second + 1) {
+                            rowRanges[rowRanges.lastIndex] = previous.first to rowNumber
+                        } else {
+                            rowRanges += rowNumber to rowNumber
+                        }
+                    }
+                    val sqref = integerInputColumns.filter { it in headers.indices }.sorted()
+                        .flatMap { columnIndex ->
+                            val column = columnName(columnIndex + 1)
+                            rowRanges.map { (first, last) ->
+                                if (first == last) "$column$first" else "$column$first:$column$last"
+                            }
+                        }.joinToString(" ")
+                    if (sqref.isNotBlank()) {
+                        append("<dataValidations count=\"1\">")
+                        append("<dataValidation type=\"whole\" operator=\"greaterThanOrEqual\" allowBlank=\"1\" ")
+                        append("showErrorMessage=\"1\" showInputMessage=\"1\" ")
+                        append("errorTitle=\"قيمة غير صحيحة\" error=\"أدخل عدداً صحيحاً غير سالب.\" ")
+                        append("promptTitle=\"أعداد صحيحة\" prompt=\"أدخل أعداداً صحيحة فقط.\" sqref=\"")
+                            .append(xmlEscape(sqref))
+                            .append("\"><formula1>0</formula1></dataValidation>")
+                        append("</dataValidations>")
+                    }
+                }
             }
             append("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/>")
             val orientation = if (pageOrientation.equals("portrait", ignoreCase = true)) "portrait" else "landscape"
