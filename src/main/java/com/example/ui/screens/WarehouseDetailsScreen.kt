@@ -1255,6 +1255,23 @@ private fun WarehouseInventorySpreadsheet(
                         it.isExcluded == isExcluded &&
                         it.disbursedVoucherId == null
                 }.map { draftSerialUpdates[it.id] ?: it }.sortedBy { it.unitIndex }
+                    .ifEmpty {
+                        // If a serialized stock item has a balance but its unit rows were
+                        // never created, expose editable draft rows instead of a non-editable
+                        // aggregate placeholder. Negative IDs are temporary UI keys only;
+                        // saveSerialsAndReturn allocates permanent database IDs on save.
+                        if (!stock.hasSerialNumbers) emptyList()
+                        else (1..stock.currentStock.toInt().coerceAtLeast(0)).map { unitIndex ->
+                            val temporaryId = Long.MIN_VALUE + stock.itemId * 1_000_000L + unitIndex
+                            ItemUnitSerialRecord(
+                                id = temporaryId,
+                                warehouseId = warehouseId,
+                                itemId = stock.itemId,
+                                unitIndex = unitIndex,
+                                isExcluded = isExcluded
+                            )
+                        }
+                    }
                 if (stock.hasSerialNumbers && matchingSerials.isNotEmpty()) {
                     matchingSerials.forEach { serial ->
                         val relatedReceiver = vouchers.asSequence()
@@ -1642,6 +1659,8 @@ private fun WarehouseInventorySpreadsheet(
                     val serials = pendingDeleteSerialRows
                     pendingDeleteStockRows = emptyList()
                     pendingDeleteSerialRows = emptyList()
+                    selectedRowKeys.clear()
+                    selectionMode = false
                     onDeleteSelection(stocks, serials)
                 }) { Text("تأكيد الحذف") }
             },
