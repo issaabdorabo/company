@@ -7,10 +7,6 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import com.example.data.model.PersonnelRecord
 
 internal data class PersonnelModelTwoTable(
@@ -96,9 +92,7 @@ internal fun buildPersonnelModelTwoTable(
     }
     val officerTotal = records.count(::isOfficer)
     val individualTotal = records.size - officerTotal
-    return PersonnelModelTwoTable(
-        headers, subHeaders, groups, rows, totals, officerTotal, individualTotal
-    )
+    return PersonnelModelTwoTable(headers, subHeaders, groups, rows, totals, officerTotal, individualTotal)
 }
 
 object PersonnelModelTwoReportGenerator {
@@ -106,25 +100,28 @@ object PersonnelModelTwoReportGenerator {
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
         "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
     )
+    private val reportColors = listOf(
+        android.graphics.Color.rgb(219, 230, 245),
+        android.graphics.Color.rgb(255, 242, 199),
+        android.graphics.Color.rgb(250, 226, 215)
+    )
+    private val reportColorHex = listOf("FFD9E6F5", "FFFFF2C7", "FFFAE2D7")
+
+    private fun reportTitle(monthIndex: Int, year: Int): String {
+        val month = monthNames.getOrElse(monthIndex.coerceIn(0, 11)) { monthNames.first() }
+        return "الجاهزية العددية البشرية لشهر \$month \$year"
+    }
 
     fun generatePdf(
         context: Context,
-        organizationName: String,
-        reportTitle: String,
-        userName: String,
         records: List<PersonnelRecord>,
         mainUnits: List<String>,
         statuses: List<String>,
-        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
+        monthIndex: Int,
+        year: Int,
+        showSignatures: Boolean
     ): File {
         val table = buildPersonnelModelTwoTable(records, mainUnits, statuses)
-        val now = Calendar.getInstance()
-        val monthYear = (monthNames.getOrNull(now.get(Calendar.MONTH)) ?: "") + " " + now.get(Calendar.YEAR)
-        val baseTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { reportTitle } else reportTitle
-        val title = baseTitle.trimEnd() + " — " + monthYear
-        val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
-        val timestamp = headerSettings.reportDateTime.takeIf { headerSettings.customizationEnabled && it.isNotBlank() }
-            ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
         val widths = buildList {
             add(34f); add(132f)
             repeat((table.headers.size - 2).coerceAtLeast(0)) { add(48f) }
@@ -132,30 +129,30 @@ object PersonnelModelTwoReportGenerator {
         val margin = 20f
         val pageWidth = maxOf(1190f, widths.sum() + margin * 2).toInt()
         val pageHeight = 842
-        val top = 112f
+        val titleTop = 18f
         val groupHeight = 36f
         val subHeight = 68f
         val rowHeight = 24f
-        val signatureHeight = 92f
-        val rowsPerPage = ((pageHeight - top - groupHeight - subHeight - signatureHeight - rowHeight - 34f) / rowHeight)
+        val signatureHeight = if (showSignatures) 92f else 0f
+        val tableTop = 56f
+        val rowsPerPage = ((pageHeight - tableTop - groupHeight - subHeight - signatureHeight - rowHeight - 24f) / rowHeight)
             .toInt().coerceAtLeast(1)
         val pages = table.rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val document = PdfDocument()
-        val headerColors = listOf(
-            android.graphics.Color.rgb(219, 230, 245),
-            android.graphics.Color.rgb(255, 242, 199),
-            android.graphics.Color.rgb(219, 230, 245),
-            android.graphics.Color.rgb(250, 226, 215)
-        )
         val border = android.graphics.Color.rgb(38, 48, 60)
         val white = android.graphics.Color.WHITE
+
         fun left(index: Int) = pageWidth - margin - widths.take(index + 1).sum()
         fun right(index: Int) = pageWidth - margin - widths.take(index).sum()
-        fun paint(color: Int, size: Float, bold: Boolean = false, align: Paint.Align = Paint.Align.CENTER) =
+        fun columnColor(column: Int): Int {
+            val groupIndex = table.groups.indexOfFirst { column in it.second..it.third }
+            return if (groupIndex >= 0) reportColors[groupIndex % reportColors.size] else white
+        }
+        fun paint(color: Int, size: Float, bold: Boolean = false) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color = color
                 textSize = size
-                textAlign = align
+                textAlign = Paint.Align.CENTER
                 if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
         fun drawCell(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, fill: Int, p: Paint) {
@@ -177,26 +174,21 @@ object PersonnelModelTwoReportGenerator {
             val page = document.startPage(info)
             val canvas = page.canvas
             val titlePaint = paint(android.graphics.Color.BLACK, 19f, true)
-            val orgPaint = paint(android.graphics.Color.DKGRAY, 12f, true)
             val headerPaint = paint(android.graphics.Color.BLACK, 10f, true)
             val bodyPaint = paint(android.graphics.Color.BLACK, 9f)
             val boldPaint = paint(android.graphics.Color.BLACK, 9f, true)
-            drawText(canvas, effectiveOrganization, margin, pageWidth - margin, 25f, orgPaint)
-            drawText(canvas, title, margin, pageWidth - margin, 51f, titlePaint)
-            drawText(canvas, timestamp, margin, pageWidth - margin, 72f, orgPaint)
-            drawText(canvas, "مخزن البشرية — إجمالي الأفراد: ${records.size}", margin, pageWidth - margin, 91f, orgPaint)
+            drawText(canvas, reportTitle(monthIndex, year), margin, pageWidth - margin, titleTop + 18f, titlePaint)
 
-            val groupTop = top
+            val groupTop = tableTop
             val subTop = groupTop + groupHeight
             val bodyTop = subTop + subHeight
-            // Identity columns span both header rows.
             for (column in 0..1) {
-                drawCell(canvas, left(column), groupTop, right(column), bodyTop, headerColors[0], headerPaint)
+                drawCell(canvas, left(column), groupTop, right(column), bodyTop, reportColors[0], headerPaint)
                 drawText(canvas, table.headers[column], left(column), right(column),
                     groupTop + (groupHeight + subHeight) / 2f + 4f, headerPaint)
             }
             table.groups.forEachIndexed { groupIndex, group ->
-                val fill = headerColors[groupIndex % headerColors.size]
+                val fill = reportColors[groupIndex % reportColors.size]
                 val l = left(group.third)
                 val r = right(group.second)
                 drawCell(canvas, l, groupTop, r, subTop, fill, headerPaint)
@@ -214,38 +206,124 @@ object PersonnelModelTwoReportGenerator {
             pageRows.forEachIndexed { rowIndex, row ->
                 val y = bodyTop + rowIndex * rowHeight
                 row.forEachIndexed { column, value ->
-                    drawCell(canvas, left(column), y, right(column), y + rowHeight, white, bodyPaint)
+                    drawCell(canvas, left(column), y, right(column), y + rowHeight, columnColor(column), bodyPaint)
                     drawText(canvas, value, left(column) + 1f, right(column) - 1f, y + 16f,
                         if (column == 1) boldPaint else bodyPaint)
                 }
             }
             if (pageIndex == pages.lastIndex) {
                 val y = bodyTop + pageRows.size * rowHeight
-                drawCell(canvas, left(1), y, right(0), y + rowHeight, headerColors[0], boldPaint)
+                drawCell(canvas, left(1), y, right(0), y + rowHeight, reportColors[0], boldPaint)
                 drawText(canvas, "الإجمالي", left(1), right(0), y + 16f, boldPaint)
-                for (column in 2 until table.totals.size) {
-                    drawCell(canvas, left(column), y, right(column), y + rowHeight, headerColors[0], boldPaint)
-                    drawText(canvas, table.totals[column], left(column), right(column), y + 16f, boldPaint)
+                table.groups.forEach { group ->
+                    val l = left(group.third)
+                    val r = right(group.second)
+                    val combined = (table.totals[group.second].toIntOrNull() ?: 0) +
+                        (table.totals[group.third].toIntOrNull() ?: 0)
+                    drawCell(canvas, l, y, r, y + rowHeight, reportColors[0], boldPaint)
+                    drawText(canvas, combined.toString(), l, r, y + 16f, boldPaint)
+                }
+                if (showSignatures) {
+                    val signatureTop = y + rowHeight + 28f
+                    val signatureWidth = (pageWidth - margin * 2) / 4f
+                    repeat(4) { index ->
+                        val l = pageWidth - margin - (index + 1) * signatureWidth
+                        val r = pageWidth - margin - index * signatureWidth
+                        drawText(canvas, "الرتبة/ الاسم/ الصفة", l, r, signatureTop + 16f, headerPaint)
+                    }
                 }
             }
-            val summaryY = pageHeight - signatureHeight + 4f
-            drawText(canvas,
-                "إجمالي تصنيف الفرد: ${table.individualStrength}     إجمالي تصنيف الضابط: ${table.officerStrength}     الإجمالي الكلي: ${table.individualStrength + table.officerStrength}",
-                margin, pageWidth - margin, summaryY, boldPaint
-            )
-            val signatureTop = summaryY + 22f
-            val sigWidth = (pageWidth - margin * 2) / 5f
-            repeat(5) { index ->
-                val l = pageWidth - margin - (index + 1) * sigWidth
-                val r = pageWidth - margin - index * sigWidth
-                drawText(canvas, "الرتبة/  الاسم/  الصفة", l, r, signatureTop + 16f, orgPaint)
-            }
-            drawText(canvas, "صفحة ${pageIndex + 1} من ${pages.size}", margin, pageWidth - margin, pageHeight - 12f, bodyPaint)
             document.finishPage(page)
         }
-        val file = File(context.cacheDir, "personnel_model_two_${System.currentTimeMillis()}.pdf")
+        val file = File(context.cacheDir, "personnel_detailed_\${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { document.writeTo(it) }
         document.close()
         return file
+    }
+
+    fun generateXlsx(
+        context: Context,
+        records: List<PersonnelRecord>,
+        mainUnits: List<String>,
+        statuses: List<String>,
+        monthIndex: Int,
+        year: Int,
+        showSignatures: Boolean
+    ): File {
+        val table = buildPersonnelModelTwoTable(records, mainUnits, statuses)
+        val groupedHeader = MutableList(table.headers.size) { "" }
+        groupedHeader[0] = "م"
+        groupedHeader[1] = "الوحدة الرئيسية"
+        table.groups.forEach { (name, start, _) -> groupedHeader[start] = name }
+        val rows = table.rows.toMutableList()
+        val totalsRow = MutableList(table.headers.size) { "" }
+        totalsRow[0] = "الإجمالي"
+        table.groups.forEach { (_, start, end) ->
+            totalsRow[start] = ((table.totals[start].toIntOrNull() ?: 0) +
+                (table.totals[end].toIntOrNull() ?: 0)).toString()
+        }
+        val totalRowIndex = rows.size
+        rows += totalsRow
+        val rowMerges = linkedMapOf<Int, List<String>>()
+        fun columnName(column: Int): String {
+            var n = column
+            val out = StringBuilder()
+            while (n > 0) {
+                val rem = (n - 1) % 26
+                out.append(('A'.code + rem).toChar())
+                n = (n - 1) / 26
+            }
+            return out.reverse().toString()
+        }
+        val totalExcelRow = totalRowIndex + 4
+        rowMerges[totalRowIndex] = table.groups.map { (_, start, end) ->
+            "\${columnName(start + 1)}$totalExcelRow:\${columnName(end + 1)}$totalExcelRow"
+        }
+        if (showSignatures) {
+            rows += List(table.headers.size) { "" }
+            val signatureRowIndex = rows.size
+            val signatureRow = MutableList(table.headers.size) { "" }
+            val signatureMerges = mutableListOf<String>()
+            val signatureExcelRow = signatureRowIndex + 4
+            for (signature in 0 until 4) {
+                val start = signature * table.headers.size / 4
+                val end = ((signature + 1) * table.headers.size / 4 - 1).coerceAtLeast(start)
+                signatureRow[start] = "الرتبة/ الاسم/ الصفة"
+                signatureMerges += "\${columnName(start + 1)}$signatureExcelRow:\${columnName(end + 1)}$signatureExcelRow"
+            }
+            rows += signatureRow
+            rowMerges[signatureRowIndex] = signatureMerges
+        }
+
+        val columnFills = mutableMapOf<Int, String>()
+        val headerFills = mutableMapOf<Int, String>()
+        table.groups.forEachIndexed { groupIndex, group ->
+            val color = reportColorHex[groupIndex % reportColorHex.size]
+            for (column in group.second..group.third) {
+                columnFills[column] = color
+                headerFills[column] = color
+            }
+        }
+        val headerMerges = mutableListOf("A2:A3", "B2:B3")
+        table.groups.forEach { (_, start, end) ->
+            headerMerges += "\${columnName(start + 1)}2:\${columnName(end + 1)}2"
+        }
+        return ExcelWorkbookWriter.create(
+            context = context,
+            title = reportTitle(monthIndex, year),
+            headers = table.headers,
+            rows = rows,
+            totalRowIndices = setOf(totalRowIndex),
+            mergeTotalLabelAcrossFirstTwoColumns = true,
+            headerRows = listOf(groupedHeader, table.subHeaders),
+            headerMergeRanges = headerMerges,
+            rowMergeRangesByRow = rowMerges,
+            verticalHeaderColumns = (2 until table.headers.size).toSet(),
+            columnFillArgb = columnFills,
+            headerFillArgb = headerFills,
+            totalFillArgb = "FFDDE8F4",
+            columnWidths = table.headers.indices.map { if (it == 0) 7 else if (it == 1) 24 else 10 },
+            pageOrientation = "landscape"
+        )
     }
 }
