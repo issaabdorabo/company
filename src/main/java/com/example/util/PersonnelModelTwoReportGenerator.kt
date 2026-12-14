@@ -324,7 +324,8 @@ object PersonnelModelTwoReportGenerator {
             totalFillArgb = "FFDDE8F4",
             columnWidths = table.headers.indices.map { if (it == 0) 7 else if (it == 1) 24 else 10 },
             pageOrientation = "landscape",
-            colorTotalCellsByColumn = true
+            colorTotalCellsByColumn = true,
+            showPageNumbers = false
         )
     }
 }
