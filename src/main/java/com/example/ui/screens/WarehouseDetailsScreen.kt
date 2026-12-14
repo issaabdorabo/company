@@ -1173,8 +1173,8 @@ private fun WarehouseInventorySpreadsheet(
     var search by remember { mutableStateOf("") }
     var sortKey by remember { mutableStateOf("sequence") }
     var ascending by remember { mutableStateOf(true) }
-    var statusFilter by remember { mutableStateOf<String?>(null) }
-    var subUnitFilter by remember { mutableStateOf<String?>(null) }
+    var filterColumn by remember { mutableStateOf<String?>(null) }
+    var filterValue by remember { mutableStateOf<String?>(null) }
     val selectedRowKeys = remember { mutableStateListOf<String>() }
     var editingRecord by remember { mutableStateOf<ItemUnitSerialRecord?>(null) }
     var editingField by remember { mutableStateOf<String?>(null) }
@@ -1273,19 +1273,22 @@ private fun WarehouseInventorySpreadsheet(
         "notes" to "الملاحظة", "receiver" to "مستلم العهدة",
         "fuel" to "نوع الوقود", "capacity" to "سعة الخزان"
     )
-    val visibleRows = remember(rows, search, sortKey, ascending, statusFilter, subUnitFilter) {
+    val filterableColumns = columns.filterNot { it == "item" || it == "serial" || it == "notes" }
+    val filterOptions = filterColumn?.let { key ->
+        rows.map { value(it, key) }.filter { it.isNotBlank() && it != "—" }.distinct().sorted()
+    }.orEmpty()
+    val visibleRows = remember(rows, columns, search, sortKey, ascending, filterColumn, filterValue) {
         val matching = rows.filter { row ->
             val matchesSearch = search.isBlank() || columns.any { key ->
                 value(row, key).contains(search.trim(), ignoreCase = true)
             } || row.stock.category.contains(search.trim(), ignoreCase = true)
             matchesSearch &&
-                (statusFilter == null || value(row, "status") == statusFilter) &&
-                (subUnitFilter == null || value(row, "subUnit") == subUnitFilter)
+                (filterColumn == null || filterValue == null || value(row, filterColumn!!) == filterValue)
         }
         matching.sortedWith { first, second ->
             val left = value(first, sortKey)
             val right = value(second, sortKey)
-            val numeric = left.toLongOrNull()?.let { a -> right.toLongOrNull()?.let { b -> a.compareTo(b) } }
+            val numeric = left.toDoubleOrNull()?.let { a -> right.toDoubleOrNull()?.let { b -> a.compareTo(b) } }
             val comparison = numeric ?: left.compareTo(right, ignoreCase = true)
             if (ascending) comparison else -comparison
         }
@@ -1339,28 +1342,38 @@ private fun WarehouseInventorySpreadsheet(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             FilterChip(
-                selected = statusFilter == null,
-                onClick = { statusFilter = null },
-                label = { Text("كل الحالات", fontSize = 10.sp) }
+                selected = filterColumn == null,
+                onClick = { filterColumn = null; filterValue = null },
+                label = { Text("كل الأعمدة", fontSize = 10.sp) }
             )
-            itemStatuses.distinct().forEach { option ->
+            filterableColumns.forEach { key ->
                 FilterChip(
-                    selected = statusFilter == option,
-                    onClick = { statusFilter = if (statusFilter == option) null else option },
-                    label = { Text(option, fontSize = 10.sp) }
+                    selected = filterColumn == key,
+                    onClick = {
+                        if (filterColumn == key) {
+                            filterColumn = null
+                            filterValue = null
+                        } else {
+                            filterColumn = key
+                            filterValue = null
+                        }
+                    },
+                    label = { Text(columnTitles[key] ?: key, fontSize = 10.sp) }
                 )
             }
-            FilterChip(
-                selected = subUnitFilter == null,
-                onClick = { subUnitFilter = null },
-                label = { Text("كل الوحدات", fontSize = 10.sp) }
-            )
-            subUnits.distinct().forEach { option ->
-                FilterChip(
-                    selected = subUnitFilter == option,
-                    onClick = { subUnitFilter = if (subUnitFilter == option) null else option },
-                    label = { Text(option, fontSize = 10.sp) }
-                )
+        }
+        if (filterColumn != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                filterOptions.forEach { option ->
+                    FilterChip(
+                        selected = filterValue == option,
+                        onClick = { filterValue = if (filterValue == option) null else option },
+                        label = { Text(option, fontSize = 10.sp) }
+                    )
+                }
             }
         }
         if (visibleRows.isEmpty()) {
@@ -1402,7 +1415,7 @@ private fun WarehouseInventorySpreadsheet(
                     }
                 }
                 HorizontalDivider()
-                visibleRows.forEach { row ->
+                visibleRows.forEachIndexed { visibleIndex, row ->
                     val rowKey = row.stock.itemId.toString() + ":" + (row.serial?.id?.toString() ?: "base")
                     val selected = rowKey in selectedRowKeys
                     Row(
@@ -1429,7 +1442,7 @@ private fun WarehouseInventorySpreadsheet(
                             }
                             val editable = row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity")
                             Text(
-                                value(row, key).ifBlank { "—" },
+                                (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" },
                                 modifier = Modifier.width(cellWidth)
                                     .combinedClickable(
                                         onClick = {
