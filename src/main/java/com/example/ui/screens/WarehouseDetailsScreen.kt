@@ -854,10 +854,11 @@ fun WarehouseDetailsScreen(
                 onConfirm = {
                     viewModel.deleteExcludedSerialUnitsForItem(
                         warehouseId = warehouse.id,
-                        itemId = targetItem.itemId
-                    ) {
-                        finishWarehouseItemDeletion()
-                    }
+                        itemId = targetItem.itemId,
+                        onDone = {
+                            finishWarehouseItemDeletion()
+                        }
+                    )
                 },
                 onDismiss = { cancelWarehouseItemDeletion() }
             )
