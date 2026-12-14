@@ -662,6 +662,7 @@ fun WarehouseDetailsScreen(
                     if (standardCategoryItems.isNotEmpty()) {
                         WarehouseInventorySpreadsheet(
                             items = standardCategoryItems,
+                            modifier = if (ammunitionItems.isNotEmpty()) Modifier.heightIn(max = 420.dp) else Modifier.weight(1f),
                             warehouseId = warehouse.id,
                             serialRecords = serialRecords,
                             vouchers = allVouchers,
@@ -895,8 +896,7 @@ fun WarehouseDetailsScreen(
             } else {
                 AlertDialog(
                     onDismissRequest = {
-                        itemToDeleteFromWarehouse = null
-                        showStep2DeleteConfirm = false
+                        cancelWarehouseItemDeletion()
                     },
                     title = {
                         Text(
@@ -928,8 +928,7 @@ fun WarehouseDetailsScreen(
                     },
                     dismissButton = {
                         OutlinedButton(onClick = {
-                            itemToDeleteFromWarehouse = null
-                            showStep2DeleteConfirm = false
+                            cancelWarehouseItemDeletion()
                         }) {
                             Text("تراجع")
                         }
@@ -1158,6 +1157,7 @@ private data class WarehouseSpreadsheetRow(
 @Composable
 private fun WarehouseInventorySpreadsheet(
     items: List<WarehouseItemStock>,
+    modifier: Modifier = Modifier,
     warehouseId: Long,
     serialRecords: List<ItemUnitSerialRecord>,
     vouchers: List<VoucherWithItems>,
@@ -1291,10 +1291,11 @@ private fun WarehouseInventorySpreadsheet(
         }
     }
     val selectedRows = visibleRows.filter { (it.stock.itemId.toString() + ":" + (it.serial?.id?.toString() ?: "base")) in selectedRowKeys }
-    val selectedStocks = selectedRows.filter { it.serial == null }.map { it.stock }.distinctBy { it.itemId }
+    val selectedStocks = (if (isExcluded) selectedRows else selectedRows.filter { it.serial == null })
+        .map { it.stock }.distinctBy { it.itemId }
     val selectedSerials = selectedRows.mapNotNull { it.serial }.distinctBy { it.id }
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
