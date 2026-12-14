@@ -21,6 +21,7 @@ object ExcelWorkbookWriter {
         mergeTotalLabelAcrossFirstTwoColumns: Boolean = true,
         headerRows: List<List<String>> = emptyList(),
         headerMergeRanges: List<String> = emptyList(),
+        rowMergeRangesByRow: Map<Int, List<String>> = emptyMap(),
         verticalHeaderColumns: Set<Int> = emptySet(),
         columnFillArgb: Map<Int, String> = emptyMap(),
         headerFillArgb: Map<Int, String> = emptyMap(),
@@ -125,6 +126,9 @@ object ExcelWorkbookWriter {
                     val rowNumber = index + effectiveHeaderRows.size + 2
                     mergeRanges.add("A" + rowNumber + ":B" + rowNumber)
                 }
+            }
+            rowMergeRangesByRow.forEach { (rowIndex, ranges) ->
+                if (rowIndex in normalizedRows.indices) mergeRanges.addAll(ranges)
             }
             if (mergeRanges.isNotEmpty()) {
                 append("<mergeCells count=\"").append(mergeRanges.size).append("\">")
