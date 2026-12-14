@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -1843,47 +1844,95 @@ private fun WarehouseAmmunitionSpreadsheet(
             .ifEmpty { listOf("بدون وحدة") }
     }
     val cellWidths = remember(subUnits) { listOf(54.dp, 160.dp) + subUnits.map { 112.dp } }
+    val orderedItems = remember(items) { items.sortedBy { it.itemName.lowercase(Locale.ROOT) } }
+    val tableBorder = MaterialTheme.colorScheme.outlineVariant
+    val headerFill = MaterialTheme.colorScheme.primaryContainer
+    val totalFill = MaterialTheme.colorScheme.secondaryContainer
 
     Column(modifier = modifier.verticalScroll(rememberScrollState())) {
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            Row(
-                modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf("م", "الصنف").plus(subUnits).forEachIndexed { index, title ->
-                    Text(
-                        title,
-                        modifier = Modifier.width(cellWidths[index]).padding(horizontal = 6.dp, vertical = 9.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2
-                    )
+                    Box(
+                        modifier = Modifier.width(cellWidths[index]).heightIn(min = 42.dp)
+                            .background(headerFill).border(1.dp, tableBorder).padding(6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            title,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2
+                        )
+                    }
                 }
             }
-            HorizontalDivider()
-            items.sortedBy { it.itemName.lowercase(Locale.ROOT) }.forEachIndexed { index, stock ->
+            orderedItems.forEachIndexed { index, stock ->
                 val itemUnits = activeRecords.filter { it.itemId == stock.itemId }
-                Row(
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text((index + 1).toString(), modifier = Modifier.width(cellWidths[0]).padding(6.dp), fontSize = 11.sp)
-                    Text(stock.itemName, modifier = Modifier.width(cellWidths[1]).padding(6.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    listOf((index + 1).toString(), stock.itemName).forEachIndexed { cellIndex, value ->
+                        Box(
+                            modifier = Modifier.width(cellWidths[cellIndex]).heightIn(min = 38.dp)
+                                .border(1.dp, tableBorder).padding(6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                value,
+                                fontSize = 11.sp,
+                                fontWeight = if (cellIndex == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                    }
                     subUnits.forEachIndexed { subIndex, subUnit ->
                         val count = if (subUnit == "بدون وحدة") {
                             itemUnits.count { it.subUnit.isBlank() }
                         } else {
                             itemUnits.count { it.subUnit.trim() == subUnit }
                         }
+                        Box(
+                            modifier = Modifier.width(cellWidths[subIndex + 2]).heightIn(min = 38.dp)
+                                .border(1.dp, tableBorder).padding(6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                count.toString(),
+                                fontSize = 11.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.width(cellWidths[0] + cellWidths[1]).heightIn(min = 40.dp)
+                        .background(totalFill).border(1.dp, tableBorder).padding(6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("الإجمالي", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                subUnits.forEach { subUnit ->
+                    val count = if (subUnit == "بدون وحدة") {
+                        activeRecords.count { it.subUnit.isBlank() }
+                    } else {
+                        activeRecords.count { it.subUnit.trim() == subUnit }
+                    }
+                    Box(
+                        modifier = Modifier.width(112.dp).heightIn(min = 40.dp)
+                            .background(totalFill).border(1.dp, tableBorder).padding(6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             count.toString(),
-                            modifier = Modifier.width(cellWidths[subIndex + 2]).padding(6.dp),
                             fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
