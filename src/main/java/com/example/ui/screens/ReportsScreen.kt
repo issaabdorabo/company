@@ -323,6 +323,7 @@ fun ReportsScreen(
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var showMatrixReportMenu by remember { mutableStateOf(false) }
     var showMatrixReportDialog by remember { mutableStateOf(false) }
+    var privateModelsTab by remember { mutableStateOf(0) }
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var savedTemplates by remember { mutableStateOf<List<SavedReportTemplate>>(emptyList()) }
@@ -1408,10 +1409,61 @@ fun ReportsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("النماذج الخاصة", fontWeight = FontWeight.Bold)
-                        Box {
-                            OutlinedButton(onClick = { showMatrixReportMenu = true }) { Text("النموذج الأول — تقرير جرد المخازن") }
-                            DropdownMenu(expanded = showMatrixReportMenu, onDismissRequest = { showMatrixReportMenu = false }) {
-                                DropdownMenuItem(text = { Text("النموذج الأول") }, onClick = { showMatrixReportMenu = false; showMatrixReportDialog = true })
+                        TabRow(selectedTabIndex = privateModelsTab) {
+                            Tab(
+                                selected = privateModelsTab == 0,
+                                onClick = { privateModelsTab = 0 },
+                                text = { Text("النموذج الأول") }
+                            )
+                            Tab(
+                                selected = privateModelsTab == 1,
+                                onClick = {
+                                    privateModelsTab = 1
+                                    reportScope.launch {
+                                        savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
+                                    }
+                                },
+                                text = { Text("التصاميم المحفوظة") }
+                            )
+                        }
+                        if (privateModelsTab == 0) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showMatrixReportDialog = true }
+                            ) { Text("النموذج الأول — تقرير جرد المخازن") }
+                        } else {
+                            if (savedTemplates.isEmpty()) {
+                                Text(
+                                    "لا توجد تصاميم تقارير محفوظة لهذا المستخدم.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                savedTemplates.forEach { template ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            template.name,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching { applyInventoryTemplatePayload(template.payload) }
+                                                    .onFailure {
+                                                        Toast.makeText(context, it.localizedMessage ?: "تعذر تطبيق التصميم", Toast.LENGTH_LONG).show()
+                                                    }
+                                            }
+                                        ) { Text("اختيار") }
+                                        OutlinedButton(
+                                            onClick = { pendingDeleteTemplate = template }
+                                        ) { Text("حذف") }
+                                    }
+                                    androidx.compose.material3.HorizontalDivider()
+                                }
                             }
                         }
                     }
