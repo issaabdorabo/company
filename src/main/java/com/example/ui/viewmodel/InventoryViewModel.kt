@@ -1654,7 +1654,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
                     showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
                     showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
-                    showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true
+                    showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true,
+                    canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1692,6 +1693,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
                 put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
                 put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
+                put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
