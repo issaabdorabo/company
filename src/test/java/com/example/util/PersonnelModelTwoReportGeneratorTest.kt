@@ -51,9 +51,14 @@ class PersonnelModelTwoReportGeneratorTest {
             statuses = listOf("موجود", "إجازة")
         )
 
+        assertEquals(table.headers.size, table.totals.size)
+        assertEquals(table.headers.size, table.rows[1].size)
         assertEquals("", table.rows[1][2])
         assertEquals("", table.rows[1][6])
         assertEquals("0", table.totals[6])
-        assertEquals("0", table.totals[10])
+
+        val outsideTotals = table.groups.single { it.first == "إجمالي الخارج" }
+        assertEquals("0", table.totals[outsideTotals.second])
+        assertEquals("0", table.totals[outsideTotals.third])
     }
 }
