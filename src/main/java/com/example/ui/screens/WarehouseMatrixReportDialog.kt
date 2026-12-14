@@ -536,7 +536,7 @@ internal fun WarehouseMatrixReportDialog(
                 statusOrder.addAll((restored + statuses).distinct())
             }
         }
-        if (saved.has("identityFill")) identityFill = Color(saved.optInt("identityFill", MATRIX_TOTAL_FILL))
+        if (saved.has("identityFill")) identityFill = Color(saved.optInt("identityFill", MATRIX_TOTAL_FILL.toInt()))
         fun restoreColorMap(key: String): Map<Int, Color> {
             val json = saved.optJSONObject(key) ?: return emptyMap()
             return json.keys().asSequence().mapNotNull { item ->
