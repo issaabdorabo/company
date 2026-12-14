@@ -112,6 +112,7 @@ private val personnelReportSortKeys = listOf(
     "mainUnit" to "الوحدة الرئيسية",
     "subUnit" to "الوحدة الفرعية",
     "personStatus" to "حالة الفرد",
+    "classification" to "التصنيف",
     "armedStatus" to "حالة التسليح"
 )
 
@@ -335,7 +336,7 @@ fun PersonnelReportsTabScreen(
     var pendingFile by remember { mutableStateOf<File?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
 
-    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "notes")
+    val limitedColumns = listOf("sequence", "personNumber", "classification", "rank", "personName", "armedStatus", "weaponNumber", "notes")
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
         .filterNot { (it == "personStatus" && !showPersonnelStatusColumn) || (it == "notes" && !showPersonnelNotesColumn) }
     val activePivot = pivotColumns.filter { it in activeColumns }

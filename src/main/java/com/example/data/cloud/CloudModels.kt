@@ -32,7 +32,8 @@ data class WarehousePermission(
     val showPersonnelStatusInCards: Boolean = true,
     val showPersonnelNotesInCards: Boolean = true,
     val showPersonnelStatusInReports: Boolean = true,
-    val showPersonnelNotesInReports: Boolean = true
+    val showPersonnelNotesInReports: Boolean = true,
+    val canViewPrivateReportTemplates: Boolean = false
 )
 
 data class DevicePermissions(

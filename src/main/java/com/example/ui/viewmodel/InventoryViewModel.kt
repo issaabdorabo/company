@@ -1154,6 +1154,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 visibleItemCategories = stringList("visibleItemCategories"),
                                 restrictPersonnelMainUnits = flag("restrictPersonnelMainUnits"),
                                 visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits"),
+                                canViewPrivateReportTemplates = flag("canViewPrivateReportTemplates"),
                                 showPersonnelStatusInCards = flag("showPersonnelStatusInCards", true),
                                 showPersonnelNotesInCards = flag("showPersonnelNotesInCards", true),
                                 showPersonnelStatusInReports = flag("showPersonnelStatusInReports", true),
@@ -1355,7 +1356,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
                             showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
                             showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
-                            showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true
+                            showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true,
+                            canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
@@ -1390,6 +1392,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
                         put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
                         put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
+                        put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
@@ -4353,6 +4356,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val coreChanged = existing == null ||
             existing.personNumber != safeRecord.personNumber ||
             existing.personName != safeRecord.personName ||
+            existing.classification != safeRecord.classification ||
             existing.mainUnit != safeRecord.mainUnit ||
             existing.subUnit != safeRecord.subUnit ||
             existing.personStatus != safeRecord.personStatus ||

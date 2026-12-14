@@ -142,6 +142,7 @@ private fun normalizePersonnelExcelDate(rawValue: String): String {
 
 private val personnelExcelColumns = linkedMapOf(
     "رقم الفرد" to "personNumber",
+    "التصنيف" to "classification",
     "الرتبة" to "rank",
     "اسم الفرد" to "personName",
     "حالة التسليح" to "armedStatus",
@@ -162,6 +163,7 @@ private data class PersonnelSortColumn(val key: String, val title: String)
 
 private val personnelSortColumns = listOf(
     PersonnelSortColumn("personNumber", "رقم الفرد"),
+    PersonnelSortColumn("classification", "التصنيف"),
     PersonnelSortColumn("rank", "الرتبة"),
     PersonnelSortColumn("personName", "اسم الفرد"),
     PersonnelSortColumn("personStatus", "حالة الفرد"),
@@ -178,6 +180,7 @@ private fun personnelSortValue(person: PersonnelRecord, key: String): String = w
     "subUnit" -> person.subUnit
     "armedStatus" -> person.armedStatus
     "rank" -> person.rank
+    "classification" -> person.classification
     else -> ""
 }
 
@@ -216,6 +219,7 @@ private fun personnelLookupUsageCount(
         "SUB_UNIT" -> person.subUnit.equals(option.name, true)
         "PERSON_STATUS" -> person.personStatus.equals(option.name, true)
         "RANK" -> person.rank.equals(option.name, true)
+        "CLASSIFICATION" -> person.classification.equals(option.name, true)
         else -> false
     }
 }
@@ -261,12 +265,14 @@ fun PersonnelWarehouseScreen(
                 val visibleSubUnits = records.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
                 val visibleStatuses = records.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
                 val visibleRanks = records.map { it.rank }.filter { it.isNotBlank() }.toSet()
+                val visibleClassifications = records.map { it.classification }.filter { it.isNotBlank() }.toSet()
                 warehouseOptions.filter { option ->
                     when (option.optionType) {
                         "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
                         "SUB_UNIT" -> option.name in visibleSubUnits
                         "PERSON_STATUS" -> option.name in visibleStatuses
                         "RANK" -> option.name in visibleRanks
+                        "CLASSIFICATION" -> option.name in visibleClassifications
                         "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
                         else -> false
                     }
@@ -298,6 +304,9 @@ fun PersonnelWarehouseScreen(
         else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + recordsForDisplay.map { it.personStatus }
     ).filter { it.isNotBlank() && (showHomeOnly || !it.trim().equals("منزل", ignoreCase = true)) }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
     val ranks = recordsForDisplay.map { it.rank }.filter { it.isNotBlank() }.distinct().sorted()
+    val classifications = (options.filter { it.optionType == "CLASSIFICATION" }.map { it.name } +
+        recordsForDisplay.map { it.classification }).filter { it.isNotBlank() }.distinct().sorted()
+        .ifEmpty { listOf("فرد", "ضابط") }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedMainUnit by remember { mutableStateOf<String?>(null) }
@@ -427,7 +436,7 @@ fun PersonnelWarehouseScreen(
                     }
                     if (excelMode == "IMPORT") {
                         val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
-                        val optionalHeaders = armingHeaders + setOf("الرتبة", "تاريخ الحالة", "ملاحظة")
+                        val optionalHeaders = armingHeaders + setOf("التصنيف", "الرتبة", "تاريخ الحالة", "ملاحظة")
                         val missing = personnelExcelColumns.keys.filter { header ->
                             header !in sheet.headers && header !in optionalHeaders
                         }
@@ -449,6 +458,7 @@ fun PersonnelWarehouseScreen(
                             warehouseId = warehouse.id,
                             personNumber = normalizePersonnelInteger(number),
                             personName = row["اسم الفرد"].orEmpty(),
+                            classification = row["التصنيف"].orEmpty().trim(),
                             rank = row["الرتبة"].orEmpty().trim(),
                             armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
                             weaponNumber = if (canReadArmingFromSheet) normalizePersonnelInteger(row["رقم السلاح"].orEmpty()) else "",
@@ -835,6 +845,7 @@ fun PersonnelWarehouseScreen(
             subUnits = subUnits,
             statuses = personStatuses,
             ranks = ranks,
+            classifications = classifications,
             canManagePersonnel = canManagePersonnel,
             canEditPersonnelArming = canEditPersonnelArming,
             onDismiss = { showEditor = false },
@@ -989,7 +1000,7 @@ fun PersonnelWarehouseScreen(
                 ) {
                     Text("اكتب أسماء الأعمدة في الصف الأول من ملف Excel كما تظهر أدناه تماماً، دون تغيير أو اختصار.")
                     personnelExcelColumns.forEach { (header, property) ->
-                        val optionalImportHeaders = armingHeaders + setOf("الرتبة", "تاريخ الحالة", "ملاحظة")
+                        val optionalImportHeaders = armingHeaders + setOf("التصنيف", "الرتبة", "تاريخ الحالة", "ملاحظة")
                         val rule = when {
                             header == "رقم الفرد" -> "إلزامي"
                             isCorrection && property in armingProperties ->
@@ -1132,6 +1143,10 @@ private fun PersonnelRecordCard(
                         )
                     }
                     Text(person.personNumber, fontWeight = FontWeight.ExtraBold, color = Color(0xFF2563EB))
+                    if (person.classification.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(person.classification, style = MaterialTheme.typography.bodySmall, color = Color(0xFF4C1D95), fontWeight = FontWeight.ExtraBold)
+                    }
                     if (person.rank.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
                         Text(person.rank, style = MaterialTheme.typography.bodySmall, color = Color(0xFF166534), fontWeight = FontWeight.ExtraBold)
@@ -1202,12 +1217,14 @@ private fun PersonnelEditorDialog(
     subUnits: List<String>,
     statuses: List<String>,
     ranks: List<String>,
+    classifications: List<String>,
     canManagePersonnel: Boolean,
     canEditPersonnelArming: Boolean,
     onDismiss: () -> Unit,
     onSave: (PersonnelRecord) -> Unit
 ) {
     var number by remember(initial?.id) { mutableStateOf(initial?.personNumber.orEmpty()) }
+    var classification by remember(initial?.id) { mutableStateOf(initial?.classification.orEmpty()) }
     var rank by remember(initial?.id) { mutableStateOf(initial?.rank.orEmpty()) }
     var name by remember(initial?.id) { mutableStateOf(initial?.personName.orEmpty()) }
     var armedStatus by remember(initial?.id) { mutableStateOf(initial?.armedStatus ?: "غير مسلح") }
@@ -1221,12 +1238,12 @@ private fun PersonnelEditorDialog(
     var showStatusDatePicker by remember { mutableStateOf(false) }
     var showUnsavedConfirm by remember { mutableStateOf(false) }
     val hasUnsavedChanges = if (initial == null) {
-        number.isNotBlank() || rank.isNotBlank() || name.isNotBlank() ||
+        number.isNotBlank() || classification.isNotBlank() || rank.isNotBlank() || name.isNotBlank() ||
             weaponNumber.isNotBlank() || mainUnit.isNotBlank() || subUnit.isNotBlank() ||
             notes.isNotBlank() || statusDate.isNotBlank() ||
             armedStatus != "غير مسلح" || personStatus != "موجود"
     } else {
-        number != initial.personNumber || rank != initial.rank || name != initial.personName ||
+        number != initial.personNumber || classification != initial.classification || rank != initial.rank || name != initial.personName ||
             armedStatus != initial.armedStatus || weaponNumber != initial.weaponNumber ||
             mainUnit != initial.mainUnit || subUnit != initial.subUnit ||
             personStatus != initial.personStatus || statusDate != initial.statusDate ||
@@ -1246,6 +1263,7 @@ private fun PersonnelEditorDialog(
                     personName = name
                 )).copy(
                     personNumber = normalizePersonnelInteger(number),
+                    classification = classification.trim(),
                     rank = rank.trim(),
                     personName = name.trim(),
                     armedStatus = armedStatus,
@@ -1283,6 +1301,15 @@ private fun PersonnelEditorDialog(
                         leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
+                }
+                item {
+                    PersonnelChoiceField(
+                        "التصنيف",
+                        classification,
+                        classifications,
+                        Icons.Default.Badge,
+                        enabled = canManagePersonnel
+                    ) { classification = it }
                 }
                 item {
                     PersonnelChoiceField(
@@ -1567,7 +1594,8 @@ private fun PersonnelLookupDialog(
         "MAIN_UNIT" to "الوحدة الرئيسية",
         "SUB_UNIT" to "الوحدة الفرعية",
         "PERSON_STATUS" to "حالة الفرد",
-        "RANK" to "الرتبة"
+        "RANK" to "الرتبة",
+        "CLASSIFICATION" to "التصنيف"
     )
     AlertDialog(
         onDismissRequest = onDismiss,

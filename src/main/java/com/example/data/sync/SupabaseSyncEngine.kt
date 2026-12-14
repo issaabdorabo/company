@@ -1367,6 +1367,7 @@ class SupabaseSyncEngine(
                     .put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
                     .put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
                     .put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                    .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditIssueVoucher", slot.canEditIssueVoucher)
                     .put("canDeleteIssueVoucher", slot.canDeleteIssueVoucher)
@@ -1558,7 +1559,8 @@ class SupabaseSyncEngine(
                 showPersonnelStatusInCards = flag(row, "showPersonnelStatusInCards", true),
                 showPersonnelNotesInCards = flag(row, "showPersonnelNotesInCards", true),
                 showPersonnelStatusInReports = flag(row, "showPersonnelStatusInReports", true),
-                showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true)
+                showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true),
+                canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates")
             )
         }
         preferences.updateSubDevicePermissions(

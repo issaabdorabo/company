@@ -684,6 +684,7 @@ class UserPreferencesManager(private val context: Context) {
                                 put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                                 put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                                 put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                             })
                         }
                     })
@@ -812,7 +813,8 @@ class UserPreferencesManager(private val context: Context) {
                     restrictPersonnelMainUnits = obj.optBoolean("restrictPersonnelMainUnits", false),
                     visiblePersonnelMainUnits = obj.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
                         (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
-                    }.orEmpty()
+                    }.orEmpty(),
+                    canViewPrivateReportTemplates = obj.optBoolean("canViewPrivateReportTemplates", false)
                 ))
             }
         }

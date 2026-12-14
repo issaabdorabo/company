@@ -325,7 +325,7 @@ class InventoryRepository(
         optionType: String,
         name: String
     ): Long = withContext(Dispatchers.IO) {
-        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "RANK", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
+        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "RANK", "CLASSIFICATION", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
         val clean = name.trim()
         require(clean.isNotBlank()) { "أدخل اسم الخيار" }
         val existing = personnelLookupOptionDao.getForWarehouseList(warehouseId)
@@ -350,6 +350,7 @@ class InventoryRepository(
                 "SUB_UNIT" -> record.subUnit.equals(normalized, ignoreCase = true)
                 "PERSON_STATUS" -> record.personStatus.equals(normalized, ignoreCase = true)
                 "RANK" -> record.rank.equals(normalized, ignoreCase = true)
+                "CLASSIFICATION" -> record.classification.equals(normalized, ignoreCase = true)
                 else -> false
             }
         }
@@ -3652,6 +3653,7 @@ class InventoryRepository(
                                 warehouseId = warehouseId,
                                 personNumber = personNumber,
                                 personName = row.optString("personName", ""),
+                                classification = row.optString("classification", ""),
                                 rank = row.optString("rank", ""),
                                 armedStatus = row.optString("armedStatus", "غير مسلح"),
                                 weaponNumber = row.optString("weaponNumber", ""),
@@ -5070,7 +5072,7 @@ class InventoryRepository(
                     val optionType = asStr(p, "optionType")
                     val name = asStr(p, "name").trim()
                     if (id > 0L && warehouseId > 0L &&
-                        optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS") && name.isNotBlank()
+                        optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "RANK", "CLASSIFICATION") && name.isNotBlank()
                     ) {
                         personnelOptions.add(
                             PersonnelLookupOption(

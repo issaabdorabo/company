@@ -1401,7 +1401,9 @@ fun ReportsScreen(
                 Tab(selected = false, onClick = onOpenPersonnelReports, text = { Text("البشرية") })
             }
         }
-        if (isMainDevice || devicePermissions.isMainDevice) {
+        if (isMainDevice || devicePermissions.isMainDevice ||
+            devicePermissions.warehousePermissions.any { it.canViewPrivateReportTemplates }
+        ) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

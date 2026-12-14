@@ -21,6 +21,7 @@ data class PersonnelRecord(
     val warehouseId: Long,
     val personNumber: String,
     val personName: String,
+    val classification: String = "",
     val rank: String = "",
     val armedStatus: String = "غير مسلح",
     val weaponNumber: String = "",
