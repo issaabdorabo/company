@@ -2302,6 +2302,9 @@ private fun ItemFormDialog(
                     }
                 }
 
+                // Existing items may retain their serial-tracking setting; new catalogue items
+                // intentionally no longer expose the toggle.
+                if (initialItem != null) {
                 // Serial Numbers Tracking Toggle
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -2332,6 +2335,8 @@ private fun ItemFormDialog(
                             )
                         }
                     }
+                }
+
                 }
 
                 // Reorder level and purchase price are ALWAYS editable
