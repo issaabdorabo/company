@@ -574,6 +574,16 @@ class CloudRecoveryOfflineTest {
         repository.removeItemFromWarehouse(otherWarehouse, itemId)
         repository.addItemDirectlyToWarehouse(sourceWarehouse, itemId, 9.0)
         repository.addItemDirectlyToWarehouse(otherWarehouse, itemId, 8.0)
+        // Re-adding a hidden item now restores its old balance instead of
+        // overwriting it with the dialog's initial quantity. Change the
+        // unrelated warehouse through a real stock adjustment so this test
+        // still verifies that restoring one warehouse preserves the other.
+        repository.adjustWarehouseStock(
+            warehouseId = otherWarehouse,
+            itemId = itemId,
+            newQuantity = 8.0,
+            reasonNote = "تغيير رصيد المخزن الآخر بعد النسخة"
+        )
 
         assertTrue(repository.restoreBackupReplacingExisting(sourcePart.backupJson))
         assertEquals(5.0, repository.getWarehouseItemStockQty(sourceWarehouse, itemId), 0.001)
