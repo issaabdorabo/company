@@ -470,11 +470,19 @@ fun WarehouseDetailsScreen(
 
         // If the user was looking at the complete table and this removes its final
         // rows from one category, keep that category selected and show its empty grid.
+        val categoryBeingEmptied = deletedCategories.singleOrNull()
+        val rowsInThatCategory = categoryBeingEmptied?.let { category ->
+            filteredItems.filter {
+                (categoryByItemId[it.itemId] ?: it.category.ifBlank { "عام" }) == category
+            }
+        }.orEmpty()
         if (selectedCategoryFilter == null &&
-            filteredItems.none { it.itemId !in selectedIds } &&
-            deletedCategories.size == 1
+            searchQuery.isBlank() &&
+            categoryBeingEmptied != null &&
+            rowsInThatCategory.isNotEmpty() &&
+            rowsInThatCategory.all { it.itemId in selectedIds }
         ) {
-            selectedCategoryFilter = deletedCategories.single()
+            selectedCategoryFilter = categoryBeingEmptied
         }
         pendingBulkDeleteItems = uniqueItems
     }
