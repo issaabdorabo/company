@@ -418,8 +418,12 @@ fun WarehouseDetailsScreen(
             retainedWarehouseCategoryTabs = retainedWarehouseCategoryTabs + categoryCounts.keys
         }
     }
-    val warehouseCategoryTabNames = remember(categoryCounts.keys, retainedWarehouseCategoryTabs) {
-        (categoryCounts.keys + retainedWarehouseCategoryTabs).distinct().sorted()
+    val warehouseCategoryTabNames = remember(categoryCounts.keys, retainedWarehouseCategoryTabs, allCatalogItemsRaw) {
+        (
+            categoryCounts.keys +
+                retainedWarehouseCategoryTabs +
+                allCatalogItemsRaw.map { it.category.ifBlank { "عام" } }
+            ).distinct().sorted()
     }
     val filteredItems = remember(
         rawItemsInWarehouse, excludedWarehouseItems, searchQuery, sortByStock, selectedCategoryFilter,
@@ -820,11 +824,16 @@ fun WarehouseDetailsScreen(
                                 viewModel.updateVoucherItemField(voucherId, voucherItemId, field, value)
                             },
                             onEditItemName = { _, _ -> },
-                            showAddItemButton = selectedCategoryFilter != null || standardCategoryItems.isNotEmpty(),
                             isMachineryCategory = selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
                                 (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
                                     isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
                                 }),
+                            showAddItemButton = !(
+                                selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
+                                    (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
+                                        isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
+                                    })
+                            ),
                             onAddItem = openWarehouseAddItem,
                             onAddRows = { stock, count ->
                                 viewModel.adjustWarehouseStock(
@@ -1602,7 +1611,7 @@ private fun WarehouseInventorySpreadsheet(
                 modifier = Modifier.testTag("warehouse_delete_selected_row_btn")
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(if (isMachineryCategory) "حذف الصف المحدد" else "حذف", fontSize = 11.sp)
+                Text(if (isMachineryCategory) "حذف الصنف المحدد" else "حذف", fontSize = 11.sp)
             }
             OutlinedButton(
                 enabled = selectedSerials.isNotEmpty() && !isExcluded,
