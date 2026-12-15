@@ -1184,6 +1184,35 @@ class InventoryRepository(
         }
     }
 
+    /**
+     * Permanently remove one warehouse item's row data. Historical voucher headers remain,
+     * while the zero-balance adjustment establishes a clean stock baseline for a later re-add.
+     */
+    suspend fun permanentlyDeleteItemFromWarehouse(
+        warehouseId: Long,
+        itemId: Long,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val deletedSerialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
+                .distinctBy { it.id }
+            val adjustmentId = adjustWarehouseStock(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                newQuantity = 0.0,
+                reasonNote = "حذف نهائي لبيانات الصنف من جدول المخزن",
+                actorName = actorName,
+                actorDeviceName = actorDeviceName
+            )
+            itemUnitSerialDao.deleteAllSerialsForWarehouseItem(warehouseId, itemId)
+            // Keep the removed-membership tombstone so scoped cloud sync cannot resurrect
+            // a stale copy. Add Item will reactivate this association with a zero balance.
+            warehouseItemAssociationDao.markItemRemoved(warehouseId, itemId)
+            deletedSerialRecords to adjustmentId
+        }
+    }
+
     suspend fun updateWarehouseItemMinStock(
         warehouseId: Long,
         itemId: Long,

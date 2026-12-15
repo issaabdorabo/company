@@ -2359,23 +2359,47 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
             val restoredStock = repository.restoreRemovedWarehouseItem(warehouseId, itemId)
-            val initialStockVoucherId = if (restoredStock != null) {
-                null
-            } else {
-                repository.addItemDirectlyToWarehouse(
+            val actor = userName.value.ifBlank { "مستخدم التطبيق" }
+            val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            val restoredWithoutStock = restoredStock != null && restoredStock <= 0.0001
+            val initialStockVoucherId = when {
+                restoredStock == null -> repository.addItemDirectlyToWarehouse(
                     warehouseId = warehouseId,
                     itemId = itemId,
                     quantity = quantity,
                     customMinStock = minStockAlert,
-                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    actorName = actor,
+                    actorDeviceName = actorDevice
+                )
+                restoredWithoutStock && quantity > 0.0001 -> repository.adjustWarehouseStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    newQuantity = quantity,
+                    reasonNote = "إضافة رصيد جديد بعد حذف بيانات الصنف السابقة",
+                    actorName = actor,
+                    actorDeviceName = actorDevice
+                )
+                else -> null
+            }
+            // A permanently deleted serialized item is restored as fresh blank units;
+            // its old unit IDs and user-entered metadata are never reactivated.
+            if (restoredWithoutStock && quantity > 0.0001 &&
+                items.value.firstOrNull { it.id == itemId }?.hasSerialNumbers == true
+            ) {
+                repository.ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = quantity.toInt().coerceAtLeast(0)
                 )
             }
             val wasRestored = restoredStock != null
-            val eventDetails = if (wasRestored) {
-                "تمت إعادة إظهار ($itemName) في ($warehouseName) مع الاحتفاظ بالرصيد السابق (${restoredStock!!.toInt()}) وجميع الوحدات وبياناتها"
-            } else {
-                "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}"
+            val eventDetails = when {
+                restoredWithoutStock && quantity > 0.0001 ->
+                    "تمت إعادة إضافة ($itemName) إلى ($warehouseName) برصيد جديد قدره ${quantity.toInt()} دون استعادة بيانات الوحدات المحذوفة"
+                wasRestored ->
+                    "تمت إعادة إظهار ($itemName) في ($warehouseName) مع الاحتفاظ بالرصيد السابق (${restoredStock!!.toInt()}) وبياناته المحفوظة"
+                else ->
+                    "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}"
             }
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = initialStockVoucherId,
@@ -2431,6 +2455,51 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notificationDetails = "تم إخفاء ($itemName) من جدول ($warehouseName) فقط، مع بقاء الرصيد والوحدات والملاحظات محفوظة لإعادته لاحقاً",
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
+            )
+            onDone()
+        }
+    }
+
+    fun permanentlyDeleteItemFromWarehouse(
+        warehouseId: Long,
+        itemId: Long,
+        onDone: () -> Unit = {}
+    ) {
+        runAuthorizedAction(
+            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = "لا تملك صلاحية الحذف النهائي للأصناف من هذا المخزن"
+        ) {
+            val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+            val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+            val actor = userName.value.ifBlank { "مستخدم التطبيق" }
+            val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            val (deletedSerials, adjustmentId) = app.supabaseSyncEngine.withLocalSerialMutation {
+                repository.permanentlyDeleteItemFromWarehouse(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    actorName = actor,
+                    actorDeviceName = actorDevice
+                )
+            }
+            val details = "تم حذف بيانات صفوف ($itemName) ووحداته من ($warehouseName) نهائياً وتصفير رصيده. يمكن إضافة الصنف لاحقاً كصف جديد دون استعادة بياناته السابقة."
+            val voucherQueued = if (adjustmentId != null) {
+                queueGeneratedStockVoucher(
+                    voucherId = adjustmentId,
+                    operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
+                    title = "حذف نهائي لصنف من مخزن: $itemName",
+                    details = details
+                )
+            } else false
+            _userMessage.emit("تم حذف بيانات الصنف ووحداته من هذا المخزن وتصفير رصيده")
+            notifyAndPropagate(
+                action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                cloudAuditViaVoucherEvent = voucherQueued,
+                notificationTitle = "حذف نهائي للصنف: $itemName",
+                notificationDetails = details,
+                warehouseIds = setOf(warehouseId),
+                targetItemIds = setOf(itemId),
+                deletedSerialRecords = deletedSerials
             )
             onDone()
         }
