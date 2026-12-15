@@ -106,7 +106,7 @@ class InventoryRulesAndLookupTest {
 
 
     @Test
-    fun removeItemFromWarehouse_keepsExcludedSerialUnitIdentityAndMetadata() = runBlocking {
+    fun hidingWarehouseItem_preservesActiveAndExcludedSerialUnitIdentityAndMetadata() = runBlocking {
         val warehouseId = repo.insertWarehouse(
             Warehouse(name = "مخزن اختبار المستبعدات", managerName = "أمين")
         )
@@ -143,12 +143,17 @@ class InventoryRulesAndLookupTest {
         val removed = repo.removeItemFromWarehouse(warehouseId, itemId)
         val excludedAfterRemoval = repo.getExcludedSerialsList(warehouseId, itemId)
 
-        assertEquals(listOf(activeId), removed.second.map { it.id })
+        // Hiding an item removes only its warehouse-table membership.
+        // It must not delete active or excluded serial records.
+        assertTrue(removed.first == null)
+        assertTrue(removed.second.isEmpty())
+        val activeAfterRemoval = repo.getSerialsList(warehouseId, itemId)
+        assertEquals(listOf(activeId), activeAfterRemoval.map { it.id })
+        assertEquals("ACTIVE-UNIT", activeAfterRemoval.single().serialNumber)
         assertEquals(listOf(excludedId), excludedAfterRemoval.map { it.id })
         assertEquals("EXCLUDED-UNIT", excludedAfterRemoval.single().serialNumber)
         assertEquals("استبعاد للاختبار", excludedAfterRemoval.single().exclusionReason)
         assertEquals("2026-12-13", excludedAfterRemoval.single().exclusionDate)
-        assertTrue(repo.getSerialsList(warehouseId, itemId).isEmpty())
     }
 
     @Test
