@@ -820,12 +820,7 @@ fun WarehouseDetailsScreen(
                                 viewModel.updateVoucherItemField(voucherId, voucherItemId, field, value)
                             },
                             onEditItemName = { _, _ -> },
-                            showAddItemButton = selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
-                                (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
-                                    isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
-                                }) || standardCategoryItems.any {
-                                    !isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
-                                },
+                            showAddItemButton = selectedCategoryFilter != null || standardCategoryItems.isNotEmpty(),
                             isMachineryCategory = selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
                                 (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
                                     isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
