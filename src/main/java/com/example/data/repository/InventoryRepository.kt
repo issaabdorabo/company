@@ -2340,6 +2340,88 @@ class InventoryRepository(
             }
     }
 
+    /**
+     * Ammunition balances are represented by individual serial rows grouped by sub-unit.
+     * Convert a requested quantity into exact row identities before saving the voucher,
+     * so the selected sub-unit is actually decremented and the same IDs can be restored
+     * if the voucher is later edited or deleted.
+     */
+    private suspend fun prepareAmmunitionDisbursementItems(
+        sourceWarehouseId: Long,
+        requestedItems: List<VoucherItem>
+    ): List<VoucherItem> {
+        val catalogueById = itemDao.getAllItemsList().associateBy { it.id }
+        val reservedRecordIds = mutableSetOf<Long>()
+        val prepared = mutableListOf<VoucherItem>()
+
+        requestedItems.forEach { line ->
+            val catalogueItem = catalogueById[line.itemId]
+            val isAmmunition = catalogueItem?.category?.trim()?.equals("ذخائر", ignoreCase = true) == true
+            if (!isAmmunition) {
+                prepared += line
+                return@forEach
+            }
+
+            val subUnitLabel = line.serialSubUnit.trim()
+            require(subUnitLabel.isNotBlank()) {
+                "اختر الوحدة الفرعية التي سيتم الصرف منها للصنف (${line.itemName})"
+            }
+            val requestedCount = kotlin.math.round(line.quantity).toInt()
+            require(line.quantity > 0.0 && kotlin.math.abs(line.quantity - requestedCount.toDouble()) <= 0.0001) {
+                "كمية الذخائر للصنف (${line.itemName}) يجب أن تكون عدداً صحيحاً"
+            }
+            val expectedSubUnit = if (subUnitLabel.equals("بدون وحدة", ignoreCase = true)) "" else subUnitLabel
+            val activeRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(sourceWarehouseId, line.itemId)
+                .filter { record ->
+                    !record.isExcluded &&
+                        record.disbursedVoucherId == null &&
+                        record.subUnit.trim().equals(expectedSubUnit, ignoreCase = true)
+                }
+
+            val selectedRecords = if ((line.sourceSerialRecordId ?: 0L) > 0L) {
+                require(requestedCount == 1) {
+                    "عند اختيار وحدة تسلسلية محددة يجب أن تكون كمية السطر وحدة واحدة فقط"
+                }
+                val selected = activeRecords.firstOrNull { it.id == line.sourceSerialRecordId }
+                    ?: throw IllegalStateException(
+                        "الوحدة المختارة للصنف (${line.itemName}) لم تعد متاحة في الفرعية (${subUnitLabel})"
+                    )
+                listOf(selected)
+            } else {
+                require(catalogueItem?.hasSerialNumbers != true) {
+                    "اختر الوحدة التسلسلية للصنف (${line.itemName}) قبل الصرف"
+                }
+                val candidates = activeRecords.filterNot { it.id in reservedRecordIds }
+                require(candidates.size >= requestedCount) {
+                    "الرصيد غير كافٍ في الفرعية (${subUnitLabel}) للصنف (${line.itemName}). المتاح: ${candidates.size}"
+                }
+                candidates.take(requestedCount)
+            }
+
+            selectedRecords.forEach { record ->
+                require(reservedRecordIds.add(record.id)) {
+                    "تم اختيار الوحدة نفسها أكثر من مرة للصنف (${line.itemName})"
+                }
+                prepared += line.copy(
+                    id = 0L,
+                    packageQuantity = 0.0,
+                    mediumQuantity = 0.0,
+                    singleQuantity = 1.0,
+                    quantity = 1.0,
+                    serialNumber = record.serialNumber,
+                    itemStatus = record.status,
+                    serialStatusDate = record.statusDate,
+                    serialFuelTypeOverride = record.fuelTypeOverride,
+                    serialFuelTankCapacityOverride = record.fuelTankCapacityOverride,
+                    sourceSerialRecordId = record.id,
+                    sourceUnitIndex = record.unitIndex,
+                    serialSubUnit = subUnitLabel
+                )
+            }
+        }
+        return prepared
+    }
+
     // 9. Voucher Operations
     suspend fun saveVoucherWithItems(
         voucher: Voucher,
@@ -2365,13 +2447,21 @@ class InventoryRepository(
                 voucher.id
             }
 
-            val preparedItems = if (voucher.voucherType == VoucherType.TRANSFER) {
-                val sourceId = voucher.sourceWarehouseId
-                    ?: throw IllegalArgumentException("يرجى اختيار مخزن المصدر")
-                val destinationId = voucher.destinationWarehouseId
-                    ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
-                prepareTransferVoucherItems(sourceId, destinationId, items, now)
-            } else items
+            val preparedItems = when (voucher.voucherType) {
+                VoucherType.TRANSFER -> {
+                    val sourceId = voucher.sourceWarehouseId
+                        ?: throw IllegalArgumentException("يرجى اختيار مخزن المصدر")
+                    val destinationId = voucher.destinationWarehouseId
+                        ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
+                    prepareTransferVoucherItems(sourceId, destinationId, items, now)
+                }
+                VoucherType.DISBURSEMENT -> {
+                    val sourceId = voucher.sourceWarehouseId
+                        ?: throw IllegalArgumentException("يرجى اختيار مخزن الصرف")
+                    prepareAmmunitionDisbursementItems(sourceId, items)
+                }
+                VoucherType.INWARD -> items
+            }
 
             val itemsWithVoucherId = preparedItems.map { item ->
                 val itemIdSafe = if (item.id == 0L) nextCloudSafeId() else item.id

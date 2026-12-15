@@ -109,6 +109,7 @@ fun VoucherFormDialog(
     stockMap: Map<Pair<Long, Long>, Double> = emptyMap(),
     allowedCategoriesByWarehouse: Map<Long, Set<String>> = emptyMap(),
     serialRecords: List<ItemUnitSerialRecord> = emptyList(),
+    configuredSubUnits: List<String> = emptyList(),
     preselectedLineItems: List<VoucherItem>? = null,
     onAddNewBeneficiary: ((Beneficiary, (Long) -> Unit) -> Unit)? = null,
     onAddNewSupplier: ((Supplier, (Long) -> Unit) -> Unit)? = null,
@@ -636,8 +637,14 @@ fun VoucherFormDialog(
                     val availableStock = if (voucherType != VoucherType.INWARD && sourceWarehouseId != null) {
                         (stockMap[Pair(sourceWarehouseId!!, lineItem.itemId)] ?: 0.0) + originalQty
                     } else null
+                    val isAmmunitionLine = categoryEligibleItems
+                        .firstOrNull { it.id == lineItem.itemId }
+                        ?.category?.trim()?.equals("ذخائر", ignoreCase = true) == true
                     val totalRequestedForItem = lineItems
-                        .filter { it.itemId == lineItem.itemId }
+                        .filter {
+                            it.itemId == lineItem.itemId &&
+                                (!isAmmunitionLine || it.serialSubUnit == lineItem.serialSubUnit)
+                        }
                         .sumOf { it.quantity }
 
                     DualUnitLineItemEditor(
@@ -648,6 +655,7 @@ fun VoucherFormDialog(
                         sourceWarehouseId = sourceWarehouseId,
                         currentVoucherId = initialV?.id,
                         serialRecords = serialRecords,
+                        configuredSubUnits = configuredSubUnits,
                         selectedItemLabel = lineItem.itemName,
                         availableStock = availableStock,
                         totalRequestedForItem = totalRequestedForItem,
@@ -798,6 +806,41 @@ fun VoucherFormDialog(
                         if (sourceWarehouseId == null || selectedBeneficiaryId == null || selectedDisburserName.isBlank()) {
                             errorMessage = "جميع الحقول إلزامية عدا الملاحظات (مخزن الصرف، الجهة المستفيدة، القائم بالصرف)"
                             return@Button
+                        }
+                    }
+
+                    if (voucherType == VoucherType.DISBURSEMENT && sourceWarehouseId != null) {
+                        val ammunitionLines = lineItems.filter { line ->
+                            items.firstOrNull { it.id == line.itemId }?.category
+                                ?.trim()?.equals("ذخائر", ignoreCase = true) == true
+                        }
+                        val missingSubUnit = ammunitionLines.firstOrNull { it.serialSubUnit.isBlank() }
+                        if (missingSubUnit != null) {
+                            errorMessage = "اختر الوحدة الفرعية التي سيتم الصرف منها للصنف (${missingSubUnit.itemName})"
+                            return@Button
+                        }
+                        val fractionalQuantity = ammunitionLines.firstOrNull { line ->
+                            kotlin.math.abs(line.quantity - kotlin.math.round(line.quantity)) > 0.0001
+                        }
+                        if (fractionalQuantity != null) {
+                            errorMessage = "كمية الذخائر يجب أن تكون عدداً صحيحاً من الوحدات"
+                            return@Button
+                        }
+                        val requestedBySubUnit = ammunitionLines.groupBy { it.itemId to it.serialSubUnit.trim() }
+                        for ((key, groupedLines) in requestedBySubUnit) {
+                            val storedSubUnit = if (key.second.equals("بدون وحدة", ignoreCase = true)) "" else key.second
+                            val availableInSubUnit = serialRecords.count { record ->
+                                record.warehouseId == sourceWarehouseId &&
+                                    record.itemId == key.first &&
+                                    !record.isExcluded &&
+                                    (record.disbursedVoucherId == null || record.disbursedVoucherId == initialV?.id) &&
+                                    record.subUnit.trim().equals(storedSubUnit, ignoreCase = true)
+                            }
+                            val requestedInSubUnit = groupedLines.sumOf { it.quantity }
+                            if (requestedInSubUnit > availableInSubUnit + 0.0001) {
+                                errorMessage = "الرصيد غير كافٍ في الفرعية (${key.second}) للصنف (${groupedLines.first().itemName}). المتاح: $availableInSubUnit"
+                                return@Button
+                            }
                         }
                     }
 
@@ -1002,6 +1045,7 @@ private fun DualUnitLineItemEditor(
     sourceWarehouseId: Long?,
     currentVoucherId: Long?,
     serialRecords: List<ItemUnitSerialRecord>,
+    configuredSubUnits: List<String>,
     selectedItemLabel: String,
     availableStock: Double?,
     totalRequestedForItem: Double = item.quantity,
@@ -1013,13 +1057,42 @@ private fun DualUnitLineItemEditor(
     val isAmmunitionDisbursementLine = voucherType == VoucherType.DISBURSEMENT &&
         selectedItemCatalog?.category?.trim()?.equals("ذخائر", ignoreCase = true) == true
     val isSerialVoucherLine = voucherType != VoucherType.INWARD && selectedItemCatalog?.hasSerialNumbers == true
-    val serialChoices = remember(serialRecords, item.itemId, sourceWarehouseId, currentVoucherId, item.sourceSerialRecordId) {
+    val ammunitionSubUnitRecords = remember(
+        serialRecords, item.itemId, sourceWarehouseId, currentVoucherId, isAmmunitionDisbursementLine
+    ) {
+        if (!isAmmunitionDisbursementLine || sourceWarehouseId == null) emptyList()
+        else serialRecords.filter { record ->
+            record.warehouseId == sourceWarehouseId &&
+                record.itemId == item.itemId &&
+                !record.isExcluded &&
+                (record.disbursedVoucherId == null || record.disbursedVoucherId == currentVoucherId)
+        }
+    }
+    val ammunitionSubUnitCounts = remember(ammunitionSubUnitRecords) {
+        ammunitionSubUnitRecords.groupingBy {
+            it.subUnit.trim().ifBlank { "بدون وحدة" }
+        }.eachCount()
+    }
+    val availableAmmunitionSubUnits = remember(configuredSubUnits, ammunitionSubUnitCounts) {
+        (configuredSubUnits.map { it.trim() } + ammunitionSubUnitCounts.keys)
+            .filter { it.isNotBlank() && (ammunitionSubUnitCounts[it] ?: 0) > 0 }
+            .distinct()
+            .sorted()
+    }
+    val serialChoices = remember(
+        serialRecords, item.itemId, sourceWarehouseId, currentVoucherId,
+        item.sourceSerialRecordId, item.serialSubUnit, isAmmunitionDisbursementLine
+    ) {
         serialRecords.filter { record ->
             record.itemId == item.itemId && (
                 record.id == item.sourceSerialRecordId ||
                     (record.warehouseId == sourceWarehouseId &&
                         (record.disbursedVoucherId == null || record.disbursedVoucherId == currentVoucherId))
-                )
+                ) && (
+                    !isAmmunitionDisbursementLine || item.serialSubUnit.isBlank() ||
+                        record.subUnit.trim().ifBlank { "بدون وحدة" }
+                            .equals(item.serialSubUnit.trim(), ignoreCase = true)
+                    )
         }.distinctBy { it.id }.sortedBy { it.unitIndex }
     }
     // Visible unitIndex is only a label. It must never be used to re-identify
@@ -1027,6 +1100,10 @@ private fun DualUnitLineItemEditor(
     val selectedSerialRecord = item.sourceSerialRecordId?.let { selectedId ->
         serialChoices.firstOrNull { it.id == selectedId }
     }
+    val effectiveAvailableStock = if (isAmmunitionDisbursementLine) {
+        item.serialSubUnit.takeIf { it.isNotBlank() }
+            ?.let { (ammunitionSubUnitCounts[it] ?: 0).toDouble() } ?: 0.0
+    } else availableStock
     var serialMenuExpanded by remember(item.itemId) { mutableStateOf(false) }
     val packageUnit = selectedItemCatalog?.packageUnit ?: item.packageUnit.ifBlank { "صندوق" }
     val singleUnit = selectedItemCatalog?.unit ?: item.itemUnit.ifBlank { "حبة" }
@@ -1085,7 +1162,7 @@ private fun DualUnitLineItemEditor(
     }
 
     val totalPieces = item.quantity
-    val isExceedingStock = availableStock != null && totalRequestedForItem > availableStock
+    val isExceedingStock = effectiveAvailableStock != null && totalRequestedForItem > effectiveAvailableStock
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1203,7 +1280,7 @@ private fun DualUnitLineItemEditor(
                                             quantity = 1.0,
                                             serialNumber = record.serialNumber,
                                             itemStatus = record.status,
-                                            serialSubUnit = record.subUnit,
+                                            serialSubUnit = if (isAmmunitionDisbursementLine && record.subUnit.isBlank()) "بدون وحدة" else record.subUnit,
                                             serialStatusDate = record.statusDate,
                                             serialFuelTypeOverride = record.fuelTypeOverride,
                                             serialFuelTankCapacityOverride = record.fuelTankCapacityOverride,
@@ -1241,6 +1318,60 @@ private fun DualUnitLineItemEditor(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+
+            if (isAmmunitionDisbursementLine) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        "الفرعية التي سيتم الصرف منها *",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (availableAmmunitionSubUnits.isEmpty()) {
+                        Text(
+                            "لا توجد وحدات فرعية لها رصيد متاح لهذا الصنف في مخزن المصدر.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            items(availableAmmunitionSubUnits) { subUnitName ->
+                                FilterChip(
+                                    selected = item.serialSubUnit.equals(subUnitName, ignoreCase = true),
+                                    onClick = {
+                                        val keepSerial = selectedSerialRecord?.let {
+                                            it.subUnit.trim().ifBlank { "بدون وحدة" }
+                                                .equals(subUnitName, ignoreCase = true)
+                                        } == true
+                                        onUpdate(
+                                            item.copy(
+                                                serialSubUnit = subUnitName,
+                                                sourceSerialRecordId = if (keepSerial) item.sourceSerialRecordId else null,
+                                                sourceUnitIndex = if (keepSerial) item.sourceUnitIndex else null,
+                                                serialNumber = if (keepSerial) item.serialNumber else "",
+                                                itemStatus = if (keepSerial) item.itemStatus else "",
+                                                serialStatusDate = if (keepSerial) item.serialStatusDate else "",
+                                                serialFuelTypeOverride = if (keepSerial) item.serialFuelTypeOverride else "",
+                                                serialFuelTankCapacityOverride = if (keepSerial) item.serialFuelTankCapacityOverride else null
+                                            )
+                                        )
+                                    },
+                                    label = {
+                                        Text("$subUnitName (${ammunitionSubUnitCounts[subUnitName] ?: 0})", fontSize = 11.sp)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (item.serialSubUnit.isNotBlank()) {
+                        Text(
+                            "المتاح في الفرعية (${item.serialSubUnit}): ${ammunitionSubUnitCounts[item.serialSubUnit] ?: 0} $singleUnit",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -1447,7 +1578,7 @@ private fun DualUnitLineItemEditor(
                         },
                         supportingText = {
                             if (isAmmunitionDisbursementLine) {
-                                Text("سيتم خصم هذه الكمية من رصيد الصنف في جدول الذخائر بعد حفظ أمر الصرف.")
+                                Text("سيتم خصم هذه الكمية من الفرعية المحددة بعد حفظ أمر الصرف.")
                             }
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1475,9 +1606,11 @@ private fun DualUnitLineItemEditor(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                if (availableStock != null) {
+                if (effectiveAvailableStock != null) {
                     Text(
-                        text = "المتوفر في المخزن: ${availableStock.toInt()} $singleUnit",
+                        text = if (isAmmunitionDisbursementLine)
+                            "المتوفر في الفرعية: ${effectiveAvailableStock.toInt()} $singleUnit"
+                        else "المتوفر في المخزن: ${effectiveAvailableStock.toInt()} $singleUnit",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isExceedingStock) DangerRed else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (isExceedingStock) FontWeight.Bold else FontWeight.Normal

@@ -252,6 +252,7 @@ fun WarehouseDetailsScreen(
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
 
     var showAddItemDialog by remember { mutableStateOf(false) }
+    var addItemCategoryFilter by remember { mutableStateOf<String?>(null) }
     var showDisbursementDialog by remember { mutableStateOf(false) }
     var disbursementCategoryFilter by remember { mutableStateOf<String?>(null) }
     var showTransferDialog by remember { mutableStateOf(false) }
@@ -291,11 +292,13 @@ fun WarehouseDetailsScreen(
                 itemId = target.itemId,
                 onDone = next
             )
-            isMachineryWarehouseCategory(category) -> viewModel.permanentlyDeleteItemFromWarehouse(
-                warehouseId = warehouse.id,
-                itemId = target.itemId,
-                onDone = next
-            )
+            isMachineryWarehouseCategory(category) ||
+                isMachineryWarehouseCategory(selectedCategoryFilter.orEmpty()) ->
+                viewModel.permanentlyDeleteItemFromWarehouse(
+                    warehouseId = warehouse.id,
+                    itemId = target.itemId,
+                    onDone = next
+                )
             else -> viewModel.removeItemFromWarehouse(
                 warehouseId = warehouse.id,
                 itemId = target.itemId,
@@ -503,6 +506,10 @@ fun WarehouseDetailsScreen(
             warehouseIds = setOf(warehouse.id),
             onDenied = { restrictedActionName = "إضافة صنف إلى هذا المخزن" }
         ) {
+            val categoriesInCurrentTable = filteredItems.map {
+                categoryByItemId[it.itemId] ?: it.category.ifBlank { "عام" }
+            }.distinct()
+            addItemCategoryFilter = selectedCategoryFilter ?: categoriesInCurrentTable.singleOrNull()
             showAddItemDialog = true
         }
     }
@@ -813,9 +820,12 @@ fun WarehouseDetailsScreen(
                                 viewModel.updateVoucherItemField(voucherId, voucherItemId, field, value)
                             },
                             onEditItemName = { _, _ -> },
-                            showAddItemButton = standardCategoryItems.any {
-                                !isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
-                            },
+                            showAddItemButton = selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
+                                (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
+                                    isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
+                                }) || standardCategoryItems.any {
+                                    !isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
+                                },
                             isMachineryCategory = selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
                                 (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
                                     isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
@@ -1006,13 +1016,21 @@ fun WarehouseDetailsScreen(
     // Add Item Directly To Warehouse Dialog (showing only items not already in warehouse)
     if (showAddItemDialog) {
         AddItemToWarehouseDialog(
-            catalogItems = availableCatalogItems,
-            onDismiss = { showAddItemDialog = false },
+            catalogItems = addItemCategoryFilter?.let { category ->
+                availableCatalogItems.filter {
+                    it.category.trim().equals(category.trim(), ignoreCase = true)
+                }
+            } ?: availableCatalogItems,
+            onDismiss = {
+                showAddItemDialog = false
+                addItemCategoryFilter = null
+            },
             onAdd = { itemId, quantity ->
                 val selectedCatItem = allCatalogItems.find { it.id == itemId }
                 val defaultMin = selectedCatItem?.minStockLevel ?: 5.0
                 viewModel.addItemDirectlyToWarehouse(warehouse.id, itemId, quantity, defaultMin) {
                     showAddItemDialog = false
+                    addItemCategoryFilter = null
                 }
             }
         )
@@ -1171,6 +1189,7 @@ fun WarehouseDetailsScreen(
                 stockMap = snapshot?.stockMap ?: emptyMap(),
                 allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
                 serialRecords = serialRecords,
+                configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                 onAddNewBeneficiary = { ben, onDone ->
                     viewModel.saveBeneficiary(ben, onDone)
                 },
@@ -1222,6 +1241,7 @@ fun WarehouseDetailsScreen(
                 stockMap = snapshot?.stockMap ?: emptyMap(),
                 allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
                 serialRecords = serialRecords,
+                configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                 onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
                 onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
                 onAddNewParty = { pty, onDone -> viewModel.saveParty(pty, onDone) },
@@ -1310,7 +1330,10 @@ private data class WarehouseSpreadsheetRow(
 private fun isMachineryWarehouseCategory(category: String): Boolean {
     val normalized = category.trim().lowercase(Locale.ROOT)
         .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ى', 'ي')
-    return normalized == "الاليات" || normalized == "اليات"
+        .replace("ـ", "")
+        .filterNot { it.isWhitespace() || it in '\u064B'..'\u065F' }
+    return normalized == "الاليات" || normalized == "اليات" ||
+        normalized.contains("الاليات") || normalized.contains("اليات")
 }
 
 private fun normalizeWarehouseCountDigits(value: String): String = buildString(value.length) {
