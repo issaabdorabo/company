@@ -269,13 +269,7 @@ fun WarehouseDetailsScreen(
     var preselectedLineItemsForDisbursement by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
     var preselectedLineItemsForTransfer by remember { mutableStateOf<List<VoucherItem>>(emptyList()) }
 
-    fun beginWarehouseItemDeletion(items: List<WarehouseItemStock>) {
-        pendingBulkDeleteItems = items.distinctBy { it.itemId }
-    }
-
-    fun cancelWarehouseItemDeletion() {
-        pendingBulkDeleteItems = emptyList()
-    }
+    var retainedWarehouseCategoryTabs by remember(warehouse.id) { mutableStateOf(emptySet<String>()) }
 
     val allCatalogItemsRaw = snapshot?.items ?: emptyList()
     val categoryByItemId = remember(allCatalogItemsRaw) {
@@ -416,6 +410,14 @@ fun WarehouseDetailsScreen(
         source.groupingBy { categoryByItemId[it.itemId] ?: it.category.ifBlank { "عام" } }
             .eachCount().toSortedMap()
     }
+    LaunchedEffect(categoryCounts.keys) {
+        if (categoryCounts.isNotEmpty()) {
+            retainedWarehouseCategoryTabs = retainedWarehouseCategoryTabs + categoryCounts.keys
+        }
+    }
+    val warehouseCategoryTabNames = remember(categoryCounts.keys, retainedWarehouseCategoryTabs) {
+        (categoryCounts.keys + retainedWarehouseCategoryTabs).distinct().sorted()
+    }
     val filteredItems = remember(
         rawItemsInWarehouse, excludedWarehouseItems, searchQuery, sortByStock, selectedCategoryFilter,
         categoryByItemId, serialRecords, warehouse.id, showExcludedSection,
@@ -456,6 +458,29 @@ fun WarehouseDetailsScreen(
         } else {
             list.sortedBy { it.itemName.lowercase(Locale.getDefault()) }
         }
+    }
+
+    fun beginWarehouseItemDeletion(items: List<WarehouseItemStock>) {
+        val uniqueItems = items.distinctBy { it.itemId }
+        val selectedIds = uniqueItems.mapTo(mutableSetOf()) { it.itemId }
+        val deletedCategories = uniqueItems.map {
+            categoryByItemId[it.itemId] ?: it.category.ifBlank { "عام" }
+        }.distinct()
+        retainedWarehouseCategoryTabs = retainedWarehouseCategoryTabs + deletedCategories
+
+        // If the user was looking at the complete table and this removes its final
+        // rows from one category, keep that category selected and show its empty grid.
+        if (selectedCategoryFilter == null &&
+            filteredItems.none { it.itemId !in selectedIds } &&
+            deletedCategories.size == 1
+        ) {
+            selectedCategoryFilter = deletedCategories.single()
+        }
+        pendingBulkDeleteItems = uniqueItems
+    }
+
+    fun cancelWarehouseItemDeletion() {
+        pendingBulkDeleteItems = emptyList()
     }
 
     val openWarehouseAddItem: () -> Unit = {
@@ -707,9 +732,9 @@ fun WarehouseDetailsScreen(
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
+                contentPadding = PaddingValues(vertical = 2.dp)
             ) {
-                items(categoryCounts.keys.toList()) { category ->
+                items(warehouseCategoryTabNames) { category ->
                     FilterChip(
                         selected = selectedCategoryFilter == category,
                         onClick = { selectedCategoryFilter = if (selectedCategoryFilter == category) null else category },
@@ -719,9 +744,9 @@ fun WarehouseDetailsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(3.dp))
 
-            if (filteredItems.isEmpty()) {
+            if (filteredItems.isEmpty() && !keepSelectedEmptyCategoryTable) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -752,7 +777,12 @@ fun WarehouseDetailsScreen(
                     (categoryByItemId[it.itemId] ?: it.category).trim().equals("ذخائر", ignoreCase = true)
                 }
                 Column(modifier = Modifier.fillMaxSize()) {
-                    if (standardCategoryItems.isNotEmpty()) {
+                    val showEmptyMachineryOrStandardTable = keepSelectedEmptyCategoryTable &&
+                        !selectedCategoryFilter.equals("ذخائر", ignoreCase = true)
+                    val showEmptyAmmunitionTable = keepSelectedEmptyCategoryTable &&
+                        selectedCategoryFilter.equals("ذخائر", ignoreCase = true)
+
+                    if (standardCategoryItems.isNotEmpty() || showEmptyMachineryOrStandardTable) {
                         WarehouseInventorySpreadsheet(
                             items = standardCategoryItems,
                             modifier = if (ammunitionItems.isNotEmpty()) Modifier.heightIn(max = 420.dp) else Modifier.weight(1f),
@@ -772,6 +802,10 @@ fun WarehouseDetailsScreen(
                             showAddItemButton = standardCategoryItems.any {
                                 !isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
                             },
+                            isMachineryCategory = selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
+                                (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
+                                    isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
+                                }),
                             onAddItem = openWarehouseAddItem,
                             onAddRows = { stock, count ->
                                 viewModel.adjustWarehouseStock(
@@ -834,7 +868,7 @@ fun WarehouseDetailsScreen(
                             },
                         )
                     }
-                    if (ammunitionItems.isNotEmpty()) {
+                    if (ammunitionItems.isNotEmpty() || showEmptyAmmunitionTable) {
                         if (standardCategoryItems.isNotEmpty()) {
                             Text(
                                 "فئة الذخائر",
@@ -849,7 +883,7 @@ fun WarehouseDetailsScreen(
                             warehouseId = warehouse.id,
                             isExcluded = showExcludedSection,
                             configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
                             onAddItem = openWarehouseAmmunitionAddItem,
                             onDeleteItems = { selectedItems -> beginWarehouseItemDeletion(selectedItems) },
                             onUpdateCount = { stock, subUnit, newCount, currentRows ->
@@ -1302,6 +1336,7 @@ private fun WarehouseInventorySpreadsheet(
     onEditVoucherItemField: (Long, Long, String, String) -> Unit,
     onEditItemName: (Long, String) -> Unit,
     showAddItemButton: Boolean = true,
+    isMachineryCategory: Boolean = false,
     onAddItem: () -> Unit,
     onAddRows: (WarehouseItemStock, Int) -> Unit,
     onDeleteSelection: (List<WarehouseItemStock>, List<ItemUnitSerialRecord>) -> Unit,
@@ -1522,8 +1557,21 @@ private fun WarehouseInventorySpreadsheet(
                     selectedItemIds.clear()
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
-            ) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف", fontSize = 11.sp) }
+                colors = if (isMachineryCategory) {
+                    ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                        disabledContentColor = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.45f)
+                    )
+                } else {
+                    ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                modifier = Modifier.testTag("warehouse_delete_selected_row_btn")
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(if (isMachineryCategory) "حذف الصف المحدد" else "حذف", fontSize = 11.sp)
+            }
             OutlinedButton(
                 enabled = selectedSerials.isNotEmpty() && !isExcluded,
                 onClick = {
@@ -1574,7 +1622,55 @@ private fun WarehouseInventorySpreadsheet(
             }
         }
         if (visibleRows.isEmpty()) {
-            Text("لا توجد صفوف مطابقة للفلاتر.", modifier = Modifier.padding(12.dp))
+            val tableBorder = MaterialTheme.colorScheme.outlineVariant
+            fun emptyColumnWidth(key: String) = when (key) {
+                "sequence" -> 55.dp; "item" -> 150.dp; "serial" -> 120.dp
+                "subUnit" -> 120.dp; "status" -> 100.dp; "date" -> 105.dp
+                "notes" -> 170.dp; "receiver" -> 130.dp; "fuel" -> 100.dp
+                else -> 100.dp
+            }
+            Column(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                Row(
+                    modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    columns.forEach { key ->
+                        Box(
+                            modifier = Modifier.width(emptyColumnWidth(key)).heightIn(min = 42.dp)
+                                .border(1.dp, tableBorder).padding(5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                columnTitles[key] ?: key,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    columns.forEach { key ->
+                        Box(
+                            modifier = Modifier.width(emptyColumnWidth(key)).heightIn(min = 48.dp)
+                                .border(1.dp, tableBorder).padding(5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (key == "item") "لا توجد صفوف في هذه الفئة" else "—",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+            }
         } else {
             val tableBorder = MaterialTheme.colorScheme.outlineVariant
             fun columnWidth(key: String) = when (key) {
@@ -1957,7 +2053,10 @@ private fun WarehouseAmmunitionSpreadsheet(
     val headerFill = MaterialTheme.colorScheme.primaryContainer
     val totalFill = MaterialTheme.colorScheme.secondaryContainer
 
-    Column(modifier = modifier.verticalScroll(rememberScrollState())) {
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1966,14 +2065,28 @@ private fun WarehouseAmmunitionSpreadsheet(
             FilterChip(
                 selected = sortAscending,
                 onClick = { sortAscending = !sortAscending },
-                label = { Text(if (sortAscending) "ترتيب تصاعدي ↑" else "ترتيب تنازلي ↓", fontSize = 10.sp) }
+                label = { Text(if (sortAscending) "تصاعدي ↑" else "تنازلي ↓", fontSize = 10.sp) },
+                modifier = Modifier.weight(1f)
             )
             if (!isExcluded) {
                 OutlinedButton(
                     onClick = onAddItem,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صنف", fontSize = 10.sp) }
+                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("إضافة صنف", fontSize = 10.sp, maxLines = 1)
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             OutlinedButton(
                 enabled = selectedAmmunitionItemIds.isNotEmpty(),
                 onClick = {
@@ -1981,23 +2094,47 @@ private fun WarehouseAmmunitionSpreadsheet(
                     selectedAmmunitionItemIds.clear()
                     onDeleteItems(selectedItems)
                 },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-            ) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف المحدد", fontSize = 10.sp) }
+                modifier = Modifier.weight(1.15f).heightIn(min = 40.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                    disabledContentColor = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.45f)
+                )
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("حذف المحدد", fontSize = 10.sp, maxLines = 1)
+            }
             OutlinedButton(
                 enabled = availableColumnOptions.isNotEmpty(),
                 onClick = {
                     selectedNewSubUnit = availableColumnOptions.firstOrNull().orEmpty()
                     showAddSubUnitDialog = true
                 },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-            ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة عمود", fontSize = 10.sp) }
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("إضافة عمود", fontSize = 10.sp, maxLines = 1)
+            }
             if (visibleSubUnits.isNotEmpty()) {
                 var removeMenuExpanded by remember { mutableStateOf(false) }
-                Box {
+                Box(modifier = Modifier.weight(1f)) {
                     OutlinedButton(
                         onClick = { removeMenuExpanded = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف عمود", fontSize = 10.sp) }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("حذف عمود", fontSize = 10.sp, maxLines = 1)
+                    }
                     DropdownMenu(
                         expanded = removeMenuExpanded,
                         onDismissRequest = { removeMenuExpanded = false }
@@ -2014,9 +2151,12 @@ private fun WarehouseAmmunitionSpreadsheet(
                     }
                 }
             }
-            if (hiddenSubUnits.isNotEmpty()) {
-                TextButton(onClick = { hiddenSubUnits = emptySet() }) { Text("إظهار الأعمدة المخفية", fontSize = 10.sp) }
-            }
+        }
+        if (hiddenSubUnits.isNotEmpty()) {
+            TextButton(
+                onClick = { hiddenSubUnits = emptySet() },
+                modifier = Modifier.align(Alignment.Start)
+            ) { Text("إظهار الأعمدة المخفية", fontSize = 10.sp) }
         }
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2033,6 +2173,37 @@ private fun WarehouseAmmunitionSpreadsheet(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             maxLines = 2
                         )
+                    }
+                }
+            }
+            if (orderedItems.isEmpty()) {
+                Row(
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.width(cellWidths[0]).heightIn(min = 46.dp)
+                            .border(1.dp, tableBorder).padding(5.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("—", fontSize = 10.sp) }
+                    Box(
+                        modifier = Modifier.width(cellWidths[1]).heightIn(min = 46.dp)
+                            .border(1.dp, tableBorder).padding(5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "لا توجد أصناف في هذه الفئة",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                    visibleSubUnits.forEach { subUnit ->
+                        Box(
+                            modifier = Modifier.width(112.dp).heightIn(min = 46.dp)
+                                .border(1.dp, tableBorder).padding(5.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text("—", fontSize = 10.sp) }
                     }
                 }
             }
