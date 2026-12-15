@@ -837,15 +837,6 @@ fun WarehouseDetailsScreen(
                                     })
                             ),
                             onAddItem = openWarehouseAddItem,
-                            onAddRows = { stock, count ->
-                                viewModel.adjustWarehouseStock(
-                                    warehouseId = warehouse.id,
-                                    itemId = stock.itemId,
-                                    newQuantity = stock.currentStock + count,
-                                    reasonNote = "",
-                                    onDone = {}
-                                )
-                            },
                             onDeleteSelection = { stockRows, serialRows ->
                                 if (showExcludedSection) {
                                     val excludedItems = (
@@ -1319,6 +1310,7 @@ private fun WarehouseHeaderActionButton(
 private data class WarehouseSpreadsheetRow(
     val stock: WarehouseItemStock,
     val serial: ItemUnitSerialRecord?,
+    val selectionKey: String,
     val sequence: Int,
     val receiverName: String,
     val fallbackStatus: String,
@@ -1389,7 +1381,6 @@ private fun WarehouseInventorySpreadsheet(
     showAddItemButton: Boolean = true,
     isMachineryCategory: Boolean = false,
     onAddItem: () -> Unit,
-    onAddRows: (WarehouseItemStock, Int) -> Unit,
     onDeleteSelection: (List<WarehouseItemStock>, List<ItemUnitSerialRecord>) -> Unit,
     onExcludeSelection: (List<ItemUnitSerialRecord>) -> Unit
 ) {
@@ -1397,12 +1388,7 @@ private fun WarehouseInventorySpreadsheet(
     var ascending by remember { mutableStateOf(true) }
     var filterColumn by remember { mutableStateOf<String?>(null) }
     var filterValue by remember { mutableStateOf<String?>(null) }
-    val selectedItemIds = remember { mutableStateListOf<Long>() }
-    var showAddRowsDialog by remember { mutableStateOf(false) }
-    var selectedAddItemId by remember { mutableStateOf<Long?>(null) }
-    var addRowsCountText by remember { mutableStateOf("1") }
-    var addRowsError by remember { mutableStateOf("") }
-    var addItemDropdownExpanded by remember { mutableStateOf(false) }
+    val selectedRowKeys = remember { mutableStateListOf<String>() }
     var editingRecord by remember { mutableStateOf<ItemUnitSerialRecord?>(null) }
     var editingField by remember { mutableStateOf<String?>(null) }
     var editorValue by remember { mutableStateOf("") }
@@ -1465,6 +1451,7 @@ private fun WarehouseInventorySpreadsheet(
                             WarehouseSpreadsheetRow(
                                 stock = stock,
                                 serial = serial,
+                                selectionKey = "serial:${serial.id}",
                                 sequence = serial.unitIndex,
                                 receiverName = receiverLine?.second?.itemReceiverName.orEmpty(),
                                 fallbackStatus = "",
@@ -1491,6 +1478,7 @@ private fun WarehouseInventorySpreadsheet(
                             WarehouseSpreadsheetRow(
                                 stock = stock,
                                 serial = null,
+                                selectionKey = "item:${stock.itemId}:row:$rowOffset",
                                 sequence = rowOffset + 1,
                                 receiverName = latestVoucherItem?.itemReceiverName.orEmpty(),
                                 fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
@@ -1581,10 +1569,10 @@ private fun WarehouseInventorySpreadsheet(
             if (ascending) comparison else -comparison
         }
     }
-    val selectedRows = visibleRows.filter { it.stock.itemId in selectedItemIds }
+    val selectedRows = visibleRows.filter { it.selectionKey in selectedRowKeys }
+    val selectedItemIds = selectedRows.mapTo(mutableSetOf()) { it.stock.itemId }
     val selectedStocks = items.distinctBy { it.itemId }.filter { it.itemId in selectedItemIds }
-    val selectedSerials = rows.filter { it.stock.itemId in selectedItemIds }
-        .mapNotNull { it.serial }.distinctBy { it.id }
+    val selectedSerials = selectedRows.mapNotNull { it.serial }.distinctBy { it.id }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(visibleRows.size.toString() + " صف", style = MaterialTheme.typography.labelMedium)
@@ -1600,20 +1588,10 @@ private fun WarehouseInventorySpreadsheet(
                 ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صنف", fontSize = 11.sp) }
             }
             OutlinedButton(
-                enabled = items.isNotEmpty(),
-                onClick = {
-                    selectedAddItemId = items.firstOrNull()?.itemId
-                    addRowsCountText = "1"
-                    addRowsError = ""
-                    showAddRowsDialog = true
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
-            ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صفوف", fontSize = 11.sp) }
-            OutlinedButton(
                 enabled = selectedItemIds.isNotEmpty(),
                 onClick = {
                     onDeleteSelection(selectedStocks, selectedSerials)
-                    selectedItemIds.clear()
+                    selectedRowKeys.clear()
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                 colors = if (isMachineryCategory) {
@@ -1635,7 +1613,7 @@ private fun WarehouseInventorySpreadsheet(
                 enabled = selectedSerials.isNotEmpty() && !isExcluded,
                 onClick = {
                     pendingExcludeRows = selectedSerials
-                    selectedItemIds.clear()
+                    selectedRowKeys.clear()
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1769,7 +1747,7 @@ private fun WarehouseInventorySpreadsheet(
                         .verticalScroll(verticalScrollState)
                 ) {
                     visibleRows.forEachIndexed { visibleIndex, row ->
-                        val selected = row.stock.itemId in selectedItemIds
+                        val selected = row.selectionKey in selectedRowKeys
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
@@ -1792,8 +1770,8 @@ private fun WarehouseInventorySpreadsheet(
                                             onClick = { if (editable) beginCellEdit(row, key) },
                                             onLongClick = {
                                                 if (key == "item") {
-                                                    if (row.stock.itemId in selectedItemIds) selectedItemIds.remove(row.stock.itemId)
-                                                    else selectedItemIds.add(row.stock.itemId)
+                                                    if (row.selectionKey in selectedRowKeys) selectedRowKeys.remove(row.selectionKey)
+                                                    else selectedRowKeys.add(row.selectionKey)
                                                 } else if (editable) beginCellEdit(row, key)
                                             }
                                         )
@@ -1815,73 +1793,6 @@ private fun WarehouseInventorySpreadsheet(
                 }
             }
         }
-    }
-
-    if (showAddRowsDialog) {
-        val distinctAddItems = items.distinctBy { it.itemId }
-        val selectedAddItem = distinctAddItems.firstOrNull { it.itemId == selectedAddItemId }
-            ?: distinctAddItems.firstOrNull()
-        AlertDialog(
-            onDismissRequest = { showAddRowsDialog = false },
-            title = { Text("إضافة صفوف إلى فئة المخزن") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExposedDropdownMenuBox(
-                        expanded = addItemDropdownExpanded,
-                        onExpandedChange = { addItemDropdownExpanded = !addItemDropdownExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = selectedAddItem?.itemName.orEmpty(),
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("اختر الصنف") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = addItemDropdownExpanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(
-                            expanded = addItemDropdownExpanded,
-                            onDismissRequest = { addItemDropdownExpanded = false }
-                        ) {
-                            distinctAddItems.forEach { stock ->
-                                DropdownMenuItem(
-                                    text = { Text(stock.itemName) },
-                                    onClick = {
-                                        selectedAddItemId = stock.itemId
-                                        addItemDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Text("أدخل عدد الصفوف الجديدة لهذا الصنف:")
-                    OutlinedTextField(
-                        value = addRowsCountText,
-                        onValueChange = {
-                            addRowsCountText = it.filter(Char::isDigit)
-                            addRowsError = ""
-                        },
-                        label = { Text("عدد الصفوف") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
-                    )
-                    if (addRowsError.isNotBlank()) Text(addRowsError, color = DangerRed)
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val count = addRowsCountText.toIntOrNull() ?: 0
-                    if (selectedAddItem == null) {
-                        addRowsError = "لا يوجد صنف متاح في هذه الفئة"
-                    } else if (count <= 0) {
-                        addRowsError = "أدخل عدداً صحيحاً أكبر من صفر"
-                    } else {
-                        onAddRows(selectedAddItem, count)
-                        showAddRowsDialog = false
-                    }
-                }) { Text("إضافة") }
-            },
-            dismissButton = { OutlinedButton(onClick = { showAddRowsDialog = false }) { Text("إلغاء") } }
-        )
     }
 
     if (pendingExcludeRows.isNotEmpty()) {
