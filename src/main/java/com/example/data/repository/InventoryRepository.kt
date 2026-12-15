@@ -1096,7 +1096,8 @@ class InventoryRepository(
         }
     }
 
-    // Warehouse Item Associations (Direct add, permanent remove, custom min stock)
+    // Warehouse item visibility is controlled by the association flag. Hiding an
+    // item from a warehouse table must never erase its stock history or serial identities.
     suspend fun addItemDirectlyToWarehouse(
         warehouseId: Long,
         itemId: Long,
@@ -1106,15 +1107,31 @@ class InventoryRepository(
         actorDeviceName: String = "الجهاز الرئيسي"
     ) = withContext(Dispatchers.IO) {
         database.withTransaction {
+            val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+            if (existingAssociation != null && !existingAssociation.isRemoved) {
+                // An active membership already exists; never duplicate or add its balance twice.
+                return@withTransaction null
+            }
+
             warehouseItemAssociationDao.insertAssociation(
-                WarehouseItemAssociation(
+                (existingAssociation ?: WarehouseItemAssociation(
                     warehouseId = warehouseId,
                     itemId = itemId,
                     customMinStock = customMinStock,
                     isRemoved = false
+                )).copy(
+                    customMinStock = customMinStock ?: existingAssociation?.customMinStock,
+                    isRemoved = false
                 )
             )
-            if (quantity > 0.0001) {
+
+            val preservedStock = calculateWarehouseItemStock(warehouseId, itemId)
+            if (preservedStock > 0.0001 || quantity <= 0.0001) {
+                // Restore existing voucher/adjustment stock instead of overwriting it
+                // with the quantity field used for a brand-new item.
+                null
+            } else {
                 adjustWarehouseStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
@@ -1123,10 +1140,28 @@ class InventoryRepository(
                     actorName = actorName,
                     actorDeviceName = actorDeviceName
                 )
-            } else null
+            }
         }
     }
 
+    /** Re-activate a previously hidden item while preserving its exact stock and units. */
+    suspend fun restoreRemovedWarehouseItem(warehouseId: Long, itemId: Long): Double? =
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val existing = warehouseItemAssociationDao.getAllAssociationsList()
+                    .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+                    ?: return@withTransaction null
+                if (!existing.isRemoved) return@withTransaction null
+
+                warehouseItemAssociationDao.insertAssociation(existing.copy(isRemoved = false))
+                calculateWarehouseItemStock(warehouseId, itemId)
+            }
+        }
+
+    /**
+     * Hide an item from this warehouse's table only. Stock movements, balances,
+     * serial records, and metadata remain intact so Add Item can restore the row.
+     */
     suspend fun removeItemFromWarehouse(
         warehouseId: Long,
         itemId: Long,
@@ -1134,8 +1169,6 @@ class InventoryRepository(
         actorDeviceName: String = "الجهاز الرئيسي"
     ): Pair<Long?, List<ItemUnitSerialRecord>> = withContext(Dispatchers.IO) {
         database.withTransaction {
-            // Some items enter a warehouse through opening stock or vouchers without
-            // an explicit warehouse_items row. Always persist a removal tombstone.
             val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
                 .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
             warehouseItemAssociationDao.insertAssociation(
@@ -1146,26 +1179,8 @@ class InventoryRepository(
                     isRemoved = true
                 )).copy(isRemoved = true)
             )
-
-            val currentStock = getWarehouseItemStockQty(warehouseId, itemId)
-            val adjustmentId = if (currentStock > 0.0001) {
-                adjustWarehouseStock(
-                    warehouseId = warehouseId,
-                    itemId = itemId,
-                    newQuantity = 0.0,
-                    reasonNote = "حذف الصنف نهائياً من المخزن",
-                    actorName = actorName,
-                    actorDeviceName = actorDeviceName
-                )
-            } else null
-
-            // Keep excluded units independent from the active warehouse item entry.
-            // Removing the active item deletes only active serial identities.
-            val serialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
-            val deletedSerialRecords = serialRecords.filterNot { it.isExcluded }
-            deletedSerialRecords.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
-
-            adjustmentId to deletedSerialRecords
+            // No stock adjustment and no serial deletion: this is a table hide operation only.
+            null to emptyList()
         }
     }
 

@@ -315,7 +315,8 @@ fun WarehouseDetailsScreen(
     }
 
     val availableCatalogItems = remember(allCatalogItems, rawItemsInWarehouse) {
-        allCatalogItems.filter { catItem -> rawItemsInWarehouse.none { it.itemId == catItem.id } }
+        allCatalogItems.distinctBy { it.id }
+            .filter { catItem -> rawItemsInWarehouse.none { it.itemId == catItem.id } }
     }
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val suppliers by viewModel.suppliers.collectAsState()
@@ -734,6 +735,16 @@ fun WarehouseDetailsScreen(
                             subUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                             draftSerialUpdates = draftSerialUpdates.toMap(),
                             onDraftSerial = { record -> draftSerialUpdates[record.id] = record },
+                            onEditVoucherItemField = { voucherId, voucherItemId, field, value ->
+                                viewModel.updateVoucherItemField(voucherId, voucherItemId, field, value)
+                            },
+                            onEditItemName = { itemId, newName ->
+                                val catalogItem = allCatalogItemsRaw.firstOrNull { it.id == itemId }
+                                if (catalogItem != null && newName.isNotBlank()) {
+                                    viewModel.saveItem(catalogItem.copy(name = newName.trim()))
+                                }
+                            },
+                            onAddItem = openWarehouseAddItem,
                             onAddRows = { stock, count ->
                                 viewModel.adjustWarehouseStock(
                                     warehouseId = warehouse.id,
@@ -763,23 +774,19 @@ fun WarehouseDetailsScreen(
                                         }
                                     }
                                 } else {
-                                    if (serialRows.isNotEmpty()) {
-                                        viewModel.checkPermission(
-                                            action = DeviceAction.EDIT_SERIALS,
-                                            warehouseIds = setOf(warehouse.id),
-                                            onDenied = { restrictedActionName = "حذف الوحدات المحددة" }
-                                        ) {
-                                            serialRows.groupBy { it.itemId }.forEach { (itemId, rows) ->
-                                                viewModel.deleteSerialUnits(warehouse.id, itemId, rows.map { it.id }.toSet())
-                                            }
+                                    // The table Delete action hides whole catalogue items only.
+                                    // It does not delete serial identities or reduce their balance.
+                                    val itemsToHide = (
+                                        stockRows + serialRows.mapNotNull { serial ->
+                                            standardCategoryItems.firstOrNull { it.itemId == serial.itemId }
                                         }
-                                    }
-                                    if (stockRows.isNotEmpty()) {
+                                    ).distinctBy { it.itemId }
+                                    if (itemsToHide.isNotEmpty()) {
                                         viewModel.checkPermission(
                                             action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                                             warehouseIds = setOf(warehouse.id),
-                                            onDenied = { restrictedActionName = "حذف الصنف من المخزن" }
-                                        ) { beginWarehouseItemDeletion(stockRows) }
+                                            onDenied = { restrictedActionName = "إخفاء الصنف من جدول المخزن" }
+                                        ) { beginWarehouseItemDeletion(itemsToHide) }
                                     }
                                 }
                             },
@@ -819,7 +826,10 @@ fun WarehouseDetailsScreen(
                             warehouseId = warehouse.id,
                             isExcluded = showExcludedSection,
                             configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            onAddSubUnit = { name -> viewModel.saveSerialSubUnit(name) },
+                            onAddItem = openWarehouseAddItem,
+                            onDeleteItems = { selectedItems -> beginWarehouseItemDeletion(selectedItems) }
                         )
                     }
                 }
@@ -917,132 +927,38 @@ fun WarehouseDetailsScreen(
         )
     }
 
-    // Delete item permanently from warehouse with 2-step confirmation if movements exist
+    // Hiding removes the item from this table only; data remains restorable.
     if (itemToDeleteFromWarehouse != null) {
         val targetItem = itemToDeleteFromWarehouse!!
         if (showExcludedSection) {
             SimpleConfirmDialog(
-                title = "حذف الصنف من المستبعدات فقط",
-                message = "سيتم حذف جميع وحدات صنف \"${targetItem.itemName}\" من قائمة المستبعدات فقط. سيبقى الصنف ورصيده الفعلي ورابطه داخل المخزن دون أي تغيير.",
+                title = "حذف الوحدات من المستبعدات فقط",
+                message = "سيتم حذف الوحدات المحددة من قائمة المستبعدات فقط، دون تغيير رصيد الصنف الفعلي أو ارتباطه بالمخزن.",
                 confirmButtonText = "حذف الوحدات المستبعدة",
                 isDestructive = true,
                 onConfirm = {
                     viewModel.deleteExcludedSerialUnitsForItem(
                         warehouseId = warehouse.id,
                         itemId = targetItem.itemId,
-                        onDone = {
-                            finishWarehouseItemDeletion()
-                        }
+                        onDone = { finishWarehouseItemDeletion() }
                     )
                 },
                 onDismiss = { cancelWarehouseItemDeletion() }
             )
         } else {
-        val hasTransactions = remember(allVouchers, warehouse.id, targetItem.itemId) {
-            allVouchers.any { vWithItems ->
-                val v = vWithItems.voucher
-                (v.sourceWarehouseId == warehouse.id || v.destinationWarehouseId == warehouse.id) &&
-                    vWithItems.items.any { it.itemId == targetItem.itemId }
-            }
-        }
-
-        if (hasTransactions) {
-            if (!showStep2DeleteConfirm) {
-                AlertDialog(
-                    onDismissRequest = {
-                        cancelWarehouseItemDeletion()
-                    },
-                    title = {
-                        Text(
-                            "تنبيه: توجد حركات مخزنية سابقة على هذا الصنف",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = WarningOrange
-                        )
-                    },
-                    text = {
-                        Text(
-                            "صنف \"${targetItem.itemName}\" قد تم تسجيل حركات توريد أو صرف سابقة عليه في هذا المخزن.\n\nنظراً لوجود حركات سابقة، يتطلب حذف الصنف تأكيداً مزدوجاً لضمان سلامة العمليات.\n\nهل ترغب بالمتابعة إلى التأكيد النهائي لحذف الصنف من هذا المخزن؟"
-                        )
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = { showStep2DeleteConfirm = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = WarningOrange)
-                        ) {
-                            Text("متابعة الحذف (خطوة 1 من 2)")
-                        }
-                    },
-                    dismissButton = {
-                        OutlinedButton(onClick = {
-                            cancelWarehouseItemDeletion()
-                        }) {
-                            Text("إلغاء")
-                        }
-                    }
-                )
-            } else {
-                AlertDialog(
-                    onDismissRequest = {
-                        cancelWarehouseItemDeletion()
-                    },
-                    title = {
-                        Text(
-                            "تأكيد نهائي صارم (خطوة 2 من 2)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = DangerRed
-                        )
-                    },
-                    text = {
-                        Text(
-                            "تحذير نهائي: هل أنت متأكد تماماً من حذف صنف \"${targetItem.itemName}\" نهائياً من مخزن \"${warehouse.name}\"؟\n\nلن يمكن التراجع عن هذه العملية بعد التأكيد."
-                        )
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                viewModel.removeItemFromWarehouse(
-                                    warehouseId = warehouse.id,
-                                    itemId = targetItem.itemId
-                                ) {
-                                    finishWarehouseItemDeletion()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
-                        ) {
-                            Text("نعم، احذف الصنف الآن نهائياً")
-                        }
-                    },
-                    dismissButton = {
-                        OutlinedButton(onClick = {
-                            cancelWarehouseItemDeletion()
-                        }) {
-                            Text("تراجع")
-                        }
-                    }
-                )
-            }
-        } else {
             SimpleConfirmDialog(
-                title = "تأكيد حذف الصنف من المخزن",
-                message = "هل أنت متأكد من حذف صنف \"${targetItem.itemName}\" نهائياً من مخزن \"${warehouse.name}\"؟",
-                confirmButtonText = "نعم، احذف الصنف",
-                isDestructive = true,
+                title = "إخفاء الصنف من جدول المخزن",
+                message = "سيختفي الصنف من هذا الجدول فقط. لن يُحذف الرصيد أو سجل العمليات أو الأرقام المميزة أو بيانات الوحدات والملاحظات. يمكنك إعادته لاحقاً من زر «إضافة صنف».",
+                confirmButtonText = "إخفاء من الجدول",
+                isDestructive = false,
                 onConfirm = {
                     viewModel.removeItemFromWarehouse(
                         warehouseId = warehouse.id,
                         itemId = targetItem.itemId
-                    ) {
-                        finishWarehouseItemDeletion()
-                    }
+                    ) { finishWarehouseItemDeletion() }
                 },
-                onDismiss = {
-                    itemToDeleteFromWarehouse = null
-                    showStep2DeleteConfirm = false
-                }
+                onDismiss = { cancelWarehouseItemDeletion() }
             )
-        }
         }
     }
 
@@ -1199,7 +1115,11 @@ private data class WarehouseSpreadsheetRow(
     val fallbackStatusDate: String,
     val fallbackNotes: String,
     val fuelType: String,
-    val tankCapacity: String
+    val tankCapacity: String,
+    val latestVoucherId: Long? = null,
+    val latestVoucherItemId: Long? = null,
+    val receiverVoucherId: Long? = null,
+    val receiverVoucherItemId: Long? = null
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -1216,11 +1136,13 @@ private fun WarehouseInventorySpreadsheet(
     subUnits: List<String>,
     draftSerialUpdates: Map<Long, ItemUnitSerialRecord>,
     onDraftSerial: (ItemUnitSerialRecord) -> Unit,
+    onEditVoucherItemField: (Long, Long, String, String) -> Unit,
+    onEditItemName: (Long, String) -> Unit,
+    onAddItem: () -> Unit,
     onAddRows: (WarehouseItemStock, Int) -> Unit,
     onDeleteSelection: (List<WarehouseItemStock>, List<ItemUnitSerialRecord>) -> Unit,
     onExcludeSelection: (List<ItemUnitSerialRecord>) -> Unit
 ) {
-    var search by remember { mutableStateOf("") }
     var sortKey by remember { mutableStateOf("sequence") }
     var ascending by remember { mutableStateOf(true) }
     var filterColumn by remember { mutableStateOf<String?>(null) }
@@ -1242,14 +1164,20 @@ private fun WarehouseInventorySpreadsheet(
 
     val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded, draftSerialUpdates) {
         buildList {
-            items.forEach { stock ->
-                val latestLine = vouchers.asSequence()
+            items.distinctBy { it.itemId }.forEach { stock ->
+                val warehouseVouchers = vouchers.filter { wrapper ->
+                    wrapper.voucher.sourceWarehouseId == warehouseId ||
+                        wrapper.voucher.destinationWarehouseId == warehouseId
+                }
+                val latestLine = warehouseVouchers.asSequence()
                     .flatMap { wrapper ->
                         wrapper.items.asSequence()
                             .filter { it.itemId == stock.itemId }
-                            .map { wrapper.voucher.date to it }
+                            .map { wrapper to it }
                     }
-                    .maxByOrNull { it.first }?.second
+                    .maxByOrNull { it.first.voucher.date }
+                val latestVoucher = latestLine?.first?.voucher
+                val latestVoucherItem = latestLine?.second
                 val matchingSerials = serialRecords.filter {
                     it.warehouseId == warehouseId &&
                         it.itemId == stock.itemId &&
@@ -1257,10 +1185,6 @@ private fun WarehouseInventorySpreadsheet(
                         it.disbursedVoucherId == null
                 }.map { draftSerialUpdates[it.id] ?: it }.sortedBy { it.unitIndex }
                     .ifEmpty {
-                        // If a serialized stock item has a balance but its unit rows were
-                        // never created, expose editable draft rows instead of a non-editable
-                        // aggregate placeholder. Negative IDs are temporary UI keys only;
-                        // saveSerialsAndReturn allocates permanent database IDs on save.
                         if (!stock.hasSerialNumbers) emptyList()
                         else (1..stock.currentStock.toInt().coerceAtLeast(0)).map { unitIndex ->
                             val temporaryId = Long.MIN_VALUE + stock.itemId * 1_000_000L + unitIndex
@@ -1275,7 +1199,7 @@ private fun WarehouseInventorySpreadsheet(
                     }
                 if (stock.hasSerialNumbers && matchingSerials.isNotEmpty()) {
                     matchingSerials.forEach { serial ->
-                        val relatedReceiver = vouchers.asSequence()
+                        val receiverLine = warehouseVouchers.asSequence()
                             .flatMap { wrapper ->
                                 wrapper.items.asSequence()
                                     .filter {
@@ -1283,23 +1207,28 @@ private fun WarehouseInventorySpreadsheet(
                                             (it.sourceSerialRecordId == serial.id ||
                                                 (it.sourceUnitIndex == serial.unitIndex && it.serialNumber == serial.serialNumber))
                                     }
-                                    .map { wrapper.voucher.date to it.itemReceiverName }
+                                    .map { wrapper to it }
                             }
-                            .filter { it.second.isNotBlank() }
-                            .maxByOrNull { it.first }?.second.orEmpty()
+                            .filter { it.second.itemReceiverName.isNotBlank() }
+                            .maxByOrNull { it.first.voucher.date }
+                            ?: latestLine
                         add(
                             WarehouseSpreadsheetRow(
                                 stock = stock,
                                 serial = serial,
                                 sequence = serial.unitIndex,
-                                receiverName = relatedReceiver.ifBlank { latestLine?.itemReceiverName.orEmpty() },
+                                receiverName = receiverLine?.second?.itemReceiverName.orEmpty(),
                                 fallbackStatus = "",
                                 fallbackSubUnit = "",
                                 fallbackStatusDate = "",
                                 fallbackNotes = "",
                                 fuelType = serial.fuelTypeOverride.ifBlank { stock.fuelType.ifBlank { "—" } },
                                 tankCapacity = (serial.fuelTankCapacityOverride ?: stock.fuelTankCapacity)
-                                    .takeIf { it > 0.0 }?.toString().orEmpty()
+                                    .takeIf { it > 0.0 }?.toString().orEmpty(),
+                                latestVoucherId = latestVoucher?.id,
+                                latestVoucherItemId = latestVoucherItem?.id,
+                                receiverVoucherId = receiverLine?.first?.voucher?.id,
+                                receiverVoucherItemId = receiverLine?.second?.id
                             )
                         )
                     }
@@ -1309,13 +1238,17 @@ private fun WarehouseInventorySpreadsheet(
                             stock = stock,
                             serial = null,
                             sequence = 1,
-                            receiverName = latestLine?.itemReceiverName.orEmpty(),
-                            fallbackStatus = latestLine?.itemStatus.orEmpty(),
-                            fallbackSubUnit = latestLine?.serialSubUnit.orEmpty(),
-                            fallbackStatusDate = latestLine?.serialStatusDate.orEmpty(),
-                            fallbackNotes = latestLine?.notes ?: stock.let { "" },
+                            receiverName = latestVoucherItem?.itemReceiverName.orEmpty(),
+                            fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
+                            fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
+                            fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
+                            fallbackNotes = latestVoucherItem?.notes.orEmpty(),
                             fuelType = stock.fuelType.ifBlank { "—" },
-                            tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty()
+                            tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty(),
+                            latestVoucherId = latestVoucher?.id,
+                            latestVoucherItemId = latestVoucherItem?.id,
+                            receiverVoucherId = latestVoucher?.id,
+                            receiverVoucherItemId = latestVoucherItem?.id
                         )
                     )
                 }
@@ -1349,17 +1282,42 @@ private fun WarehouseInventorySpreadsheet(
         "notes" to "الملاحظة", "receiver" to "مستلم العهدة",
         "fuel" to "نوع الوقود", "capacity" to "سعة الخزان"
     )
+    var editingVoucherId by remember { mutableStateOf<Long?>(null) }
+    var editingVoucherItemId by remember { mutableStateOf<Long?>(null) }
+    var editingCatalogItemId by remember { mutableStateOf<Long?>(null) }
+
+    fun beginCellEdit(row: WarehouseSpreadsheetRow, key: String) {
+        editingRecord = null
+        editingVoucherId = null
+        editingVoucherItemId = null
+        editingCatalogItemId = null
+        editingField = key
+        editorDropdownExpanded = false
+        editorValue = value(row, key)
+        when {
+            key == "item" -> editingCatalogItemId = row.stock.itemId
+            row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity") ->
+                editingRecord = row.serial
+            key == "receiver" && row.receiverVoucherId != null && row.receiverVoucherItemId != null -> {
+                editingVoucherId = row.receiverVoucherId
+                editingVoucherItemId = row.receiverVoucherItemId
+            }
+            row.latestVoucherId != null && row.latestVoucherItemId != null &&
+                key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity", "receiver") -> {
+                editingVoucherId = row.latestVoucherId
+                editingVoucherItemId = row.latestVoucherItemId
+            }
+            else -> editingField = null
+        }
+    }
+
     val filterableColumns = columns.filterNot { it == "item" || it == "serial" || it == "notes" }
     val filterOptions = filterColumn?.let { key ->
         rows.map { value(it, key) }.filter { it.isNotBlank() && it != "—" }.distinct().sorted()
     }.orEmpty()
-    val visibleRows = remember(rows, columns, search, sortKey, ascending, filterColumn, filterValue) {
+    val visibleRows = remember(rows, columns, sortKey, ascending, filterColumn, filterValue) {
         val matching = rows.filter { row ->
-            val matchesSearch = search.isBlank() || columns.any { key ->
-                value(row, key).contains(search.trim(), ignoreCase = true)
-            } || row.stock.category.contains(search.trim(), ignoreCase = true)
-            matchesSearch &&
-                (filterColumn == null || filterValue == null || value(row, filterColumn!!) == filterValue)
+            filterColumn == null || filterValue == null || value(row, filterColumn!!) == filterValue
         }
         matching.sortedWith { first, second ->
             val left = value(first, sortKey)
@@ -1375,26 +1333,16 @@ private fun WarehouseInventorySpreadsheet(
     val selectedSerials = selectedRows.mapNotNull { it.serial }.distinctBy { it.id }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                label = { Text("بحث ذكي في جميع الأعمدة") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
-            )
-            Text(visibleRows.size.toString() + " صف", style = MaterialTheme.typography.labelMedium)
-        }
+        Text(visibleRows.size.toString() + " صف", style = MaterialTheme.typography.labelMedium)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            OutlinedButton(
+                onClick = onAddItem,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+            ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صنف", fontSize = 11.sp) }
             OutlinedButton(
                 enabled = items.isNotEmpty(),
                 onClick = {
@@ -1404,7 +1352,7 @@ private fun WarehouseInventorySpreadsheet(
                     showAddRowsDialog = true
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
-            ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة", fontSize = 11.sp) }
+            ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صفوف", fontSize = 11.sp) }
             OutlinedButton(
                 enabled = selectedRows.isNotEmpty(),
                 onClick = {
@@ -1461,41 +1409,48 @@ private fun WarehouseInventorySpreadsheet(
             }
         }
         if (visibleRows.isEmpty()) {
-            Text("لا توجد صفوف مطابقة للبحث والفلاتر.", modifier = Modifier.padding(12.dp))
+            Text("لا توجد صفوف مطابقة للفلاتر.", modifier = Modifier.padding(12.dp))
         } else {
-            Column(
-                modifier = Modifier.fillMaxSize().horizontalScroll(rememberScrollState())
-            ) {
-                // Keep the column-title row fixed while only the table body scrolls.
+            val tableBorder = MaterialTheme.colorScheme.outlineVariant
+            fun columnWidth(key: String) = when (key) {
+                "sequence" -> 55.dp; "item" -> 150.dp; "serial" -> 120.dp
+                "subUnit" -> 120.dp; "status" -> 100.dp; "date" -> 105.dp
+                "notes" -> 170.dp; "receiver" -> 130.dp; "fuel" -> 100.dp
+                else -> 100.dp
+            }
+            Column(modifier = Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
                 Row(
-                    modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(vertical = 3.dp),
+                    modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (selectionMode) {
-                        Text("تحديد", modifier = Modifier.width(55.dp).padding(4.dp), fontWeight = FontWeight.Bold)
+                        Box(
+                            modifier = Modifier.width(55.dp).heightIn(min = 42.dp)
+                                .border(1.dp, tableBorder).padding(4.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text("تحديد", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                     }
                     columns.forEach { key ->
-                        Text(
-                            (columnTitles[key] ?: key) + if (sortKey == key) if (ascending) " ↑" else " ↓" else "",
-                            modifier = Modifier.width(
-                                when (key) {
-                                    "sequence" -> 55.dp; "item" -> 150.dp; "serial" -> 120.dp
-                                    "subUnit" -> 120.dp; "status" -> 100.dp; "date" -> 105.dp
-                                    "notes" -> 170.dp; "receiver" -> 130.dp; "fuel" -> 100.dp
-                                    else -> 100.dp
+                        Box(
+                            modifier = Modifier.width(columnWidth(key)).heightIn(min = 42.dp)
+                                .border(1.dp, tableBorder)
+                                .clickable {
+                                    if (sortKey == key) ascending = !ascending
+                                    else { sortKey = key; ascending = true }
                                 }
-                            ).clickable {
-                                if (sortKey == key) ascending = !ascending
-                                else { sortKey = key; ascending = true }
-                            }.padding(5.dp),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2
-                        )
+                                .padding(5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                (columnTitles[key] ?: key) + if (sortKey == key) if (ascending) " ↑" else " ↓" else "",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
                 }
-                HorizontalDivider()
                 Column(
                     modifier = Modifier.fillMaxWidth().weight(1f)
                         .verticalScroll(verticalScrollState)
@@ -1505,68 +1460,68 @@ private fun WarehouseInventorySpreadsheet(
                         val selected = rowKey in selectedRowKeys
                         Row(
                             modifier = Modifier.fillMaxWidth()
-                                .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                                .padding(vertical = 2.dp),
+                                .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (selectionMode) {
-                                Checkbox(
-                                    checked = selected,
-                                    onCheckedChange = { checked ->
-                                        if (checked) {
-                                            if (rowKey !in selectedRowKeys) selectedRowKeys.add(rowKey)
-                                        } else {
-                                            selectedRowKeys.remove(rowKey)
-                                            if (selectedRowKeys.isEmpty()) selectionMode = false
+                                Box(
+                                    modifier = Modifier.width(55.dp).heightIn(min = 40.dp)
+                                        .border(1.dp, tableBorder),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Checkbox(
+                                        checked = selected,
+                                        onCheckedChange = { checked ->
+                                            if (checked) {
+                                                if (rowKey !in selectedRowKeys) selectedRowKeys.add(rowKey)
+                                            } else {
+                                                selectedRowKeys.remove(rowKey)
+                                                if (selectedRowKeys.isEmpty()) selectionMode = false
+                                            }
                                         }
-                                    },
-                                    modifier = Modifier.width(55.dp)
-                                )
+                                    )
+                                }
                             }
                             columns.forEach { key ->
-                                val cellWidth = when (key) {
-                                    "sequence" -> 55.dp; "item" -> 150.dp; "serial" -> 120.dp
-                                    "subUnit" -> 120.dp; "status" -> 100.dp; "date" -> 105.dp
-                                    "notes" -> 170.dp; "receiver" -> 130.dp; "fuel" -> 100.dp
-                                    else -> 100.dp
+                                val cellText = (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" }
+                                val editable = when (key) {
+                                    "item" -> true
+                                    "sequence" -> false
+                                    "receiver" -> (row.receiverVoucherId != null && row.receiverVoucherItemId != null) ||
+                                        (row.latestVoucherId != null && row.latestVoucherItemId != null)
+                                    else -> (row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity")) ||
+                                        (row.latestVoucherId != null && row.latestVoucherItemId != null &&
+                                            key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity"))
                                 }
-                                val editable = row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity")
-                                Text(
-                                    (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" },
-                                    modifier = Modifier.width(cellWidth)
+                                Box(
+                                    modifier = Modifier.width(columnWidth(key)).heightIn(min = 40.dp)
+                                        .border(1.dp, tableBorder)
                                         .combinedClickable(
-                                            onClick = {
-                                                if (editable && value(row, key).isBlank()) {
-                                                    editingRecord = row.serial
-                                                    editingField = key
-                                                    editorValue = ""
-                                                }
-                                            },
+                                            onClick = { if (editable) beginCellEdit(row, key) },
                                             onLongClick = {
                                                 if (key == "item") {
                                                     selectionMode = true
                                                     if (rowKey in selectedRowKeys) {
                                                         selectedRowKeys.remove(rowKey)
                                                         if (selectedRowKeys.isEmpty()) selectionMode = false
-                                                    } else {
-                                                        selectedRowKeys.add(rowKey)
-                                                    }
-                                                } else if (editable) {
-                                                    editingRecord = row.serial
-                                                    editingField = key
-                                                    editorValue = value(row, key)
-                                                }
+                                                    } else selectedRowKeys.add(rowKey)
+                                                } else if (editable) beginCellEdit(row, key)
                                             }
                                         )
-                                        .padding(horizontal = 5.dp, vertical = 7.dp),
-                                    fontSize = 10.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontWeight = if (key == "item") FontWeight.SemiBold else FontWeight.Normal
-                                )
+                                        .padding(horizontal = 5.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        cellText,
+                                        fontSize = 10.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        fontWeight = if (key == "item") FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                }
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
@@ -1649,9 +1604,7 @@ private fun WarehouseInventorySpreadsheet(
             title = { Text("تأكيد حذف الصفوف المحددة") },
             text = {
                 Text(
-                    "هل تريد حذف " +
-                        (pendingDeleteStockRows.size + pendingDeleteSerialRows.size) +
-                        " صفاً محدداً؟ سيتم حذف صفوف الوحدات المختارة فقط، وقد يؤدي حذف الوحدة الفعلية إلى تخفيض الرصيد."
+                    "هل تريد إخفاء الأصناف المحددة من جدول هذا المخزن؟ ستبقى الأرصدة والأرقام المميزة والوحدات والملاحظات وسجل العمليات محفوظة، ويمكن إعادة إظهار الصنف من زر «إضافة صنف»."
                 )
             },
             confirmButton = {
@@ -1696,7 +1649,9 @@ private fun WarehouseInventorySpreadsheet(
 
     val currentEditingRecord = editingRecord
     val currentEditingField = editingField
-    if (currentEditingRecord != null && currentEditingField != null) {
+    if (currentEditingField != null &&
+        (currentEditingRecord != null || editingVoucherId != null || editingCatalogItemId != null)
+    ) {
         val dropdownOptions = when (currentEditingField) {
             "status" -> itemStatuses
             "subUnit" -> listOf("بدون وحدة") + subUnits
@@ -1704,7 +1659,13 @@ private fun WarehouseInventorySpreadsheet(
             else -> emptyList()
         }
         AlertDialog(
-            onDismissRequest = { editingRecord = null; editingField = null },
+            onDismissRequest = {
+                editingRecord = null
+                editingVoucherId = null
+                editingVoucherItemId = null
+                editingCatalogItemId = null
+                editingField = null
+            },
             title = { Text("تعديل " + (columnTitles[currentEditingField] ?: "")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1737,7 +1698,7 @@ private fun WarehouseInventorySpreadsheet(
                             }
                         }
                     } else if (currentEditingField == "date") {
-                        var showStatusDatePicker by remember(currentEditingRecord.id) { mutableStateOf(false) }
+                        var showStatusDatePicker by remember(currentEditingRecord?.id, editingVoucherItemId) { mutableStateOf(false) }
                         val initialDateMillis = remember(editorValue) {
                             runCatching {
                                 SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).apply {
@@ -1795,23 +1756,42 @@ private fun WarehouseInventorySpreadsheet(
             },
             confirmButton = {
                 Button(onClick = {
-                    val updated = when (currentEditingField) {
-                        "serial" -> currentEditingRecord.copy(serialNumber = editorValue.filter(Char::isDigit))
-                        "subUnit" -> currentEditingRecord.copy(subUnit = if (editorValue == "بدون وحدة") "" else editorValue)
-                        "status" -> currentEditingRecord.copy(status = editorValue)
-                        "date" -> currentEditingRecord.copy(statusDate = editorValue)
-                        "notes" -> currentEditingRecord.copy(notes = editorValue)
-                        "fuel" -> currentEditingRecord.copy(fuelTypeOverride = if (editorValue == "حسب الصنف") "" else editorValue)
-                        "capacity" -> currentEditingRecord.copy(fuelTankCapacityOverride = editorValue.toDoubleOrNull())
-                        else -> currentEditingRecord
+                    when {
+                        currentEditingField == "item" && editingCatalogItemId != null -> {
+                            if (editorValue.isNotBlank()) onEditItemName(editingCatalogItemId!!, editorValue.trim())
+                        }
+                        currentEditingRecord != null -> {
+                            val updated = when (currentEditingField) {
+                                "serial" -> currentEditingRecord.copy(serialNumber = editorValue.filter(Char::isDigit))
+                                "subUnit" -> currentEditingRecord.copy(subUnit = if (editorValue == "بدون وحدة") "" else editorValue)
+                                "status" -> currentEditingRecord.copy(status = editorValue)
+                                "date" -> currentEditingRecord.copy(statusDate = editorValue)
+                                "notes" -> currentEditingRecord.copy(notes = editorValue)
+                                "fuel" -> currentEditingRecord.copy(fuelTypeOverride = if (editorValue == "حسب الصنف") "" else editorValue)
+                                "capacity" -> currentEditingRecord.copy(fuelTankCapacityOverride = editorValue.toDoubleOrNull())
+                                else -> currentEditingRecord
+                            }
+                            onDraftSerial(updated)
+                        }
+                        editingVoucherId != null && editingVoucherItemId != null -> {
+                            onEditVoucherItemField(editingVoucherId!!, editingVoucherItemId!!, currentEditingField, editorValue)
+                        }
                     }
-                    onDraftSerial(updated)
                     editingRecord = null
+                    editingVoucherId = null
+                    editingVoucherItemId = null
+                    editingCatalogItemId = null
                     editingField = null
                 }) { Text("حفظ") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { editingRecord = null; editingField = null }) { Text("إلغاء") }
+                OutlinedButton(onClick = {
+                    editingRecord = null
+                    editingVoucherId = null
+                    editingVoucherItemId = null
+                    editingCatalogItemId = null
+                    editingField = null
+                }) { Text("إلغاء") }
             }
         )
     }
@@ -1824,7 +1804,10 @@ private fun WarehouseAmmunitionSpreadsheet(
     warehouseId: Long,
     isExcluded: Boolean,
     configuredSubUnits: List<String>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddSubUnit: (String) -> Unit = {},
+    onAddItem: () -> Unit = {},
+    onDeleteItems: (List<WarehouseItemStock>) -> Unit = {}
 ) {
     val activeRecords = remember(items, serialRecords, warehouseId, isExcluded) {
         val itemIds = items.map { it.itemId }.toSet()
@@ -1843,16 +1826,81 @@ private fun WarehouseAmmunitionSpreadsheet(
             .sorted()
             .ifEmpty { listOf("بدون وحدة") }
     }
-    val cellWidths = remember(subUnits) { listOf(54.dp, 160.dp) + subUnits.map { 112.dp } }
-    val orderedItems = remember(items) { items.sortedBy { it.itemName.lowercase(Locale.ROOT) } }
+    var sortAscending by remember { mutableStateOf(true) }
+    val selectedAmmunitionItemIds = remember { mutableStateListOf<Long>() }
+    var showAddSubUnitDialog by remember { mutableStateOf(false) }
+    var newSubUnitName by remember { mutableStateOf("") }
+    var hiddenSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val visibleSubUnits = subUnits.filterNot { it in hiddenSubUnits }
+    val cellWidths = remember(visibleSubUnits) { listOf(54.dp, 160.dp) + visibleSubUnits.map { 112.dp } }
+    val orderedItems = remember(items, sortAscending) {
+        items.distinctBy { it.itemId }.let { unique ->
+            if (sortAscending) unique.sortedBy { it.itemName.lowercase(Locale.ROOT) }
+            else unique.sortedByDescending { it.itemName.lowercase(Locale.ROOT) }
+        }
+    }
     val tableBorder = MaterialTheme.colorScheme.outlineVariant
     val headerFill = MaterialTheme.colorScheme.primaryContainer
     val totalFill = MaterialTheme.colorScheme.secondaryContainer
 
     Column(modifier = modifier.verticalScroll(rememberScrollState())) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = sortAscending,
+                onClick = { sortAscending = !sortAscending },
+                label = { Text(if (sortAscending) "ترتيب تصاعدي ↑" else "ترتيب تنازلي ↓", fontSize = 10.sp) }
+            )
+            OutlinedButton(
+                onClick = onAddItem,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صنف", fontSize = 10.sp) }
+            OutlinedButton(
+                enabled = selectedAmmunitionItemIds.isNotEmpty(),
+                onClick = {
+                    val selectedItems = orderedItems.filter { it.itemId in selectedAmmunitionItemIds }
+                    selectedAmmunitionItemIds.clear()
+                    onDeleteItems(selectedItems)
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف المحدد", fontSize = 10.sp) }
+            OutlinedButton(
+                onClick = { newSubUnitName = ""; showAddSubUnitDialog = true },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة عمود", fontSize = 10.sp) }
+            if (visibleSubUnits.isNotEmpty()) {
+                var removeMenuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(
+                        onClick = { removeMenuExpanded = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف عمود", fontSize = 10.sp) }
+                    DropdownMenu(
+                        expanded = removeMenuExpanded,
+                        onDismissRequest = { removeMenuExpanded = false }
+                    ) {
+                        visibleSubUnits.forEach { subUnit ->
+                            DropdownMenuItem(
+                                text = { Text(subUnit) },
+                                onClick = {
+                                    hiddenSubUnits = hiddenSubUnits + subUnit
+                                    removeMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            if (hiddenSubUnits.isNotEmpty()) {
+                TextButton(onClick = { hiddenSubUnits = emptySet() }) { Text("إظهار الأعمدة المخفية", fontSize = 10.sp) }
+            }
+        }
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                listOf("م", "الصنف").plus(subUnits).forEachIndexed { index, title ->
+                listOf("م", "الصنف").plus(visibleSubUnits).forEachIndexed { index, title ->
                     Box(
                         modifier = Modifier.width(cellWidths[index]).heightIn(min = 42.dp)
                             .background(headerFill).border(1.dp, tableBorder).padding(6.dp),
@@ -1874,19 +1922,39 @@ private fun WarehouseAmmunitionSpreadsheet(
                     listOf((index + 1).toString(), stock.itemName).forEachIndexed { cellIndex, value ->
                         Box(
                             modifier = Modifier.width(cellWidths[cellIndex]).heightIn(min = 38.dp)
-                                .border(1.dp, tableBorder).padding(6.dp),
+                                .border(1.dp, tableBorder).padding(4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                value,
-                                fontSize = 11.sp,
-                                fontWeight = if (cellIndex == 1) FontWeight.SemiBold else FontWeight.Normal,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 2
-                            )
+                            if (cellIndex == 1) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = stock.itemId in selectedAmmunitionItemIds,
+                                        onCheckedChange = { checked ->
+                                            if (checked) {
+                                                if (stock.itemId !in selectedAmmunitionItemIds) selectedAmmunitionItemIds.add(stock.itemId)
+                                            } else selectedAmmunitionItemIds.remove(stock.itemId)
+                                        }
+                                    )
+                                    Text(
+                                        value,
+                                        modifier = Modifier.weight(1f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        maxLines = 2
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    value,
+                                    fontSize = 11.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 2
+                                )
+                            }
                         }
                     }
-                    subUnits.forEachIndexed { subIndex, subUnit ->
+                    visibleSubUnits.forEachIndexed { subIndex, subUnit ->
                         val count = if (subUnit == "بدون وحدة") {
                             itemUnits.count { it.subUnit.isBlank() }
                         } else {
@@ -1914,7 +1982,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                 ) {
                     Text("الإجمالي", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                subUnits.forEach { subUnit ->
+                visibleSubUnits.forEach { subUnit ->
                     val count = if (subUnit == "بدون وحدة") {
                         activeRecords.count { it.subUnit.isBlank() }
                     } else {
@@ -1935,6 +2003,35 @@ private fun WarehouseAmmunitionSpreadsheet(
                 }
             }
         }
+    }
+    if (showAddSubUnitDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddSubUnitDialog = false },
+            title = { Text("إضافة عمود لوحدة فرعية") },
+            text = {
+                OutlinedTextField(
+                    value = newSubUnitName,
+                    onValueChange = { newSubUnitName = it },
+                    label = { Text("اسم الوحدة الفرعية") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = newSubUnitName.isNotBlank() &&
+                        subUnits.none { it.equals(newSubUnitName.trim(), ignoreCase = true) },
+                    onClick = {
+                        onAddSubUnit(newSubUnitName.trim())
+                        hiddenSubUnits = hiddenSubUnits - newSubUnitName.trim()
+                        showAddSubUnitDialog = false
+                    }
+                ) { Text("إضافة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddSubUnitDialog = false }) { Text("إلغاء") }
+            }
+        )
     }
 }
 

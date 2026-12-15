@@ -2358,26 +2358,40 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
-            val initialStockVoucherId = repository.addItemDirectlyToWarehouse(
-                warehouseId = warehouseId,
-                itemId = itemId,
-                quantity = quantity,
-                customMinStock = minStockAlert,
-                actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
-            )
+            val restoredStock = repository.restoreRemovedWarehouseItem(warehouseId, itemId)
+            val initialStockVoucherId = if (restoredStock != null) {
+                null
+            } else {
+                repository.addItemDirectlyToWarehouse(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    quantity = quantity,
+                    customMinStock = minStockAlert,
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                )
+            }
+            val wasRestored = restoredStock != null
+            val eventDetails = if (wasRestored) {
+                "تمت إعادة إظهار ($itemName) في ($warehouseName) مع الاحتفاظ بالرصيد السابق (${restoredStock!!.toInt()}) وجميع الوحدات وبياناتها"
+            } else {
+                "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}"
+            }
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = initialStockVoucherId,
                 operationType = "ADD_ITEM_TO_WAREHOUSE",
-                title = "إضافة صنف لمخزن: $itemName",
-                details = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}"
+                title = if (wasRestored) "استعادة صنف إلى مخزن: $itemName" else "إضافة صنف لمخزن: $itemName",
+                details = eventDetails
             )
-            _userMessage.emit("تمت إضافة الصنف داخل المخزن بنجاح")
+            _userMessage.emit(
+                if (wasRestored) "تمت إعادة الصنف إلى جدول المخزن مع رصيده وبياناته السابقة"
+                else "تمت إضافة الصنف داخل المخزن بنجاح"
+            )
             notifyAndPropagate(
                 action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "إضافة الصنف: $itemName إلى مخزن",
-                notificationDetails = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}",
+                notificationTitle = if (wasRestored) "استعادة الصنف: $itemName إلى المخزن" else "إضافة الصنف: $itemName إلى مخزن",
+                notificationDetails = eventDetails,
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
             )
@@ -2406,18 +2420,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = removalResult.first,
                 operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
-                title = "حذف صنف من مخزن: $itemName",
-                details = "تم إزالة ($itemName) نهائياً من ($warehouseName) وحذف سجلات وحداته التسلسلية القديمة"
+                title = "إخفاء صنف من جدول مخزن: $itemName",
+                details = "تم إخفاء ($itemName) من جدول ($warehouseName) فقط مع الاحتفاظ بالرصيد والوحدات التسلسلية وجميع البيانات"
             )
-            _userMessage.emit("تم حذف الصنف ووحداته التسلسلية القديمة من هذا المخزن فقط، وما زال موجوداً في شاشة الأصناف وبقية المخازن")
+            _userMessage.emit("تم إخفاء الصنف من جدول هذا المخزن فقط؛ لم يُحذف الرصيد أو الترقيم أو السجل، ويمكن إعادته من زر إضافة صنف")
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "حذف الصنف: $itemName من مخزن",
-                notificationDetails = "تم إزالة ($itemName) نهائياً من ($warehouseName) وحذف بيانات وحداته التابعة لمنع استعادتها عند إعادة الإضافة",
+                notificationTitle = "إخفاء الصنف: $itemName من جدول المخزن",
+                notificationDetails = "تم إخفاء ($itemName) من جدول ($warehouseName) فقط، مع بقاء الرصيد والوحدات والملاحظات محفوظة لإعادته لاحقاً",
                 warehouseIds = setOf(warehouseId),
-                targetItemIds = setOf(itemId),
-                deletedSerialRecords = removalResult.second
+                targetItemIds = setOf(itemId)
             )
             onDone()
         }
@@ -3337,6 +3350,56 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         voucher.voucherType == VoucherType.INWARD -> DeviceAction.EDIT_SUPPLY_VOUCHER
         voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
         else -> DeviceAction.EDIT_ISSUE_VOUCHER
+    }
+
+    /**
+     * Edits a field stored on the latest voucher line. Used by warehouse table cells
+     * such as "مستلم العهدة" and the fallback details of non-serial items.
+     * Reuses the normal voucher save path so permissions and cloud synchronization
+     * remain identical to editing a voucher from the operations screen.
+     */
+    fun updateVoucherItemField(
+        voucherId: Long,
+        voucherItemId: Long,
+        field: String,
+        value: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val current = repository.getVoucherWithItemsById(voucherId)
+            if (current == null) {
+                _userMessage.emit("العملية المرتبطة بهذه الخلية لم تعد موجودة")
+                return@launch
+            }
+            val existingLine = current.items.firstOrNull { it.id == voucherItemId }
+            if (existingLine == null) {
+                _userMessage.emit("سطر الصنف المرتبط بهذه الخلية لم يعد موجوداً")
+                return@launch
+            }
+            val updatedLine = when (field) {
+                "serial" -> existingLine.copy(serialNumber = value.filter(Char::isDigit))
+                "subUnit" -> existingLine.copy(serialSubUnit = if (value == "بدون وحدة") "" else value)
+                "status" -> existingLine.copy(itemStatus = value)
+                "date" -> existingLine.copy(serialStatusDate = value)
+                "notes" -> existingLine.copy(notes = value)
+                "receiver" -> existingLine.copy(itemReceiverName = value)
+                "fuel" -> existingLine.copy(serialFuelTypeOverride = if (value == "حسب الصنف") "" else value)
+                "capacity" -> existingLine.copy(serialFuelTankCapacityOverride = value.toDoubleOrNull())
+                else -> {
+                    _userMessage.emit("هذا الحقل غير قابل للتعديل")
+                    return@launch
+                }
+            }
+            if (updatedLine == existingLine) {
+                onDone()
+                return@launch
+            }
+            saveVoucher(
+                current.voucher,
+                current.items.map { line -> if (line.id == voucherItemId) updatedLine else line },
+                onDone
+            )
+        }
     }
 
     fun saveVoucher(

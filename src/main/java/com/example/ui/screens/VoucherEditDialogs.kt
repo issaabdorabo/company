@@ -1010,6 +1010,8 @@ private fun DualUnitLineItemEditor(
     canRemove: Boolean
 ) {
     val selectedItemCatalog = allItems.find { it.id == item.itemId }
+    val isAmmunitionDisbursementLine = voucherType == VoucherType.DISBURSEMENT &&
+        selectedItemCatalog?.category?.trim()?.equals("ذخائر", ignoreCase = true) == true
     val isSerialVoucherLine = voucherType != VoucherType.INWARD && selectedItemCatalog?.hasSerialNumbers == true
     val serialChoices = remember(serialRecords, item.itemId, sourceWarehouseId, currentVoucherId, item.sourceSerialRecordId) {
         serialRecords.filter { record ->
@@ -1437,7 +1439,17 @@ private fun DualUnitLineItemEditor(
                             val pieces = clean.toDoubleOrNull() ?: 0.0
                             emitUpdatedQuantities(0.0, 0.0, pieces)
                         },
-                        label = { Text("الكمية بالـ ($singleUnit) *") },
+                        label = {
+                            Text(
+                                if (isAmmunitionDisbursementLine) "الكمية المطلوب صرفها ($singleUnit) *"
+                                else "الكمية بالـ ($singleUnit) *"
+                            )
+                        },
+                        supportingText = {
+                            if (isAmmunitionDisbursementLine) {
+                                Text("سيتم خصم هذه الكمية من رصيد الصنف في جدول الذخائر بعد حفظ أمر الصرف.")
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true

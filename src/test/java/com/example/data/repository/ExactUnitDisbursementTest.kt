@@ -830,4 +830,78 @@ class ExactUnitDisbursementTest {
         assertEquals(0.0, repository.getWarehouseItemStockQty(destinationId, itemId), 0.001)
     }
 
+    @Test
+    fun hidingWarehouseItemOnlyRemovesTableMembershipAndRestorePreservesStockAndSerialMetadata() = runBlocking {
+        val warehouseId = repository.insertWarehouse(
+            Warehouse(name = "مخزن الإخفاء", managerName = "أمين")
+        )
+        val itemId = repository.insertItem(
+            Item(name = "جهاز محفوظ", hasSerialNumbers = true)
+        )
+        repository.ensureWarehouseItemAssociation(warehouseId, itemId)
+        repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "IN-HIDE-1",
+                voucherType = VoucherType.INWARD,
+                destinationWarehouseId = warehouseId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "جهاز محفوظ",
+                    quantity = 2.0,
+                    singleQuantity = 2.0
+                )
+            )
+        )
+        val originalSerials = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "KEEP-001",
+                    notes = "ملاحظة محفوظة 1"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 2,
+                    serialNumber = "KEEP-002",
+                    notes = "ملاحظة محفوظة 2"
+                )
+            )
+        )
+        val originalBalance = repository.getWarehouseItemStockQty(warehouseId, itemId)
+        assertEquals(2.0, originalBalance, 0.001)
+
+        val hidden = repository.removeItemFromWarehouse(warehouseId, itemId)
+        assertNull(hidden.first)
+        assertTrue(hidden.second.isEmpty())
+        assertEquals(originalBalance, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+        assertEquals(
+            originalSerials.map { it.id }.toSet(),
+            repository.getSerialsList(warehouseId, itemId).map { it.id }.toSet()
+        )
+        assertTrue(
+            repository.getCombinedStockStream().first().warehouseItemStocks.none {
+                it.warehouseId == warehouseId && it.itemId == itemId
+            }
+        )
+
+        val restoredBalance = repository.restoreRemovedWarehouseItem(warehouseId, itemId)
+        assertTrue(restoredBalance != null)
+        assertEquals(originalBalance, restoredBalance!!, 0.001)
+        assertEquals(
+            originalSerials.map { it.id to it.notes }.toMap(),
+            repository.getSerialsList(warehouseId, itemId).associate { it.id to it.notes }
+        )
+        assertTrue(
+            repository.getCombinedStockStream().first().warehouseItemStocks.any {
+                it.warehouseId == warehouseId && it.itemId == itemId && kotlin.math.abs(it.currentStock - originalBalance) < 0.001
+            }
+        )
+    }
+
 }
