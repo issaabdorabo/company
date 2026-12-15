@@ -460,6 +460,12 @@ fun WarehouseDetailsScreen(
         }
     }
 
+    // Keep the selected category's table visible when its last row has been removed.
+    val keepSelectedEmptyCategoryTable = filteredItems.isEmpty() &&
+        selectedCategoryFilter != null &&
+        selectedCategoryFilter in warehouseCategoryTabNames &&
+        searchQuery.isBlank()
+
     fun beginWarehouseItemDeletion(items: List<WarehouseItemStock>) {
         val uniqueItems = items.distinctBy { it.itemId }
         val selectedIds = uniqueItems.mapTo(mutableSetOf()) { it.itemId }
