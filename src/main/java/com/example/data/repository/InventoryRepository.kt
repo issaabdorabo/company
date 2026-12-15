@@ -1109,37 +1109,50 @@ class InventoryRepository(
         database.withTransaction {
             val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
                 .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
-            if (existingAssociation != null && !existingAssociation.isRemoved) {
-                // An active membership already exists; never duplicate or add its balance twice.
-                return@withTransaction null
-            }
+            val currentStock = calculateWarehouseItemStock(warehouseId, itemId)
+            val membershipAlreadyActive = existingAssociation?.isRemoved == false ||
+                (existingAssociation == null && currentStock > 0.0001)
 
-            warehouseItemAssociationDao.insertAssociation(
-                (existingAssociation ?: WarehouseItemAssociation(
+            if (membershipAlreadyActive) {
+                // Selecting an item already shown in this warehouse adds more stock rows;
+                // it does not create another catalogue item or duplicate the association.
+                if (quantity <= 0.0001) null
+                else adjustWarehouseStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
-                    customMinStock = customMinStock,
-                    isRemoved = false
-                )).copy(
-                    customMinStock = customMinStock ?: existingAssociation?.customMinStock,
-                    isRemoved = false
-                )
-            )
-
-            val preservedStock = calculateWarehouseItemStock(warehouseId, itemId)
-            if (preservedStock > 0.0001 || quantity <= 0.0001) {
-                // Restore existing voucher/adjustment stock instead of overwriting it
-                // with the quantity field used for a brand-new item.
-                null
-            } else {
-                adjustWarehouseStock(
-                    warehouseId = warehouseId,
-                    itemId = itemId,
-                    newQuantity = quantity,
-                    reasonNote = "إضافة صنف أولي للمخزن",
+                    newQuantity = currentStock + quantity,
+                    reasonNote = "",
                     actorName = actorName,
                     actorDeviceName = actorDeviceName
                 )
+            } else {
+                warehouseItemAssociationDao.insertAssociation(
+                    (existingAssociation ?: WarehouseItemAssociation(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        customMinStock = customMinStock,
+                        isRemoved = false
+                    )).copy(
+                        customMinStock = customMinStock ?: existingAssociation?.customMinStock,
+                        isRemoved = false
+                    )
+                )
+
+                val preservedStock = calculateWarehouseItemStock(warehouseId, itemId)
+                if (preservedStock > 0.0001 || quantity <= 0.0001) {
+                    // Restore existing voucher/adjustment stock instead of overwriting it
+                    // with the quantity field used for a brand-new item.
+                    null
+                } else {
+                    adjustWarehouseStock(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        newQuantity = quantity,
+                        reasonNote = "",
+                        actorName = actorName,
+                        actorDeviceName = actorDeviceName
+                    )
+                }
             }
         }
     }
@@ -1206,9 +1219,19 @@ class InventoryRepository(
                 actorDeviceName = actorDeviceName
             )
             itemUnitSerialDao.deleteAllSerialsForWarehouseItem(warehouseId, itemId)
-            // Keep the removed-membership tombstone so scoped cloud sync cannot resurrect
-            // a stale copy. Add Item will reactivate this association with a zero balance.
-            warehouseItemAssociationDao.markItemRemoved(warehouseId, itemId)
+            // Create or update the removed-membership tombstone. Some catalogue items
+            // are visible by default without a warehouse_items row; UPDATE alone would
+            // affect zero rows and the supposedly deleted final item would remain visible.
+            val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+            warehouseItemAssociationDao.insertAssociation(
+                (existingAssociation ?: WarehouseItemAssociation(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    customMinStock = null,
+                    isRemoved = true
+                )).copy(isRemoved = true)
+            )
             deletedSerialRecords to adjustmentId
         }
     }

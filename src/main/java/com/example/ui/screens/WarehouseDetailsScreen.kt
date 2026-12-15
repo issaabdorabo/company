@@ -329,11 +329,13 @@ fun WarehouseDetailsScreen(
     }
 
     val availableCatalogItems = remember(allCatalogItems, rawItemsInWarehouse) {
-        allCatalogItems.distinctBy { it.id }
-            .filter { catItem -> rawItemsInWarehouse.none { it.itemId == catItem.id } }
+        allCatalogItems.distinctBy { it.id }.filter { catItem ->
+            !isAmmunitionWarehouseCategory(catItem.category) ||
+                rawItemsInWarehouse.none { it.itemId == catItem.id }
+        }
     }
     val availableAmmunitionCatalogItems = remember(availableCatalogItems) {
-        availableCatalogItems.filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+        availableCatalogItems.filter { isAmmunitionWarehouseCategory(it.category) }
     }
     val openWarehouseAmmunitionAddItem: () -> Unit = {
         viewModel.checkPermission(
@@ -840,7 +842,7 @@ fun WarehouseDetailsScreen(
                                     warehouseId = warehouse.id,
                                     itemId = stock.itemId,
                                     newQuantity = stock.currentStock + count,
-                                    reasonNote = "إضافة $count صفوف من جدول المخزن",
+                                    reasonNote = "",
                                     onDone = {}
                                 )
                             },
@@ -1331,6 +1333,14 @@ private data class WarehouseSpreadsheetRow(
     val receiverVoucherItemId: Long? = null
 )
 
+private fun isAmmunitionWarehouseCategory(category: String): Boolean {
+    val normalized = category.trim().lowercase(Locale.ROOT)
+        .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ى', 'ي')
+        .replace("ـ", "")
+        .filterNot { it.isWhitespace() || it in '\u064B'..'\u065F' }
+    return normalized == "ذخائر" || normalized == "الذخائر" || normalized.contains("ذخائر")
+}
+
 private fun isMachineryWarehouseCategory(category: String): Boolean {
     val normalized = category.trim().lowercase(Locale.ROOT)
         .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ى', 'ي')
@@ -1434,8 +1444,10 @@ private fun WarehouseInventorySpreadsheet(
                             )
                         }
                     }
+                val isAmmunition = isAmmunitionWarehouseCategory(stock.category)
                 if (stock.hasSerialNumbers && matchingSerials.isNotEmpty()) {
-                    matchingSerials.forEach { serial ->
+                    val visibleSerials = if (isAmmunition) matchingSerials.take(1) else matchingSerials
+                    visibleSerials.forEach { serial ->
                         val receiverLine = warehouseVouchers.asSequence()
                             .flatMap { wrapper ->
                                 wrapper.items.asSequence()
@@ -1470,24 +1482,30 @@ private fun WarehouseInventorySpreadsheet(
                         )
                     }
                 } else {
-                    add(
-                        WarehouseSpreadsheetRow(
-                            stock = stock,
-                            serial = null,
-                            sequence = 1,
-                            receiverName = latestVoucherItem?.itemReceiverName.orEmpty(),
-                            fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
-                            fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
-                            fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
-                            fallbackNotes = latestVoucherItem?.notes.orEmpty(),
-                            fuelType = stock.fuelType.ifBlank { "—" },
-                            tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty(),
-                            latestVoucherId = latestVoucher?.id,
-                            latestVoucherItemId = latestVoucherItem?.id,
-                            receiverVoucherId = latestVoucher?.id,
-                            receiverVoucherItemId = latestVoucherItem?.id
+                    // Non-ammunition stock is displayed as repeated item rows, one per unit.
+                    // Ammunition remains a single item row regardless of its balance.
+                    val displayedRowCount = if (isAmmunition) 1
+                        else stock.currentStock.toInt().coerceAtLeast(1)
+                    repeat(displayedRowCount) { rowOffset ->
+                        add(
+                            WarehouseSpreadsheetRow(
+                                stock = stock,
+                                serial = null,
+                                sequence = rowOffset + 1,
+                                receiverName = latestVoucherItem?.itemReceiverName.orEmpty(),
+                                fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
+                                fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
+                                fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
+                                fallbackNotes = if (rowOffset == 0) latestVoucherItem?.notes.orEmpty() else "",
+                                fuelType = stock.fuelType.ifBlank { "—" },
+                                tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty(),
+                                latestVoucherId = latestVoucher?.id,
+                                latestVoucherItemId = latestVoucherItem?.id,
+                                receiverVoucherId = latestVoucher?.id,
+                                receiverVoucherItemId = latestVoucherItem?.id
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -2747,7 +2765,7 @@ private fun AddItemToWarehouseDialog(
         text = {
             if (catalogItems.isEmpty()) {
                 Text(
-                    text = "جميع أصناف الدليل مضافة بالفعل في هذا المخزن!",
+                    text = "لا توجد أصناف متاحة للإضافة أو التكرار في هذه الفئة.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -2762,7 +2780,7 @@ private fun AddItemToWarehouseDialog(
                             value = selectedItem?.name ?: "اختر الصنف من القائمة",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الصنف الغير مضاف *") },
+                            label = { Text("اختر الصنف *") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                             modifier = Modifier.menuAnchor().fillMaxWidth()
                         )

@@ -2375,22 +2375,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseId = warehouseId,
                     itemId = itemId,
                     newQuantity = quantity,
-                    reasonNote = "إضافة رصيد جديد بعد حذف بيانات الصنف السابقة",
+                    reasonNote = "",
                     actorName = actor,
                     actorDeviceName = actorDevice
                 )
                 else -> null
             }
-            // A permanently deleted serialized item is restored as fresh blank units;
-            // its old unit IDs and user-entered metadata are never reactivated.
-            if (restoredWithoutStock && quantity > 0.0001 &&
-                items.value.firstOrNull { it.id == itemId }?.hasSerialNumbers == true
-            ) {
-                repository.ensureSerialUnitsForStock(
-                    warehouseId = warehouseId,
-                    itemId = itemId,
-                    expectedCount = quantity.toInt().coerceAtLeast(0)
-                )
+            // Keep serial rows in sync for both first-time additions and repeat additions.
+            // Missing units are created with empty notes and fresh identities; existing
+            // unit identities and their metadata remain untouched.
+            if (items.value.firstOrNull { it.id == itemId }?.hasSerialNumbers == true) {
+                val currentStock = repository.getWarehouseItemStockQty(warehouseId, itemId)
+                if (currentStock > 0.0001) {
+                    repository.ensureSerialUnitsForStock(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        expectedCount = currentStock.toInt().coerceAtLeast(0)
+                    )
+                }
             }
             val wasRestored = restoredStock != null
             val eventDetails = when {
