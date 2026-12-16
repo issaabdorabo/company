@@ -1550,7 +1550,7 @@ private fun WarehouseInventorySpreadsheet(
                     // Non-ammunition stock is displayed as repeated item rows, one per unit.
                     // Ammunition remains a single item row regardless of its balance.
                     val displayedRowCount = if (isAmmunition) 1
-                        else stock.currentStock.toInt().coerceAtLeast(1)
+                        else stock.currentStock.toInt().coerceAtLeast(0)
                     repeat(displayedRowCount) { rowOffset ->
                         add(
                             WarehouseSpreadsheetRow(
