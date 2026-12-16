@@ -1560,7 +1560,8 @@ class SupabaseSyncEngine(
                 showPersonnelNotesInCards = flag(row, "showPersonnelNotesInCards", true),
                 showPersonnelStatusInReports = flag(row, "showPersonnelStatusInReports", true),
                 showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true),
-                canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates")
+                canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
+                canTransferMainOwnership = flag(row, "canTransferMainOwnership")
             )
         }
         preferences.updateSubDevicePermissions(
