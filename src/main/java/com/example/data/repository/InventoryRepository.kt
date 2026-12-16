@@ -2466,6 +2466,18 @@ class InventoryRepository(
         if (unavailable != null) {
             throw IllegalStateException("لا يمكن تعديل أو حذف سند التوريد بعد صرف إحدى وحداته أو نقلها إلى المستبعدات")
         }
+        val customized = linkedRows.firstOrNull { record ->
+            record.serialNumber.isNotBlank() ||
+                record.status != "موجود" ||
+                record.statusDate.isNotBlank() ||
+                record.fuelTypeOverride.isNotBlank() ||
+                record.fuelTankCapacityOverride != null ||
+                record.notes.isNotBlank() ||
+                !record.receiverNameOverride.isNullOrBlank()
+        }
+        if (customized != null) {
+            throw IllegalStateException("لا يمكن تعديل أو حذف سند التوريد بعد إدخال بيانات خاصة في إحدى وحداته؛ احفظ بيانات الوحدات أولاً دون تغيير السند")
+        }
         val affectedItems = linkedRows.map { it.itemId }.distinct()
         itemUnitSerialDao.deleteSerialsCreatedByInwardVoucher(voucherId)
         affectedItems.forEach { itemId ->
