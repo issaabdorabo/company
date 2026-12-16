@@ -825,7 +825,6 @@ fun VoucherFormDialog(
                             errorMessage = "كمية الذخائر للصنف (${fractionalAmmunition.itemName}) يجب أن تكون عدداً صحيحاً من الوحدات"
                             return@Button
                         }
-                        }
                     } else if (voucherType == VoucherType.TRANSFER) {
                         if (sourceWarehouseId == null || destWarehouseId == null || selectedDisburserName.isBlank() || selectedReceiverName.isBlank()) {
                             errorMessage = "جميع الحقول إلزامية عدا الملاحظات"
