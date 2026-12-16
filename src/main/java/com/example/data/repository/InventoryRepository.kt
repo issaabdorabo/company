@@ -2481,7 +2481,8 @@ class InventoryRepository(
     private suspend fun createInwardAmmunitionSerialRows(
         voucherId: Long,
         warehouseId: Long,
-        voucherItems: List<VoucherItem>
+        voucherItems: List<VoucherItem>,
+        allowedAdditionalSubUnits: List<String> = emptyList()
     ) {
         val ammunitionItems = itemDao.getAllItemsList()
             .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
@@ -2493,7 +2494,7 @@ class InventoryRepository(
         val currentTableSubUnits = itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
             .filter { it.itemId in ammunitionItemIds }
             .map { it.subUnit.trim() }
-        val allowedSubUnits = (configuredSubUnits + currentTableSubUnits)
+        val allowedSubUnits = (configuredSubUnits + currentTableSubUnits + allowedAdditionalSubUnits.map { it.trim() })
             .filter { it.isNotBlank() }
             .toSet()
 
@@ -2603,7 +2604,12 @@ class InventoryRepository(
             if (voucher.voucherType == VoucherType.INWARD) {
                 val destinationId = voucher.destinationWarehouseId
                     ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
-                createInwardAmmunitionSerialRows(voucherId, destinationId, itemsWithVoucherId)
+                createInwardAmmunitionSerialRows(
+                    voucherId = voucherId,
+                    warehouseId = destinationId,
+                    voucherItems = itemsWithVoucherId,
+                    allowedAdditionalSubUnits = previous?.items.orEmpty().map { it.serialSubUnit }
+                )
             }
 
             if (voucher.voucherType == VoucherType.DISBURSEMENT) {
@@ -2622,6 +2628,9 @@ class InventoryRepository(
     suspend fun getVoucherWithItemsById(voucherId: Long): VoucherWithItems? =
         withContext(Dispatchers.IO) { voucherDao.getVoucherById(voucherId) }
 
+    suspend fun getSerialsCreatedByInwardVoucher(voucherId: Long): List<ItemUnitSerialRecord> =
+        withContext(Dispatchers.IO) { itemUnitSerialDao.getSerialsCreatedByInwardVoucher(voucherId) }
+
     /** Apply an already-authorized remote voucher event without creating another cloud event. */
     suspend fun applyRemoteVoucherSnapshot(
         voucher: Voucher,
@@ -2632,10 +2641,10 @@ class InventoryRepository(
             val existing = voucherDao.getVoucherById(voucher.id)
             when (existing?.voucher?.voucherType) {
                 VoucherType.TRANSFER -> restoreTransferredSerialRecords(existing.voucher, existing.items, now)
-                VoucherType.INWARD -> removeInwardVoucherSerialRows(
-                    voucherId = voucher.id,
-                    expectedWarehouseId = existing.voucher.destinationWarehouseId
-                )
+                // The ordered entity snapshot already contains the new receipt units and
+                // tombstones for replaced rows. Do not delete that snapshot while replaying
+                // the voucher event on linked devices.
+                VoucherType.INWARD -> Unit
                 VoucherType.DISBURSEMENT -> itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
                 null -> Unit
             }
