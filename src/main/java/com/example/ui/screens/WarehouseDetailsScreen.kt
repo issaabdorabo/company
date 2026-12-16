@@ -2484,9 +2484,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                     enabled = selectedNewSubUnit.isNotBlank() &&
                         availableColumnOptions.any { it.equals(selectedNewSubUnit, ignoreCase = true) },
                     onClick = {
-                        hiddenSubUnits = hiddenSubUnits - subUnits.firstOrNull {
-                            it.equals(selectedNewSubUnit, ignoreCase = true)
-                        }.orEmpty()
+                        hiddenSubUnits = hiddenSubUnits - selectedNewSubUnit
                         showAddSubUnitDialog = false
                     }
                 ) { Text("إضافة العمود") }
