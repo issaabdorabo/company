@@ -653,6 +653,7 @@ fun VoucherFormDialog(
                         allItems = categoryEligibleItems,
                         voucherType = voucherType,
                         sourceWarehouseId = sourceWarehouseId,
+                        destinationWarehouseId = destWarehouseId,
                         currentVoucherId = initialV?.id,
                         serialRecords = serialRecords,
                         configuredSubUnits = configuredSubUnits,
@@ -784,14 +785,46 @@ fun VoucherFormDialog(
                         }
                         // Check if inward voucher edit reduces quantity below remaining stock in warehouse
                         if (initialV != null && destWarehouseId != null) {
-                            for (item in lineItems) {
-                                val oldQty = initialVoucherWithItems?.items?.find { it.itemId == item.itemId }?.quantity ?: 0.0
-                                val currentStock = stockMap[Pair(destWarehouseId!!, item.itemId)] ?: 0.0
-                                if (currentStock + (item.quantity - oldQty) < 0) {
-                                    errorMessage = "لا يمكن تقليل كمية الصنف (${item.itemName}) لأن الرصيد المتبقي في المخزن سيصبح بالسالب بسبب عمليات صرف تمت سابقاً!"
+                            for ((itemId, groupedLines) in lineItems.groupBy { it.itemId }) {
+                                val oldQty = initialVoucherWithItems?.items
+                                    ?.filter { it.itemId == itemId }
+                                    ?.sumOf { it.quantity } ?: 0.0
+                                val newQty = groupedLines.sumOf { it.quantity }
+                                val currentStock = stockMap[Pair(destWarehouseId!!, itemId)] ?: 0.0
+                                if (currentStock + (newQty - oldQty) < 0) {
+                                    errorMessage = "لا يمكن تقليل كمية الصنف (${groupedLines.first().itemName}) لأن الرصيد المتبقي في المخزن سيصبح بالسالب بسبب عمليات صرف تمت سابقاً!"
                                     return@Button
                                 }
                             }
+                        }
+                        val ammunitionItemIds = items.filter {
+                            it.category.trim().equals("ذخائر", ignoreCase = true)
+                        }.mapTo(mutableSetOf()) { it.id }
+                        val ammunitionLines = lineItems.filter { it.itemId in ammunitionItemIds }
+                        val tableSubUnits = serialRecords.filter { record ->
+                            record.warehouseId == destWarehouseId &&
+                                record.itemId in ammunitionItemIds &&
+                                !record.isExcluded &&
+                                record.disbursedVoucherId == null
+                        }.map { it.subUnit.trim() }
+                        val allowedSubUnits = (configuredSubUnits.map { it.trim() } + tableSubUnits)
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        val missingAmmunitionSubUnit = ammunitionLines.firstOrNull { line ->
+                            line.serialSubUnit.isBlank() ||
+                                allowedSubUnits.none { it.equals(line.serialSubUnit.trim(), ignoreCase = true) }
+                        }
+                        if (missingAmmunitionSubUnit != null) {
+                            errorMessage = "اختر الوحدة الفرعية من قائمة الوحدات الموجودة في جدول الذخائر للصنف (${missingAmmunitionSubUnit.itemName})"
+                            return@Button
+                        }
+                        val fractionalAmmunition = ammunitionLines.firstOrNull { line ->
+                            kotlin.math.abs(line.quantity - kotlin.math.round(line.quantity)) > 0.0001
+                        }
+                        if (fractionalAmmunition != null) {
+                            errorMessage = "كمية الذخائر للصنف (${fractionalAmmunition.itemName}) يجب أن تكون عدداً صحيحاً من الوحدات"
+                            return@Button
+                        }
                         }
                     } else if (voucherType == VoucherType.TRANSFER) {
                         if (sourceWarehouseId == null || destWarehouseId == null || selectedDisburserName.isBlank() || selectedReceiverName.isBlank()) {
@@ -1043,6 +1076,7 @@ private fun DualUnitLineItemEditor(
     allItems: List<Item>,
     voucherType: VoucherType,
     sourceWarehouseId: Long?,
+    destinationWarehouseId: Long?,
     currentVoucherId: Long?,
     serialRecords: List<ItemUnitSerialRecord>,
     configuredSubUnits: List<String>,
@@ -1056,6 +1090,25 @@ private fun DualUnitLineItemEditor(
     val selectedItemCatalog = allItems.find { it.id == item.itemId }
     val isAmmunitionDisbursementLine = voucherType == VoucherType.DISBURSEMENT &&
         selectedItemCatalog?.category?.trim()?.equals("ذخائر", ignoreCase = true) == true
+    val isAmmunitionInwardLine = voucherType == VoucherType.INWARD &&
+        selectedItemCatalog?.category?.trim()?.equals("ذخائر", ignoreCase = true) == true
+    val ammunitionCatalogIds = remember(allItems) {
+        allItems.filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+            .map { it.id }.toSet()
+    }
+    val inwardAmmunitionSubUnits = remember(configuredSubUnits, serialRecords, destinationWarehouseId, ammunitionCatalogIds) {
+        val tableSubUnits = serialRecords.filter { record ->
+            record.warehouseId == destinationWarehouseId &&
+                record.itemId in ammunitionCatalogIds &&
+                !record.isExcluded &&
+                record.disbursedVoucherId == null
+        }.map { it.subUnit.trim() }
+        (configuredSubUnits.map { it.trim() } + tableSubUnits)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+    var inwardAmmunitionSubUnitExpanded by remember(item.itemId) { mutableStateOf(false) }
     val isSerialVoucherLine = voucherType != VoucherType.INWARD && selectedItemCatalog?.hasSerialNumbers == true
     val ammunitionSubUnitRecords = remember(
         serialRecords, item.itemId, sourceWarehouseId, currentVoucherId, isAmmunitionDisbursementLine
@@ -1230,6 +1283,56 @@ private fun DualUnitLineItemEditor(
                     )
                 }
             )
+
+            if (isAmmunitionInwardLine) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        "الوحدات الفرعية *",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (inwardAmmunitionSubUnits.isEmpty()) {
+                        Text(
+                            "لا توجد وحدات فرعية معرفة في جدول الذخائر. أضف الوحدات الفرعية أولاً ثم أعد فتح سند التوريد.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        ExposedDropdownMenuBox(
+                            expanded = inwardAmmunitionSubUnitExpanded,
+                            onExpandedChange = { inwardAmmunitionSubUnitExpanded = !inwardAmmunitionSubUnitExpanded }
+                        ) {
+                            OutlinedTextField(
+                                value = item.serialSubUnit,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("اختر الوحدة الفرعية *") },
+                                placeholder = { Text("الوحدات الفرعية الموجودة في جدول الذخائر") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = inwardAmmunitionSubUnitExpanded)
+                                },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(),
+                                singleLine = true
+                            )
+                            ExposedDropdownMenu(
+                                expanded = inwardAmmunitionSubUnitExpanded,
+                                onDismissRequest = { inwardAmmunitionSubUnitExpanded = false }
+                            ) {
+                                inwardAmmunitionSubUnits.forEach { subUnitName ->
+                                    DropdownMenuItem(
+                                        text = { Text(subUnitName) },
+                                        onClick = {
+                                            inwardAmmunitionSubUnitExpanded = false
+                                            onUpdate(item.copy(serialSubUnit = subUnitName))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             if (isSerialVoucherLine) {
                 Spacer(modifier = Modifier.height(6.dp))
