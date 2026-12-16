@@ -737,6 +737,21 @@ class SupabaseSyncEngine(
 
         var uploaded = 0
         var downloaded = 0
+        // The server role is authoritative. This makes ownership changes converge on
+        // every device at its next sync, without creating a second workspace.
+        when (cloud.getMyWorkspaceRole(workspaceId, deviceId)) {
+            "OWNER" -> {
+                if (preferences.deviceRoleFlow.first() != DeviceRole.MAIN) {
+                    preferences.clearSubPairingAndSwitchToMain()
+                }
+            }
+            "SUBUSER", "MULTI_WAREHOUSE" -> {
+                if (preferences.deviceRoleFlow.first() != DeviceRole.SUB) {
+                    preferences.switchMainToCloudSubDevice(workspaceId, deviceId)
+                }
+            }
+            else -> throw IllegalStateException("دور حساب مساحة العمل غير معروف")
+        }
         val role = preferences.deviceRoleFlow.first()
         // Full history replay is only for a fresh/cleared secondary database (new
         // installation or approved re-link after revocation). Existing active
