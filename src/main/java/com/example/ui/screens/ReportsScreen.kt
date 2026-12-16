@@ -352,6 +352,13 @@ fun ReportsScreen(
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
     val globalReportAccess = isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+    val canViewPrivateReportTemplates = isMainDevice || devicePermissions.isMainDevice ||
+        devicePermissions.warehousePermissions.any { grant ->
+            grant.warehouseId in reportWarehouseIds &&
+                grant.canView &&
+                grant.canReports &&
+                grant.canViewPrivateReportTemplates
+        }
     // Use the catalogue's current item category as the source of truth; stock snapshot
     // category fields may be stale after an item is reclassified.
     val snapshotCategoryByItemId = (snapshot?.items ?: emptyList()).associate {
@@ -1443,9 +1450,7 @@ fun ReportsScreen(
                 Tab(selected = false, onClick = onOpenPersonnelReports, text = { Text("البشرية") })
             }
         }
-        if (isMainDevice || devicePermissions.isMainDevice ||
-            devicePermissions.warehousePermissions.any { it.canViewPrivateReportTemplates }
-        ) {
+        if (canViewPrivateReportTemplates) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
