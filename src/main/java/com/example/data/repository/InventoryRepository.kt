@@ -2525,8 +2525,11 @@ class InventoryRepository(
 
         val now = System.currentTimeMillis()
         val newRows = mutableListOf<ItemUnitSerialRecord>()
+        val nextIndexByItem = mutableMapOf<Long, Int>()
         inwardLines.groupBy { it.itemId to it.serialSubUnit.trim() }.forEach { (key, groupedLines) ->
-            var nextIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, key.first) ?: 0) + 1
+            var nextIndex = nextIndexByItem.getOrPut(key.first) {
+                (itemUnitSerialDao.getSerialsList(warehouseId, key.first).maxOfOrNull { it.unitIndex } ?: 0) + 1
+            }
             val count = groupedLines.sumOf { it.quantity.toInt() }
             repeat(count) {
                 newRows.add(
@@ -2542,6 +2545,7 @@ class InventoryRepository(
                     )
                 )
             }
+            nextIndexByItem[key.first] = nextIndex
         }
         if (newRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(newRows)
     }
