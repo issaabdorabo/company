@@ -350,7 +350,8 @@ data class ItemUnitSerialRecord(
     @ColumnInfo(defaultValue = "''") val exclusionDate: String = "",
     @ColumnInfo(defaultValue = "''") val exclusionReason: String = "",
     @ColumnInfo(defaultValue = "'[]'") val exclusionAttachmentsJson: String = "[]",
-    @ColumnInfo(defaultValue = "NULL") val receiverNameOverride: String? = null
+    @ColumnInfo(defaultValue = "NULL") val receiverNameOverride: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val inwardVoucherId: Long? = null
 )
 
 data class DuplicateSerialEntry(
