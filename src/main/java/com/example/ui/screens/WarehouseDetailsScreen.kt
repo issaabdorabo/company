@@ -988,7 +988,17 @@ fun WarehouseDetailsScreen(
                                         )
                                     }
                                 }
-                                deleteColumnGroup(0)
+                                if (groups.isEmpty()) {
+                                    onDone()
+                                } else {
+                                    viewModel.checkPermission(
+                                        action = if (showExcludedSection) DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE else DeviceAction.ADJUST_STOCK,
+                                        warehouseIds = setOf(warehouse.id),
+                                        onDenied = { restrictedActionName = "حذف عمود الوحدة الفرعية ($subUnit)" }
+                                    ) {
+                                        deleteColumnGroup(0)
+                                    }
+                                }
                             },
                             onUpdateCount = { stock, subUnit, newCount, currentRows ->
                                 val storedSubUnit = subUnit.takeUnless { it == "بدون وحدة" }.orEmpty()
