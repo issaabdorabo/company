@@ -3630,7 +3630,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     if (destinationId != null) {
                         val latestStock = repository.getCombinedStockStream().first()
                         val catalogById = repository.allItems.first().associateBy { it.id }
-                        val affectedItemIds = (items.map { it.itemId } + original?.items.orEmpty().map { it.itemId })
+                        val affectedItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId })
                             .distinct()
                         val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
                             catalogById[itemId]?.category?.trim()
@@ -3684,7 +3684,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         app.supabaseSyncEngine.enqueueEntitySnapshot(
                             operationType = eventAction.name,
                             warehouseIds = warehouseIds,
-                            targetItemIds = (items.map { it.itemId } + original?.items.orEmpty().map { it.itemId }).toSet(),
+                            targetItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId }).toSet(),
                             targetVoucherIds = emptySet(),
                             deletedSerialRecords = serialRowsDeletedByStockChange,
                             title = notifTitle,
