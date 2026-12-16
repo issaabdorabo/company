@@ -1383,6 +1383,7 @@ class SupabaseSyncEngine(
                     .put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
                     .put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
                     .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                    .put("canTransferMainOwnership", grant.canTransferMainOwnership)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditIssueVoucher", slot.canEditIssueVoucher)
                     .put("canDeleteIssueVoucher", slot.canDeleteIssueVoucher)
