@@ -382,7 +382,10 @@ fun ReportsScreen(
     val reportItemIds = reportWarehouseItemPairs.map { it.second }.toSet()
     // Private inventory reports must be based only on items that actually have
     // a row in at least one warehouse table visible to this device.
-    val allItems = (snapshot?.items ?: emptyList()).filter { it.id in reportItemIds }
+    // General reports keep every item available to this device; Model One gets only
+    // items that are actually associated with a visible warehouse table.
+    val allItems = (snapshot?.items ?: emptyList()).filter { globalReportAccess || it.id in reportItemIds }
+    val modelOneItems = (snapshot?.items ?: emptyList()).filter { it.id in reportItemIds }
     val itemCategoryById = remember(allItems) {
         allItems.associate { it.id to it.category.ifBlank { "عام" } }
     }
@@ -3096,7 +3099,7 @@ fun ReportsScreen(
         WarehouseMatrixReportDialog(
             viewModel = viewModel,
             warehouses = warehouses,
-            items = allItems,
+            items = modelOneItems,
             stocks = snapshot?.warehouseItemStocks.orEmpty().filter { it.warehouseId in reportWarehouseIds },
             serials = reportSerialRecords,
             categories = allItemCategories,
