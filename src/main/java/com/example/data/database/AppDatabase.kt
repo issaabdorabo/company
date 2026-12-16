@@ -85,7 +85,7 @@ class DatabaseConverters {
         PersonnelRecord::class,
         PersonnelLookupOption::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -486,6 +486,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "item_unit_serials", "inwardVoucherId")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `inwardVoucherId` INTEGER DEFAULT NULL")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -513,7 +521,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_17_18,
                         MIGRATION_18_19,
                         MIGRATION_19_20,
-                        MIGRATION_20_21
+                        MIGRATION_20_21,
+                        MIGRATION_21_22
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
