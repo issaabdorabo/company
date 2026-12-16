@@ -1155,6 +1155,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 restrictPersonnelMainUnits = flag("restrictPersonnelMainUnits"),
                                 visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits"),
                                 canViewPrivateReportTemplates = flag("canViewPrivateReportTemplates"),
+                                canTransferMainOwnership = flag("canTransferMainOwnership"),
                                 showPersonnelStatusInCards = flag("showPersonnelStatusInCards", true),
                                 showPersonnelNotesInCards = flag("showPersonnelNotesInCards", true),
                                 showPersonnelStatusInReports = flag("showPersonnelStatusInReports", true),
@@ -1655,7 +1656,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
                     showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
                     showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true,
-                    canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false
+                    canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
+                    canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1694,6 +1696,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
                 put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
                 put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
+                put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
