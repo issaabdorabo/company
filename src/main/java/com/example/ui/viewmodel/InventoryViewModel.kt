@@ -2384,15 +2384,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             // Keep serial rows in sync for both first-time additions and repeat additions.
             // Missing units are created with empty notes and fresh identities; existing
             // unit identities and their metadata remain untouched.
-            if (items.value.firstOrNull { it.id == itemId }?.hasSerialNumbers == true) {
+            val addedItem = items.value.firstOrNull { it.id == itemId }
+            if (addedItem != null && !addedItem.category.contains("ذخائر")) {
                 val currentStock = repository.getWarehouseItemStockQty(warehouseId, itemId)
-                if (currentStock > 0.0001) {
-                    repository.ensureSerialUnitsForStock(
-                        warehouseId = warehouseId,
-                        itemId = itemId,
-                        expectedCount = currentStock.toInt().coerceAtLeast(0)
-                    )
-                }
+                ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = currentStock.toInt().coerceAtLeast(1)
+                )
             }
             val wasRestored = restoredStock != null
             val eventDetails = when {
@@ -2682,6 +2681,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         targetItemIds = setOf(itemId)
                     )
                 }
+            } else if (item != null && !item.category.contains("ذخائر")) {
+                ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = newQuantity.toInt().coerceAtLeast(1)
+                )
             }
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = adjustmentVoucherId,
@@ -5099,6 +5104,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 old.fuelTypeOverride != candidate.fuelTypeOverride ||
                 old.fuelTankCapacityOverride != candidate.fuelTankCapacityOverride ||
                 old.notes != candidate.notes ||
+                old.receiverNameOverride != candidate.receiverNameOverride ||
                 old.isExcluded != candidate.isExcluded ||
                 old.exclusionDate != candidate.exclusionDate ||
                 old.exclusionReason != candidate.exclusionReason ||
@@ -5330,6 +5336,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                         if (before.notes != after.notes) {
                             add("الملاحظة: ${before.notes.ifBlank { "فارغة" }} ← ${after.notes.ifBlank { "فارغة" }}")
+                        }
+                        if (before.receiverNameOverride != after.receiverNameOverride) {
+                            add("مستلم العهدة: ${before.receiverNameOverride.orEmpty().ifBlank { "فارغ" }} ← ${after.receiverNameOverride.orEmpty().ifBlank { "فارغ" }}")
                         }
                         if (before.exclusionDate != after.exclusionDate) {
                             add("تاريخ الاستبعاد: ${before.exclusionDate.ifBlank { "غير محدد" }} ← ${after.exclusionDate.ifBlank { "غير محدد" }}")

@@ -352,6 +352,24 @@ fun WarehouseDetailsScreen(
     val parties by viewModel.parties.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
 
+    val editableRowTargets = remember(rawItemsInWarehouse, categoryByItemId) {
+        rawItemsInWarehouse
+            .filter { stock ->
+                stock.currentStock > 0.0001 &&
+                    !isAmmunitionWarehouseCategory(categoryByItemId[stock.itemId] ?: stock.category)
+            }
+            .map { it.itemId to it.currentStock.toInt().coerceAtLeast(1) }
+    }
+    LaunchedEffect(warehouse.id, editableRowTargets) {
+        editableRowTargets.forEach { (itemId, count) ->
+            viewModel.ensureSerialUnitsForStock(
+                warehouseId = warehouse.id,
+                itemId = itemId,
+                expectedCount = count
+            )
+        }
+    }
+
     val excludedSerialsForWarehouse = remember(serialRecords, warehouse.id) {
         serialRecords.filter {
             it.warehouseId == warehouse.id && it.isExcluded && it.disbursedVoucherId == null
@@ -1431,7 +1449,9 @@ private fun WarehouseInventorySpreadsheet(
                         }
                     }
                 val isAmmunition = isAmmunitionWarehouseCategory(stock.category)
-                if (stock.hasSerialNumbers && matchingSerials.isNotEmpty()) {
+                if (matchingSerials.isNotEmpty() &&
+                    (!isAmmunition || stock.hasSerialNumbers)
+                ) {
                     val visibleSerials = if (isAmmunition) matchingSerials.take(1) else matchingSerials
                     visibleSerials.forEach { serial ->
                         val receiverLine = warehouseVouchers.asSequence()
@@ -1453,7 +1473,7 @@ private fun WarehouseInventorySpreadsheet(
                                 serial = serial,
                                 selectionKey = "serial:${serial.id}",
                                 sequence = serial.unitIndex,
-                                receiverName = receiverLine?.second?.itemReceiverName.orEmpty(),
+                                receiverName = serial.receiverNameOverride ?: receiverLine?.second?.itemReceiverName.orEmpty(),
                                 fallbackStatus = "",
                                 fallbackSubUnit = "",
                                 fallbackStatusDate = "",
@@ -1514,7 +1534,7 @@ private fun WarehouseInventorySpreadsheet(
         "status" -> row.serial?.status ?: row.fallbackStatus
         "date" -> row.serial?.statusDate ?: row.fallbackStatusDate
         "notes" -> row.serial?.notes ?: row.fallbackNotes
-        "receiver" -> row.receiverName
+        "receiver" -> row.serial?.receiverNameOverride ?: row.receiverName
         "fuel" -> row.fuelType
         "capacity" -> row.tankCapacity
         else -> ""
@@ -1538,7 +1558,7 @@ private fun WarehouseInventorySpreadsheet(
         editorDropdownExpanded = false
         editorValue = value(row, key)
         when {
-            row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity") ->
+            row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity", "receiver") ->
                 editingRecord = row.serial
             key == "receiver" && row.receiverVoucherId != null && row.receiverVoucherItemId != null -> {
                 editingVoucherId = row.receiverVoucherId
@@ -1572,7 +1592,10 @@ private fun WarehouseInventorySpreadsheet(
     val selectedRows = visibleRows.filter { it.selectionKey in selectedRowKeys }
     val selectedItemIds = selectedRows.mapTo(mutableSetOf()) { it.stock.itemId }
     val selectedStocks = items.distinctBy { it.itemId }.filter { it.itemId in selectedItemIds }
-    val selectedSerials = selectedRows.mapNotNull { it.serial }.distinctBy { it.id }
+    val selectedSerials = selectedRows
+        .filter { it.stock.hasSerialNumbers }
+        .mapNotNull { it.serial }
+        .distinctBy { it.id }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(visibleRows.size.toString() + " صف", style = MaterialTheme.typography.labelMedium)
@@ -1757,9 +1780,10 @@ private fun WarehouseInventorySpreadsheet(
                                 val cellText = (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" }
                                 val editable = when (key) {
                                     "item", "sequence" -> false
-                                    "receiver" -> (row.receiverVoucherId != null && row.receiverVoucherItemId != null) ||
+                                    "receiver" -> row.serial != null ||
+                                        (row.receiverVoucherId != null && row.receiverVoucherItemId != null) ||
                                         (row.latestVoucherId != null && row.latestVoucherItemId != null)
-                                    else -> (row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity")) ||
+                                    else -> (row.serial != null && key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity", "receiver")) ||
                                         (row.latestVoucherId != null && row.latestVoucherItemId != null &&
                                             key in setOf("serial", "subUnit", "status", "date", "notes", "fuel", "capacity"))
                                 }
@@ -1937,6 +1961,7 @@ private fun WarehouseInventorySpreadsheet(
                                 "notes" -> currentEditingRecord.copy(notes = editorValue)
                                 "fuel" -> currentEditingRecord.copy(fuelTypeOverride = if (editorValue == "حسب الصنف") "" else editorValue)
                                 "capacity" -> currentEditingRecord.copy(fuelTankCapacityOverride = editorValue.toDoubleOrNull())
+                                "receiver" -> currentEditingRecord.copy(receiverNameOverride = editorValue)
                                 else -> currentEditingRecord
                             }
                             onDraftSerial(updated)

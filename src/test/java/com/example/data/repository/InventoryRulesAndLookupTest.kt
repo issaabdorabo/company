@@ -106,6 +106,56 @@ class InventoryRulesAndLookupTest {
 
 
     @Test
+    fun nonSerialStockRows_keepIndependentSerialNumberNotesAndReceiverValues() = runBlocking {
+        val warehouseId = repo.insertWarehouse(
+            Warehouse(name = "مخزن صفوف مستقلة", managerName = "أمين")
+        )
+        val itemId = repo.insertItem(
+            Item(name = "صنف متعدد الصفوف", unit = "حبة", hasSerialNumbers = false)
+        )
+        repo.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = 2.0,
+            reasonNote = ""
+        )
+        val generated = repo.ensureSerialUnitsForStock(warehouseId, itemId, 2).records
+        assertEquals(2, generated.size)
+
+        val saved = repo.saveSerialsAndReturn(
+            listOf(
+                generated[0].copy(
+                    serialNumber = "ROW-001",
+                    notes = "ملاحظة الصف الأول",
+                    receiverNameOverride = "مستلم أول"
+                ),
+                generated[1].copy(
+                    serialNumber = "ROW-002",
+                    notes = "ملاحظة الصف الثاني",
+                    receiverNameOverride = "مستلم ثان"
+                )
+            )
+        )
+        val reloaded = repo.getSerialsList(warehouseId, itemId).sortedBy { it.unitIndex }
+
+        assertEquals(saved.map { it.id }, reloaded.map { it.id })
+        assertEquals(listOf("ROW-001", "ROW-002"), reloaded.map { it.serialNumber })
+        assertEquals(listOf("ملاحظة الصف الأول", "ملاحظة الصف الثاني"), reloaded.map { it.notes })
+        assertEquals(listOf("مستلم أول", "مستلم ثان"), reloaded.map { it.receiverNameOverride })
+    }
+
+    @Test
+    fun aRowWithReceiverOverrideIsNotRemovedAsBlankSurplus() {
+        val row = ItemUnitSerialRecord(
+            warehouseId = 1L,
+            itemId = 2L,
+            unitIndex = 2,
+            receiverNameOverride = "مستلم محفوظ"
+        )
+        assertFalse(isSafeToAutoRemoveSurplusSerial(row))
+    }
+
+    @Test
     fun hidingWarehouseItem_preservesActiveAndExcludedSerialUnitIdentityAndMetadata() = runBlocking {
         val warehouseId = repo.insertWarehouse(
             Warehouse(name = "مخزن اختبار المستبعدات", managerName = "أمين")

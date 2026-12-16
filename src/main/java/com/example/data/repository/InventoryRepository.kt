@@ -69,6 +69,7 @@ internal fun isSafeToAutoRemoveSurplusSerial(record: ItemUnitSerialRecord): Bool
         record.fuelTypeOverride.isBlank() &&
         record.fuelTankCapacityOverride == null &&
         record.notes.isBlank() &&
+        record.receiverNameOverride.isNullOrBlank() &&
         record.exclusionDate.isBlank() &&
         record.exclusionReason.isBlank() &&
         (record.exclusionAttachmentsJson.isBlank() || record.exclusionAttachmentsJson == "[]")
@@ -1816,6 +1817,7 @@ class InventoryRepository(
                     actual.fuelTypeOverride == expected.fuelTypeOverride &&
                     actual.fuelTankCapacityOverride == expected.fuelTankCapacityOverride &&
                     actual.notes == expected.notes &&
+                    actual.receiverNameOverride == expected.receiverNameOverride &&
                     actual.isExcluded == expected.isExcluded &&
                     actual.exclusionDate == expected.exclusionDate &&
                     actual.exclusionReason == expected.exclusionReason &&
@@ -3305,6 +3307,7 @@ class InventoryRepository(
                 put("fuelTypeOverride", ser.fuelTypeOverride)
                 put("fuelTankCapacityOverride", ser.fuelTankCapacityOverride ?: JSONObject.NULL)
                 put("notes", ser.notes)
+                put("receiverNameOverride", ser.receiverNameOverride ?: JSONObject.NULL)
                 put("disbursedVoucherId", ser.disbursedVoucherId ?: JSONObject.NULL)
                 put("updatedAt", ser.updatedAt)
                 put("isExcluded", ser.isExcluded)
@@ -3791,6 +3794,7 @@ class InventoryRepository(
                                 fuelTypeOverride = obj.optString("fuelTypeOverride", ""),
                                 fuelTankCapacityOverride = if (obj.isNull("fuelTankCapacityOverride")) null else obj.optDouble("fuelTankCapacityOverride"),
                                 notes = obj.optString("notes", ""),
+                                receiverNameOverride = if (!obj.has("receiverNameOverride") || obj.isNull("receiverNameOverride")) null else obj.optString("receiverNameOverride"),
                                 disbursedVoucherId = if (obj.isNull("disbursedVoucherId")) null else obj.optLong("disbursedVoucherId"),
                                 updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                                 isExcluded = obj.optBoolean("isExcluded", false),
@@ -4743,6 +4747,7 @@ class InventoryRepository(
                         "fuelTypeOverride" to ser.fuelTypeOverride,
                         "fuelTankCapacityOverride" to ser.fuelTankCapacityOverride,
                         "notes" to ser.notes,
+                        "receiverNameOverride" to ser.receiverNameOverride,
                         "disbursedVoucherId" to ser.disbursedVoucherId,
                         "updatedAt" to ser.updatedAt,
                         "isExcluded" to ser.isExcluded,
@@ -5190,6 +5195,7 @@ class InventoryRepository(
                                 fuelTypeOverride = asStr(p, "fuelTypeOverride"),
                                 fuelTankCapacityOverride = asNullableDouble(p, "fuelTankCapacityOverride"),
                                 notes = asStr(p, "notes"),
+                                receiverNameOverride = asNullableStr(p, "receiverNameOverride"),
                                 disbursedVoucherId = asNullableLong(p, "disbursedVoucherId"),
                                 updatedAt = asLong(p, "updatedAt", System.currentTimeMillis()),
                                 isExcluded = p["isExcluded"]?.toString()?.toBoolean() ?: false,
