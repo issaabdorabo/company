@@ -3628,24 +3628,33 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (!isAdjustment &&
                     (voucher.voucherType == VoucherType.INWARD || voucher.voucherType == VoucherType.TRANSFER)
                 ) {
-                    val destinationId = voucher.destinationWarehouseId
-                    if (destinationId != null) {
-                        val latestStock = repository.getCombinedStockStream().first()
-                        val catalogById = repository.allItems.first().associateBy { it.id }
-                        val affectedItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId })
-                            .distinct()
-                        val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
-                            catalogById[itemId]?.category?.trim()
-                                ?.equals("ذخائر", ignoreCase = true) != true
+                    val latestStock = repository.getCombinedStockStream().first()
+                    val catalogById = repository.allItems.first().associateBy { it.id }
+                    val affectedItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId })
+                        .distinct()
+                    val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
+                        catalogById[itemId]?.category?.trim()
+                            ?.equals("ذخائر", ignoreCase = true) != true
+                    }
+                    val affectedWarehouseIds = buildSet {
+                        voucher.destinationWarehouseId?.let(::add)
+                        if (voucher.voucherType == VoucherType.INWARD) {
+                            existing?.voucher?.destinationWarehouseId?.let(::add)
+                        } else {
+                            voucher.sourceWarehouseId?.let(::add)
+                            existing?.voucher?.sourceWarehouseId?.let(::add)
+                            existing?.voucher?.destinationWarehouseId?.let(::add)
                         }
+                    }
+                    affectedWarehouseIds.forEach { warehouseId ->
                         nonAmmunitionItemIds.forEach { itemId ->
-                            val expectedCount = latestStock?.warehouseItemStocks
-                                ?.firstOrNull { it.warehouseId == destinationId && it.itemId == itemId }
+                            val expectedCount = latestStock.warehouseItemStocks
+                                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
                                 ?.currentStock
                                 ?.toInt()
                                 ?.coerceAtLeast(0) ?: 0
                             val reconciliation = repository.ensureSerialUnitsForStock(
-                                warehouseId = destinationId,
+                                warehouseId = warehouseId,
                                 itemId = itemId,
                                 expectedCount = expectedCount
                             )
