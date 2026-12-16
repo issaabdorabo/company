@@ -3637,13 +3637,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             ?.equals("ذخائر", ignoreCase = true) != true
                     }
                     val affectedWarehouseIds = buildSet {
-                        voucher.destinationWarehouseId?.let(::add)
+                        voucher.destinationWarehouseId?.let { add(it) }
                         if (voucher.voucherType == VoucherType.INWARD) {
-                            existing?.voucher?.destinationWarehouseId?.let(::add)
+                            existing?.voucher?.destinationWarehouseId?.let { add(it) }
                         } else {
-                            voucher.sourceWarehouseId?.let(::add)
-                            existing?.voucher?.sourceWarehouseId?.let(::add)
-                            existing?.voucher?.destinationWarehouseId?.let(::add)
+                            voucher.sourceWarehouseId?.let { add(it) }
+                            existing?.voucher?.sourceWarehouseId?.let { add(it) }
+                            existing?.voucher?.destinationWarehouseId?.let { add(it) }
                         }
                     }
                     affectedWarehouseIds.forEach { warehouseId ->
