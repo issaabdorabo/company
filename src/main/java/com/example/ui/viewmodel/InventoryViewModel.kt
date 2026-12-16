@@ -5105,6 +5105,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 old.fuelTankCapacityOverride != candidate.fuelTankCapacityOverride ||
                 old.notes != candidate.notes ||
                 old.receiverNameOverride != candidate.receiverNameOverride ||
+                old.inwardVoucherId != candidate.inwardVoucherId ||
                 old.isExcluded != candidate.isExcluded ||
                 old.exclusionDate != candidate.exclusionDate ||
                 old.exclusionReason != candidate.exclusionReason ||
