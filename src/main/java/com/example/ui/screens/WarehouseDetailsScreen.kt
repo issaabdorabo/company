@@ -249,7 +249,7 @@ fun WarehouseDetailsScreen(
         }.collectLatest { showItemsReturnToTop = it }
     }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
-    var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
+    var selectedCategoryFilter by remember(warehouse.id) { mutableStateOf<String?>(null) }
 
     var showAddItemDialog by remember { mutableStateOf(false) }
     var addItemCategoryFilter by remember { mutableStateOf<String?>(null) }
@@ -278,6 +278,13 @@ fun WarehouseDetailsScreen(
     val allCatalogItemsRaw = snapshot?.items ?: emptyList()
     val categoryByItemId = remember(allCatalogItemsRaw) {
         allCatalogItemsRaw.associate { it.id to it.category.ifBlank { "عام" } }
+    }
+    LaunchedEffect(warehouse.id, allCatalogItemsRaw) {
+        if (selectedCategoryFilter == null) {
+            selectedCategoryFilter = allCatalogItemsRaw
+                .map { it.category.ifBlank { "عام" } }
+                .firstOrNull(::isMachineryWarehouseCategory)
+        }
     }
 
     fun performPendingWarehouseItemDeletion(index: Int = 0) {
@@ -881,12 +888,7 @@ fun WarehouseDetailsScreen(
                                 (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
                                     isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
                                 }),
-                            showAddItemButton = !(
-                                selectedCategoryFilter?.let(::isMachineryWarehouseCategory) == true ||
-                                    (standardCategoryItems.isNotEmpty() && standardCategoryItems.all {
-                                        isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
-                                    })
-                            ),
+                            showAddItemButton = false,
                             onAddItem = openWarehouseAddItem,
                             onDeleteSelection = { selectedRows ->
                                 val selectedTargets = selectedRows.mapNotNull { row ->
@@ -1662,12 +1664,6 @@ private fun WarehouseInventorySpreadsheet(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showAddItemButton) {
-                OutlinedButton(
-                    onClick = onAddItem,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
-                ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صنف", fontSize = 11.sp) }
-            }
             OutlinedButton(
                 enabled = selectedSerials.isNotEmpty(),
                 onClick = {
