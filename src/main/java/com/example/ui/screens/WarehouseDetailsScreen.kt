@@ -262,6 +262,9 @@ fun WarehouseDetailsScreen(
     // The original edit button opens one combined editor for shared item fields and this warehouse's stock.
     var itemToAdjust by remember { mutableStateOf<WarehouseItemStock?>(null) }
     var pendingBulkDeleteItems by remember { mutableStateOf<List<WarehouseItemStock>>(emptyList()) }
+    var pendingWarehouseRowDeletions by remember(warehouse.id) {
+        mutableStateOf<List<WarehouseRowDeletionTarget>>(emptyList())
+    }
     var showAddAmmunitionItemDialog by remember { mutableStateOf(false) }
     var selectedAmmunitionCatalogItemId by remember { mutableStateOf<Long?>(null) }
 
@@ -305,6 +308,36 @@ fun WarehouseDetailsScreen(
                 onDone = next
             )
         }
+    }
+
+    fun performPendingWarehouseRowDeletion() {
+        val targets = pendingWarehouseRowDeletions
+        pendingWarehouseRowDeletions = emptyList()
+        val groups = targets.groupBy { it.itemId }.entries.toList()
+
+        fun deleteGroup(index: Int) {
+            if (index >= groups.size) return
+            val (itemId, selectedRows) = groups[index]
+            val selectedIds = selectedRows.mapTo(mutableSetOf()) { it.serialRecordId }
+            val next: () -> Unit = { deleteGroup(index + 1) }
+            if (selectedRows.first().isExcluded) {
+                viewModel.deleteExcludedSerialUnitsForItem(
+                    warehouseId = warehouse.id,
+                    itemId = itemId,
+                    onDone = next,
+                    serialRecordIds = selectedIds
+                )
+            } else {
+                viewModel.deleteSerialUnits(
+                    warehouseId = warehouse.id,
+                    itemId = itemId,
+                    serialRecordIds = selectedIds,
+                    onDone = { next() }
+                )
+            }
+        }
+
+        deleteGroup(0)
     }
 
     val allCatalogItems = remember(allCatalogItemsRaw, restrictCategories, visibleCategories) {
@@ -855,34 +888,32 @@ fun WarehouseDetailsScreen(
                                     })
                             ),
                             onAddItem = openWarehouseAddItem,
-                            onDeleteSelection = { stockRows, serialRows ->
-                                if (showExcludedSection) {
-                                    val excludedItems = (
-                                        stockRows + serialRows.mapNotNull { serial ->
-                                            standardCategoryItems.firstOrNull { it.itemId == serial.itemId }
+                            onDeleteSelection = { selectedRows ->
+                                val selectedTargets = selectedRows.mapNotNull { row ->
+                                    row.serial
+                                        ?.takeIf { it.id > 0L }
+                                        ?.let { serial ->
+                                            WarehouseRowDeletionTarget(
+                                                itemId = row.stock.itemId,
+                                                serialRecordId = serial.id,
+                                                isExcluded = serial.isExcluded
+                                            )
                                         }
-                                    ).distinctBy { it.itemId }
-                                    if (excludedItems.isNotEmpty()) {
-                                        viewModel.checkPermission(
-                                            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
-                                            warehouseIds = setOf(warehouse.id),
-                                            onDenied = { restrictedActionName = "حذف الوحدات المستبعدة" }
-                                        ) { beginWarehouseItemDeletion(excludedItems) }
-                                    }
-                                } else {
-                                    // Machinery rows are permanently removed and their stock is set to zero;
-                                    // other categories retain the existing hide-only behavior.
-                                    val itemsToDelete = (
-                                        stockRows + serialRows.mapNotNull { serial ->
-                                            standardCategoryItems.firstOrNull { it.itemId == serial.itemId }
+                                }.distinctBy { it.serialRecordId }
+
+                                if (selectedTargets.isNotEmpty()) {
+                                    viewModel.checkPermission(
+                                        action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                                        warehouseIds = setOf(warehouse.id),
+                                        onDenied = {
+                                            restrictedActionName = if (showExcludedSection) {
+                                                "حذف الصفوف المحددة من المستبعدات"
+                                            } else {
+                                                "حذف الصفوف المحددة من جدول المخزن"
+                                            }
                                         }
-                                    ).distinctBy { it.itemId }
-                                    if (itemsToDelete.isNotEmpty()) {
-                                        viewModel.checkPermission(
-                                            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
-                                            warehouseIds = setOf(warehouse.id),
-                                            onDenied = { restrictedActionName = "حذف الصنف من جدول المخزن" }
-                                        ) { beginWarehouseItemDeletion(itemsToDelete) }
+                                    ) {
+                                        pendingWarehouseRowDeletions = selectedTargets
                                     }
                                 }
                             },
@@ -1151,6 +1182,27 @@ fun WarehouseDetailsScreen(
         )
     }
 
+    if (pendingWarehouseRowDeletions.isNotEmpty()) {
+        val selectedCount = pendingWarehouseRowDeletions.size
+        val deletingExcludedRows = pendingWarehouseRowDeletions.all { it.isExcluded }
+        SimpleConfirmDialog(
+            title = if (deletingExcludedRows) {
+                "تأكيد حذف الصفوف المحددة من المستبعدات"
+            } else {
+                "تأكيد حذف الصفوف المحددة"
+            },
+            message = if (deletingExcludedRows) {
+                "سيتم حذف $selectedCount صفاً محدداً فقط من قائمة المستبعدات. لن يتغير الرصيد الفعلي، وستبقى بقية صفوف الصنف كما هي."
+            } else {
+                "سيتم حذف $selectedCount صفاً محدداً فقط وخفض الرصيد بعدد الوحدات المحذوفة. لن تُحذف الصفوف الأخرى التي تحمل اسم الصنف نفسه."
+            },
+            confirmButtonText = "تأكيد الحذف",
+            isDestructive = true,
+            onConfirm = { performPendingWarehouseRowDeletion() },
+            onDismiss = { pendingWarehouseRowDeletions = emptyList() }
+        )
+    }
+
     if (pendingBulkDeleteItems.isNotEmpty()) {
         val machineryCount = pendingBulkDeleteItems.count { stock ->
             isMachineryWarehouseCategory(categoryByItemId[stock.itemId] ?: stock.category)
@@ -1325,6 +1377,12 @@ private fun WarehouseHeaderActionButton(
     }
 }
 
+private data class WarehouseRowDeletionTarget(
+    val itemId: Long,
+    val serialRecordId: Long,
+    val isExcluded: Boolean
+)
+
 private data class WarehouseSpreadsheetRow(
     val stock: WarehouseItemStock,
     val serial: ItemUnitSerialRecord?,
@@ -1399,7 +1457,7 @@ private fun WarehouseInventorySpreadsheet(
     showAddItemButton: Boolean = true,
     isMachineryCategory: Boolean = false,
     onAddItem: () -> Unit,
-    onDeleteSelection: (List<WarehouseItemStock>, List<ItemUnitSerialRecord>) -> Unit,
+    onDeleteSelection: (List<WarehouseSpreadsheetRow>) -> Unit,
     onExcludeSelection: (List<ItemUnitSerialRecord>) -> Unit
 ) {
     var sortKey by remember { mutableStateOf("sequence") }
@@ -1590,11 +1648,11 @@ private fun WarehouseInventorySpreadsheet(
         }
     }
     val selectedRows = visibleRows.filter { it.selectionKey in selectedRowKeys }
-    val selectedItemIds = selectedRows.mapTo(mutableSetOf()) { it.stock.itemId }
-    val selectedStocks = items.distinctBy { it.itemId }.filter { it.itemId in selectedItemIds }
+    // All non-ammunition rows have persistent unit records, even when the item
+    // does not expose a user-entered serial number. Keep only real IDs; synthetic
+    // fallback rows are not eligible for destructive operations.
     val selectedSerials = selectedRows
-        .filter { it.stock.hasSerialNumbers }
-        .mapNotNull { it.serial }
+        .mapNotNull { row -> row.serial?.takeIf { it.id > 0L } }
         .distinctBy { it.id }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1611,9 +1669,11 @@ private fun WarehouseInventorySpreadsheet(
                 ) { Icon(Icons.Default.Add, contentDescription = null); Text("إضافة صنف", fontSize = 11.sp) }
             }
             OutlinedButton(
-                enabled = selectedItemIds.isNotEmpty(),
+                enabled = selectedSerials.isNotEmpty(),
                 onClick = {
-                    onDeleteSelection(selectedStocks, selectedSerials)
+                    onDeleteSelection(selectedRows.filter { row ->
+                        row.serial?.id?.let { it > 0L } == true
+                    })
                     selectedRowKeys.clear()
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
@@ -1630,7 +1690,7 @@ private fun WarehouseInventorySpreadsheet(
                 modifier = Modifier.testTag("warehouse_delete_selected_row_btn")
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(if (isMachineryCategory) "حذف الصنف المحدد" else "حذف", fontSize = 11.sp)
+                Text("حذف الصفوف المحددة", fontSize = 11.sp)
             }
             OutlinedButton(
                 enabled = selectedSerials.isNotEmpty() && !isExcluded,
