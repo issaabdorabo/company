@@ -957,6 +957,10 @@ fun WarehouseDetailsScreen(
                             warehouseId = warehouse.id,
                             isExcluded = showExcludedSection,
                             configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
+                            allWarehouseSerialRecords = serialRecords,
+                            allAmmunitionItemIds = allCatalogItems.filter { isAmmunitionWarehouseCategory(it.category) }.mapTo(mutableSetOf()) { it.id },
+                            columnSummaryItems = (if (showExcludedSection) excludedWarehouseItems else rawItemsInWarehouse)
+                                .filter { isAmmunitionWarehouseCategory(categoryByItemId[it.itemId] ?: it.category) },
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             onAddItem = openWarehouseAmmunitionAddItem,
                             onDeleteItems = { selectedItems -> beginWarehouseItemDeletion(selectedItems) },
@@ -2098,6 +2102,9 @@ private fun WarehouseAmmunitionSpreadsheet(
     warehouseId: Long,
     isExcluded: Boolean,
     configuredSubUnits: List<String>,
+    allWarehouseSerialRecords: List<ItemUnitSerialRecord> = serialRecords,
+    allAmmunitionItemIds: Set<Long> = items.map { it.itemId }.toSet(),
+    columnSummaryItems: List<WarehouseItemStock> = items,
     modifier: Modifier = Modifier,
     onAddItem: () -> Unit = {},
     onDeleteItems: (List<WarehouseItemStock>) -> Unit = {},
@@ -2113,8 +2120,16 @@ private fun WarehouseAmmunitionSpreadsheet(
                 record.disbursedVoucherId == null
         }
     }
-    val subUnits = remember(activeRecords, configuredSubUnits) {
-        (configuredSubUnits + activeRecords.map { it.subUnit })
+    val recordsForColumnActions = remember(allWarehouseSerialRecords, allAmmunitionItemIds, warehouseId, isExcluded) {
+        allWarehouseSerialRecords.filter { record ->
+            record.warehouseId == warehouseId &&
+                record.itemId in allAmmunitionItemIds &&
+                record.isExcluded == isExcluded &&
+                record.disbursedVoucherId == null
+        }
+    }
+    val subUnits = remember(recordsForColumnActions, configuredSubUnits) {
+        (configuredSubUnits + recordsForColumnActions.map { it.subUnit })
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -2132,7 +2147,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     var editingCountText by remember { mutableStateOf("") }
 
     val visibleSubUnits = subUnits.filterNot { it in hiddenSubUnits }
-    val availableColumnOptions = (configuredSubUnits + activeRecords.map { it.subUnit } + hiddenSubUnits)
+    val availableColumnOptions = (configuredSubUnits + recordsForColumnActions.map { it.subUnit } + hiddenSubUnits)
         .map { it.trim() }
         .filter { it.isNotBlank() }
         .distinct()
@@ -2227,7 +2242,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                             DropdownMenuItem(
                                 text = { Text(subUnit) },
                                 onClick = {
-                                    val columnRows = activeRecords.filter { record ->
+                                    val columnRows = recordsForColumnActions.filter { record ->
                                         if (subUnit == "بدون وحدة") record.subUnit.isBlank()
                                         else record.subUnit.trim().equals(subUnit, ignoreCase = true)
                                     }
@@ -2399,7 +2414,7 @@ private fun WarehouseAmmunitionSpreadsheet(
         }
     }
     pendingSubUnitDeletion?.let { (subUnit, columnRows) ->
-        val quantitiesByItem = orderedItems.mapNotNull { stock ->
+        val quantitiesByItem = columnSummaryItems.mapNotNull { stock ->
             val quantity = columnRows.count { it.itemId == stock.itemId }
             quantity.takeIf { it > 0 }?.let { stock.itemName to it }
         }
