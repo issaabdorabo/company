@@ -450,6 +450,25 @@ class UserPreferencesManager(private val context: Context) {
         }
     }
 
+    /**
+     * Convert a device whose account has just become a workspace sub-user into the
+     * cloud-linked SUB role without discarding its existing local warehouse data.
+     */
+    suspend fun switchMainToCloudSubDevice(workspaceId: String, deviceId: String) {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "هوية مساحة العمل أو الجهاز غير مكتملة"
+        }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DEVICE_ROLE] = DeviceRole.SUB.name
+            prefs[KEY_MAIN_HOST_URL] = "cloud://$workspaceId"
+            prefs[KEY_WORKSPACE_CODE] = workspaceId
+            prefs[KEY_DEVICE_SLOT_ID] = deviceId
+            prefs[KEY_SUB_SESSION_TOKEN] = "SUPABASE_ACCOUNT"
+            prefs[KEY_DEVICE_NAME] = prefs[KEY_DEVICE_NAME]?.ifBlank { "الجهاز الفرعي" } ?: "الجهاز الفرعي"
+            prefs[KEY_IS_KICKED] = false
+        }
+    }
+
     suspend fun savePairedSubDevice(
         hostUrl: String,
         workspaceCode: String,
