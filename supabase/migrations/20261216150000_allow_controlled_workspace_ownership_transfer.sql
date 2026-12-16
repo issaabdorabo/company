@@ -24,9 +24,19 @@ begin
          where d.id = p_device
            and d.workspace_id = p_workspace
            and d.user_id = (select auth.uid())
-           and not d.is_revoked
     ) then
         raise exception 'DEVICE_NOT_AUTHORIZED';
+    end if;
+
+    if exists (
+        select 1
+          from public.devices d
+         where d.id = p_device
+           and d.workspace_id = p_workspace
+           and d.user_id = (select auth.uid())
+           and d.is_revoked
+    ) then
+        raise exception 'DEVICE_REVOKED';
     end if;
 
     select m.role
@@ -84,9 +94,19 @@ begin
          where d.id = p_device
            and d.workspace_id = p_workspace
            and d.user_id = v_new_owner
-           and not d.is_revoked
     ) then
         raise exception 'DEVICE_NOT_AUTHORIZED';
+    end if;
+
+    if exists (
+        select 1
+          from public.devices d
+         where d.id = p_device
+           and d.workspace_id = p_workspace
+           and d.user_id = v_new_owner
+           and d.is_revoked
+    ) then
+        raise exception 'DEVICE_REVOKED';
     end if;
 
     -- Both account memberships are locked and validated before any role is changed.
