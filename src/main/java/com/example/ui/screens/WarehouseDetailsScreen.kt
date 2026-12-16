@@ -2128,8 +2128,26 @@ private fun WarehouseAmmunitionSpreadsheet(
                 record.disbursedVoucherId == null
         }
     }
-    val subUnits = remember(recordsForColumnActions, configuredSubUnits) {
-        (configuredSubUnits + recordsForColumnActions.map { it.subUnit })
+    val context = LocalContext.current
+    val hiddenSubUnitsPreferences = remember(context, warehouseId, isExcluded) {
+        context.getSharedPreferences("ammunition_hidden_columns", android.content.Context.MODE_PRIVATE)
+    }
+    val hiddenSubUnitsPreferenceKey = remember(warehouseId, isExcluded) {
+        "warehouse_${warehouseId}_${if (isExcluded) "excluded" else "active"}"
+    }
+    var hiddenSubUnits by remember(hiddenSubUnitsPreferences, hiddenSubUnitsPreferenceKey) {
+        mutableStateOf(
+            hiddenSubUnitsPreferences.getStringSet(hiddenSubUnitsPreferenceKey, emptySet())
+                .orEmpty().toSet()
+        )
+    }
+    LaunchedEffect(hiddenSubUnitsPreferences, hiddenSubUnitsPreferenceKey, hiddenSubUnits) {
+        hiddenSubUnitsPreferences.edit()
+            .putStringSet(hiddenSubUnitsPreferenceKey, hiddenSubUnits.toSet())
+            .apply()
+    }
+    val subUnits = remember(recordsForColumnActions, configuredSubUnits, hiddenSubUnits) {
+        (configuredSubUnits + recordsForColumnActions.map { it.subUnit } + hiddenSubUnits)
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -2141,7 +2159,6 @@ private fun WarehouseAmmunitionSpreadsheet(
     var showAddSubUnitDialog by remember { mutableStateOf(false) }
     var selectedNewSubUnit by remember { mutableStateOf("") }
     var addSubUnitDropdownExpanded by remember { mutableStateOf(false) }
-    var hiddenSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingSubUnitDeletion by remember { mutableStateOf<Pair<String, List<ItemUnitSerialRecord>>?>(null) }
     var editingCount by remember { mutableStateOf<AmmunitionCountEdit?>(null) }
     var editingCountText by remember { mutableStateOf("") }
