@@ -2119,19 +2119,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                 label = { Text(if (sortAscending) "تصاعدي ↑" else "تنازلي ↓", fontSize = 10.sp) },
                 modifier = Modifier.weight(1f)
             )
-            if (!isExcluded) {
-                OutlinedButton(
-                    onClick = onAddItem,
-                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("إضافة صنف", fontSize = 10.sp, maxLines = 1)
-                }
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
+            Spacer(Modifier.weight(1f))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
