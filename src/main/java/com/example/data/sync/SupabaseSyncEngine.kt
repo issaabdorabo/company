@@ -264,11 +264,17 @@ class SupabaseSyncEngine(
 
         val client = com.example.data.cloud.SupabaseAuthClient.client
         val channel = client.realtime.channel("workspace-stock-operations-$deviceId")
+        val roleChannel = client.realtime.channel("workspace-role-changes-$deviceId")
         // This supabase-kt version does not expose the Realtime filter setter.
         // RLS limits rows sent to the authenticated member; verify workspace and
         // source device again before using an insert as a sync wake-up signal.
         val changes = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
             table = "stock_operations"
+        }
+        // The membership publication contains only the authenticated user's row under
+        // members_read RLS. It wakes the old owner immediately after an atomic role swap.
+        val membershipChanges = roleChannel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "workspace_members"
         }
         try {
             coroutineScope {
@@ -284,12 +290,25 @@ class SupabaseSyncEngine(
                         }
                     }
                 }
+                val roleEvents = async(start = CoroutineStart.UNDISPATCHED) {
+                    membershipChanges.collect { change ->
+                        val changedWorkspace = (change.record["workspace_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                        val changedUser = (change.record["user_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                        val currentUser = com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().orEmpty()
+                        if (changedWorkspace == workspaceId && changedUser == currentUser) {
+                            onRemoteChange("workspace-role-change")
+                        }
+                    }
+                }
                 client.realtime.connect()
                 channel.subscribe(blockUntilSubscribed = true)
+                roleChannel.subscribe(blockUntilSubscribed = true)
                 operationEvents.await()
+                roleEvents.await()
             }
         } finally {
             runCatching { client.realtime.removeChannel(channel) }
+            runCatching { client.realtime.removeChannel(roleChannel) }
         }
     }
 
