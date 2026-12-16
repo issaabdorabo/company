@@ -214,6 +214,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isApprovingAccountJoinRequest = MutableStateFlow(false)
     val isApprovingAccountJoinRequest: StateFlow<Boolean> = _isApprovingAccountJoinRequest.asStateFlow()
 
+    private val _isOwnershipTransferBusy = MutableStateFlow(false)
+    val isOwnershipTransferBusy: StateFlow<Boolean> = _isOwnershipTransferBusy.asStateFlow()
+
     private val _accountJoinStatus = MutableStateFlow<String?>(null)
     val accountJoinStatus: StateFlow<String?> = _accountJoinStatus.asStateFlow()
 
@@ -1978,6 +1981,74 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
             } finally {
                 endSyncIndicator(indicatorToken)
+            }
+        }
+    }
+
+    /**
+     * Request ownership transfer for this authenticated sub-user. Server-side checks
+     * remain authoritative; local permissions are checked only to provide early UX feedback.
+     */
+    fun transferMainOwnership() {
+        if (_isOwnershipTransferBusy.value) return
+        _isOwnershipTransferBusy.value = true
+        _lastSyncError.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            var ownershipTransferred = false
+            try {
+                SupabaseAuthClient.awaitInitialization()
+                val userId = SupabaseAuthClient.currentUserIdOrNull()
+                    ?: throw IllegalStateException("سجّل الدخول بحساب Google أولاً")
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                val deviceId = preferences.getSupabaseDeviceId()
+                check(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+                    "هوية مساحة العمل أو الجهاز غير مكتملة"
+                }
+                check(preferences.deviceRoleFlow.first() == DeviceRole.SUB) {
+                    "نقل الملكية متاح للمستخدم الفرعي المصرح له فقط"
+                }
+                check(devicePermissions.value.warehousePermissions.any {
+                    it.canView && it.canTransferMainOwnership
+                }) {
+                    "لم يمنحك المستخدم الرئيسي صلاحية نقل ملكية الحساب الرئيسي"
+                }
+
+                val result = cloudOperationRepository.transferWorkspaceOwnership(workspaceId, deviceId)
+                val newOwnerId = result["new_owner_user_id"]?.toString()?.trim('"').orEmpty()
+                check(newOwnerId == userId) {
+                    "لم يؤكد الخادم انتقال ملكية مساحة العمل إلى هذا الحساب"
+                }
+                ownershipTransferred = true
+
+                // Preserve the Supabase workspace and exact registered device identity.
+                // Only the local role/session marker changes to the main-device role.
+                preferences.clearSubPairingAndSwitchToMain()
+                val syncResult = runCatchingCancellable { cloudSyncEngine.syncOnce() }
+                syncResult.onFailure { error ->
+                    _lastSyncError.value = "تم نقل الملكية بنجاح، لكن تعذرت مزامنة بيانات الجهاز الآن: ${formatCloudSyncFailure(error)}"
+                }
+                SupabaseSyncWorker.requestImmediate(getApplication())
+                _isCloudConnected.value = syncResult.isSuccess
+                _userMessage.emit(
+                    if (syncResult.isSuccess) {
+                        "تم نقل ملكية الحساب الرئيسي إليك بنجاح. أصبح هذا الجهاز رئيسياً والجهاز السابق فرعياً."
+                    } else {
+                        "تم نقل ملكية الحساب الرئيسي إليك بنجاح. ستُستكمل المزامنة عند عودة الاتصال."
+                    }
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: error.javaClass.simpleName
+                _lastSyncError.value = if (ownershipTransferred) {
+                    "تم نقل الملكية، لكن لم يكتمل إعداد الجهاز الرئيسي: $message"
+                } else {
+                    "تعذر نقل ملكية الحساب الرئيسي: $message"
+                }
+                _userMessage.emit(_lastSyncError.value ?: "تعذر نقل الملكية")
+            } finally {
+                _isOwnershipTransferBusy.value = false
             }
         }
     }
