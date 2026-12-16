@@ -2529,7 +2529,7 @@ class InventoryRepository(
         val nextIndexByItem = mutableMapOf<Long, Int>()
         inwardLines.groupBy { it.itemId to it.serialSubUnit.trim() }.forEach { (key, groupedLines) ->
             var nextIndex = nextIndexByItem.getOrPut(key.first) {
-                (itemUnitSerialDao.getSerialsList(warehouseId, key.first).maxOfOrNull { it.unitIndex } ?: 0) + 1
+                (itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, key.first).maxOfOrNull { it.unitIndex } ?: 0) + 1
             }
             val count = groupedLines.sumOf { it.quantity.toInt() }
             repeat(count) {
