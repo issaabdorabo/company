@@ -685,6 +685,7 @@ class UserPreferencesManager(private val context: Context) {
                                 put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                                 put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
                 put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                put("canTransferMainOwnership", grant.canTransferMainOwnership)
                             })
                         }
                     })
@@ -775,6 +776,8 @@ class UserPreferencesManager(private val context: Context) {
                                 put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                                 put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                                 put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                put("canTransferMainOwnership", grant.canTransferMainOwnership)
             })
         }
         return arr.toString()
@@ -814,7 +817,8 @@ class UserPreferencesManager(private val context: Context) {
                     visiblePersonnelMainUnits = obj.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
                         (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
                     }.orEmpty(),
-                    canViewPrivateReportTemplates = obj.optBoolean("canViewPrivateReportTemplates", false)
+                    canViewPrivateReportTemplates = obj.optBoolean("canViewPrivateReportTemplates", false),
+                    canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false)
                 ))
             }
         }
