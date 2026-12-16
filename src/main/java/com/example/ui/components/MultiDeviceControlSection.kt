@@ -1055,7 +1055,7 @@ private fun WarehousePermissionsEditor(
                         val updated = transform(current).copy(canView = visible)
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
-                    PermissionSwitchRow("إظهار النماذج الخاصة وتقاريرها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
+                    PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
                         update { it.copy(canViewPrivateReportTemplates = enabled) }
                     }
                     val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
