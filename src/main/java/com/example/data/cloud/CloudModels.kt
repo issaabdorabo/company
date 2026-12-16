@@ -33,7 +33,8 @@ data class WarehousePermission(
     val showPersonnelNotesInCards: Boolean = true,
     val showPersonnelStatusInReports: Boolean = true,
     val showPersonnelNotesInReports: Boolean = true,
-    val canViewPrivateReportTemplates: Boolean = false
+    val canViewPrivateReportTemplates: Boolean = false,
+    val canTransferMainOwnership: Boolean = false
 )
 
 data class DevicePermissions(
@@ -63,7 +64,7 @@ data class DevicePermissions(
                     it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
                     it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
-                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports || it.restrictItemCategories || it.restrictPersonnelMainUnits
+                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports || it.restrictItemCategories || it.restrictPersonnelMainUnits || it.canTransferMainOwnership
             }
 }
 
