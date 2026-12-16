@@ -373,7 +373,9 @@ fun ReportsScreen(
         .map { it.warehouseId to it.itemId }
         .toSet()
     val reportItemIds = reportWarehouseItemPairs.map { it.second }.toSet()
-    val allItems = (snapshot?.items ?: emptyList()).filter { globalReportAccess || it.id in reportItemIds }
+    // Private inventory reports must be based only on items that actually have
+    // a row in at least one warehouse table visible to this device.
+    val allItems = (snapshot?.items ?: emptyList()).filter { it.id in reportItemIds }
     val itemCategoryById = remember(allItems) {
         allItems.associate { it.id to it.category.ifBlank { "عام" } }
     }
