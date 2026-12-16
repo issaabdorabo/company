@@ -3532,6 +3532,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
 
+                // Keep the exact old receipt row IDs before an inward edit replaces them.
+                // They are sent as cloud tombstones alongside the new serial snapshot.
+                val deletedInwardRows = if (!isAdjustment && original != null &&
+                    voucher.voucherType == VoucherType.INWARD
+                ) repository.getSerialsCreatedByInwardVoucher(original.id) else emptyList()
+
                 val savedVoucherId = if (isAdjustment) {
                     repository.updateStockAdjustmentVoucher(savedVoucher, items)
                 } else {
@@ -3565,12 +3571,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     // event is created. Queue the destination serial snapshot first so
                     // linked devices have its ID and all metadata before they replay the
                     // VOUCHER_UPSERT event. Otherwise they may move a stale local copy.
-                    if (voucher.voucherType == VoucherType.TRANSFER) {
+                    if (voucher.voucherType == VoucherType.TRANSFER || voucher.voucherType == VoucherType.INWARD) {
                         app.supabaseSyncEngine.enqueueEntitySnapshot(
                             operationType = eventAction.name,
                             warehouseIds = warehouseIds,
                             targetItemIds = items.map { it.itemId }.toSet(),
                             targetVoucherIds = emptySet(),
+                            deletedSerialRecords = deletedInwardRows,
                             title = notifTitle,
                             details = notifDetails,
                             actorName = syncActorName,
