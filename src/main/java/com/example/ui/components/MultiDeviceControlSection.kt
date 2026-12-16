@@ -1058,6 +1058,11 @@ private fun WarehousePermissionsEditor(
                     PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
                         update { it.copy(canViewPrivateReportTemplates = enabled) }
                     }
+                    if (visible) {
+                        PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
+                            update { it.copy(canTransferMainOwnership = enabled) }
+                        }
+                    }
                     val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
