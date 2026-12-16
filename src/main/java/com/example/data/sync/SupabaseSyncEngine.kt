@@ -1402,6 +1402,7 @@ class SupabaseSyncEngine(
                     .put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
                     .put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
                     .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                    .put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                     .put("canTransferMainOwnership", grant.canTransferMainOwnership)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditIssueVoucher", slot.canEditIssueVoucher)
@@ -1596,6 +1597,7 @@ class SupabaseSyncEngine(
                 showPersonnelStatusInReports = flag(row, "showPersonnelStatusInReports", true),
                 showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true),
                 canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
+                canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
                 canTransferMainOwnership = flag(row, "canTransferMainOwnership")
             )
         }

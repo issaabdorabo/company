@@ -39,6 +39,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
@@ -435,6 +436,7 @@ internal fun WarehouseMatrixReportDialog(
 
     var reportTitle by remember { mutableStateOf("تقرير جرد المخازن") }
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
+    var onlyItemsWithStock by remember(category) { mutableStateOf(false) }
     var categoryMenu by remember { mutableStateOf(false) }
     var monthMenu by remember { mutableStateOf(false) }
     var yearMenu by remember { mutableStateOf(false) }
@@ -515,6 +517,7 @@ internal fun WarehouseMatrixReportDialog(
             .getOrElse { JSONObject() }
         if (saved.length() == 0) return@LaunchedEffect
         saved.optString("reportTitle").takeIf { it.isNotBlank() }?.let { reportTitle = it }
+        if (saved.has("onlyItemsWithStock")) onlyItemsWithStock = saved.optBoolean("onlyItemsWithStock", false)
         saved.optJSONArray("warehouses")?.let { array ->
             val validIds = warehouses.filterNot { it.name.trim() == "البشرية" }.map { it.id }.toSet()
             val restored = (0 until array.length()).map { array.optLong(it) }.filter { it in validIds }
@@ -569,12 +572,12 @@ internal fun WarehouseMatrixReportDialog(
     val chosenStatuses = statusOrder.filter { it in statuses && it in selectedStatuses }
     val chosenItems = items.filter { it.category.ifBlank { "عام" } == category }
     val stockByPair = stocks.associateBy { it.warehouseId to it.itemId }
-    val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks) {
+    val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks, onlyItemsWithStock) {
         chosenItems.map { item ->
             val byWarehouse = chosenWarehouses.associate { warehouse ->
                 val stock = stockByPair[warehouse.id to item.id]
                 val activeSerials = serials.filter {
-                    it.warehouseId == warehouse.id && it.itemId == item.id && it.disbursedVoucherId == null
+                    it.warehouseId == warehouse.id && it.itemId == item.id && !it.isExcluded && it.disbursedVoucherId == null
                 }
                 val counts = chosenStatuses.associateWith { status ->
                     if (item.hasSerialNumbers) {
@@ -586,6 +589,17 @@ internal fun WarehouseMatrixReportDialog(
                 warehouse.id to counts
             }
             MatrixRow(item, byWarehouse)
+        }.filter { row ->
+            !onlyItemsWithStock || chosenWarehouses.any { warehouse ->
+                if (row.item.hasSerialNumbers) {
+                    serials.any { record ->
+                        record.warehouseId == warehouse.id && record.itemId == row.item.id &&
+                            !record.isExcluded && record.disbursedVoucherId == null
+                    }
+                } else {
+                    (stockByPair[warehouse.id to row.item.id]?.currentStock ?: 0.0) > 0.0001
+                }
+            }
         }
     }
 
@@ -686,6 +700,7 @@ internal fun WarehouseMatrixReportDialog(
         val design = JSONObject().apply {
             put("category", category)
             put("reportTitle", reportTitle)
+            put("onlyItemsWithStock", onlyItemsWithStock)
             put("warehouses", JSONArray(selectedWarehouses.toList()))
             put("statuses", JSONArray(chosenStatuses))
             put("statusOrder", JSONArray(statusOrder.toList()))
@@ -715,6 +730,7 @@ internal fun WarehouseMatrixReportDialog(
         return JSONObject().apply {
             put("reportType", "inventory_matrix_monthly")
             put("reportTitle", reportTitle.trim())
+            put("onlyItemsWithStock", onlyItemsWithStock)
             put("reportName", reportName)
             put("category", category)
             put("categoryKey", categoryKey)
@@ -907,6 +923,19 @@ internal fun WarehouseMatrixReportDialog(
                                 onClick = { saveCurrentCategoryDesign() },
                                 enabled = category.isNotBlank()
                             ) { Text("حفظ تصميم هذه الفئة") }
+                            Text("الأصناف في التقرير", fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = !onlyItemsWithStock,
+                                    onClick = { onlyItemsWithStock = false },
+                                    label = { Text("كافة الأصناف") }
+                                )
+                                FilterChip(
+                                    selected = onlyItemsWithStock,
+                                    onClick = { onlyItemsWithStock = true },
+                                    label = { Text("الأصناف ذات المخزون فقط") }
+                                )
+                            }
                             Text("الفترة المرجعية للجرد الشهري", fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(modifier = Modifier.weight(1f)) {
@@ -1065,7 +1094,7 @@ internal fun WarehouseMatrixReportDialog(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                "عدد الأصناف: " + chosenItems.size + " — البشرية مستبعدة — لا يظهر عمود الوحدة.",
+                                "عدد الأصناف: " + rows.size + " — البشرية مستبعدة — لا يظهر عمود الوحدة.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

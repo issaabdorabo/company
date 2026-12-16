@@ -244,6 +244,8 @@ fun PersonnelReportsTabScreen(
             .filter { it.isNotBlank() }
             .distinct()
     }
+    val canViewPersonnelDetailedModel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canViewPersonnelDetailedModel == true)
     val canSaveAllColumns = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
     val canSaveArmingOnly = canViewPersonnelWarehouse &&
@@ -1227,16 +1229,18 @@ fun PersonnelReportsTabScreen(
                         Text("Excel", fontSize = 11.sp)
                     }
                 }
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = canSaveAllColumns && filtered.isNotEmpty(),
-                    onClick = { showPersonnelModelTwoDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                ) {
-                    Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("نموذج تفصيلي")
+                if (canViewPersonnelDetailedModel) {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = canSaveAllColumns && filtered.isNotEmpty(),
+                        onClick = { showPersonnelModelTwoDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("نموذج تفصيلي")
+                    }
                 }
                 if (!canSaveAllColumns && !canSaveArmingOnly) {
                     Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

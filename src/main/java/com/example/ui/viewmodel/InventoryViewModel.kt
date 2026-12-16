@@ -2586,7 +2586,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long,
         itemId: Long,
         onDone: () -> Unit = {},
-        serialRecordIds: Set<Long>? = null
+        serialRecordIds: Set<Long>? = null,
+        operationContext: String = ""
     ) {
         runAuthorizedAction(
             action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
@@ -2601,7 +2602,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 onDone()
                 return@runAuthorizedAction
             }
-            val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن"
+            val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
+                operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                 notificationTitle = "حذف الصنف من المستبعدات: $itemName",
@@ -5190,7 +5192,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long,
         itemId: Long,
         serialRecordIds: Set<Long>,
-        onDone: (SerialUnitDeletionResult) -> Unit = {}
+        onDone: (SerialUnitDeletionResult) -> Unit = {},
+        operationContext: String = ""
     ) {
         if (serialRecordIds.isEmpty()) return
         viewModelScope.launch {
@@ -5201,19 +5204,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseId = warehouseId,
                     itemId = itemId,
                     serialRecordIds = serialRecordIds,
-                    reasonNote = "حذف الوحدات التسلسلية المحددة من $itemName",
+                    reasonNote = if (operationContext.isBlank()) "حذف الوحدات التسلسلية المحددة من $itemName" else "$operationContext للصنف $itemName",
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
                 )
                 val deletedCount = result.deletedRecords.size
                 val remainingCount = repository.getSerialsList(warehouseId, itemId).size
                 val balanceText = result.balanceReduced.toString().removeSuffix(".0")
-                val operationDetails = if (result.excessRecordsDeleted > 0) {
+                val operationDetails = (if (result.excessRecordsDeleted > 0) {
                     "تم حذف $deletedCount سجل ترقيم زائد للصنف $itemName داخل $warehouseName دون تغيير الرصيد. " +
                         "تم الإبقاء على $remainingCount سجل يطابق الرصيد الفعلي."
                 } else {
                     "تم حذف $deletedCount وحدة فعلية من الصنف $itemName داخل $warehouseName وتخفيض الرصيد بمقدار $balanceText."
-                }
+                }) + operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                 val voucherQueued = if (result.adjustmentVoucherId != null) {
                     queueGeneratedStockVoucher(
                         voucherId = result.adjustmentVoucherId,

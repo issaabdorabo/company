@@ -303,7 +303,9 @@ fun WarehouseDetailsScreen(
                 onDone = next
             )
             isMachineryWarehouseCategory(category) ||
-                isMachineryWarehouseCategory(selectedCategoryFilter.orEmpty()) ->
+                isMachineryWarehouseCategory(selectedCategoryFilter.orEmpty()) ||
+                isAmmunitionWarehouseCategory(category) ||
+                isAmmunitionWarehouseCategory(selectedCategoryFilter.orEmpty()) ->
                 viewModel.permanentlyDeleteItemFromWarehouse(
                     warehouseId = warehouse.id,
                     itemId = target.itemId,
@@ -958,6 +960,36 @@ fun WarehouseDetailsScreen(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             onAddItem = openWarehouseAmmunitionAddItem,
                             onDeleteItems = { selectedItems -> beginWarehouseItemDeletion(selectedItems) },
+                            onDeleteSubUnitColumn = { subUnit, records, onDone ->
+                                val groups = records.groupBy { it.itemId }.entries.toList()
+                                fun deleteColumnGroup(index: Int) {
+                                    if (index >= groups.size) {
+                                        onDone()
+                                        return
+                                    }
+                                    val (itemId, units) = groups[index]
+                                    val ids = units.mapTo(mutableSetOf()) { it.id }
+                                    val next = { deleteColumnGroup(index + 1) }
+                                    if (showExcludedSection) {
+                                        viewModel.deleteExcludedSerialUnitsForItem(
+                                            warehouseId = warehouse.id,
+                                            itemId = itemId,
+                                            onDone = next,
+                                            serialRecordIds = ids,
+                                            operationContext = "حذف عمود الوحدة الفرعية ($subUnit)"
+                                        )
+                                    } else {
+                                        viewModel.deleteSerialUnits(
+                                            warehouseId = warehouse.id,
+                                            itemId = itemId,
+                                            serialRecordIds = ids,
+                                            onDone = { next() },
+                                            operationContext = "حذف عمود الوحدة الفرعية ($subUnit)"
+                                        )
+                                    }
+                                }
+                                deleteColumnGroup(0)
+                            },
                             onUpdateCount = { stock, subUnit, newCount, currentRows ->
                                 val storedSubUnit = subUnit.takeUnless { it == "بدون وحدة" }.orEmpty()
                                 val difference = newCount - currentRows.size
@@ -1206,29 +1238,30 @@ fun WarehouseDetailsScreen(
     }
 
     if (pendingBulkDeleteItems.isNotEmpty()) {
-        val machineryCount = pendingBulkDeleteItems.count { stock ->
-            isMachineryWarehouseCategory(categoryByItemId[stock.itemId] ?: stock.category)
+        val permanentCount = pendingBulkDeleteItems.count { stock ->
+            val category = categoryByItemId[stock.itemId] ?: stock.category
+            isMachineryWarehouseCategory(category) || isAmmunitionWarehouseCategory(category)
         }
-        val nonMachineryCount = pendingBulkDeleteItems.size - machineryCount
-        val allMachinery = machineryCount == pendingBulkDeleteItems.size
+        val nonPermanentCount = pendingBulkDeleteItems.size - permanentCount
+        val allPermanent = permanentCount == pendingBulkDeleteItems.size
         val excludedMessage = "سيتم حذف الوحدات المحددة من قائمة المستبعدات فقط. لن يتغير رصيد المخزن الفعلي."
         val activeMessage = when {
-            allMachinery ->
-                "سيتم حذف بيانات صفوف الآليات ووحداتها من هذا المخزن نهائياً وتصفير أرصدتها. عند إضافة الصنف لاحقاً سيبدأ ببيانات جديدة دون استعادة الأرقام أو الملاحظات المحذوفة."
-            machineryCount > 0 ->
-                "سيتم حذف $machineryCount صنفاً من فئة الآليات نهائياً وتصفير أرصدتها، وإخفاء $nonMachineryCount صنفاً من الفئات الأخرى مع الاحتفاظ ببياناتها."
+            allPermanent ->
+                "سيتم حذف بيانات صفوف الأصناف المحددة من فئتي الآليات والذخائر ووحداتها نهائياً وتصفير أرصدتها. عند إضافة الصنف لاحقاً سيبدأ ببيانات جديدة دون استعادة الكميات أو الوحدات المحذوفة."
+            permanentCount > 0 ->
+                "سيتم حذف $permanentCount صنفاً من فئتي الآليات والذخائر نهائياً وتصفير أرصدتها، وإخفاء $nonPermanentCount صنفاً من الفئات الأخرى مع الاحتفاظ ببياناتها."
             else ->
                 "سيتم إخفاء الأصناف المحددة من جدول هذا المخزن فقط مع الاحتفاظ بالأرصدة والوحدات والبيانات السابقة."
         }
         SimpleConfirmDialog(
             title = when {
                 showExcludedSection -> "تأكيد حذف الوحدات المستبعدة"
-                allMachinery -> "حذف أصناف الآليات نهائياً"
+                allPermanent -> "حذف أصناف الآليات والذخائر نهائياً"
                 else -> "تأكيد حذف الأصناف المحددة"
             },
             message = if (showExcludedSection) excludedMessage else activeMessage,
-            confirmButtonText = if (showExcludedSection || allMachinery) "تأكيد الحذف" else "تأكيد",
-            isDestructive = showExcludedSection || machineryCount > 0,
+            confirmButtonText = if (showExcludedSection || allPermanent) "تأكيد الحذف" else "تأكيد",
+            isDestructive = showExcludedSection || permanentCount > 0,
             onConfirm = { performPendingWarehouseItemDeletion() },
             onDismiss = { cancelWarehouseItemDeletion() }
         )
@@ -2058,6 +2091,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     modifier: Modifier = Modifier,
     onAddItem: () -> Unit = {},
     onDeleteItems: (List<WarehouseItemStock>) -> Unit = {},
+    onDeleteSubUnitColumn: (String, List<ItemUnitSerialRecord>, () -> Unit) -> Unit = { _, _, done -> done() },
     onUpdateCount: (WarehouseItemStock, String, Int, List<ItemUnitSerialRecord>) -> Unit = { _, _, _, _ -> }
 ) {
     val activeRecords = remember(items, serialRecords, warehouseId, isExcluded) {
@@ -2083,11 +2117,12 @@ private fun WarehouseAmmunitionSpreadsheet(
     var selectedNewSubUnit by remember { mutableStateOf("") }
     var addSubUnitDropdownExpanded by remember { mutableStateOf(false) }
     var hiddenSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingSubUnitDeletion by remember { mutableStateOf<Pair<String, List<ItemUnitSerialRecord>>?>(null) }
     var editingCount by remember { mutableStateOf<AmmunitionCountEdit?>(null) }
     var editingCountText by remember { mutableStateOf("") }
 
     val visibleSubUnits = subUnits.filterNot { it in hiddenSubUnits }
-    val availableColumnOptions = configuredSubUnits
+    val availableColumnOptions = (configuredSubUnits + activeRecords.map { it.subUnit } + hiddenSubUnits)
         .map { it.trim() }
         .filter { it.isNotBlank() }
         .distinct()
@@ -2182,7 +2217,11 @@ private fun WarehouseAmmunitionSpreadsheet(
                             DropdownMenuItem(
                                 text = { Text(subUnit) },
                                 onClick = {
-                                    hiddenSubUnits = hiddenSubUnits + subUnit
+                                    val columnRows = activeRecords.filter { record ->
+                                        if (subUnit == "بدون وحدة") record.subUnit.isBlank()
+                                        else record.subUnit.trim().equals(subUnit, ignoreCase = true)
+                                    }
+                                    pendingSubUnitDeletion = subUnit to columnRows
                                     removeMenuExpanded = false
                                 }
                             )
@@ -2348,6 +2387,35 @@ private fun WarehouseAmmunitionSpreadsheet(
                 }
             }
         }
+    }
+    pendingSubUnitDeletion?.let { (subUnit, columnRows) ->
+        val quantitiesByItem = orderedItems.mapNotNull { stock ->
+            val quantity = columnRows.count { it.itemId == stock.itemId }
+            quantity.takeIf { it > 0 }?.let { stock.itemName to it }
+        }
+        val details = if (quantitiesByItem.isEmpty()) {
+            "لا توجد كميات حالية في هذا العمود. سيتم حذف العمود من العرض فقط."
+        } else {
+            "سيتم حذف الكميات التالية نهائياً وخفض أرصدة الأصناف بها:\n" +
+                quantitiesByItem.joinToString("\n") { (name, quantity) -> "• $name: $quantity" } +
+                "\n\nلن تعود هذه الكميات عند إعادة إضافة العمود بالاسم نفسه."
+        }
+        AlertDialog(
+            onDismissRequest = { pendingSubUnitDeletion = null },
+            title = { Text("تأكيد حذف عمود: $subUnit") },
+            text = { Text(details) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSubUnitColumn(subUnit, columnRows) {
+                            hiddenSubUnits = hiddenSubUnits + subUnit
+                            pendingSubUnitDeletion = null
+                        }
+                    }
+                ) { Text("حذف العمود والكميات") }
+            },
+            dismissButton = { TextButton(onClick = { pendingSubUnitDeletion = null }) { Text("إلغاء") } }
+        )
     }
     if (showAddSubUnitDialog) {
         AlertDialog(

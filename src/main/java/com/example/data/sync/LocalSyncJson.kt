@@ -48,6 +48,8 @@ object LocalSyncJson {
                     put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
                     put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
                     put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                    put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                    put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 })
             }
         })
@@ -101,7 +103,9 @@ object LocalSyncJson {
                         showPersonnelStatusInCards = g.optBoolean("showPersonnelStatusInCards", true),
                         showPersonnelNotesInCards = g.optBoolean("showPersonnelNotesInCards", true),
                         showPersonnelStatusInReports = g.optBoolean("showPersonnelStatusInReports", true),
-                        showPersonnelNotesInReports = g.optBoolean("showPersonnelNotesInReports", true)
+                        showPersonnelNotesInReports = g.optBoolean("showPersonnelNotesInReports", true),
+                        canViewPrivateReportTemplates = g.optBoolean("canViewPrivateReportTemplates", false),
+                        canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false)
                     ))
                 }
             }

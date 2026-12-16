@@ -133,6 +133,7 @@ fun TransactionsScreen(
     // owner and linked devices render the same shared transaction stream.
     val vouchers by viewModel.vouchers.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
+    val configuredSubUnits by viewModel.serialSubUnits.collectAsState()
     val warehouses = snapshot?.warehouses ?: emptyList()
     val items = snapshot?.items ?: emptyList()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
@@ -465,6 +466,7 @@ fun TransactionsScreen(
             stockMap = stockMap,
             allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
+            configuredSubUnits = configuredSubUnits.map { it.name },
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
             onAddNewParty = { pty, onDone -> viewModel.saveParty(pty, onDone) },
@@ -497,6 +499,7 @@ fun TransactionsScreen(
             stockMap = stockMap,
             allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
+            configuredSubUnits = configuredSubUnits.map { it.name },
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
             onAddNewParty = { pty, onDone -> viewModel.saveParty(pty, onDone) },

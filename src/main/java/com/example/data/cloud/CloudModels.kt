@@ -34,6 +34,7 @@ data class WarehousePermission(
     val showPersonnelStatusInReports: Boolean = true,
     val showPersonnelNotesInReports: Boolean = true,
     val canViewPrivateReportTemplates: Boolean = false,
+    val canViewPersonnelDetailedModel: Boolean = false,
     val canTransferMainOwnership: Boolean = false
 )
 

@@ -88,6 +88,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -409,12 +411,13 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 .fillMaxWidth()
                                 .clickable { navigateTo(AppNavDestination.DEVICES) }
                                 .padding(horizontal = 14.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             DeviceRoleStatusChip(
                                 isMainDevice = isMainDevice,
-                                permissions = devicePermissions
+                                permissions = devicePermissions,
+                                modifier = Modifier.weight(1f)
                             )
                             val linkLabel = when {
                                 isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank() ->
@@ -432,7 +435,11 @@ fun MainApp(viewModel: InventoryViewModel) {
                             }
                             Text(
                                 text = linkLabel,
+                                modifier = Modifier.weight(1f),
                                 fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
                                 fontWeight = FontWeight.Medium,
                                 color = if (
                                     (isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) || isSubConnected

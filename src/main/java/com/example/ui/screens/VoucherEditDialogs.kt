@@ -204,12 +204,18 @@ fun VoucherFormDialog(
     val voucherCategories = remember(eligibleItems) {
         eligibleItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
-    var selectedVoucherCategory by remember(items, voucherType, initialV?.id) {
-        mutableStateOf(if (voucherType == VoucherType.DISBURSEMENT && initialV == null) "ذخائر" else "الكل")
+    var selectedVoucherCategory by remember(items, voucherType, initialV?.id, eligibleItems) {
+        mutableStateOf(
+            when {
+                voucherType == VoucherType.DISBURSEMENT && initialV == null -> "ذخائر"
+                voucherType == VoucherType.INWARD -> eligibleItems.firstOrNull()?.category?.ifBlank { "عام" } ?: "الكل"
+                else -> "الكل"
+            }
+        )
     }
-    LaunchedEffect(voucherCategories, selectedVoucherCategory) {
+    LaunchedEffect(voucherCategories, selectedVoucherCategory, voucherType) {
         if (selectedVoucherCategory != "الكل" && selectedVoucherCategory !in voucherCategories) {
-            selectedVoucherCategory = "الكل"
+            selectedVoucherCategory = if (voucherType == VoucherType.INWARD) voucherCategories.firstOrNull() ?: "الكل" else "الكل"
         }
     }
     val categoryEligibleItems = remember(eligibleItems, selectedVoucherCategory, voucherType, initialV?.id) {
@@ -568,12 +574,14 @@ fun VoucherFormDialog(
                             )
                         }
                     } else {
-                        item {
-                            FilterChip(
-                                selected = selectedVoucherCategory == "الكل",
-                                onClick = { selectedVoucherCategory = "الكل" },
-                                label = { Text("كل الفئات", fontSize = 11.sp, maxLines = 1) }
-                            )
+                        if (voucherType != VoucherType.INWARD) {
+                            item {
+                                FilterChip(
+                                    selected = selectedVoucherCategory == "الكل",
+                                    onClick = { selectedVoucherCategory = "الكل" },
+                                    label = { Text("كل الفئات", fontSize = 11.sp, maxLines = 1) }
+                                )
+                            }
                         }
                         items(voucherCategories) { category ->
                             FilterChip(
@@ -1095,14 +1103,14 @@ private fun DualUnitLineItemEditor(
         allItems.filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
             .map { it.id }.toSet()
     }
-    val inwardAmmunitionSubUnits = remember(configuredSubUnits, serialRecords, destinationWarehouseId, ammunitionCatalogIds) {
+    val inwardAmmunitionSubUnits = remember(configuredSubUnits, serialRecords, destinationWarehouseId, ammunitionCatalogIds, item.itemId, item.serialSubUnit) {
         val tableSubUnits = serialRecords.filter { record ->
             record.warehouseId == destinationWarehouseId &&
                 record.itemId in ammunitionCatalogIds &&
                 !record.isExcluded &&
                 record.disbursedVoucherId == null
         }.map { it.subUnit.trim() }
-        (configuredSubUnits.map { it.trim() } + tableSubUnits)
+        (configuredSubUnits.map { it.trim() } + tableSubUnits + item.serialSubUnit.trim())
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
