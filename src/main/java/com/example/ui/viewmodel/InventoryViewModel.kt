@@ -3774,6 +3774,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 warehouseIds = scopedWarehouseIds,
                 deniedMessage = "لا تملك صلاحية حذف هذه العملية في المخزن المحدد"
             ) {
+                // Capture ammo receipt units before deletion so linked devices can
+                // remove the same stable row IDs after receiving the entity snapshot.
+                val deletedInwardRows = if (
+                    !preserveStock && voucher.voucherType == VoucherType.INWARD && !isAdjustment
+                ) repository.getSerialsCreatedByInwardVoucher(voucherId) else emptyList()
 
                 val preservedBaselines = if (preserveStock) {
                     repository.deleteVoucherPreservingStock(voucherId)
@@ -3786,6 +3791,33 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     if (!isAdjustment && !preserveStock) repository.deleteVoucher(voucherId)
                     null
                 }
+
+                val deletedSerialRowsByStockChange = mutableListOf<ItemUnitSerialRecord>()
+                deletedSerialRowsByStockChange += deletedInwardRows
+                if (!preserveStock && !isAdjustment) {
+                    val latestStock = repository.getCombinedStockStream().first()
+                    val catalogById = repository.allItems.first().associateBy { it.id }
+                    val nonAmmunitionItems = itemIds.filter { itemId ->
+                        catalogById[itemId]?.category?.trim()
+                            ?.equals("ذخائر", ignoreCase = true) != true
+                    }
+                    scopedWarehouseIds.forEach { warehouseId ->
+                        nonAmmunitionItems.forEach { itemId ->
+                            val expectedCount = latestStock.warehouseItemStocks
+                                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+                                ?.currentStock
+                                ?.toInt()
+                                ?.coerceAtLeast(0) ?: 0
+                            val reconciliation = repository.ensureSerialUnitsForStock(
+                                warehouseId = warehouseId,
+                                itemId = itemId,
+                                expectedCount = expectedCount
+                            )
+                            deletedSerialRowsByStockChange += reconciliation.deletedRecords
+                        }
+                    }
+                }
+
                 val operationName = when {
                     isAdjustment -> "تعديل المخزون"
                     voucher.voucherType == VoucherType.INWARD -> "التوريد"
@@ -3803,6 +3835,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     else -> "تم حذف السند رقم " + voucher.voucherNumber + " وعكس أرصدة المخزون المرتبطة به" + itemNameDetail
                 }
                 runCatchingCancellable {
+                    if (deletedSerialRowsByStockChange.isNotEmpty()) {
+                        app.supabaseSyncEngine.enqueueEntitySnapshot(
+                            operationType = eventAction.name,
+                            warehouseIds = scopedWarehouseIds,
+                            targetItemIds = itemIds,
+                            targetVoucherIds = emptySet(),
+                            deletedSerialRecords = deletedSerialRowsByStockChange,
+                            title = notifTitle,
+                            details = notifDetails,
+                            actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                            deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                        )
+                    }
                     app.supabaseSyncEngine.enqueueVoucherDelete(
                         voucherId = voucherId,
                         warehouseIds = scopedWarehouseIds,
