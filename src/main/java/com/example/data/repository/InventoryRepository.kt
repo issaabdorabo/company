@@ -62,6 +62,7 @@ internal data class SerialUnitDeletionPlan(
 internal fun isSafeToAutoRemoveSurplusSerial(record: ItemUnitSerialRecord): Boolean =
     !record.isExcluded &&
         record.disbursedVoucherId == null &&
+        record.inwardVoucherId == null &&
         record.serialNumber.isBlank() &&
         record.subUnit.isBlank() &&
         record.status in setOf("", "موجود") &&
@@ -1818,6 +1819,7 @@ class InventoryRepository(
                     actual.fuelTankCapacityOverride == expected.fuelTankCapacityOverride &&
                     actual.notes == expected.notes &&
                     actual.receiverNameOverride == expected.receiverNameOverride &&
+                    actual.inwardVoucherId == expected.inwardVoucherId &&
                     actual.isExcluded == expected.isExcluded &&
                     actual.exclusionDate == expected.exclusionDate &&
                     actual.exclusionReason == expected.exclusionReason &&
@@ -2447,6 +2449,103 @@ class InventoryRepository(
         return prepared
     }
 
+    /**
+     * Remove only rows created by this inward voucher. A receipt cannot be edited or
+     * deleted after one of its units has been moved, disbursed, or excluded.
+     */
+    private suspend fun removeInwardVoucherSerialRows(voucherId: Long, expectedWarehouseId: Long?) {
+        val linkedRows = itemUnitSerialDao.getSerialsCreatedByInwardVoucher(voucherId)
+        if (linkedRows.isEmpty()) return
+        val warehouseId = expectedWarehouseId
+            ?: throw IllegalStateException("لا يمكن تعديل سند التوريد لأن المخزن المستلم غير محدد")
+        val moved = linkedRows.firstOrNull { it.warehouseId != warehouseId }
+        if (moved != null) {
+            throw IllegalStateException("لا يمكن تعديل أو حذف سند التوريد بعد نقل إحدى وحداته إلى مخزن آخر")
+        }
+        val unavailable = linkedRows.firstOrNull { it.disbursedVoucherId != null || it.isExcluded }
+        if (unavailable != null) {
+            throw IllegalStateException("لا يمكن تعديل أو حذف سند التوريد بعد صرف إحدى وحداته أو نقلها إلى المستبعدات")
+        }
+        val affectedItems = linkedRows.map { it.itemId }.distinct()
+        itemUnitSerialDao.deleteSerialsCreatedByInwardVoucher(voucherId)
+        affectedItems.forEach { itemId ->
+            reindexActiveSerialUnits(warehouseId, itemId, System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * Ammunition is displayed as one item row with a count per sub-unit column.
+     * Keep those counts as stable serial rows and link them to their inward voucher
+     * so editing/deleting the receipt cannot leave duplicate or phantom ammunition.
+     */
+    private suspend fun createInwardAmmunitionSerialRows(
+        voucherId: Long,
+        warehouseId: Long,
+        voucherItems: List<VoucherItem>
+    ) {
+        val ammunitionItems = itemDao.getAllItemsList()
+            .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+        val ammunitionItemIds = ammunitionItems.mapTo(mutableSetOf()) { it.id }
+        val inwardLines = voucherItems.filter { it.itemId in ammunitionItemIds }
+        if (inwardLines.isEmpty()) return
+
+        val configuredSubUnits = serialSubUnitDao.getAllList().map { it.name.trim() }
+        val currentTableSubUnits = itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
+            .filter { it.itemId in ammunitionItemIds }
+            .map { it.subUnit.trim() }
+        val allowedSubUnits = (configuredSubUnits + currentTableSubUnits)
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        inwardLines.forEach { line ->
+            val roundedQuantity = kotlin.math.round(line.quantity)
+            require(
+                line.quantity.isFinite() &&
+                    roundedQuantity >= 1.0 &&
+                    roundedQuantity <= Int.MAX_VALUE.toDouble() &&
+                    kotlin.math.abs(line.quantity - roundedQuantity) <= 0.0001
+            ) {
+                "كمية الذخائر للصنف (${line.itemName}) يجب أن تكون عدداً صحيحاً من الوحدات"
+            }
+            val subUnit = line.serialSubUnit.trim()
+            require(subUnit.isNotBlank() && allowedSubUnits.any { it.equals(subUnit, ignoreCase = true) }) {
+                "اختر وحدة فرعية موجودة في جدول الذخائر للصنف (${line.itemName})"
+            }
+        }
+
+        val reservedIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
+        fun allocateSerialId(): Long {
+            var candidate: Long
+            do {
+                candidate = nextCloudSafeId()
+            } while (candidate <= 0L || candidate in reservedIds)
+            reservedIds.add(candidate)
+            return candidate
+        }
+
+        val now = System.currentTimeMillis()
+        val newRows = mutableListOf<ItemUnitSerialRecord>()
+        inwardLines.groupBy { it.itemId to it.serialSubUnit.trim() }.forEach { (key, groupedLines) ->
+            var nextIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, key.first) ?: 0) + 1
+            val count = groupedLines.sumOf { it.quantity.toInt() }
+            repeat(count) {
+                newRows.add(
+                    ItemUnitSerialRecord(
+                        id = allocateSerialId(),
+                        warehouseId = warehouseId,
+                        itemId = key.first,
+                        unitIndex = nextIndex++,
+                        subUnit = key.second,
+                        status = "موجود",
+                        inwardVoucherId = voucherId,
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+        if (newRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(newRows)
+    }
+
     // 9. Voucher Operations
     suspend fun saveVoucherWithItems(
         voucher: Voucher,
@@ -2456,10 +2555,13 @@ class InventoryRepository(
             val now = System.currentTimeMillis()
             val previous = if (voucher.id > 0L) voucherDao.getVoucherById(voucher.id) else null
             if (previous != null) {
-                if (previous.voucher.voucherType == VoucherType.TRANSFER) {
-                    restoreTransferredSerialRecords(previous.voucher, previous.items, now)
-                } else {
-                    itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+                when (previous.voucher.voucherType) {
+                    VoucherType.TRANSFER -> restoreTransferredSerialRecords(previous.voucher, previous.items, now)
+                    VoucherType.INWARD -> removeInwardVoucherSerialRows(
+                        voucherId = voucher.id,
+                        expectedWarehouseId = previous.voucher.destinationWarehouseId
+                    )
+                    VoucherType.DISBURSEMENT -> itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
                 }
             }
 
@@ -2494,6 +2596,12 @@ class InventoryRepository(
             }
             voucherDao.insertVoucherItems(itemsWithVoucherId)
 
+            if (voucher.voucherType == VoucherType.INWARD) {
+                val destinationId = voucher.destinationWarehouseId
+                    ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
+                createInwardAmmunitionSerialRows(voucherId, destinationId, itemsWithVoucherId)
+            }
+
             if (voucher.voucherType == VoucherType.DISBURSEMENT) {
                 val idsToMark = itemsWithVoucherId
                     .mapNotNull { it.sourceSerialRecordId }
@@ -2518,10 +2626,14 @@ class InventoryRepository(
         database.withTransaction {
             val now = System.currentTimeMillis()
             val existing = voucherDao.getVoucherById(voucher.id)
-            if (existing?.voucher?.voucherType == VoucherType.TRANSFER) {
-                restoreTransferredSerialRecords(existing.voucher, existing.items, now)
-            } else {
-                itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+            when (existing?.voucher?.voucherType) {
+                VoucherType.TRANSFER -> restoreTransferredSerialRecords(existing.voucher, existing.items, now)
+                VoucherType.INWARD -> removeInwardVoucherSerialRows(
+                    voucherId = voucher.id,
+                    expectedWarehouseId = existing.voucher.destinationWarehouseId
+                )
+                VoucherType.DISBURSEMENT -> itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+                null -> Unit
             }
             if (existing == null) voucherDao.insertVoucher(voucher) else voucherDao.updateVoucher(voucher)
             voucherDao.deleteVoucherItemsByVoucherId(voucher.id)
@@ -2551,10 +2663,14 @@ class InventoryRepository(
         database.withTransaction {
             val now = System.currentTimeMillis()
             val existing = voucherDao.getVoucherById(voucherId)
-            if (existing?.voucher?.voucherType == VoucherType.TRANSFER) {
-                restoreTransferredSerialRecords(existing.voucher, existing.items, now)
-            } else {
-                itemUnitSerialDao.restoreSerialsForVoucher(voucherId, now)
+            when (existing?.voucher?.voucherType) {
+                VoucherType.TRANSFER -> restoreTransferredSerialRecords(existing.voucher, existing.items, now)
+                VoucherType.INWARD -> removeInwardVoucherSerialRows(
+                    voucherId = voucherId,
+                    expectedWarehouseId = existing.voucher.destinationWarehouseId
+                )
+                VoucherType.DISBURSEMENT -> itemUnitSerialDao.restoreSerialsForVoucher(voucherId, now)
+                null -> Unit
             }
 
             if (existing != null && existing.voucher.voucherType == VoucherType.DISBURSEMENT) {
@@ -3308,6 +3424,7 @@ class InventoryRepository(
                 put("fuelTankCapacityOverride", ser.fuelTankCapacityOverride ?: JSONObject.NULL)
                 put("notes", ser.notes)
                 put("receiverNameOverride", ser.receiverNameOverride ?: JSONObject.NULL)
+                put("inwardVoucherId", ser.inwardVoucherId ?: JSONObject.NULL)
                 put("disbursedVoucherId", ser.disbursedVoucherId ?: JSONObject.NULL)
                 put("updatedAt", ser.updatedAt)
                 put("isExcluded", ser.isExcluded)
@@ -3795,6 +3912,7 @@ class InventoryRepository(
                                 fuelTankCapacityOverride = if (obj.isNull("fuelTankCapacityOverride")) null else obj.optDouble("fuelTankCapacityOverride"),
                                 notes = obj.optString("notes", ""),
                                 receiverNameOverride = if (!obj.has("receiverNameOverride") || obj.isNull("receiverNameOverride")) null else obj.optString("receiverNameOverride"),
+                                inwardVoucherId = if (!obj.has("inwardVoucherId") || obj.isNull("inwardVoucherId")) null else obj.optLong("inwardVoucherId"),
                                 disbursedVoucherId = if (obj.isNull("disbursedVoucherId")) null else obj.optLong("disbursedVoucherId"),
                                 updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                                 isExcluded = obj.optBoolean("isExcluded", false),
@@ -4748,6 +4866,7 @@ class InventoryRepository(
                         "fuelTankCapacityOverride" to ser.fuelTankCapacityOverride,
                         "notes" to ser.notes,
                         "receiverNameOverride" to ser.receiverNameOverride,
+                        "inwardVoucherId" to ser.inwardVoucherId,
                         "disbursedVoucherId" to ser.disbursedVoucherId,
                         "updatedAt" to ser.updatedAt,
                         "isExcluded" to ser.isExcluded,
@@ -5196,6 +5315,7 @@ class InventoryRepository(
                                 fuelTankCapacityOverride = asNullableDouble(p, "fuelTankCapacityOverride"),
                                 notes = asStr(p, "notes"),
                                 receiverNameOverride = asNullableStr(p, "receiverNameOverride"),
+                                inwardVoucherId = asNullableLong(p, "inwardVoucherId"),
                                 disbursedVoucherId = asNullableLong(p, "disbursedVoucherId"),
                                 updatedAt = asLong(p, "updatedAt", System.currentTimeMillis()),
                                 isExcluded = p["isExcluded"]?.toString()?.toBoolean() ?: false,
