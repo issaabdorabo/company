@@ -3617,6 +3617,41 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     repository.saveVoucherWithItems(savedVoucher, items)
                 }
+
+                // Create the non-ammunition warehouse table rows immediately after a
+                // receipt/transfer changes stock, instead of waiting until its screen opens.
+                // Capture deleted row IDs so the same queued snapshot removes them on linked devices.
+                val serialRowsDeletedByStockChange = mutableListOf<ItemUnitSerialRecord>()
+                serialRowsDeletedByStockChange += deletedInwardRows
+                if (!isAdjustment &&
+                    (voucher.voucherType == VoucherType.INWARD || voucher.voucherType == VoucherType.TRANSFER)
+                ) {
+                    val destinationId = voucher.destinationWarehouseId
+                    if (destinationId != null) {
+                        val latestStock = repository.getCombinedStockStream().first()
+                        val catalogById = repository.allItems.first().associateBy { it.id }
+                        val affectedItemIds = (items.map { it.itemId } + original?.items.orEmpty().map { it.itemId })
+                            .distinct()
+                        val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
+                            catalogById[itemId]?.category?.trim()
+                                ?.equals("ذخائر", ignoreCase = true) != true
+                        }
+                        nonAmmunitionItemIds.forEach { itemId ->
+                            val expectedCount = latestStock?.warehouseItemStocks
+                                ?.firstOrNull { it.warehouseId == destinationId && it.itemId == itemId }
+                                ?.currentStock
+                                ?.toInt()
+                                ?.coerceAtLeast(0) ?: 0
+                            val reconciliation = repository.ensureSerialUnitsForStock(
+                                warehouseId = destinationId,
+                                itemId = itemId,
+                                expectedCount = expectedCount
+                            )
+                            serialRowsDeletedByStockChange += reconciliation.deletedRecords
+                        }
+                    }
+                }
+
                 val actionName = when {
                     isAdjustment -> "تعديل المخزون"
                     voucher.voucherType == VoucherType.INWARD -> "التوريد"
@@ -3649,9 +3684,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         app.supabaseSyncEngine.enqueueEntitySnapshot(
                             operationType = eventAction.name,
                             warehouseIds = warehouseIds,
-                            targetItemIds = items.map { it.itemId }.toSet(),
+                            targetItemIds = (items.map { it.itemId } + original?.items.orEmpty().map { it.itemId }).toSet(),
                             targetVoucherIds = emptySet(),
-                            deletedSerialRecords = deletedInwardRows,
+                            deletedSerialRecords = serialRowsDeletedByStockChange,
                             title = notifTitle,
                             details = notifDetails,
                             actorName = syncActorName,
