@@ -5192,8 +5192,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long,
         itemId: Long,
         serialRecordIds: Set<Long>,
-        onDone: (SerialUnitDeletionResult) -> Unit = {},
-        operationContext: String = ""
+        operationContext: String = "",
+        onDone: (SerialUnitDeletionResult) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
         viewModelScope.launch {
