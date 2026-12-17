@@ -297,15 +297,23 @@ fun PersonnelWarehouseScreen(
     val recordsForDisplay = remember(records, showHomeOnly) {
         records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
-    val mainUnits = recordsForDisplay.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
-    val subUnits = recordsForDisplay.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    // Form choices come from the saved lookup lists, not only from values already
+    // used by existing people. Keep record values as a fallback for older imported data.
+    val mainUnits = (options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
+        records.map { it.mainUnit })
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val subUnits = (options.filter { it.optionType == "SUB_UNIT" }.map { it.name } +
+        records.map { it.subUnit })
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
     val personStatuses = if (showHomeOnly) listOf("منزل") else (
         if (restrictVisibleMainUnits) recordsForDisplay.map { it.personStatus }
         else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + recordsForDisplay.map { it.personStatus }
     ).filter { it.isNotBlank() && (showHomeOnly || !it.trim().equals("منزل", ignoreCase = true)) }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
-    val ranks = recordsForDisplay.map { it.rank }.filter { it.isNotBlank() }.distinct().sorted()
+    val ranks = (options.filter { it.optionType == "RANK" }.map { it.name } +
+        records.map { it.rank })
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
     val classifications = (options.filter { it.optionType == "CLASSIFICATION" }.map { it.name } +
-        recordsForDisplay.map { it.classification }).filter { it.isNotBlank() }.distinct().sorted()
+        records.map { it.classification }).filter { it.isNotBlank() }.distinct().sorted()
         .ifEmpty { listOf("فرد", "ضابط") }
 
     var searchQuery by remember { mutableStateOf("") }
