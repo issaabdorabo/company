@@ -3666,10 +3666,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     voucher.voucherType == VoucherType.INWARD
                 ) repository.getSerialsCreatedByInwardVoucher(original.id) else emptyList()
 
+                val normalizedVoucherItems = items.map { line ->
+                    val receiverName = line.itemReceiverName.trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+                    line.copy(itemReceiverName = receiverName)
+                }
                 val savedVoucherId = if (isAdjustment) {
-                    repository.updateStockAdjustmentVoucher(savedVoucher, items)
+                    repository.updateStockAdjustmentVoucher(savedVoucher, normalizedVoucherItems)
                 } else {
-                    repository.saveVoucherWithItems(savedVoucher, items)
+                    repository.saveVoucherWithItems(savedVoucher, normalizedVoucherItems)
                 }
 
                 // Create the non-ammunition warehouse table rows immediately after a
