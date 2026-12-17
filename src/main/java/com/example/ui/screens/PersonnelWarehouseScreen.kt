@@ -347,6 +347,7 @@ fun PersonnelWarehouseScreen(
     var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
     val selectedPersonnelIds = remember(warehouse.id) { mutableStateListOf<Long>() }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
     LaunchedEffect(showHomeOnly) {
         selectedPersonnelIds.clear()
         selectedMainUnit = null
@@ -381,7 +382,6 @@ fun PersonnelWarehouseScreen(
         if (selectedMainUnit == null && selectedSubUnit == null) personStatuses
         else subUnitScopedRecords.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
     var showSortFilters by remember { mutableStateOf(true) }
     var editorRecord by remember { mutableStateOf<PersonnelRecord?>(null) }
     var showEditor by remember { mutableStateOf(false) }
