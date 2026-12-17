@@ -280,8 +280,14 @@ fun PersonnelReportsTabScreen(
     LaunchedEffect(showHomeOnly, showPersonnelStatusColumn, showPersonnelArmedStatusColumn) {
         selectedMainUnits.clear()
         selectedSubUnits.clear()
-        if (showHomeOnly || !showPersonnelStatusColumn) selectedStatuses.clear()
-        if (showHomeOnly || !showPersonnelArmedStatusColumn) selectedArmed.clear()
+        if (showHomeOnly || !showPersonnelStatusColumn) {
+            selectedStatuses.clear()
+        }
+        if (showHomeOnly || !showPersonnelArmedStatusColumn) {
+            selectedArmed.clear()
+        }
+        if (!showPersonnelStatusColumn) reportSortOrders.removeAll { it.first == "personStatus" }
+        if (!showPersonnelArmedStatusColumn) reportSortOrders.removeAll { it.first == "armedStatus" }
     }
     LaunchedEffect(showPersonnelStatusColumn) {
         if (!showPersonnelStatusColumn) showHomeOnly = false
@@ -1139,7 +1145,10 @@ fun PersonnelReportsTabScreen(
         if (summaryMode) {
             Text("الفرز حسب الأعمدة", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                items(personnelReportSortKeys) { (key, label) ->
+                items(personnelReportSortKeys.filterNot { (key, _) ->
+                    (key == "personStatus" && !showPersonnelStatusColumn) ||
+                        (key == "armedStatus" && !showPersonnelArmedStatusColumn)
+                }) { (key, label) ->
                     val order = sortOrders.firstOrNull { it.first == key }
                     FilterChip(
                         modifier = Modifier.height(32.dp),
