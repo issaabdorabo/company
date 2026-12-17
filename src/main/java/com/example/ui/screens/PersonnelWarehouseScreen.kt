@@ -353,6 +353,9 @@ fun PersonnelWarehouseScreen(
         selectedArmedStatus = null
         scope.launch { personnelListState.animateScrollToItem(0) }
     }
+    LaunchedEffect(showPersonnelStatusInCards) {
+        if (!showPersonnelStatusInCards) selectedStatus = null
+    }
     val mainUnitScopedRecords = remember(recordsForDisplay, selectedMainUnit) {
         if (selectedMainUnit == null) recordsForDisplay else recordsForDisplay.filter { it.mainUnit == selectedMainUnit }
     }
