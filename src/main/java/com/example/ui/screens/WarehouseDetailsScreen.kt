@@ -279,13 +279,6 @@ fun WarehouseDetailsScreen(
     val categoryByItemId = remember(allCatalogItemsRaw) {
         allCatalogItemsRaw.associate { it.id to it.category.ifBlank { "عام" } }
     }
-    LaunchedEffect(warehouse.id, allCatalogItemsRaw) {
-        if (selectedCategoryFilter == null) {
-            selectedCategoryFilter = allCatalogItemsRaw
-                .map { it.category.ifBlank { "عام" } }
-                .firstOrNull(::isMachineryWarehouseCategory)
-        }
-    }
 
     fun performPendingWarehouseItemDeletion(index: Int = 0) {
         val queued = pendingBulkDeleteItems
@@ -480,12 +473,17 @@ fun WarehouseDetailsScreen(
             retainedWarehouseCategoryTabs = retainedWarehouseCategoryTabs + categoryCounts.keys
         }
     }
-    val warehouseCategoryTabNames = remember(categoryCounts.keys, retainedWarehouseCategoryTabs, allCatalogItemsRaw) {
-        (
-            categoryCounts.keys +
-                retainedWarehouseCategoryTabs +
-                allCatalogItemsRaw.map { it.category.ifBlank { "عام" } }
-            ).distinct().sorted()
+    val warehouseCategoryTabNames = remember(categoryCounts.keys, retainedWarehouseCategoryTabs, restrictCategories, visibleCategories) {
+        (categoryCounts.keys + retainedWarehouseCategoryTabs)
+            .distinct()
+            .filter { !restrictCategories || it in visibleCategories }
+            .sorted()
+    }
+    LaunchedEffect(warehouse.id, warehouseCategoryTabNames) {
+        if (selectedCategoryFilter !in warehouseCategoryTabNames) {
+            selectedCategoryFilter = warehouseCategoryTabNames.firstOrNull(::isMachineryWarehouseCategory)
+                ?: warehouseCategoryTabNames.firstOrNull()
+        }
     }
     val filteredItems = remember(
         rawItemsInWarehouse, excludedWarehouseItems, searchQuery, sortByStock, selectedCategoryFilter,
@@ -778,7 +776,6 @@ fun WarehouseDetailsScreen(
                 )
             }
             LaunchedEffect(showExcludedSection) {
-                selectedCategoryFilter = null
                 warehouseItemsListState.scrollToItem(0)
             }
             // Search Bar & Sort Toggle
@@ -824,7 +821,7 @@ fun WarehouseDetailsScreen(
                 items(warehouseCategoryTabNames) { category ->
                     FilterChip(
                         selected = selectedCategoryFilter == category,
-                        onClick = { selectedCategoryFilter = if (selectedCategoryFilter == category) null else category },
+                        onClick = { selectedCategoryFilter = category },
                         label = { Text("$category (${categoryCounts[category] ?: 0})") },
                         modifier = Modifier.testTag("warehouse_category_filter_$category")
                     )
@@ -858,10 +855,10 @@ fun WarehouseDetailsScreen(
                 }
             } else {
                 val standardCategoryItems = filteredItems.filterNot {
-                    (categoryByItemId[it.itemId] ?: it.category).trim().equals("ذخائر", ignoreCase = true)
+                    isAmmunitionWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
                 }
                 val ammunitionItems = filteredItems.filter {
-                    (categoryByItemId[it.itemId] ?: it.category).trim().equals("ذخائر", ignoreCase = true)
+                    isAmmunitionWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
                 }
                 Column(modifier = Modifier.fillMaxSize()) {
                     val showEmptyMachineryOrStandardTable = keepSelectedEmptyCategoryTable &&

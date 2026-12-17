@@ -1066,15 +1066,15 @@ private fun WarehousePermissionsEditor(
                     val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إضافة وتعديل وحذف سجلات الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
-                        PermissionSwitchRow("إدخال وتعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
+                        PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
+                        PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
                         PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
                         PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
-                        PermissionSwitchRow("حفظ تقارير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
+                        PermissionSwitchRow("حفظ تقرير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
                         PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
-                        PermissionSwitchRow("إظهار زر النموذج التفصيلي في تقارير البشرية", current.canViewPersonnelDetailedModel) { enabled -> update { it.copy(canViewPersonnelDetailedModel = enabled) } }
-                        PermissionSwitchRow("إظهار حالة الفرد في بطاقة البشرية", current.showPersonnelStatusInCards) { enabled -> update { it.copy(showPersonnelStatusInCards = enabled) } }
-                        PermissionSwitchRow("إظهار الملاحظة في بطاقة البشرية", current.showPersonnelNotesInCards) { enabled -> update { it.copy(showPersonnelNotesInCards = enabled) } }
+                        PermissionSwitchRow("إظهار زر «نموذج تفصيلي» في تقارير البشرية", current.canViewPersonnelDetailedModel) { enabled -> update { it.copy(canViewPersonnelDetailedModel = enabled) } }
+                        PermissionSwitchRow("إظهار حالة الفرد في بطاقة الفرد", current.showPersonnelStatusInCards) { enabled -> update { it.copy(showPersonnelStatusInCards = enabled) } }
+                        PermissionSwitchRow("إظهار الملاحظة في بطاقة الفرد", current.showPersonnelNotesInCards) { enabled -> update { it.copy(showPersonnelNotesInCards = enabled) } }
                         PermissionSwitchRow("إظهار حالة الفرد في تقارير البشرية", current.showPersonnelStatusInReports) { enabled -> update { it.copy(showPersonnelStatusInReports = enabled) } }
                         PermissionSwitchRow("إظهار الملاحظة في تقارير البشرية", current.showPersonnelNotesInReports) { enabled -> update { it.copy(showPersonnelNotesInReports = enabled) } }
                         PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->

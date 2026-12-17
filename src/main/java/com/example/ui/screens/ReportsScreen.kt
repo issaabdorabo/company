@@ -3095,7 +3095,7 @@ fun ReportsScreen(
         )
     }
 
-    if (showMatrixReportDialog && (isMainDevice || devicePermissions.isMainDevice)) {
+    if (showMatrixReportDialog && canViewPrivateReportTemplates) {
         WarehouseMatrixReportDialog(
             viewModel = viewModel,
             warehouses = warehouses,
