@@ -2378,8 +2378,13 @@ private fun PersonnelOutsideHealthCard(
     }
     if (warehouseId == null) return
 
+    // People whose status is "منزل" are excluded from readiness/outside
+    // calculations, including both the numerator and the total denominator.
     val records = remember(personnelRecords, warehouseId) {
-        personnelRecords.filter { it.warehouseId == warehouseId }
+        personnelRecords.filter { person ->
+            person.warehouseId == warehouseId &&
+                !person.personStatus.trim().equals("منزل", ignoreCase = true)
+        }
     }
     if (records.isEmpty()) return
 
