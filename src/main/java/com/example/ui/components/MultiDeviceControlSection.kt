@@ -1034,6 +1034,7 @@ private fun WarehousePermissionsEditor(
         }
         warehouses.forEach { warehouse ->
             val current = grants.firstOrNull { it.warehouseId == warehouse.id } ?: WarehousePermission(warehouseId = warehouse.id, canView = allWarehouses)
+            val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
             var warehouseExpanded by remember(warehouse.id) { mutableStateOf(false) }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(8.dp),
@@ -1052,7 +1053,12 @@ private fun WarehousePermissionsEditor(
                     }
                     val visible = allWarehouses || current.canView
                     fun update(transform: (WarehousePermission) -> WarehousePermission) {
-                        val updated = transform(current).copy(canView = visible)
+                        val transformed = transform(current)
+                        val updated = transformed.copy(
+                            canView = visible,
+                            canRestoreExcludedItems = if (isPersonnelWarehouse) false else transformed.canRestoreExcludedItems,
+                            canDeleteExcludedItems = if (isPersonnelWarehouse) false else transformed.canDeleteExcludedItems
+                        )
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
                     PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
@@ -1062,16 +1068,17 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
                             update { it.copy(canTransferMainOwnership = enabled) }
                         }
-                        HorizontalDivider()
-                        Text("صلاحيات المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إرجاع الوحدات من شاشة المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
-                            update { it.copy(canRestoreExcludedItems = enabled) }
-                        }
-                        PermissionSwitchRow("حذف الوحدات نهائياً من شاشة المستبعدات", current.canDeleteExcludedItems) { enabled ->
-                            update { it.copy(canDeleteExcludedItems = enabled) }
+                        if (!isPersonnelWarehouse) {
+                            HorizontalDivider()
+                            Text("صلاحيات المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            PermissionSwitchRow("إرجاع الوحدات من شاشة المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
+                                update { it.copy(canRestoreExcludedItems = enabled) }
+                            }
+                            PermissionSwitchRow("حذف الوحدات نهائياً من شاشة المستبعدات", current.canDeleteExcludedItems) { enabled ->
+                                update { it.copy(canDeleteExcludedItems = enabled) }
+                            }
                         }
                     }
-                    val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
