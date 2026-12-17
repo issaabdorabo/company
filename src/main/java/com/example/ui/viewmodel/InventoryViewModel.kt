@@ -1163,7 +1163,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 showPersonnelStatusInCards = flag("showPersonnelStatusInCards", true),
                                 showPersonnelNotesInCards = flag("showPersonnelNotesInCards", true),
                                 showPersonnelStatusInReports = flag("showPersonnelStatusInReports", true),
-                                showPersonnelNotesInReports = flag("showPersonnelNotesInReports", true)
+                                showPersonnelNotesInReports = flag("showPersonnelNotesInReports", true),
+                                showPersonnelArmedStatusInCards = flag("showPersonnelArmedStatusInCards", true),
+                                showPersonnelWeaponNumberInCards = flag("showPersonnelWeaponNumberInCards", true),
+                                showPersonnelWeaponNoteInCards = flag("showPersonnelWeaponNoteInCards", true),
+                                showPersonnelArmedStatusInEditor = flag("showPersonnelArmedStatusInEditor", true),
+                                showPersonnelWeaponNumberInEditor = flag("showPersonnelWeaponNumberInEditor", true),
+                                showPersonnelWeaponNoteInEditor = flag("showPersonnelWeaponNoteInEditor", true),
+                                showPersonnelArmedStatusInReports = flag("showPersonnelArmedStatusInReports", true),
+                                showPersonnelWeaponNumberInReports = flag("showPersonnelWeaponNumberInReports", true),
+                                showPersonnelOutsideRateOnDashboard = flag("showPersonnelOutsideRateOnDashboard", true)
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -1362,6 +1371,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
                             showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
                             showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true,
+                            showPersonnelArmedStatusInCards = configured?.showPersonnelArmedStatusInCards ?: true,
+                            showPersonnelWeaponNumberInCards = configured?.showPersonnelWeaponNumberInCards ?: true,
+                            showPersonnelWeaponNoteInCards = configured?.showPersonnelWeaponNoteInCards ?: true,
+                            showPersonnelArmedStatusInEditor = configured?.showPersonnelArmedStatusInEditor ?: true,
+                            showPersonnelWeaponNumberInEditor = configured?.showPersonnelWeaponNumberInEditor ?: true,
+                            showPersonnelWeaponNoteInEditor = configured?.showPersonnelWeaponNoteInEditor ?: true,
+                            showPersonnelArmedStatusInReports = configured?.showPersonnelArmedStatusInReports ?: true,
+                            showPersonnelWeaponNumberInReports = configured?.showPersonnelWeaponNumberInReports ?: true,
+                            showPersonnelOutsideRateOnDashboard = configured?.showPersonnelOutsideRateOnDashboard ?: true,
                             canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
                             canViewPersonnelDetailedModel = configured?.canViewPersonnelDetailedModel ?: false,
                             canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
@@ -1399,6 +1417,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
                         put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
                         put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
+                        put("showPersonnelArmedStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelArmedStatusInCards))
+                        put("showPersonnelWeaponNumberInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNumberInCards))
+                        put("showPersonnelWeaponNoteInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNoteInCards))
+                        put("showPersonnelArmedStatusInEditor", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelArmedStatusInEditor))
+                        put("showPersonnelWeaponNumberInEditor", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNumberInEditor))
+                        put("showPersonnelWeaponNoteInEditor", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNoteInEditor))
+                        put("showPersonnelArmedStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelArmedStatusInReports))
+                        put("showPersonnelWeaponNumberInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNumberInReports))
+                        put("showPersonnelOutsideRateOnDashboard", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelOutsideRateOnDashboard))
                         put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
                         put("canViewPersonnelDetailedModel", kotlinx.serialization.json.JsonPrimitive(grant.canViewPersonnelDetailedModel))
                         put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
@@ -1664,6 +1691,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
                     showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
                     showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true,
+                    showPersonnelArmedStatusInCards = configured?.showPersonnelArmedStatusInCards ?: true,
+                    showPersonnelWeaponNumberInCards = configured?.showPersonnelWeaponNumberInCards ?: true,
+                    showPersonnelWeaponNoteInCards = configured?.showPersonnelWeaponNoteInCards ?: true,
+                    showPersonnelArmedStatusInEditor = configured?.showPersonnelArmedStatusInEditor ?: true,
+                    showPersonnelWeaponNumberInEditor = configured?.showPersonnelWeaponNumberInEditor ?: true,
+                    showPersonnelWeaponNoteInEditor = configured?.showPersonnelWeaponNoteInEditor ?: true,
+                    showPersonnelArmedStatusInReports = configured?.showPersonnelArmedStatusInReports ?: true,
+                    showPersonnelWeaponNumberInReports = configured?.showPersonnelWeaponNumberInReports ?: true,
+                    showPersonnelOutsideRateOnDashboard = configured?.showPersonnelOutsideRateOnDashboard ?: true,
                     canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
                     canViewPersonnelDetailedModel = configured?.canViewPersonnelDetailedModel ?: false,
                     canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
@@ -1704,6 +1740,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
                 put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
                 put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
+                put("showPersonnelArmedStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelArmedStatusInCards))
+                put("showPersonnelWeaponNumberInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNumberInCards))
+                put("showPersonnelWeaponNoteInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNoteInCards))
+                put("showPersonnelArmedStatusInEditor", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelArmedStatusInEditor))
+                put("showPersonnelWeaponNumberInEditor", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNumberInEditor))
+                put("showPersonnelWeaponNoteInEditor", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNoteInEditor))
+                put("showPersonnelArmedStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelArmedStatusInReports))
+                put("showPersonnelWeaponNumberInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNumberInReports))
+                put("showPersonnelOutsideRateOnDashboard", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelOutsideRateOnDashboard))
                 put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
                 put("canViewPersonnelDetailedModel", kotlinx.serialization.json.JsonPrimitive(grant.canViewPersonnelDetailedModel))
                 put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
@@ -4672,7 +4717,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // through the normal personnel edit form.
         val safeRecord = if (canEditArming) record else record.copy(
             armedStatus = existing?.armedStatus ?: "غير مسلح",
-            weaponNumber = existing?.weaponNumber.orEmpty()
+            weaponNumber = existing?.weaponNumber.orEmpty(),
+            weaponNote = existing?.weaponNote.orEmpty()
         )
         val coreChanged = existing == null ||
             existing.personNumber != safeRecord.personNumber ||
@@ -4684,9 +4730,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             existing.statusDate != safeRecord.statusDate ||
             existing.notes != safeRecord.notes
         val armingChanged = existing == null &&
-            (safeRecord.armedStatus == "مسلح" || safeRecord.weaponNumber.isNotBlank()) ||
+            (safeRecord.armedStatus == "مسلح" || safeRecord.weaponNumber.isNotBlank() || safeRecord.weaponNote.isNotBlank()) ||
             existing != null &&
-            (existing.armedStatus != safeRecord.armedStatus || existing.weaponNumber != safeRecord.weaponNumber)
+            (existing.armedStatus != safeRecord.armedStatus || existing.weaponNumber != safeRecord.weaponNumber || existing.weaponNote != safeRecord.weaponNote)
         val action = when {
             existing == null && armingChanged -> DeviceAction.EDIT_PERSONNEL_WITH_ARMING
             existing == null -> DeviceAction.ADD_PERSONNEL
@@ -4820,7 +4866,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val canManage = isOwner || grant?.canAddPersonnel == true
         val canCorrect = isOwner || grant?.canCorrectPersonnelExcel == true
         val canCorrectArming = isOwner || grant?.canCorrectPersonnelArmingExcel == true
-        val armingFields = setOf("armedStatus", "weaponNumber")
+        val armingFields = setOf("armedStatus", "weaponNumber", "weaponNote")
         val selectedFields = fieldsToCorrect.orEmpty()
         val includesArming = selectedFields.any { it in armingFields }
         val includesCore = selectedFields.any { it !in armingFields }
@@ -4853,7 +4899,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // Strip weapon data from a standard import whenever the separate permission
         // is absent; the person-number key remains mandatory for every correction.
         val safeRows = if (fieldsToCorrect == null && !canCorrectArming) {
-            rows.map { it.copy(armedStatus = "غير مسلح", weaponNumber = "") }
+            rows.map { it.copy(armedStatus = "غير مسلح", weaponNumber = "", weaponNote = "") }
         } else rows
 
         checkPermission(
