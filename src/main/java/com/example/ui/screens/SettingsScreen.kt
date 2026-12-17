@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import com.example.util.makeCenteredToast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -226,7 +227,7 @@ fun SettingsScreen(
         runCatching {
             googleAccountPickerLauncher.launch(intent)
         }.onFailure { err ->
-            Toast.makeText(
+            makeCenteredToast(
                 context,
                 "تعذر فتح قائمة حسابات Google بالهاتف: ${err.localizedMessage ?: "تأكد من إضافة حساب Google في الجهاز"}",
                 Toast.LENGTH_LONG
@@ -248,9 +249,9 @@ fun SettingsScreen(
                         }
                     }
                 }.onSuccess {
-                    Toast.makeText(context, "تم حفظ ملف النسخة للاسترداد بنجاح", Toast.LENGTH_SHORT).show()
+                    makeCenteredToast(context, "تم حفظ ملف النسخة للاسترداد بنجاح", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(context, "تعذر حفظ الملف: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                    makeCenteredToast(context, "تعذر حفظ الملف: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -267,7 +268,7 @@ fun SettingsScreen(
                     }.getOrNull()
                 }
                 if (raw.isNullOrBlank()) {
-                    Toast.makeText(context, "تعذر قراءة الملف المختار", Toast.LENGTH_SHORT).show()
+                    makeCenteredToast(context, "تعذر قراءة الملف المختار", Toast.LENGTH_SHORT).show()
                 } else {
                     pendingExternalJsonImport = raw
                 }
@@ -335,7 +336,7 @@ fun SettingsScreen(
                             showCreateCloudBackupDialog = true
                         } else {
                             pendingCloudAction = PendingCloudAction.CREATE
-                            Toast.makeText(context, "يرجى اختيار حساب Google أولاً", Toast.LENGTH_SHORT).show()
+                            makeCenteredToast(context, "يرجى اختيار حساب Google أولاً", Toast.LENGTH_SHORT).show()
                             launchPhoneGoogleAccountPicker()
                         }
                     },
@@ -345,7 +346,7 @@ fun SettingsScreen(
                             showCloudRestoreSelectorDialog = true
                         } else {
                             pendingCloudAction = PendingCloudAction.RESTORE
-                            Toast.makeText(context, "يرجى اختيار حساب Google أولاً", Toast.LENGTH_SHORT).show()
+                            makeCenteredToast(context, "يرجى اختيار حساب Google أولاً", Toast.LENGTH_SHORT).show()
                             launchPhoneGoogleAccountPicker()
                         }
                     }
@@ -435,7 +436,7 @@ fun SettingsScreen(
                         onClick = {
                             viewModel.setUserName(editUserName.trim().ifBlank { "عيسى عبدربه" })
                             viewModel.setOrgName(editOrgName.trim().ifBlank { "المؤسسة العامة للتوريد والمخازن" })
-                            Toast.makeText(context, "تم حفظ بيانات المستخدم بنجاح", Toast.LENGTH_SHORT).show()
+                            makeCenteredToast(context, "تم حفظ بيانات المستخدم بنجاح", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.align(Alignment.End),
                         shape = RoundedCornerShape(10.dp)
