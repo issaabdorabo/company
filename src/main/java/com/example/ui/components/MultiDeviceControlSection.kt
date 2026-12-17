@@ -1088,7 +1088,13 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("إظهار حالة السلاح في تقارير البشرية", current.showPersonnelArmedStatusInReports) { enabled -> update { it.copy(showPersonnelArmedStatusInReports = enabled) } }
                         PermissionSwitchRow("إظهار رقم السلاح في تقارير البشرية", current.showPersonnelWeaponNumberInReports) { enabled -> update { it.copy(showPersonnelWeaponNumberInReports = enabled) } }
                         PermissionSwitchRow("إظهار مؤشر نسبة الخارج البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
-                        PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
+                        PermissionSwitchRow("إرجاع الوحدات من شاشة المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
+                        update { it.copy(canRestoreExcludedItems = enabled) }
+                    }
+                    PermissionSwitchRow("حذف الوحدات نهائياً من شاشة المستبعدات", current.canDeleteExcludedItems) { enabled ->
+                        update { it.copy(canDeleteExcludedItems = enabled) }
+                    }
+                    PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
                             update { it.copy(restrictPersonnelMainUnits = enabled) }
                         }
                         if (current.restrictPersonnelMainUnits) {
