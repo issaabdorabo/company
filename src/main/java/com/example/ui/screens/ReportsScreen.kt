@@ -1471,7 +1471,10 @@ fun ReportsScreen(
         }
     }
     val ammunitionSubUnits = remember(ammunitionSerials) {
-        ammunitionSerials.map { it.subUnit.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+        val namedSubUnits = ammunitionSerials.map { it.subUnit.trim() }
+            .filter { it.isNotBlank() }.distinct().sorted()
+        if (ammunitionSerials.any { it.subUnit.isBlank() }) namedSubUnits + "بدون وحدة فرعية"
+        else namedSubUnits
     }
     LaunchedEffect(ammunitionSubUnits) {
         visibleAmmunitionSubUnits.retainAll { it in ammunitionSubUnits }
@@ -1487,10 +1490,11 @@ fun ReportsScreen(
         if (ammunitionWarehouseDisplayMode == "VERTICAL" && ammunitionWarehouseOptions.isNotEmpty()) {
             ammunitionWarehouseOptions.map { it.id }
         } else listOf(null)
-    val ammunitionSubUnitSlots: List<String?> =
-        if (ammunitionSubUnitDisplayMode == "VERTICAL" && selectedAmmunitionSubUnits.isNotEmpty()) {
-            selectedAmmunitionSubUnits.map { it }
-        } else listOf(null)
+    val ammunitionSubUnitSlots: List<String?> = when {
+        ammunitionSubUnitDisplayMode == "VERTICAL" -> selectedAmmunitionSubUnits.map { it }
+        selectedAmmunitionSubUnits.isNotEmpty() -> listOf(null)
+        else -> emptyList()
+    }
     val ammunitionReportColumns = buildList<Triple<String, Long?, String?>> {
         ammunitionWarehouseSlots.forEach { warehouseId ->
             ammunitionSubUnitSlots.forEach { subUnit ->
@@ -1520,9 +1524,10 @@ fun ReportsScreen(
             ammunitionSerials.count { serial ->
                 (itemId == null || serial.itemId == itemId) &&
                     (column.second == null || serial.warehouseId == column.second) &&
-                    (column.third != null && serial.subUnit.trim() == column.third ||
-                        column.third == null && (selectedAmmunitionSubUnits.isEmpty() ||
-                            serial.subUnit.trim() in selectedAmmunitionSubUnits))
+                    (column.third != null &&
+                        (if (column.third == "بدون وحدة فرعية") serial.subUnit.isBlank()
+                        else serial.subUnit.trim() == column.third)) ||
+                    (column.third == null && serial.subUnit.trim() in selectedAmmunitionSubUnits)
             }
         val dataRows = ammoItems.mapIndexed { index, item ->
             listOf((index + 1).toString(), item.name) +
