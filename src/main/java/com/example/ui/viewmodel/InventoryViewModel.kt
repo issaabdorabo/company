@@ -957,11 +957,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             )
             viewModelScope.launch {
                 try {
-                    val usesDedicatedLocalExcludedGrant = action == DeviceAction.RESTORE_EXCLUDED_ITEMS ||
-                        action == DeviceAction.DELETE_EXCLUDED_ITEMS
-                    if (usesDedicatedLocalExcludedGrant) {
-                        _lastSyncError.value = "تم اعتماد صلاحية المستبعدات المحفوظة محلياً وستتم مزامنة العملية."
-                    } else if (!hasValidatedInternetConnection()) {
+                    if (!hasValidatedInternetConnection()) {
                         // A serial-unit stock increase is a local Room transaction followed by
                         // durable outbox events. Do not make its success depend on a cloud preflight.
                         _lastSyncError.value = "لا يوجد اتصال بالإنترنت؛ تم السماح بالعملية وفق الصلاحية المحلية وستتم المزامنة عند عودة الاتصال."
@@ -2673,7 +2669,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
                 operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
             notifyAndPropagate(
-                action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                action = DeviceAction.DELETE_EXCLUDED_ITEMS,
                 notificationTitle = "حذف الصنف من المستبعدات: $itemName",
                 notificationDetails = details,
                 warehouseIds = setOf(warehouseId),
@@ -5193,7 +5189,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     if (changes.isNotEmpty()) {
                         queueSerialChangesAndAudit(
                             changes = changes,
-                            operationType = "RESTORE_EXCLUDED_SERIALS",
+                            operationType = "RESTORE_EXCLUDED_ITEMS",
                             titleOverride = "إعادة وحدات إلى الفعلي: $itemName",
                             detailsPrefix = "تمت إعادة ${changes.size} وحدة إلى المخزون الفعلي"
                         )
@@ -5205,13 +5201,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val voucherQueued = adjustmentId?.let {
                     queueGeneratedStockVoucher(
                         voucherId = it,
-                        operationType = "ADJUST_STOCK",
+                        operationType = "RESTORE_EXCLUDED_ITEMS",
                         title = "إعادة وحدات إلى الفعلي: $itemName",
                         details = details
                     )
                 } ?: false
                 notifyAndPropagate(
-                    action = DeviceAction.ADJUST_STOCK,
+                    action = DeviceAction.RESTORE_EXCLUDED_ITEMS,
                     cloudAuditViaVoucherEvent = voucherQueued,
                     notificationTitle = "إعادة وحدات إلى الفعلي: $itemName",
                     notificationDetails = details,
