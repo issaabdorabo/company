@@ -733,12 +733,12 @@ object ReportGenerator {
                     columnEntityValues[column].orEmpty()
                 }
                 repeat(dimensionValues.size.takeIf { it > 0 } ?: 1) {
-                    add(columnWidths[column] ?: 100)
+                    add(((columnWidths[column] ?: 100) / 7).coerceIn(8, 80))
                 }
             }
             if (entityColumns.isNotEmpty() && ReportColumn.BENEFICIARY !in baseColumns) {
                 repeat(entityColumns.size) {
-                    add(columnWidths[ReportColumn.BENEFICIARY] ?: 100)
+                    add(((columnWidths[ReportColumn.BENEFICIARY] ?: 100) / 7).coerceIn(8, 80))
                 }
             }
         }
