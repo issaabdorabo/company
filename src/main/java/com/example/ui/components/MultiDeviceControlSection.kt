@@ -1033,8 +1033,12 @@ private fun WarehousePermissionsEditor(
             Text("لا توجد مخازن مسجلة حالياً.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         warehouses.forEach { warehouse ->
-            val current = grants.firstOrNull { it.warehouseId == warehouse.id } ?: WarehousePermission(warehouseId = warehouse.id, canView = allWarehouses)
             val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+            val storedCurrent = grants.firstOrNull { it.warehouseId == warehouse.id }
+                ?: WarehousePermission(warehouseId = warehouse.id, canView = allWarehouses)
+            val current = if (isPersonnelWarehouse) {
+                storedCurrent.copy(canRestoreExcludedItems = false, canDeleteExcludedItems = false)
+            } else storedCurrent
             var warehouseExpanded by remember(warehouse.id) { mutableStateOf(false) }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(8.dp),
@@ -1047,7 +1051,11 @@ private fun WarehousePermissionsEditor(
                 if (warehouseExpanded) {
                     if (!allWarehouses) {
                         PermissionSwitchRow("إظهار هذا المخزن", current.canView) { enabled ->
-                            val updated = current.copy(canView = enabled)
+                            val updated = current.copy(
+                                canView = enabled,
+                                canRestoreExcludedItems = if (isPersonnelWarehouse) false else current.canRestoreExcludedItems,
+                                canDeleteExcludedItems = if (isPersonnelWarehouse) false else current.canDeleteExcludedItems
+                            )
                             onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                         }
                     }
