@@ -888,6 +888,7 @@ fun WarehouseDetailsScreen(
                                     isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
                                 }),
                             showAddItemButton = false,
+                            canDeleteRows = !showExcludedSection || isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canDeleteExcludedItems == true,
                             onAddItem = openWarehouseAddItem,
                             onDeleteSelection = { selectedRows ->
                                 val selectedTargets = selectedRows.mapNotNull { row ->
@@ -904,7 +905,7 @@ fun WarehouseDetailsScreen(
 
                                 if (selectedTargets.isNotEmpty()) {
                                     viewModel.checkPermission(
-                                        action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                                        action = if (showExcludedSection) DeviceAction.DELETE_EXCLUDED_ITEMS else DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                                         warehouseIds = setOf(warehouse.id),
                                         onDenied = {
                                             restrictedActionName = if (showExcludedSection) {
@@ -1501,6 +1502,7 @@ private fun WarehouseInventorySpreadsheet(
     onEditItemName: (Long, String) -> Unit,
     showAddItemButton: Boolean = true,
     isMachineryCategory: Boolean = false,
+    canDeleteRows: Boolean = true,
     onAddItem: () -> Unit,
     onDeleteSelection: (List<WarehouseSpreadsheetRow>) -> Unit,
     onExcludeSelection: (List<ItemUnitSerialRecord>, String, String) -> Unit
@@ -1710,7 +1712,7 @@ private fun WarehouseInventorySpreadsheet(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(
+            if (canDeleteRows) OutlinedButton(
                 enabled = selectedSerials.isNotEmpty(),
                 onClick = {
                     onDeleteSelection(selectedRows.filter { row ->
