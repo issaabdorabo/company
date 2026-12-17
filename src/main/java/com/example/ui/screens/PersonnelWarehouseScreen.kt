@@ -911,9 +911,6 @@ fun PersonnelWarehouseScreen(
             classifications = classifications,
             canManagePersonnel = canManagePersonnel,
             canEditPersonnelArming = canEditPersonnelArming,
-            showArmedStatusInEditor = showPersonnelArmedStatusInEditor,
-            showWeaponNumberInEditor = showPersonnelWeaponNumberInEditor,
-            showWeaponNoteInEditor = showPersonnelWeaponNoteInEditor,
             onDismiss = { showEditor = false },
             onSave = { record ->
                 viewModel.savePersonnelRecord(record) { showEditor = false }
@@ -995,6 +992,7 @@ fun PersonnelWarehouseScreen(
             showNotesInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInReports != false,
             showArmedStatusInReports = showPersonnelArmedStatusInReports,
             showWeaponNumberInReports = showPersonnelWeaponNumberInReports,
+            showWeaponNoteInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInReports != false,
             onDismiss = { showPersonnelReport = false },
             onSavePdf = { title, headers, rows, landscape, includeTotals, totalPeopleCount ->
                 viewModel.authorizePersonnelReportExport(
@@ -1294,9 +1292,6 @@ private fun PersonnelEditorDialog(
     classifications: List<String>,
     canManagePersonnel: Boolean,
     canEditPersonnelArming: Boolean,
-    showArmedStatusInEditor: Boolean,
-    showWeaponNumberInEditor: Boolean,
-    showWeaponNoteInEditor: Boolean,
     onDismiss: () -> Unit,
     onSave: (PersonnelRecord) -> Unit
 ) {
@@ -1437,38 +1432,6 @@ private fun PersonnelEditorDialog(
                         singleLine = true,
                         label = { Text("اسم الفرد *") },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) }
-                    )
-                }
-                if (showArmedStatusInEditor) item {
-                    PersonnelChoiceField(
-                        "حالة التسليح",
-                        armedStatus,
-                        listOf("مسلح", "غير مسلح"),
-                        Icons.Default.Security,
-                        enabled = canManagePersonnel && canEditPersonnelArming
-                    ) { armedStatus = it }
-                }
-                if (showWeaponNumberInEditor) item {
-                    OutlinedTextField(
-                        value = weaponNumber,
-                        onValueChange = { weaponNumber = it.filter(Char::isDigit) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = canManagePersonnel && canEditPersonnelArming && armedStatus == "مسلح",
-                        singleLine = true,
-                        label = { Text("رقم السلاح") },
-                        leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
-                }
-                if (showWeaponNoteInEditor) item {
-                    OutlinedTextField(
-                        value = weaponNote,
-                        onValueChange = { weaponNote = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = canManagePersonnel && canEditPersonnelArming,
-                        singleLine = true,
-                        label = { Text("ملاحظة السلاح") },
-                        leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) }
                     )
                 }
                 item { PersonnelChoiceField("الوحدة الرئيسية", mainUnit, mainUnits, Icons.Default.Apartment, canManagePersonnel) { mainUnit = it } }
@@ -1791,6 +1754,7 @@ private val personnelReportColumns = linkedMapOf(
     "statusDate" to "تاريخ الحالة",
     "armedStatus" to "حالة التسليح",
     "weaponNumber" to "رقم السلاح",
+    "weaponNote" to "ملاحظة السلاح",
     "notes" to "ملاحظة"
 )
 
@@ -1804,6 +1768,7 @@ private fun personnelReportValue(person: PersonnelRecord, key: String): String =
     "statusDate" -> person.statusDate
     "armedStatus" -> person.armedStatus
     "weaponNumber" -> person.weaponNumber
+    "weaponNote" -> person.weaponNote
     "notes" -> person.notes
     else -> ""
 }
@@ -1820,12 +1785,13 @@ private fun PersonnelReportDialog(
     showNotesInReports: Boolean = true,
     showArmedStatusInReports: Boolean = true,
     showWeaponNumberInReports: Boolean = true,
+    showWeaponNoteInReports: Boolean = true,
     onDismiss: () -> Unit,
     onSavePdf: (String, List<String>, List<List<String>>, Boolean, Boolean, Int) -> Unit,
     onSaveCsv: (String, List<String>, List<List<String>>, Int, Boolean, Boolean) -> Unit
 ) {
     val selectedColumns = remember {
-        mutableStateListOf("personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+        mutableStateListOf("personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
     }
     val selectedMain = remember { mutableStateListOf<String>() }
     val selectedSub = remember { mutableStateListOf<String>() }
@@ -1851,13 +1817,14 @@ private fun PersonnelReportDialog(
         }
     }
     val armedOnly = !canSaveAllColumns && canSaveArmingOnly
-    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
+    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "weaponNote")
     val columns = (if (armedOnly) limitedColumns.filter { it == "sequence" || it in selectedColumns } else selectedColumns.toList())
         .filterNot {
             (it == "personStatus" || it == "statusDate") && !showStatusInReports ||
                 it == "notes" && !showNotesInReports ||
                 it == "armedStatus" && !showArmedStatusInReports ||
-                it == "weaponNumber" && !showWeaponNumberInReports
+                it == "weaponNumber" && !showWeaponNumberInReports ||
+                it == "weaponNote" && !showWeaponNoteInReports
         }
     val pivot = pivotColumns.filter { it in columns }
     val sortedFiltered = remember(records, selectedMain.toList(), selectedSub.toList(), selectedStatus.toList(), selectedArmed.toList(), sortOrders.toList()) {
