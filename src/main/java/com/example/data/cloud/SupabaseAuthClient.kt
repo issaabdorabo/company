@@ -9,6 +9,7 @@ import io.github.jan.supabase.auth.providers.builtin.IDToken
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.storage.Storage
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Supabase authentication session for cloud collaboration.
@@ -23,6 +24,7 @@ object SupabaseAuthClient {
             supabaseUrl = BuildConfig.SUPABASE_URL,
             supabaseKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
         ) {
+            requestTimeout = 30.seconds
             install(Auth)
             install(Postgrest)
             install(Realtime)
