@@ -1700,13 +1700,6 @@ fun ReportsScreen(
                         }
                         item {
                             FilterChip(
-                                selected = selectedReportCategory == "TRANSFER",
-                                onClick = { selectedReportCategory = "TRANSFER" },
-                                label = { Text("التحويلات") }
-                            )
-                        }
-                        item {
-                            FilterChip(
                                 selected = selectedReportCategory == "ITEM_FLOW",
                                 onClick = { selectedReportCategory = "ITEM_FLOW" },
                                 label = { Text("حركة صنف") }
