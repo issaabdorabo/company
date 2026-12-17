@@ -1925,8 +1925,9 @@ private fun PersonnelComparisonCard(
             personnelRecords.filter { it.warehouseId == warehouse.id }
         }.orEmpty()
     }
-    val records = remember(allWarehouseRecords, showHomeOnly) {
-        allWarehouseRecords.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
+    val records = remember(allWarehouseRecords, showHomeOnly, showPersonnelStatus) {
+        if (!showPersonnelStatus) allWarehouseRecords
+        else allWarehouseRecords.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
     val mainUnitOptions = remember(records) {
         records.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
