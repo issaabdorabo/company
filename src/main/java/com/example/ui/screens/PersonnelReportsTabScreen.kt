@@ -273,9 +273,6 @@ fun PersonnelReportsTabScreen(
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
 
-    LaunchedEffect(armingOnly) {
-        if (armingOnly) summaryMode = false
-    }
     LaunchedEffect(showHomeOnly) {
         selectedMainUnits.clear()
         selectedSubUnits.clear()
@@ -326,6 +323,9 @@ fun PersonnelReportsTabScreen(
     var pendingDeleteTemplate by remember { mutableStateOf<SavedReportTemplate?>(null) }
     val templateOwnerKey = FirebaseAuth.getInstance().currentUser?.uid ?: userName.trim().ifBlank { "local" }
     var summaryMode by remember { mutableStateOf(false) }
+    LaunchedEffect(armingOnly) {
+        if (armingOnly) summaryMode = false
+    }
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
     val selectedTotalColumnIndices = remember { mutableStateListOf<Int>() }
