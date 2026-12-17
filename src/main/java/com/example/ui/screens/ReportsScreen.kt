@@ -2081,8 +2081,9 @@ fun ReportsScreen(
                                             rows = ammunitionExcelRows,
                                             landscape = true,
                                             totalsEnabled = false,
-                                            totalPeopleCount = ammunitionSerials.size,
+                                            totalPeopleCount = ammunitionItemIds.size,
                                             totalLabelSpan = 2,
+                                            totalCountLabel = "إجمالي أصناف الذخائر",
                                             columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
                                                 if (index == 0) 42f else if (index == 1) 145f else 105f
                                             },
@@ -2107,8 +2108,9 @@ fun ReportsScreen(
                                             rows = ammunitionExcelRows,
                                             landscape = true,
                                             totalsEnabled = false,
-                                            totalPeopleCount = ammunitionSerials.size,
+                                            totalPeopleCount = ammunitionItemIds.size,
                                             totalLabelSpan = 2,
+                                            totalCountLabel = "إجمالي أصناف الذخائر",
                                             columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
                                                 if (index == 0) 42f else if (index == 1) 145f else 105f
                                             },
@@ -2372,12 +2374,13 @@ fun ReportsScreen(
                                             rows = fuelTable.rows,
                                             landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
                                             totalsEnabled = false,
-                                            totalPeopleCount = sortedFuelReportRows.size,
+                                            totalPeopleCount = sortedFuelReportRows.sumOf { it.machineCount }.toInt(),
                                             totalLabelSpan = if (
                                                 fuelTable.columns.size >= 2 &&
                                                     fuelTable.columns[0].key == "serial" &&
                                                     fuelTable.columns[1].key == "item"
                                             ) 2 else 1,
+                                            totalCountLabel = "إجمالي الآليات",
                                             columnWidths = fuelTable.columns.map {
                                                 (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
                                             },
@@ -2402,12 +2405,13 @@ fun ReportsScreen(
                                             rows = fuelTable.rows,
                                             landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
                                             totalsEnabled = false,
-                                            totalPeopleCount = sortedFuelReportRows.size,
+                                            totalPeopleCount = sortedFuelReportRows.sumOf { it.machineCount }.toInt(),
                                             totalLabelSpan = if (
                                                 fuelTable.columns.size >= 2 &&
                                                     fuelTable.columns[0].key == "serial" &&
                                                     fuelTable.columns[1].key == "item"
                                             ) 2 else 1,
+                                            totalCountLabel = "إجمالي الآليات",
                                             columnWidths = fuelTable.columns.map {
                                                 (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
                                             },
