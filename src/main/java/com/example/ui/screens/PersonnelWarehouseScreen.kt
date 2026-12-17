@@ -301,9 +301,6 @@ fun PersonnelWarehouseScreen(
     val showPersonnelArmedStatusInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInCards != false
     val showPersonnelWeaponNumberInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInCards != false
     val showPersonnelWeaponNoteInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInCards != false
-    val showPersonnelArmedStatusInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInEditor != false
-    val showPersonnelWeaponNumberInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInEditor != false
-    val showPersonnelWeaponNoteInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInEditor != false
     val showPersonnelArmedStatusInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
     val showPersonnelWeaponNumberInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
     var showHomeOnly by remember { mutableStateOf(false) }
