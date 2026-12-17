@@ -4765,6 +4765,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val isOwner = isMainDevice.value || devicePermissions.value.isMainDevice
         val canManage = isOwner || grant?.canAddPersonnel == true
         val canEditArming = isOwner || grant?.canEditPersonnelArming == true
+        val showArmedStatusInEditor = isOwner || grant?.showPersonnelArmedStatusInEditor != false
+        val showWeaponNumberInEditor = isOwner || grant?.showPersonnelWeaponNumberInEditor != false
+        val showWeaponNoteInEditor = isOwner || grant?.showPersonnelWeaponNoteInEditor != false
         if (existing == null && !canManage) {
             viewModelScope.launch { _userMessage.emit("لا تملك صلاحية إضافة فرد إلى مخزن البشرية") }
             return
@@ -4772,10 +4775,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         // A user without the separate arming grant cannot smuggle weapon fields
         // through the normal personnel edit form.
-        val safeRecord = if (canEditArming) record else record.copy(
-            armedStatus = existing?.armedStatus ?: "غير مسلح",
-            weaponNumber = existing?.weaponNumber.orEmpty(),
-            weaponNote = existing?.weaponNote.orEmpty()
+        val safeRecord = record.copy(
+            armedStatus = if (canEditArming && showArmedStatusInEditor) record.armedStatus
+                else existing?.armedStatus ?: "غير مسلح",
+            weaponNumber = if (canEditArming && showWeaponNumberInEditor) record.weaponNumber
+                else existing?.weaponNumber.orEmpty(),
+            weaponNote = if (canEditArming && showWeaponNoteInEditor) record.weaponNote
+                else existing?.weaponNote.orEmpty()
         )
         val coreChanged = existing == null ||
             existing.personNumber != safeRecord.personNumber ||
