@@ -1989,7 +1989,7 @@ private fun WarehouseInventorySpreadsheet(
             },
             confirmButton = {
                 Button(
-                    enabled = exclusionBatchDate.isNotBlank() && exclusionBatchNote.isNotBlank(),
+                    enabled = exclusionBatchDate.isNotBlank(),
                     onClick = {
                         val selected = pendingExcludeRows
                         pendingExcludeRows = emptyList()
