@@ -1411,6 +1411,7 @@ class SupabaseSyncEngine(
                     .put("showPersonnelWeaponNoteInEditor", grant.showPersonnelWeaponNoteInEditor)
                     .put("showPersonnelArmedStatusInReports", grant.showPersonnelArmedStatusInReports)
                     .put("showPersonnelWeaponNumberInReports", grant.showPersonnelWeaponNumberInReports)
+                    .put("showPersonnelWeaponNoteInReports", grant.showPersonnelWeaponNoteInReports)
                     .put("showPersonnelOutsideRateOnDashboard", grant.showPersonnelOutsideRateOnDashboard)
                     .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     .put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
@@ -1617,6 +1618,7 @@ class SupabaseSyncEngine(
                 showPersonnelWeaponNoteInEditor = flag(row, "showPersonnelWeaponNoteInEditor", true),
                 showPersonnelArmedStatusInReports = flag(row, "showPersonnelArmedStatusInReports", true),
                 showPersonnelWeaponNumberInReports = flag(row, "showPersonnelWeaponNumberInReports", true),
+                showPersonnelWeaponNoteInReports = flag(row, "showPersonnelWeaponNoteInReports", true),
                 showPersonnelOutsideRateOnDashboard = flag(row, "showPersonnelOutsideRateOnDashboard", true),
                 canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
                 canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
