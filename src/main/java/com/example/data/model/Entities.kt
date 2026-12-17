@@ -25,6 +25,7 @@ data class PersonnelRecord(
     val rank: String = "",
     val armedStatus: String = "غير مسلح",
     val weaponNumber: String = "",
+    val weaponNote: String = "",
     val mainUnit: String = "",
     val subUnit: String = "",
     val personStatus: String = "موجود",
