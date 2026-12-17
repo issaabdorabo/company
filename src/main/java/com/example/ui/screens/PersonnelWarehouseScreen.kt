@@ -359,10 +359,14 @@ fun PersonnelWarehouseScreen(
         if (!showPersonnelStatusInCards) {
             selectedStatus = null
             showHomeOnly = false
+            sortOrders.removeAll { it.first == "personStatus" }
         }
     }
     LaunchedEffect(showPersonnelArmedStatusInCards) {
-        if (!showPersonnelArmedStatusInCards) selectedArmedStatus = null
+        if (!showPersonnelArmedStatusInCards) {
+            selectedArmedStatus = null
+            sortOrders.removeAll { it.first == "armedStatus" }
+        }
     }
     val mainUnitScopedRecords = remember(recordsForDisplay, selectedMainUnit) {
         if (selectedMainUnit == null) recordsForDisplay else recordsForDisplay.filter { it.mainUnit == selectedMainUnit }
@@ -821,7 +825,10 @@ fun PersonnelWarehouseScreen(
                             }
                             if (showSortFilters) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
-                                    items(personnelSortColumns) { column ->
+                                    items(personnelSortColumns.filterNot { column ->
+                                        (column.key == "personStatus" && !showPersonnelStatusInCards) ||
+                                            (column.key == "armedStatus" && !showPersonnelArmedStatusInCards)
+                                    }) { column ->
                                         val order = sortOrders.firstOrNull { it.first == column.key }
                                         val label = when (order?.second) {
                                             true -> "${column.title} ↑"
@@ -1833,6 +1840,16 @@ private fun PersonnelReportDialog(
     var countTitle by remember { mutableStateOf("العدد") }
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
+    LaunchedEffect(showStatusInReports, showArmedStatusInReports) {
+        if (!showStatusInReports) {
+            selectedStatus.clear()
+            sortOrders.removeAll { it.first == "personStatus" }
+        }
+        if (!showArmedStatusInReports) {
+            selectedArmed.clear()
+            sortOrders.removeAll { it.first == "armedStatus" }
+        }
+    }
     val armedOnly = !canSaveAllColumns && canSaveArmingOnly
     val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
     val columns = (if (armedOnly) limitedColumns.filter { it == "sequence" || it in selectedColumns } else selectedColumns.toList())
@@ -2002,7 +2019,10 @@ private fun PersonnelReportDialog(
                 }
                 Text("الفرز حسب الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(personnelSortColumns) { col ->
+                    items(personnelSortColumns.filterNot { col ->
+                        (col.key == "personStatus" && !showStatusInReports) ||
+                            (col.key == "armedStatus" && !showArmedStatusInReports)
+                    }) { col ->
                         val order = sortOrders.firstOrNull { it.first == col.key }
                         val chip = when (order?.second) {
                             true -> col.title + " ↑"
