@@ -1140,6 +1140,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canDisburse = flag("canDisburse"),
                                 canTransfer = false,
                                 canExcludeSerialUnits = flag("canExcludeSerialUnits"),
+                                canRestoreExcludedItems = flag("canRestoreExcludedItems"),
+                                canDeleteExcludedItems = flag("canDeleteExcludedItems"),
                                 canAdjust = flag("canAdjust"),
                                 canReports = flag("canReports"),
                                 canEdit = flag("canEdit"),
@@ -1350,6 +1352,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canDisburse = configured?.canDisburse ?: restoredCanDisburse,
                             canTransfer = false,
                             canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
+                            canRestoreExcludedItems = configured?.canRestoreExcludedItems ?: false,
+                            canDeleteExcludedItems = configured?.canDeleteExcludedItems ?: false,
                             canAdjust = configured?.canAdjust ?: restoredCanEditDelete,
                             canReports = configured?.canReports ?: true,
                             canEdit = configured?.canEdit ?: restoredCanEditDelete,
@@ -1402,6 +1406,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
                         put("canTransfer", kotlinx.serialization.json.JsonPrimitive(false))
                         put("canExcludeSerialUnits", kotlinx.serialization.json.JsonPrimitive(grant.canExcludeSerialUnits))
+                        put("canRestoreExcludedItems", kotlinx.serialization.json.JsonPrimitive(grant.canRestoreExcludedItems))
+                        put("canDeleteExcludedItems", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteExcludedItems))
                         put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
                         put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                         put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
@@ -1670,6 +1676,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canDisburse = configured?.canDisburse ?: permissions.canDisburse,
                     canTransfer = false,
                     canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
+                            canRestoreExcludedItems = configured?.canRestoreExcludedItems ?: false,
+                            canDeleteExcludedItems = configured?.canDeleteExcludedItems ?: false,
                     canAdjust = configured?.canAdjust ?: permissions.canEditInventory,
                     canReports = configured?.canReports ?: true,
                     canEdit = configured?.canEdit ?: permissions.canEditDelete,
@@ -1719,6 +1727,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
                 put("canTransfer", kotlinx.serialization.json.JsonPrimitive(false))
                 put("canExcludeSerialUnits", kotlinx.serialization.json.JsonPrimitive(grant.canExcludeSerialUnits))
+                        put("canRestoreExcludedItems", kotlinx.serialization.json.JsonPrimitive(grant.canRestoreExcludedItems))
+                        put("canDeleteExcludedItems", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteExcludedItems))
                 put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
                 put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                 put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
