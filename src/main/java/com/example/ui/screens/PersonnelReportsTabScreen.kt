@@ -204,6 +204,12 @@ fun PersonnelReportsTabScreen(
             }
         }.orEmpty()
     }
+    val isPersonnelPermissionOwner = isMainDevice || devicePermissions.isMainDevice
+    val showPersonnelStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelStatusInReports != false
+    val showPersonnelNotesColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInReports != false
+    val showPersonnelArmedStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
+    val showPersonnelWeaponNumberColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
+
     var showHomeOnly by remember { mutableStateOf(false) }
     val recordsForReport = remember(records, showHomeOnly, showPersonnelStatusColumn) {
         if (!showPersonnelStatusColumn) records
@@ -252,12 +258,6 @@ fun PersonnelReportsTabScreen(
     val canSaveArmingOnly = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val armingOnly = !canSaveAllColumns && canSaveArmingOnly
-    val isPersonnelPermissionOwner = isMainDevice || devicePermissions.isMainDevice
-    val showPersonnelStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelStatusInReports != false
-    val showPersonnelNotesColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInReports != false
-    val showPersonnelArmedStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
-    val showPersonnelWeaponNumberColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
-
     val columnOrder = remember {
         mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
     }
