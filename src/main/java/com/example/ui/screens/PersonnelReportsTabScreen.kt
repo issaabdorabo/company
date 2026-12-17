@@ -276,11 +276,14 @@ fun PersonnelReportsTabScreen(
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
 
-    LaunchedEffect(showHomeOnly, showPersonnelStatusColumn) {
+    LaunchedEffect(showHomeOnly, showPersonnelStatusColumn, showPersonnelArmedStatusColumn) {
         selectedMainUnits.clear()
         selectedSubUnits.clear()
-        selectedArmed.clear()
         if (showHomeOnly || !showPersonnelStatusColumn) selectedStatuses.clear()
+        if (showHomeOnly || !showPersonnelArmedStatusColumn) selectedArmed.clear()
+    }
+    LaunchedEffect(showPersonnelStatusColumn) {
+        if (!showPersonnelStatusColumn) showHomeOnly = false
     }
     val recordsScopedToMainUnits = remember(recordsForReport, selectedMainUnits.toList()) {
         if (selectedMainUnits.isEmpty()) recordsForReport
@@ -969,10 +972,12 @@ fun PersonnelReportsTabScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${filtered.size} سجل", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                OutlinedButton(
-                    onClick = { showHomeOnly = !showHomeOnly },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
-                ) { Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1) }
+                if (showPersonnelStatusColumn) {
+                    OutlinedButton(
+                        onClick = { showHomeOnly = !showHomeOnly },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+                    ) { Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1) }
+                }
             }
         }
         ReportHeaderSettingsEditor(
@@ -996,7 +1001,9 @@ fun PersonnelReportsTabScreen(
                 PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses.filterNot { it.equals("منزل", true) }, selectedStatuses) { toggleFilter(selectedStatuses, it) }
             }
         }
-        if (!showHomeOnly) PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
+        if (!showHomeOnly && showPersonnelArmedStatusColumn) {
+            PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
+        }
 
         if (!armingOnly) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FilterChip(
