@@ -685,7 +685,8 @@ object ReportGenerator {
         columnDisplayModes: Map<ReportColumn, String> = emptyMap(),
         columnEntityValues: Map<ReportColumn, List<String>> = emptyMap(),
         orgName: String = "",
-        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
+        headerSettings: ReportHeaderSettings = ReportHeaderSettings(),
+        columnWidths: Map<ReportColumn, Int> = emptyMap()
     ): File {
         require(selectedColumns.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val orderedBase = columnOrder ?: ReportColumn.values().toList()
@@ -724,13 +725,31 @@ object ReportGenerator {
         val effectiveTitle = if (headerSettings.customizationEnabled) {
             headerSettings.reportTitle.trim().ifBlank { title }
         } else title
+        val excelColumnWidths = buildList {
+            baseColumns.forEach { column ->
+                val dimensionValues = if (column == ReportColumn.BENEFICIARY) {
+                    entityColumns
+                } else {
+                    columnEntityValues[column].orEmpty()
+                }
+                repeat(dimensionValues.size.takeIf { it > 0 } ?: 1) {
+                    add(columnWidths[column] ?: 100)
+                }
+            }
+            if (entityColumns.isNotEmpty() && ReportColumn.BENEFICIARY !in baseColumns) {
+                repeat(entityColumns.size) {
+                    add(columnWidths[ReportColumn.BENEFICIARY] ?: 100)
+                }
+            }
+        }
         return ExcelWorkbookWriter.create(
             context = context,
             title = effectiveTitle,
             headers = excelHeaders,
             rows = excelRows,
             totalRowIndices = totalRows,
-            mergeTotalLabelAcrossFirstTwoColumns = true
+            mergeTotalLabelAcrossFirstTwoColumns = true,
+            columnWidths = excelColumnWidths
         )
     }
 
