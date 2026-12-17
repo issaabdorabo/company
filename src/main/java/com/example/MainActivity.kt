@@ -298,18 +298,23 @@ fun MainApp(viewModel: InventoryViewModel) {
 
             Scaffold(
                 snackbarHost = {
-                    SnackbarHost(
-                        hostState = snackbarHostState,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
-                    ) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = Color(0xE6222B38),
-                            contentColor = Color.White,
-                            actionColor = MaterialTheme.colorScheme.tertiary
-                        )
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)
+                        ) { data ->
+                            Snackbar(
+                                snackbarData = data,
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = Color(0xFF263548),
+                                contentColor = Color.White,
+                                actionColor = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                 },
                 topBar = {
