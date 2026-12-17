@@ -168,8 +168,16 @@ fun ItemUnitSerialTrackingScreen(
     val warehouseGrant = remember(devicePermissions, warehouse.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
     }
-    val canRestoreExcludedItems = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canRestoreExcludedItems == true
-    val canDeleteExcludedItems = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canDeleteExcludedItems == true
+    val isPersonnelWarehouse = warehouse.name.trim().equals(
+        com.example.data.model.PERSONNEL_WAREHOUSE_NAME,
+        ignoreCase = true
+    )
+    val canRestoreExcludedItems = !isPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canRestoreExcludedItems == true)
+    val canDeleteExcludedItems = !isPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canDeleteExcludedItems == true)
+    val canExcludeSerialUnits = isMainDevice || devicePermissions.isMainDevice ||
+        (warehouseGrant?.canView == true && warehouseGrant.canExcludeSerialUnits)
 
     // Never allocate an unbounded number of serial rows from a corrupt or
     // unexpectedly large stock quantity; this previously could exhaust memory
@@ -231,7 +239,6 @@ fun ItemUnitSerialTrackingScreen(
     var serialSearchQuery by remember { mutableStateOf("") }
     var serialSortKey by remember { mutableStateOf("serial") }
     var serialSortAscending by remember { mutableStateOf(true) }
-    val isPersonnelWarehouse = warehouse.name.trim().equals(com.example.data.model.PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
     var exclusionDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
     var exclusionReason by remember { mutableStateOf("") }
     var exclusionAttachmentsJson by remember { mutableStateOf("[]") }
@@ -590,7 +597,7 @@ fun ItemUnitSerialTrackingScreen(
                             Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المستبعدة نهائياً", tint = DangerRed)
                         }
                     }
-                    if (!initiallyExcluded) {
+                    if (!initiallyExcluded && canExcludeSerialUnits) {
                         IconButton(
                             enabled = hasSelectedSavedUnits,
                             modifier = Modifier.testTag("exclude_selected_serial_units_btn"),
