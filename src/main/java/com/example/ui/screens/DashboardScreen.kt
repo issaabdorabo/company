@@ -1991,7 +1991,12 @@ private fun PersonnelComparisonCard(
         if (!showHomeOnly && showPersonnelArmedStatus) add("armedStatus" to "حالة التسليح")
     }
     var chartDimension by remember { mutableStateOf("mainUnit") }
-    LaunchedEffect(showHomeOnly) { chartDimension = "mainUnit" }
+    LaunchedEffect(showHomeOnly, showPersonnelStatus, showPersonnelArmedStatus) {
+        if (showHomeOnly || (!showPersonnelStatus && chartDimension == "personStatus") ||
+            (!showPersonnelArmedStatus && chartDimension == "armedStatus")) {
+            chartDimension = "mainUnit"
+        }
+    }
     var showChartLabels by remember { mutableStateOf(true) }
     val chartTitle = chartDimensions.firstOrNull { it.first == chartDimension }?.second ?: "الوحدة الرئيسية"
     val chartData = remember(
