@@ -34,7 +34,9 @@ object LocalSyncJson {
                     put("canInward", grant.canInward)
                     put("canDisburse", grant.canDisburse)
                     put("canTransfer", false)
-            put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
+                    put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
+                    put("canRestoreExcludedItems", grant.canRestoreExcludedItems)
+                    put("canDeleteExcludedItems", grant.canDeleteExcludedItems)
                     put("canAdjust", grant.canAdjust)
                     put("canReports", grant.canReports)
                     put("canEdit", grant.canEdit)
@@ -95,7 +97,9 @@ object LocalSyncJson {
                         canInward = g.optBoolean("canInward", false),
                         canDisburse = g.optBoolean("canDisburse", false),
                         canTransfer = false,
-            canExcludeSerialUnits = g.optBoolean("canExcludeSerialUnits", false),
+                        canExcludeSerialUnits = g.optBoolean("canExcludeSerialUnits", false),
+                        canRestoreExcludedItems = g.optBoolean("canRestoreExcludedItems", false),
+                        canDeleteExcludedItems = g.optBoolean("canDeleteExcludedItems", false),
                         canAdjust = g.optBoolean("canAdjust", false),
                         canReports = g.optBoolean("canReports", false),
                         canEdit = g.optBoolean("canEdit", false),
