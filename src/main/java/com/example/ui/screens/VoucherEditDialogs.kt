@@ -1790,7 +1790,7 @@ private fun DualUnitLineItemEditor(
 
             // Dedicated Receiver for this item
             OutlinedTextField(
-                value = item.itemReceiverName,
+                value = item.itemReceiverName.trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty(),
                 onValueChange = { onUpdate(item.copy(itemReceiverName = it)) },
                 label = { Text("اسم المستلم لهذا الصنف (اختياري)") },
                 singleLine = true,
