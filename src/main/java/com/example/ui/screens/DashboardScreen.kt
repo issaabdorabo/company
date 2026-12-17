@@ -354,7 +354,7 @@ fun DashboardScreen(
             )
         }
 
-        if (canViewPersonnelWarehouse) {
+        if (canViewPersonnelWarehouse && (isMainDevice || devicePermissions.isMainDevice || personnelWarehouseGrant?.showPersonnelOutsideRateOnDashboard != false)) {
             item {
                 PersonnelOutsideHealthCard(
                     snapshot = snapshot,
@@ -404,6 +404,7 @@ fun DashboardScreen(
                             personnelRecords = visiblePersonnelRecords,
                             personnelLookupOptions = visiblePersonnelLookupOptions,
                             canSavePersonnelReports = canSavePersonnelReports,
+                            showPersonnelStatus = isMainDevice || devicePermissions.isMainDevice || personnelWarehouseGrant?.showPersonnelStatusInCards != false,
                             onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
                             onNavigateToWarehouses = onNavigateToWarehouses
                         )
@@ -1904,6 +1905,7 @@ private fun PersonnelComparisonCard(
     personnelRecords: List<PersonnelRecord>,
     personnelLookupOptions: List<PersonnelLookupOption>,
     canSavePersonnelReports: Boolean,
+    showPersonnelStatus: Boolean,
     onAuthorizePersonnelReportExport: (Long, () -> Unit) -> Unit,
     onNavigateToWarehouses: () -> Unit
 ) {
@@ -1974,15 +1976,11 @@ private fun PersonnelComparisonCard(
     val outsideTotal = remember(filtered) { calculatePersonnelOutsideTotal(filtered) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val chartDimensions = if (showHomeOnly) {
-        listOf("mainUnit" to "الوحدة الرئيسية", "subUnit" to "الوحدة الفرعية")
-    } else {
-        listOf(
-            "mainUnit" to "الوحدة الرئيسية",
-            "subUnit" to "الوحدة الفرعية",
-            "personStatus" to "حالة الفرد",
-            "armedStatus" to "حالة التسليح"
-        )
+    val chartDimensions = buildList {
+        add("mainUnit" to "الوحدة الرئيسية")
+        add("subUnit" to "الوحدة الفرعية")
+        if (!showHomeOnly && showPersonnelStatus) add("personStatus" to "حالة الفرد")
+        if (!showHomeOnly) add("armedStatus" to "حالة التسليح")
     }
     var chartDimension by remember { mutableStateOf("mainUnit") }
     LaunchedEffect(showHomeOnly) { chartDimension = "mainUnit" }
@@ -2132,28 +2130,30 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 }
             }
 
-            if (showHomeOnly) {
-                FilterChip(
-                    selected = true,
-                    onClick = {},
-                    label = { Text("منزل (${records.size})") }
-                )
-            } else {
-                Text("حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    item {
-                        FilterChip(
-                            selected = selectedStatuses.isEmpty(),
-                            onClick = { selectedStatuses = emptySet() },
-                            label = { Text("الكل") }
-                        )
-                    }
-                    items(filteredStatusOptions) { value ->
-                        FilterChip(
-                            selected = value in selectedStatuses,
-                            onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
-                            label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.personStatus == value }})") }
-                        )
+            if (showPersonnelStatus) {
+                if (showHomeOnly) {
+                    FilterChip(
+                        selected = true,
+                        onClick = {},
+                        label = { Text("منزل (${records.size})") }
+                    )
+                } else {
+                    Text("حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedStatuses.isEmpty(),
+                                onClick = { selectedStatuses = emptySet() },
+                                label = { Text("الكل") }
+                            )
+                        }
+                        items(filteredStatusOptions) { value ->
+                            FilterChip(
+                                selected = value in selectedStatuses,
+                                onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
+                                label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.personStatus == value }})") }
+                            )
+                        }
                     }
                 }
             }
