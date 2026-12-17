@@ -296,6 +296,7 @@ fun PersonnelWarehouseScreen(
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val isPersonnelPermissionOwner = isMainDevice || devicePermissions.isMainDevice
     val showPersonnelStatusInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelStatusInCards != false
+    val showPersonnelNotesInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInCards != false
     val showPersonnelStatusInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelStatusInReports != false
     val showPersonnelArmedStatusInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInCards != false
     val showPersonnelWeaponNumberInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInCards != false
@@ -354,7 +355,13 @@ fun PersonnelWarehouseScreen(
         scope.launch { personnelListState.animateScrollToItem(0) }
     }
     LaunchedEffect(showPersonnelStatusInCards) {
-        if (!showPersonnelStatusInCards) selectedStatus = null
+        if (!showPersonnelStatusInCards) {
+            selectedStatus = null
+            showHomeOnly = false
+        }
+    }
+    LaunchedEffect(showPersonnelArmedStatusInCards) {
+        if (!showPersonnelArmedStatusInCards) selectedArmedStatus = null
     }
     val mainUnitScopedRecords = remember(recordsForDisplay, selectedMainUnit) {
         if (selectedMainUnit == null) recordsForDisplay else recordsForDisplay.filter { it.mainUnit == selectedMainUnit }
@@ -399,9 +406,9 @@ fun PersonnelWarehouseScreen(
             recordsForDisplay.filter { person ->
                 (query.isBlank() ||
                     person.personNumber.contains(query, ignoreCase = true) ||
-                    person.weaponNumber.contains(query, ignoreCase = true) ||
+                    (showPersonnelWeaponNumberInCards && person.weaponNumber.contains(query, ignoreCase = true)) ||
                     person.personName.contains(query, ignoreCase = true) ||
-                    person.notes.contains(query, ignoreCase = true)) &&
+                    (showPersonnelNotesInCards && person.notes.contains(query, ignoreCase = true))) &&
                     (selectedMainUnit == null || person.mainUnit == selectedMainUnit) &&
                     (selectedStatus == null || person.personStatus == selectedStatus) &&
                     (selectedSubUnit == null || person.subUnit == selectedSubUnit) &&
@@ -562,12 +569,14 @@ fun PersonnelWarehouseScreen(
                         Text("إضافة فرد", fontSize = 12.sp, maxLines = 1)
                     }
                 }
-                OutlinedButton(
-                    onClick = { showHomeOnly = !showHomeOnly },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
-                ) {
-                    Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 12.sp, maxLines = 1)
+                if (showPersonnelStatusInCards) {
+                    OutlinedButton(
+                        onClick = { showHomeOnly = !showHomeOnly },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                    ) {
+                        Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 12.sp, maxLines = 1)
+                    }
                 }
                 if (canManagePersonnel) {
                     OutlinedButton(
@@ -670,7 +679,16 @@ fun PersonnelWarehouseScreen(
                 onValueChange = { searchQuery = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("بحث برقم الفرد أو رقم السلاح أو الاسم أو الملاحظة") },
+                label = {
+                    Text(
+                        "بحث بـ" + buildList {
+                            add("رقم الفرد")
+                            if (showPersonnelWeaponNumberInCards) add("رقم السلاح")
+                            add("الاسم")
+                            if (showPersonnelNotesInCards) add("الملاحظة")
+                        }.joinToString(" أو ")
+                    )
+                },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
             )
             if (canManagePersonnel && selectedPersonnelIds.isEmpty()) {
@@ -775,7 +793,7 @@ fun PersonnelWarehouseScreen(
                         }
                     }
                     item(key = "personnel_arming_filter") {
-                        if (!showHomeOnly) Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        if (!showHomeOnly && showPersonnelArmedStatusInCards) Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
                                 item {
@@ -850,7 +868,7 @@ fun PersonnelWarehouseScreen(
                                     else selectedPersonnelIds.add(person.id)
                                 },
                                 showStatus = showPersonnelStatusInCards,
-                                showNotes = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInCards != false,
+                                showNotes = showPersonnelNotesInCards,
                                 showArmedStatus = showPersonnelArmedStatusInCards,
                                 showWeaponNumber = showPersonnelWeaponNumberInCards,
                                 showWeaponNote = showPersonnelWeaponNoteInCards,
