@@ -1938,11 +1938,11 @@ private fun PersonnelComparisonCard(
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(showHomeOnly) {
+    LaunchedEffect(showHomeOnly, showPersonnelStatus) {
         selectedMainUnits = emptySet()
         selectedSubUnits = emptySet()
-        selectedStatuses = emptySet()
         selectedArmedStatuses = emptySet()
+        if (showHomeOnly || !showPersonnelStatus) selectedStatuses = emptySet()
     }
     val mainUnitScopedRecords = remember(records, selectedMainUnits) {
         if (selectedMainUnits.isEmpty()) records else records.filter { it.mainUnit in selectedMainUnits }
