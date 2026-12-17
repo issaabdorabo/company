@@ -72,11 +72,14 @@ data class DevicePermissions(
     val isReadOnly: Boolean
         get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
             warehousePermissions.none {
-                it.canInward || it.canDisburse || it.canExcludeSerialUnits || it.canAdjust ||
+                it.canInward || it.canDisburse || it.canExcludeSerialUnits ||
+                    it.canRestoreExcludedItems || it.canDeleteExcludedItems || it.canAdjust ||
                     it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
                     it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
-                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports || it.restrictItemCategories || it.restrictPersonnelMainUnits || it.canTransferMainOwnership
+                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports ||
+                    it.canViewPrivateReportTemplates || it.canViewPersonnelDetailedModel ||
+                    it.restrictItemCategories || it.restrictPersonnelMainUnits || it.canTransferMainOwnership
             }
 }
 
