@@ -224,6 +224,7 @@ class InventoryRepository(
             personName = name,
             armedStatus = record.armedStatus.ifBlank { "غير مسلح" },
             weaponNumber = if (record.armedStatus == "مسلح") record.weaponNumber.trim() else "",
+            weaponNote = record.weaponNote.trim(),
             updatedAt = System.currentTimeMillis()
         )
         if (safeRecord.id > 0L) {
@@ -293,6 +294,7 @@ class InventoryRepository(
                         rank = if ("rank" in fieldsToCorrect) incoming.rank else existing.rank,
                         armedStatus = if ("armedStatus" in fieldsToCorrect) incoming.armedStatus else existing.armedStatus,
                         weaponNumber = if ("weaponNumber" in fieldsToCorrect) incoming.weaponNumber else existing.weaponNumber,
+                        weaponNote = if ("weaponNote" in fieldsToCorrect) incoming.weaponNote else existing.weaponNote,
                         mainUnit = if ("mainUnit" in fieldsToCorrect) incoming.mainUnit else existing.mainUnit,
                         subUnit = if ("subUnit" in fieldsToCorrect) incoming.subUnit else existing.subUnit,
                         personStatus = if ("personStatus" in fieldsToCorrect) incoming.personStatus else existing.personStatus,
@@ -312,6 +314,7 @@ class InventoryRepository(
                         personName = incoming.personName.trim(),
                         rank = incoming.rank.trim(),
                         weaponNumber = if (incoming.armedStatus == "مسلح") incoming.weaponNumber.trim() else "",
+                        weaponNote = incoming.weaponNote.trim(),
                         updatedAt = System.currentTimeMillis()
                     )
                     if (existing == null) inserted++ else updated++
@@ -3483,6 +3486,7 @@ class InventoryRepository(
                 put("rank", person.rank)
                 put("armedStatus", person.armedStatus)
                 put("weaponNumber", person.weaponNumber)
+                put("weaponNote", person.weaponNote)
                 put("mainUnit", person.mainUnit)
                 put("subUnit", person.subUnit)
                 put("personStatus", person.personStatus)
@@ -3981,6 +3985,7 @@ class InventoryRepository(
                                 rank = row.optString("rank", ""),
                                 armedStatus = row.optString("armedStatus", "غير مسلح"),
                                 weaponNumber = row.optString("weaponNumber", ""),
+                                weaponNote = row.optString("weaponNote", ""),
                                 mainUnit = row.optString("mainUnit", ""),
                                 subUnit = row.optString("subUnit", ""),
                                 personStatus = row.optString("personStatus", "موجود"),
@@ -4939,6 +4944,7 @@ class InventoryRepository(
                         "rank" to person.rank,
                         "armedStatus" to person.armedStatus,
                         "weaponNumber" to person.weaponNumber,
+                        "weaponNote" to person.weaponNote,
                         "mainUnit" to person.mainUnit,
                         "subUnit" to person.subUnit,
                         "personStatus" to person.personStatus,
@@ -5383,6 +5389,7 @@ class InventoryRepository(
                                 rank = asStr(p, "rank"),
                                 armedStatus = asStr(p, "armedStatus", "غير مسلح"),
                                 weaponNumber = asStr(p, "weaponNumber"),
+                                weaponNote = asStr(p, "weaponNote"),
                                 mainUnit = asStr(p, "mainUnit"),
                                 subUnit = asStr(p, "subUnit"),
                                 personStatus = asStr(p, "personStatus", "موجود"),
