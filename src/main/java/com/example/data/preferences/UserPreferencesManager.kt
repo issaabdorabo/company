@@ -703,7 +703,12 @@ class UserPreferencesManager(private val context: Context) {
                                 put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                                 put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                                 put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
                 put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                             })
                         }
@@ -836,7 +841,12 @@ class UserPreferencesManager(private val context: Context) {
                     visiblePersonnelMainUnits = obj.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
                         (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
                     }.orEmpty(),
+                    showPersonnelStatusInCards = obj.optBoolean("showPersonnelStatusInCards", true),
+                    showPersonnelNotesInCards = obj.optBoolean("showPersonnelNotesInCards", true),
+                    showPersonnelStatusInReports = obj.optBoolean("showPersonnelStatusInReports", true),
+                    showPersonnelNotesInReports = obj.optBoolean("showPersonnelNotesInReports", true),
                     canViewPrivateReportTemplates = obj.optBoolean("canViewPrivateReportTemplates", false),
+                    canViewPersonnelDetailedModel = obj.optBoolean("canViewPersonnelDetailedModel", false),
                     canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false)
                 ))
             }

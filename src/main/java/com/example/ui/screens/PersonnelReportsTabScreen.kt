@@ -355,9 +355,12 @@ fun PersonnelReportsTabScreen(
     var modelTwoMonthMenuExpanded by remember { mutableStateOf(false) }
     var modelTwoYearMenuExpanded by remember { mutableStateOf(false) }
 
-    val limitedColumns = listOf("sequence", "personNumber", "classification", "rank", "personName", "armedStatus", "weaponNumber", "notes")
+    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
-        .filterNot { (it == "personStatus" && !showPersonnelStatusColumn) || (it == "notes" && !showPersonnelNotesColumn) }
+        .filterNot {
+            (it == "personStatus" || it == "statusDate") && !showPersonnelStatusColumn ||
+                it == "notes" && !showPersonnelNotesColumn
+        }
     val activePivot = pivotColumns.filter { it in activeColumns }
     val filtered = remember(recordsForReport, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
         val matching = recordsForReport.filter { person ->
@@ -815,15 +818,19 @@ fun PersonnelReportsTabScreen(
             saveError = "لم يتم العثور على مخزن البشرية"
             return
         }
-        if (!canSaveAllColumns) {
-            saveError = "لا تملك صلاحية حفظ التقرير التفصيلي للبشرية"
+        if (!canViewPersonnelDetailedModel && !canSaveAllColumns) {
+            saveError = "لا تملك صلاحية عرض التقرير التفصيلي للبشرية"
+            return
+        }
+        if (!previewOnly && !canSaveAllColumns) {
+            saveError = "صلاحية عرض النموذج التفصيلي لا تمنح صلاحية حفظه؛ اطلب صلاحية حفظ تقارير البشرية"
             return
         }
         if (filtered.isEmpty()) {
             saveError = "لا توجد سجلات أفراد مطابقة للفلاتر الحالية"
             return
         }
-        viewModel.authorizePersonnelReportExport(warehouseId, armingOnly = false) {
+        val generateReport: () -> Unit = {
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) {
@@ -863,6 +870,15 @@ fun PersonnelReportsTabScreen(
                     saveError = error.localizedMessage ?: "تعذر إنشاء التقرير التفصيلي للبشرية"
                 }
             }
+        }
+        if (previewOnly && !canSaveAllColumns) {
+            generateReport()
+        } else {
+            viewModel.authorizePersonnelReportExport(
+                warehouseId = warehouseId,
+                armingOnly = false,
+                onAllowed = generateReport
+            )
         }
     }
 
@@ -1438,6 +1454,7 @@ fun PersonnelReportsTabScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Button(
                         modifier = Modifier.weight(1f),
+                        enabled = filtered.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                         onClick = {
                             showPersonnelModelTwoDialog = false
@@ -1446,6 +1463,7 @@ fun PersonnelReportsTabScreen(
                     ) { Text("معاينة PDF", fontSize = 10.sp) }
                     Button(
                         modifier = Modifier.weight(1f),
+                        enabled = canSaveAllColumns && filtered.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                         onClick = {
                             showPersonnelModelTwoDialog = false
@@ -1454,12 +1472,20 @@ fun PersonnelReportsTabScreen(
                     ) { Text("حفظ PDF", fontSize = 10.sp) }
                     Button(
                         modifier = Modifier.weight(1f),
+                        enabled = canSaveAllColumns && filtered.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                         onClick = {
                             showPersonnelModelTwoDialog = false
                             exportPersonnelModelTwo(asPdf = false)
                         }
                     ) { Text("حفظ Excel", fontSize = 10.sp) }
+                }
+                if (!canSaveAllColumns) {
+                    Text(
+                        "يمكنك معاينة النموذج بهذا الإذن فقط. حفظ PDF أو Excel يتطلب صلاحية حفظ تقارير البشرية بجميع الأعمدة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             dismissButton = {
