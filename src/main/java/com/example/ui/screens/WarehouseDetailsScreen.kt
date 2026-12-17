@@ -918,20 +918,19 @@ fun WarehouseDetailsScreen(
                                     }
                                 }
                             },
-                            onExcludeSelection = { rows ->
+                            onExcludeSelection = { rows, exclusionDate, exclusionNote ->
                                 viewModel.checkPermission(
                                     action = DeviceAction.EXCLUDE_SERIAL_UNITS,
                                     warehouseIds = setOf(warehouse.id),
                                     onDenied = { restrictedActionName = "نقل الوحدات إلى المستبعدات" }
                                 ) {
-                                    val date = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
                                     rows.groupBy { it.itemId }.forEach { (itemId, selectedRows) ->
                                         viewModel.excludeSerialUnits(
                                             warehouseId = warehouse.id,
                                             itemId = itemId,
                                             serialRecordIds = selectedRows.map { it.id }.toSet(),
-                                            exclusionDate = date,
-                                            exclusionReason = "نقل من جدول المخزن",
+                                            exclusionDate = exclusionDate,
+                                            exclusionReason = exclusionNote,
                                             attachmentsJson = "[]"
                                         )
                                     }
@@ -1504,7 +1503,7 @@ private fun WarehouseInventorySpreadsheet(
     isMachineryCategory: Boolean = false,
     onAddItem: () -> Unit,
     onDeleteSelection: (List<WarehouseSpreadsheetRow>) -> Unit,
-    onExcludeSelection: (List<ItemUnitSerialRecord>) -> Unit
+    onExcludeSelection: (List<ItemUnitSerialRecord>, String, String) -> Unit
 ) {
     var sortKey by remember { mutableStateOf("sequence") }
     var ascending by remember { mutableStateOf(true) }
@@ -1516,6 +1515,9 @@ private fun WarehouseInventorySpreadsheet(
     var editorValue by remember { mutableStateOf("") }
     var editorDropdownExpanded by remember { mutableStateOf(false) }
     var pendingExcludeRows by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
+    var exclusionBatchDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
+    var exclusionBatchNote by remember { mutableStateOf("") }
+    var showExclusionBatchDatePicker by remember { mutableStateOf(false) }
 
     val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded, draftSerialUpdates) {
         buildList {
@@ -1736,6 +1738,8 @@ private fun WarehouseInventorySpreadsheet(
                 enabled = selectedSerials.isNotEmpty() && !isExcluded,
                 onClick = {
                     pendingExcludeRows = selectedSerials
+                    exclusionBatchDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
+                    exclusionBatchNote = ""
                     selectedRowKeys.clear()
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
@@ -1921,17 +1925,68 @@ private fun WarehouseInventorySpreadsheet(
 
     if (pendingExcludeRows.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { pendingExcludeRows = emptyList() },
-            title = { Text("تأكيد نقل الوحدات إلى المستبعدات") },
+            onDismissRequest = { pendingExcludeRows = emptyList(); showExclusionBatchDatePicker = false },
+            title = { Text("نقل الوحدات إلى المستبعدات") },
             text = {
-                Text("سيتم نقل " + pendingExcludeRows.size + " وحدة محددة من المخزن الفعلي إلى شاشة المستبعدات، وسيتم تخفيض الرصيد الفعلي المقابل. هل تريد المتابعة؟")
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("سيتم نقل ${pendingExcludeRows.size} وحدة من الفعلي إلى المستبعدات. أدخل تاريخ الاستبعاد وملاحظة النقل.")
+                    OutlinedTextField(
+                        value = exclusionBatchDate,
+                        onValueChange = { exclusionBatchDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("تاريخ الاستبعاد") },
+                        trailingIcon = {
+                            IconButton(onClick = { showExclusionBatchDatePicker = true }) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = "اختيار تاريخ الاستبعاد")
+                            }
+                        }
+                    )
+                    OutlinedTextField(
+                        value = exclusionBatchNote,
+                        onValueChange = { exclusionBatchNote = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        label = { Text("ملاحظة النقل") }
+                    )
+                    if (showExclusionBatchDatePicker) {
+                        val initialMillis = remember(exclusionBatchDate) {
+                            runCatching {
+                                SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).apply {
+                                    isLenient = false
+                                    timeZone = TimeZone.getTimeZone("UTC")
+                                }.parse(exclusionBatchDate)?.time
+                            }.getOrNull() ?: System.currentTimeMillis()
+                        }
+                        val dateState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+                        DatePickerDialog(
+                            onDismissRequest = { showExclusionBatchDatePicker = false },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    dateState.selectedDateMillis?.let { millis ->
+                                        exclusionBatchDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).apply {
+                                            timeZone = TimeZone.getTimeZone("UTC")
+                                        }.format(Date(millis))
+                                    }
+                                    showExclusionBatchDatePicker = false
+                                }) { Text("تأكيد") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showExclusionBatchDatePicker = false }) { Text("إلغاء") }
+                            }
+                        ) { DatePicker(state = dateState) }
+                    }
+                }
             },
             confirmButton = {
-                Button(onClick = {
-                    val selected = pendingExcludeRows
-                    pendingExcludeRows = emptyList()
-                    onExcludeSelection(selected)
-                }) { Text("تأكيد النقل") }
+                Button(
+                    enabled = exclusionBatchDate.isNotBlank() && exclusionBatchNote.isNotBlank(),
+                    onClick = {
+                        val selected = pendingExcludeRows
+                        pendingExcludeRows = emptyList()
+                        onExcludeSelection(selected, exclusionBatchDate.trim(), exclusionBatchNote.trim())
+                    }
+                ) { Text("تأكيد النقل") }
             },
             dismissButton = {
                 OutlinedButton(onClick = { pendingExcludeRows = emptyList() }) { Text("إلغاء") }
