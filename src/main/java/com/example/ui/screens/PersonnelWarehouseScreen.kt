@@ -305,10 +305,18 @@ fun PersonnelWarehouseScreen(
     val subUnits = (options.filter { it.optionType == "SUB_UNIT" }.map { it.name } +
         records.map { it.subUnit })
         .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
-    val personStatuses = if (showHomeOnly) listOf("منزل") else (
-        if (restrictVisibleMainUnits) recordsForDisplay.map { it.personStatus }
-        else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + recordsForDisplay.map { it.personStatus }
-    ).filter { it.isNotBlank() && (showHomeOnly || !it.trim().equals("منزل", ignoreCase = true)) }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
+    // Keep every saved/used status available in the Add Person editor, including "منزل".
+    // The displayed list itself is still split by recordsForDisplay, so saving a person
+    // with this status moves that person directly into the home-only section.
+    val personStatuses = (
+        options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } +
+            records.map { it.personStatus } +
+            "منزل"
+        ).map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
+        .ifEmpty { listOf("موجود", "مفقود", "عاطل", "منزل") }
     val ranks = (options.filter { it.optionType == "RANK" }.map { it.name } +
         records.map { it.rank })
         .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
