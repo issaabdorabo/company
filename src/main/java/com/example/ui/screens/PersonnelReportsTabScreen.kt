@@ -323,6 +323,7 @@ fun PersonnelReportsTabScreen(
     var pendingDeleteTemplate by remember { mutableStateOf<SavedReportTemplate?>(null) }
     val templateOwnerKey = FirebaseAuth.getInstance().currentUser?.uid ?: userName.trim().ifBlank { "local" }
     var summaryMode by remember { mutableStateOf(false) }
+
     LaunchedEffect(armingOnly) {
         if (armingOnly) summaryMode = false
     }
