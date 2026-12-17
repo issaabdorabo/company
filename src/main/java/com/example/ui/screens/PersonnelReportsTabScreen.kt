@@ -276,6 +276,7 @@ fun PersonnelReportsTabScreen(
     val selectedSubUnits = remember { mutableStateListOf<String>() }
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
+    val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
 
     LaunchedEffect(showHomeOnly, showPersonnelStatusColumn, showPersonnelArmedStatusColumn) {
         selectedMainUnits.clear()
@@ -286,8 +287,8 @@ fun PersonnelReportsTabScreen(
         if (showHomeOnly || !showPersonnelArmedStatusColumn) {
             selectedArmed.clear()
         }
-        if (!showPersonnelStatusColumn) reportSortOrders.removeAll { it.first == "personStatus" }
-        if (!showPersonnelArmedStatusColumn) reportSortOrders.removeAll { it.first == "armedStatus" }
+        if (!showPersonnelStatusColumn) sortOrders.removeAll { it.first == "personStatus" }
+        if (!showPersonnelArmedStatusColumn) sortOrders.removeAll { it.first == "armedStatus" }
     }
     LaunchedEffect(showPersonnelStatusColumn) {
         if (!showPersonnelStatusColumn) showHomeOnly = false
@@ -326,8 +327,6 @@ fun PersonnelReportsTabScreen(
     val selectedSummaryColumns = remember {
         mutableStateListOf("mainUnitTotal", "subUnitTotal", "presentTotal", "outsideTotal")
     }
-    val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
-
     var title by remember { mutableStateOf("تقرير أفراد مخزن البشرية") }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var showTemplatesDialog by remember { mutableStateOf(false) }
