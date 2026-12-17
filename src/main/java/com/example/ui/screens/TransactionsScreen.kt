@@ -1101,8 +1101,18 @@ private fun SingleVoucherExportDialog(
     val showTotalPieces = remember { mutableStateOf(true) }
     val showUnitPrice = remember { mutableStateOf(true) }
     val showTotalPrice = remember { mutableStateOf(true) }
-    val showItemReceiver = remember { mutableStateOf(v.voucherType == VoucherType.DISBURSEMENT) }
-    val showItemNotes = remember { mutableStateOf(true) }
+    val hasItemReceiverValues = remember(voucherWithItems.items) {
+        voucherWithItems.items.any { it.itemReceiverName.isNotBlank() && !it.itemReceiverName.equals("null", ignoreCase = true) }
+    }
+    val hasItemNotesValues = remember(voucherWithItems.items) {
+        voucherWithItems.items.any { it.notes.isNotBlank() }
+    }
+    val showItemReceiver = remember(voucherWithItems.voucher.id, hasItemReceiverValues) {
+        mutableStateOf(v.voucherType == VoucherType.DISBURSEMENT && hasItemReceiverValues)
+    }
+    val showItemNotes = remember(voucherWithItems.voucher.id, hasItemNotesValues) {
+        mutableStateOf(hasItemNotesValues)
+    }
 
     val destWarehouse = warehouses.find { it.id == v.destinationWarehouseId }?.name ?: ""
     val srcWarehouse = warehouses.find { it.id == v.sourceWarehouseId }?.name ?: ""
@@ -1233,15 +1243,17 @@ private fun SingleVoucherExportDialog(
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        if (v.voucherType == VoucherType.DISBURSEMENT) {
+                        if (v.voucherType == VoucherType.DISBURSEMENT && hasItemReceiverValues) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Checkbox(checked = showItemReceiver.value, onCheckedChange = { showItemReceiver.value = it })
                                 Text("اسم المستلم للصنف", style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Checkbox(checked = showItemNotes.value, onCheckedChange = { showItemNotes.value = it })
-                            Text("الملاحظة", style = MaterialTheme.typography.labelSmall)
+                        if (hasItemNotesValues) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(checked = showItemNotes.value, onCheckedChange = { showItemNotes.value = it })
+                                Text("الملاحظة", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
     
