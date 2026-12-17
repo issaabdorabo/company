@@ -1388,11 +1388,12 @@ fun ItemUnitSerialTrackingScreen(
                             viewModel.deleteExcludedSerialUnitsForItem(
                                 warehouseId = warehouse.id,
                                 itemId = itemStock.itemId,
-                                serialRecordIds = validIds
-                            ) {
-                                selectedSerialRecordIds.clear()
-                                serialReloadToken += 1
-                            }
+                                serialRecordIds = validIds,
+                                onDone = {
+                                    selectedSerialRecordIds.clear()
+                                    serialReloadToken += 1
+                                }
+                            )
                         }
                     }
                 ) { Text("حذف نهائي") }
