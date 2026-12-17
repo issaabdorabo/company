@@ -1524,10 +1524,12 @@ fun ReportsScreen(
             ammunitionSerials.count { serial ->
                 (itemId == null || serial.itemId == itemId) &&
                     (column.second == null || serial.warehouseId == column.second) &&
-                    (column.third != null &&
-                        (if (column.third == "بدون وحدة فرعية") serial.subUnit.isBlank()
-                        else serial.subUnit.trim() == column.third)) ||
-                    (column.third == null && serial.subUnit.trim() in selectedAmmunitionSubUnits)
+                    (
+                        (column.third != null &&
+                            (if (column.third == "بدون وحدة فرعية") serial.subUnit.isBlank()
+                            else serial.subUnit.trim() == column.third)) ||
+                        (column.third == null && serial.subUnit.trim() in selectedAmmunitionSubUnits)
+                    )
             }
         val dataRows = ammoItems.mapIndexed { index, item ->
             listOf((index + 1).toString(), item.name) +
