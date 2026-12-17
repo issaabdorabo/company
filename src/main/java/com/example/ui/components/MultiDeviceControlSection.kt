@@ -1062,6 +1062,14 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
                             update { it.copy(canTransferMainOwnership = enabled) }
                         }
+                        HorizontalDivider()
+                        Text("صلاحيات المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("إرجاع الوحدات من شاشة المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
+                            update { it.copy(canRestoreExcludedItems = enabled) }
+                        }
+                        PermissionSwitchRow("حذف الوحدات نهائياً من شاشة المستبعدات", current.canDeleteExcludedItems) { enabled ->
+                            update { it.copy(canDeleteExcludedItems = enabled) }
+                        }
                     }
                     val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
                     if (isPersonnelWarehouse) {
@@ -1088,12 +1096,6 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("إظهار حالة السلاح في تقارير البشرية", current.showPersonnelArmedStatusInReports) { enabled -> update { it.copy(showPersonnelArmedStatusInReports = enabled) } }
                         PermissionSwitchRow("إظهار رقم السلاح في تقارير البشرية", current.showPersonnelWeaponNumberInReports) { enabled -> update { it.copy(showPersonnelWeaponNumberInReports = enabled) } }
                         PermissionSwitchRow("إظهار مؤشر نسبة الخارج البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
-                        PermissionSwitchRow("إرجاع الوحدات من شاشة المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
-                        update { it.copy(canRestoreExcludedItems = enabled) }
-                    }
-                    PermissionSwitchRow("حذف الوحدات نهائياً من شاشة المستبعدات", current.canDeleteExcludedItems) { enabled ->
-                        update { it.copy(canDeleteExcludedItems = enabled) }
-                    }
                     PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
                             update { it.copy(restrictPersonnelMainUnits = enabled) }
                         }
