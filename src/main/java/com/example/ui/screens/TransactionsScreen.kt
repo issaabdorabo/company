@@ -1092,15 +1092,21 @@ private fun SingleVoucherExportDialog(
     val v = voucherWithItems.voucher
     val isAmmunitionVoucher = ammunitionDetails.isNotEmpty()
 
-    // Columns that can be shown/hidden
-    val showVoucherNum = remember { mutableStateOf(true) }
-    val showItemName = remember { mutableStateOf(true) }
-    val showUnit = remember { mutableStateOf(true) }
-    val showWarehouse = remember { mutableStateOf(true) }
-    val showBeneficiary = remember { mutableStateOf(v.beneficiaryName.isNotBlank()) }
-    val showTotalPieces = remember { mutableStateOf(true) }
-    val showUnitPrice = remember { mutableStateOf(true) }
-    val showTotalPrice = remember { mutableStateOf(true) }
+    // Optional export columns start enabled only when the voucher actually contains their data.
+    val hasVoucherNumber = v.voucherNumber.isNotBlank()
+    val hasItemNameValues = voucherWithItems.items.any { it.itemName.isNotBlank() }
+    val hasItemUnitValues = voucherWithItems.items.any { it.itemUnit.isNotBlank() }
+    val hasItemQuantityValues = voucherWithItems.items.isNotEmpty()
+    val hasUnitPriceValues = voucherWithItems.items.any { it.unitPrice > 0.0 }
+    val hasTotalPriceValues = voucherWithItems.items.any { it.quantity * it.unitPrice > 0.0 }
+    val showVoucherNum = remember(v.id, hasVoucherNumber) { mutableStateOf(hasVoucherNumber) }
+    val showItemName = remember(v.id, hasItemNameValues) { mutableStateOf(hasItemNameValues) }
+    val showUnit = remember(v.id, hasItemUnitValues) { mutableStateOf(hasItemUnitValues) }
+    val showWarehouse = remember(v.id, v.sourceWarehouseId, v.destinationWarehouseId) { mutableStateOf(true) }
+    val showBeneficiary = remember(v.id, v.beneficiaryName) { mutableStateOf(v.beneficiaryName.isNotBlank()) }
+    val showTotalPieces = remember(v.id, hasItemQuantityValues) { mutableStateOf(hasItemQuantityValues) }
+    val showUnitPrice = remember(v.id, hasUnitPriceValues) { mutableStateOf(hasUnitPriceValues) }
+    val showTotalPrice = remember(v.id, hasTotalPriceValues) { mutableStateOf(hasTotalPriceValues) }
     val hasItemReceiverValues = remember(voucherWithItems.items) {
         voucherWithItems.items.any { it.itemReceiverName.isNotBlank() && !it.itemReceiverName.equals("null", ignoreCase = true) }
     }
@@ -1200,38 +1206,38 @@ private fun SingleVoucherExportDialog(
     
                     // Column Selection Checkboxes
                     Text("تخصيص أعمدة المعاينة والتصدير:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (hasVoucherNumber || hasItemNameValues) Row(modifier = Modifier.fillMaxWidth()) {
+                        if (hasVoucherNumber) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showVoucherNum.value, onCheckedChange = { showVoucherNum.value = it })
                             Text("رقم الحركة", style = MaterialTheme.typography.labelSmall)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (hasItemNameValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showItemName.value, onCheckedChange = { showItemName.value = it })
                             Text("اسم الصنف", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (warehouseName.isNotBlank() || hasItemUnitValues) Row(modifier = Modifier.fillMaxWidth()) {
+                        if (warehouseName.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showWarehouse.value, onCheckedChange = { showWarehouse.value = it })
                             Text("المخزن", style = MaterialTheme.typography.labelSmall)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (hasItemUnitValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showUnit.value, onCheckedChange = { showUnit.value = it })
                             Text("الوحدة", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (hasItemQuantityValues || hasUnitPriceValues) Row(modifier = Modifier.fillMaxWidth()) {
+                        if (hasItemQuantityValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showTotalPieces.value, onCheckedChange = { showTotalPieces.value = it })
                             Text("إجمالي الكمية", style = MaterialTheme.typography.labelSmall)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (hasUnitPriceValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showUnitPrice.value, onCheckedChange = { showUnitPrice.value = it })
                             Text("السعر", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (hasTotalPriceValues || v.beneficiaryName.isNotBlank()) Row(modifier = Modifier.fillMaxWidth()) {
+                        if (hasTotalPriceValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showTotalPrice.value, onCheckedChange = { showTotalPrice.value = it })
                             Text("الإجمالي", style = MaterialTheme.typography.labelSmall)
                         }
