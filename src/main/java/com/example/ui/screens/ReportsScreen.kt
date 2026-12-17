@@ -1410,11 +1410,12 @@ fun ReportsScreen(
         if (showReportTotals && rows.isNotEmpty()) {
             val petrol = sortedFuelReportRows.filter { it.fuelType == "بترول" }.sumOf { it.requiredLiters }
             val diesel = sortedFuelReportRows.filter { it.fuelType == "ديزل" }.sumOf { it.requiredLiters }
+            val totalLabelColumnIndex = columns.indexOfFirst { it.key == "serial" || it.key == "item" }
+                .takeIf { it >= 0 } ?: 0
             rows.add(columns.mapIndexed { index, column ->
                 when {
-                    index == 0 -> "الإجمالي"
-                    column.key == "serial" -> ""
-                    column.key == "item" -> "الإجمالي"
+                    index == totalLabelColumnIndex -> "الإجمالي"
+                    column.key == "serial" || column.key == "item" -> ""
                     column.key == "warehouse" -> ""
                     column.key.startsWith("warehouse::") -> {
                         val warehouseName = column.key.removePrefix("warehouse::")
@@ -2203,55 +2204,63 @@ fun ReportsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        Text("الأعمدة الظاهرة وترتيبها وعرضها", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        fuelColumnOrder.forEachIndexed { orderIndex, key ->
-                            val enabled = key in fuelSelectedColumns &&
-                                (key != "petrol" || "بترول" in selectedFuelTypes) &&
-                                (key != "diesel" || "ديزل" in selectedFuelTypes)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Checkbox(
-                                    checked = key in fuelSelectedColumns,
-                                    onCheckedChange = { checked ->
-                                        if (checked) {
-                                            if (key !in fuelSelectedColumns) fuelSelectedColumns.add(key)
-                                        } else {
-                                            fuelSelectedColumns.remove(key)
+                        OutlinedButton(
+                            onClick = { showReportColumnSettings = !showReportColumnSettings },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (showReportColumnSettings) "إخفاء إعدادات الأعمدة" else "إظهار إعدادات الأعمدة وترتيبها")
+                        }
+                        if (showReportColumnSettings) {
+                            Text("الأعمدة الظاهرة وترتيبها وعرضها", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            fuelColumnOrder.forEachIndexed { orderIndex, key ->
+                                val enabled = key in fuelSelectedColumns &&
+                                    (key != "petrol" || "بترول" in selectedFuelTypes) &&
+                                    (key != "diesel" || "ديزل" in selectedFuelTypes)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = key in fuelSelectedColumns,
+                                        onCheckedChange = { checked ->
+                                            if (checked) {
+                                                if (key !in fuelSelectedColumns) fuelSelectedColumns.add(key)
+                                            } else {
+                                                fuelSelectedColumns.remove(key)
+                                            }
                                         }
-                                    }
-                                )
-                                Text(
-                                    fuelColumnTitles[key].orEmpty(),
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                TextButton(
-                                    enabled = orderIndex > 0,
-                                    onClick = {
-                                        val moved = fuelColumnOrder.removeAt(orderIndex)
-                                        fuelColumnOrder.add(orderIndex - 1, moved)
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                ) { Text("↑") }
-                                TextButton(
-                                    enabled = orderIndex < fuelColumnOrder.lastIndex,
-                                    onClick = {
-                                        val moved = fuelColumnOrder.removeAt(orderIndex)
-                                        fuelColumnOrder.add(orderIndex + 1, moved)
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                ) { Text("↓") }
-                                IconButton(
-                                    onClick = { fuelColumnWidths[key] = ((fuelColumnWidths[key] ?: 100) - 10).coerceAtLeast(42) }
-                                ) { Icon(Icons.Default.Remove, contentDescription = "تصغير عرض العمود", modifier = Modifier.size(16.dp)) }
-                                Text("${fuelColumnWidths[key] ?: 100}", style = MaterialTheme.typography.labelSmall)
-                                IconButton(
-                                    onClick = { fuelColumnWidths[key] = ((fuelColumnWidths[key] ?: 100) + 10).coerceAtMost(280) }
-                                ) { Icon(Icons.Default.Add, contentDescription = "تكبير عرض العمود", modifier = Modifier.size(16.dp)) }
+                                    )
+                                    Text(
+                                        fuelColumnTitles[key].orEmpty(),
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    TextButton(
+                                        enabled = orderIndex > 0,
+                                        onClick = {
+                                            val moved = fuelColumnOrder.removeAt(orderIndex)
+                                            fuelColumnOrder.add(orderIndex - 1, moved)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("↑") }
+                                    TextButton(
+                                        enabled = orderIndex < fuelColumnOrder.lastIndex,
+                                        onClick = {
+                                            val moved = fuelColumnOrder.removeAt(orderIndex)
+                                            fuelColumnOrder.add(orderIndex + 1, moved)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("↓") }
+                                    IconButton(
+                                        onClick = { fuelColumnWidths[key] = ((fuelColumnWidths[key] ?: 100) - 10).coerceAtLeast(42) }
+                                    ) { Icon(Icons.Default.Remove, contentDescription = "تصغير عرض العمود", modifier = Modifier.size(16.dp)) }
+                                    Text("${fuelColumnWidths[key] ?: 100}", style = MaterialTheme.typography.labelSmall)
+                                    IconButton(
+                                        onClick = { fuelColumnWidths[key] = ((fuelColumnWidths[key] ?: 100) + 10).coerceAtMost(280) }
+                                    ) { Icon(Icons.Default.Add, contentDescription = "تكبير عرض العمود", modifier = Modifier.size(16.dp)) }
+                                }
                             }
                         }
                         Text("فرز الأصناف حسب", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -2306,16 +2315,32 @@ fun ReportsScreen(
                                             .padding(vertical = if (isTotal) 9.dp else 8.dp, horizontal = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val mergeFuelTotalLabel = fuelTable.columns.size >= 2 &&
+                                            fuelTable.columns[0].key == "serial" && fuelTable.columns[1].key == "item"
+                                        val totalLabelColumnIndex = if (mergeFuelTotalLabel) 0 else {
+                                            fuelTable.columns.indexOfFirst { it.key == "serial" || it.key == "item" }
+                                                .takeIf { it >= 0 } ?: 0
+                                        }
+                                        val mergedFuelTotalWidth = if (mergeFuelTotalLabel) {
+                                            (fuelColumnWidths[fuelTable.columns[0].key.substringBefore("::")] ?: 100) +
+                                                (fuelColumnWidths[fuelTable.columns[1].key.substringBefore("::")] ?: 100)
+                                        } else fuelColumnWidths[fuelTable.columns[totalLabelColumnIndex].key.substringBefore("::")] ?: 100
                                         row.forEachIndexed { columnIndex, value ->
                                             val column = fuelTable.columns[columnIndex]
-                                            Text(
-                                                value,
-                                                modifier = Modifier.width((fuelColumnWidths[column.key.substringBefore("::")] ?: 100).dp),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = if (isTotal) FontWeight.ExtraBold else
-                                                    if (column.key == "item") FontWeight.SemiBold else FontWeight.Normal,
-                                                softWrap = true
-                                            )
+                                            val mergedContinuation = isTotal && mergeFuelTotalLabel && columnIndex == 1
+                                            if (!mergedContinuation) {
+                                                val cellWidth = if (isTotal && columnIndex == totalLabelColumnIndex) {
+                                                    mergedFuelTotalWidth
+                                                } else fuelColumnWidths[column.key.substringBefore("::")] ?: 100
+                                                Text(
+                                                    value,
+                                                    modifier = Modifier.width(cellWidth.dp),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = if (isTotal) FontWeight.ExtraBold else
+                                                        if (column.key == "item") FontWeight.SemiBold else FontWeight.Normal,
+                                                    softWrap = true
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -2335,7 +2360,11 @@ fun ReportsScreen(
                                             landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
                                             totalsEnabled = false,
                                             totalPeopleCount = sortedFuelReportRows.size,
-                                            totalLabelSpan = 2,
+                                            totalLabelSpan = if (
+                                                fuelTable.columns.size >= 2 &&
+                                                    fuelTable.columns[0].key == "serial" &&
+                                                    fuelTable.columns[1].key == "item"
+                                            ) 2 else 1,
                                             columnWidths = fuelTable.columns.map {
                                                 (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
                                             },
@@ -2361,7 +2390,11 @@ fun ReportsScreen(
                                             landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
                                             totalsEnabled = false,
                                             totalPeopleCount = sortedFuelReportRows.size,
-                                            totalLabelSpan = 2,
+                                            totalLabelSpan = if (
+                                                fuelTable.columns.size >= 2 &&
+                                                    fuelTable.columns[0].key == "serial" &&
+                                                    fuelTable.columns[1].key == "item"
+                                            ) 2 else 1,
                                             columnWidths = fuelTable.columns.map {
                                                 (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
                                             },
@@ -2386,7 +2419,8 @@ fun ReportsScreen(
                                         totalRowIndices = fuelTable.rows.indices.filter { index ->
                                             fuelTable.rows[index].firstOrNull().orEmpty().startsWith("الإجمالي")
                                         }.toSet(),
-                                        mergeTotalLabelAcrossFirstTwoColumns = false,
+                                        mergeTotalLabelAcrossFirstTwoColumns = fuelTable.columns.size >= 2 &&
+                                            fuelTable.columns[0].key == "serial" && fuelTable.columns[1].key == "item",
                                         columnWidths = fuelTable.columns.map {
                                             fuelColumnWidths[it.key.substringBefore("::")] ?: 100
                                         },
@@ -2409,43 +2443,59 @@ fun ReportsScreen(
         }
 
         if (selectedReportCategory != "FUEL_REQUIRED" && selectedReportCategory != "AMMUNITION") {
-        // 3. Columns Selector Checkboxes
-        item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("تحديد الأعمدة المطلوب إظهارها في التقرير:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    val allCols = ReportGenerator.ReportColumn.values().filter { column ->
-                        selectedReportCategory == "EXCLUDED_STOCK" ||
-                            (column != ReportGenerator.ReportColumn.EXCLUSION_DATE &&
-                                column != ReportGenerator.ReportColumn.EXCLUSION_REASON)
-                    }
-                    val chunked = allCols.chunked(3)
-                    chunked.forEach { rowCols ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowCols.forEach { col ->
-                                val isChecked = selectedColumns.contains(col)
+            item {
+                OutlinedButton(
+                    onClick = { showReportColumnSettings = !showReportColumnSettings },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (showReportColumnSettings) "إخفاء إعدادات الأعمدة" else "إظهار إعدادات الأعمدة وترتيبها")
+                }
+            }
+            if (showReportColumnSettings) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("الأعمدة الظاهرة وترتيب عرضها في التقرير:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            val allCols = ReportGenerator.ReportColumn.values().filter { column ->
+                                selectedReportCategory == "EXCLUDED_STOCK" ||
+                                    (column != ReportGenerator.ReportColumn.EXCLUSION_DATE &&
+                                        column != ReportGenerator.ReportColumn.EXCLUSION_REASON)
+                            }
+                            val orderedVisibleCols = columnOrder.filter { it in allCols }
+                            orderedVisibleCols.forEachIndexed { orderIndex, col ->
                                 Row(
-                                    modifier = Modifier.weight(1f).padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Checkbox(
-                                        checked = isChecked,
+                                        checked = selectedColumns.contains(col),
                                         onCheckedChange = { checked ->
-                                            if (checked) selectedColumns.add(col)
-                                            else if (selectedColumns.size > 1) selectedColumns.remove(col)
+                                            if (checked) {
+                                                if (col !in selectedColumns) selectedColumns.add(col)
+                                            } else if (selectedColumns.size > 1) {
+                                                selectedColumns.remove(col)
+                                            }
                                         }
                                     )
-                                    Text(text = col.titleAr, style = MaterialTheme.typography.bodySmall)
+                                    Text(col.titleAr, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    TextButton(
+                                        enabled = orderIndex > 0,
+                                        onClick = { moveReportColumn(col, -1) },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("↑") }
+                                    TextButton(
+                                        enabled = orderIndex < orderedVisibleCols.lastIndex,
+                                        onClick = { moveReportColumn(col, 1) },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("↓") }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-
         }
 
         // 4. Column layout selectors are independent and appear when the relevant field has multiple values.
@@ -3142,7 +3192,7 @@ fun ReportsScreen(
     if (showItemCategoryFilterDialog) {
         MultiSelectDialog(
             title = "اختيار فئة واحدة أو أكثر للتقرير",
-            allItems = allItemCategories,
+            allItems = reportVisibleCategories,
             selectedItems = selectedItemCategories,
             onDismiss = { showItemCategoryFilterDialog = false }
         )
@@ -3193,7 +3243,10 @@ fun ReportsScreen(
             title = { Text("اختيار صنف واحد أو أكثر للتقرير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    allItems.forEach { itm ->
+                    val reportItemsForSelection = if (selectedReportCategory == "AMMUNITION") {
+                        allItems.filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+                    } else allItems
+                    reportItemsForSelection.forEach { itm ->
                         val isChecked = selectedItemIds.contains(itm.id)
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable {
