@@ -406,6 +406,8 @@ fun DashboardScreen(
                             personnelLookupOptions = visiblePersonnelLookupOptions,
                             canSavePersonnelReports = canSavePersonnelReports,
                             showPersonnelStatus = isMainDevice || devicePermissions.isMainDevice || personnelWarehouseGrant?.showPersonnelStatusInCards != false,
+                            showPersonnelArmedStatus = isMainDevice || devicePermissions.isMainDevice || personnelWarehouseGrant?.showPersonnelArmedStatusInCards != false,
+                            showPersonnelOutsideRate = isMainDevice || devicePermissions.isMainDevice || personnelWarehouseGrant?.showPersonnelOutsideRateOnDashboard != false,
                             onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
                             onNavigateToWarehouses = onNavigateToWarehouses
                         )
@@ -1907,6 +1909,8 @@ private fun PersonnelComparisonCard(
     personnelLookupOptions: List<PersonnelLookupOption>,
     canSavePersonnelReports: Boolean,
     showPersonnelStatus: Boolean,
+    showPersonnelArmedStatus: Boolean,
+    showPersonnelOutsideRate: Boolean,
     onAuthorizePersonnelReportExport: (Long, () -> Unit) -> Unit,
     onNavigateToWarehouses: () -> Unit
 ) {
@@ -1938,11 +1942,14 @@ private fun PersonnelComparisonCard(
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(showHomeOnly, showPersonnelStatus) {
+    LaunchedEffect(showHomeOnly, showPersonnelStatus, showPersonnelArmedStatus) {
         selectedMainUnits = emptySet()
         selectedSubUnits = emptySet()
-        selectedArmedStatuses = emptySet()
         if (showHomeOnly || !showPersonnelStatus) selectedStatuses = emptySet()
+        if (showHomeOnly || !showPersonnelArmedStatus) selectedArmedStatuses = emptySet()
+    }
+    LaunchedEffect(showPersonnelStatus) {
+        if (!showPersonnelStatus) showHomeOnly = false
     }
     val mainUnitScopedRecords = remember(records, selectedMainUnits) {
         if (selectedMainUnits.isEmpty()) records else records.filter { it.mainUnit in selectedMainUnits }
@@ -1981,7 +1988,7 @@ private fun PersonnelComparisonCard(
         add("mainUnit" to "الوحدة الرئيسية")
         add("subUnit" to "الوحدة الفرعية")
         if (!showHomeOnly && showPersonnelStatus) add("personStatus" to "حالة الفرد")
-        if (!showHomeOnly) add("armedStatus" to "حالة التسليح")
+        if (!showHomeOnly && showPersonnelArmedStatus) add("armedStatus" to "حالة التسليح")
     }
     var chartDimension by remember { mutableStateOf("mainUnit") }
     LaunchedEffect(showHomeOnly) { chartDimension = "mainUnit" }
@@ -2084,8 +2091,10 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     Text("اختر أكثر من وحدة أو حالة لمقارنة العدد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { showHomeOnly = !showHomeOnly }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
-                        Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1)
+                    if (showPersonnelStatus) {
+                        OutlinedButton(onClick = { showHomeOnly = !showHomeOnly }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
+                            Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1)
+                        }
                     }
                     TextButton(onClick = onNavigateToWarehouses) { Text("فتح المخزن") }
                 }
@@ -2159,24 +2168,24 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 }
             }
 
-            if (!showHomeOnly) {
+            if (!showHomeOnly && showPersonnelArmedStatus) {
                 Text("حالة التسليح", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                item {
-                    FilterChip(
-                        selected = selectedArmedStatuses.isEmpty(),
-                        onClick = { selectedArmedStatuses = emptySet() },
-                        label = { Text("الكل") }
-                    )
+                    item {
+                        FilterChip(
+                            selected = selectedArmedStatuses.isEmpty(),
+                            onClick = { selectedArmedStatuses = emptySet() },
+                            label = { Text("الكل") }
+                        )
+                    }
+                    items(filteredArmedOptions) { value ->
+                        FilterChip(
+                            selected = value in selectedArmedStatuses,
+                            onClick = { selectedArmedStatuses = if (value in selectedArmedStatuses) selectedArmedStatuses - value else selectedArmedStatuses + value },
+                            label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.armedStatus == value }})") }
+                        )
+                    }
                 }
-                items(filteredArmedOptions) { value ->
-                    FilterChip(
-                        selected = value in selectedArmedStatuses,
-                        onClick = { selectedArmedStatuses = if (value in selectedArmedStatuses) selectedArmedStatuses - value else selectedArmedStatuses + value },
-                        label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.armedStatus == value }})") }
-                    )
-                }
-            }
             }
 
             androidx.compose.material3.HorizontalDivider()
@@ -2350,17 +2359,21 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${filtered.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("الموجود الفعلي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("$presentCount", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = SuccessGreen)
+                if (showPersonnelStatus) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("الموجود الفعلي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$presentCount", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = SuccessGreen)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${filtered.size - presentCount}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = WarningOrange)
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${filtered.size - presentCount}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = WarningOrange)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("نسبة الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${outsideTotal.percentage}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (outsideTotal.outside > 0) DangerRed else SuccessGreen)
+                if (showPersonnelOutsideRate) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("نسبة الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${outsideTotal.percentage}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (outsideTotal.outside > 0) DangerRed else SuccessGreen)
+                    }
                 }
             }
         }
