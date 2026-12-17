@@ -104,6 +104,7 @@ private val personnelReportColumnTitles = linkedMapOf(
     "statusDate" to "تاريخ الحالة",
     "armedStatus" to "حالة التسليح",
     "weaponNumber" to "رقم السلاح",
+    "weaponNote" to "ملاحظة السلاح",
     "notes" to "ملاحظة"
 )
 
@@ -127,6 +128,7 @@ private fun personnelReportField(person: PersonnelRecord, key: String): String =
     "statusDate" -> person.statusDate
     "armedStatus" -> person.armedStatus
     "weaponNumber" -> person.weaponNumber
+    "weaponNote" -> person.weaponNote
     "notes" -> person.notes
     else -> ""
 }
@@ -209,6 +211,7 @@ fun PersonnelReportsTabScreen(
     val showPersonnelNotesColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInReports != false
     val showPersonnelArmedStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
     val showPersonnelWeaponNumberColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
+    val showPersonnelWeaponNoteColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInReports != false
 
     var showHomeOnly by remember { mutableStateOf(false) }
     val recordsForReport = remember(records, showHomeOnly, showPersonnelStatusColumn) {
@@ -259,7 +262,7 @@ fun PersonnelReportsTabScreen(
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val armingOnly = !canSaveAllColumns && canSaveArmingOnly
     val columnOrder = remember {
-        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
     }
     val selectedColumns = remember {
         mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
@@ -269,7 +272,7 @@ fun PersonnelReportsTabScreen(
         mutableStateMapOf<String, Int>().apply {
             put("sequence", 64); put("personNumber", 88); put("rank", 82); put("personName", 124)
             put("mainUnit", 124); put("subUnit", 124); put("personStatus", 112); put("statusDate", 112)
-            put("armedStatus", 112); put("weaponNumber", 96); put("notes", 150)
+            put("armedStatus", 112); put("weaponNumber", 96); put("weaponNote", 140); put("notes", 150)
         }
     }
     val selectedMainUnits = remember { mutableStateListOf<String>() }
@@ -371,13 +374,14 @@ fun PersonnelReportsTabScreen(
     var modelTwoMonthMenuExpanded by remember { mutableStateOf(false) }
     var modelTwoYearMenuExpanded by remember { mutableStateOf(false) }
 
-    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
+    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "weaponNote")
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
         .filterNot {
             (it == "personStatus" || it == "statusDate") && !showPersonnelStatusColumn ||
                 it == "notes" && !showPersonnelNotesColumn ||
                 it == "armedStatus" && !showPersonnelArmedStatusColumn ||
-                it == "weaponNumber" && !showPersonnelWeaponNumberColumn
+                it == "weaponNumber" && !showPersonnelWeaponNumberColumn ||
+                it == "weaponNote" && !showPersonnelWeaponNoteColumn
         }
     val activePivot = pivotColumns.filter { it in activeColumns }
     val filtered = remember(recordsForReport, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
