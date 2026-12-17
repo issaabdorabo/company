@@ -48,6 +48,15 @@ object LocalSyncJson {
                     put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
                     put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
                     put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                    put("showPersonnelArmedStatusInCards", grant.showPersonnelArmedStatusInCards)
+                    put("showPersonnelWeaponNumberInCards", grant.showPersonnelWeaponNumberInCards)
+                    put("showPersonnelWeaponNoteInCards", grant.showPersonnelWeaponNoteInCards)
+                    put("showPersonnelArmedStatusInEditor", grant.showPersonnelArmedStatusInEditor)
+                    put("showPersonnelWeaponNumberInEditor", grant.showPersonnelWeaponNumberInEditor)
+                    put("showPersonnelWeaponNoteInEditor", grant.showPersonnelWeaponNoteInEditor)
+                    put("showPersonnelArmedStatusInReports", grant.showPersonnelArmedStatusInReports)
+                    put("showPersonnelWeaponNumberInReports", grant.showPersonnelWeaponNumberInReports)
+                    put("showPersonnelOutsideRateOnDashboard", grant.showPersonnelOutsideRateOnDashboard)
                     put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 })
@@ -104,6 +113,15 @@ object LocalSyncJson {
                         showPersonnelNotesInCards = g.optBoolean("showPersonnelNotesInCards", true),
                         showPersonnelStatusInReports = g.optBoolean("showPersonnelStatusInReports", true),
                         showPersonnelNotesInReports = g.optBoolean("showPersonnelNotesInReports", true),
+                        showPersonnelArmedStatusInCards = g.optBoolean("showPersonnelArmedStatusInCards", true),
+                        showPersonnelWeaponNumberInCards = g.optBoolean("showPersonnelWeaponNumberInCards", true),
+                        showPersonnelWeaponNoteInCards = g.optBoolean("showPersonnelWeaponNoteInCards", true),
+                        showPersonnelArmedStatusInEditor = g.optBoolean("showPersonnelArmedStatusInEditor", true),
+                        showPersonnelWeaponNumberInEditor = g.optBoolean("showPersonnelWeaponNumberInEditor", true),
+                        showPersonnelWeaponNoteInEditor = g.optBoolean("showPersonnelWeaponNoteInEditor", true),
+                        showPersonnelArmedStatusInReports = g.optBoolean("showPersonnelArmedStatusInReports", true),
+                        showPersonnelWeaponNumberInReports = g.optBoolean("showPersonnelWeaponNumberInReports", true),
+                        showPersonnelOutsideRateOnDashboard = g.optBoolean("showPersonnelOutsideRateOnDashboard", true),
                         canViewPrivateReportTemplates = g.optBoolean("canViewPrivateReportTemplates", false),
                         canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false)
                     ))
