@@ -1581,7 +1581,10 @@ private fun WarehouseInventorySpreadsheet(
                                 serial = serial,
                                 selectionKey = "serial:${serial.id}",
                                 sequence = serial.unitIndex,
-                                receiverName = serial.receiverNameOverride ?: receiverLine?.second?.itemReceiverName.orEmpty(),
+                                receiverName = serial.receiverNameOverride?.trim()
+                                    ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+                                    ?: receiverLine?.second?.itemReceiverName?.trim()
+                                        ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty(),
                                 fallbackStatus = "",
                                 fallbackSubUnit = "",
                                 fallbackStatusDate = "",
@@ -1608,7 +1611,8 @@ private fun WarehouseInventorySpreadsheet(
                                 serial = null,
                                 selectionKey = "item:${stock.itemId}:row:$rowOffset",
                                 sequence = rowOffset + 1,
-                                receiverName = latestVoucherItem?.itemReceiverName.orEmpty(),
+                                receiverName = latestVoucherItem?.itemReceiverName?.trim()
+                                    ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty(),
                                 fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
                                 fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
                                 fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
@@ -1642,7 +1646,9 @@ private fun WarehouseInventorySpreadsheet(
         "status" -> row.serial?.status ?: row.fallbackStatus
         "date" -> row.serial?.statusDate ?: row.fallbackStatusDate
         "notes" -> row.serial?.notes ?: row.fallbackNotes
-        "receiver" -> row.serial?.receiverNameOverride ?: row.receiverName
+        "receiver" -> row.serial?.receiverNameOverride?.trim()
+            ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+            ?: row.receiverName.trim().takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty()
         "fuel" -> row.fuelType
         "capacity" -> row.tankCapacity
         else -> ""
@@ -1883,7 +1889,8 @@ private fun WarehouseInventorySpreadsheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             columns.forEach { key ->
-                                val cellText = (if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)).ifBlank { "—" }
+                                val rawCellText = if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)
+                                val cellText = if (key == "receiver") rawCellText else rawCellText.ifBlank { "—" }
                                 val editable = when (key) {
                                     "item", "sequence" -> false
                                     "receiver" -> row.serial != null ||
