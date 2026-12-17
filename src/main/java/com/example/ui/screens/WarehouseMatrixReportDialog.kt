@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.widget.Toast
+import com.example.util.makeCenteredToast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -500,9 +501,9 @@ internal fun WarehouseMatrixReportDialog(
         }
         if (saveResult.isSuccess) {
             localReports = withContext(Dispatchers.IO) { loadLocalMatrixReports(context) }
-            Toast.makeText(context, "تم تنزيل تقرير الجرد وحفظه محلياً.", Toast.LENGTH_LONG).show()
+            makeCenteredToast(context, "تم تنزيل تقرير الجرد وحفظه محلياً.", Toast.LENGTH_LONG).show()
         } else {
-            Toast.makeText(
+            makeCenteredToast(
                 context,
                 saveResult.exceptionOrNull()?.localizedMessage ?: "تعذر حفظ التقرير المنزّل محلياً.",
                 Toast.LENGTH_LONG
@@ -694,7 +695,7 @@ internal fun WarehouseMatrixReportDialog(
 
     fun saveCurrentCategoryDesign() {
         if (category.isBlank()) {
-            Toast.makeText(context, "اختر الفئة أولاً.", Toast.LENGTH_SHORT).show()
+            makeCenteredToast(context, "اختر الفئة أولاً.", Toast.LENGTH_SHORT).show()
             return
         }
         val design = JSONObject().apply {
@@ -714,7 +715,7 @@ internal fun WarehouseMatrixReportDialog(
             }))
         }
         categoryDesignPrefs.edit().putString(categoryDesignKey, design.toString()).apply()
-        Toast.makeText(context, "تم حفظ تصميم فئة «$category».", Toast.LENGTH_LONG).show()
+        makeCenteredToast(context, "تم حفظ تصميم فئة «$category».", Toast.LENGTH_LONG).show()
     }
 
     fun buildCurrentReportJson(): String {
@@ -1118,11 +1119,11 @@ internal fun WarehouseMatrixReportDialog(
                                             runCatching { saveLocalMatrixReport(context, raw) }
                                                 .onSuccess {
                                                     localReports = loadLocalMatrixReports(context)
-                                                    Toast.makeText(context, "تم حفظ مرجع الجرد محلياً باسم " + it.displayName, Toast.LENGTH_LONG).show()
+                                                    makeCenteredToast(context, "تم حفظ مرجع الجرد محلياً باسم " + it.displayName, Toast.LENGTH_LONG).show()
                                                 }
-                                                .onFailure { error -> Toast.makeText(context, error.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
+                                                .onFailure { error -> makeCenteredToast(context, error.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
                                         }
-                                        .onFailure { error -> Toast.makeText(context, error.localizedMessage ?: "تعذر إنشاء مرجع الشهر", Toast.LENGTH_LONG).show() }
+                                        .onFailure { error -> makeCenteredToast(context, error.localizedMessage ?: "تعذر إنشاء مرجع الشهر", Toast.LENGTH_LONG).show() }
                                 },
                                 modifier = Modifier.weight(1f)
                             ) { Text("حفظ محلي") }
@@ -1187,7 +1188,7 @@ internal fun WarehouseMatrixReportDialog(
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
-                                            .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء المعاينة", Toast.LENGTH_LONG).show() }
+                                            .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء المعاينة", Toast.LENGTH_LONG).show() }
                                         isSaving = false
                                     }
                                 }
@@ -1208,7 +1209,7 @@ internal fun WarehouseMatrixReportDialog(
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
-                                            .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء PDF", Toast.LENGTH_LONG).show() }
+                                            .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء PDF", Toast.LENGTH_LONG).show() }
                                     }
                                 }
                             ) { Text("حفظ PDF") }
@@ -1231,7 +1232,7 @@ internal fun WarehouseMatrixReportDialog(
                                     }.onSuccess {
                                         ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ تقرير الجرد Excel")
                                     }.onFailure {
-                                        Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء Excel", Toast.LENGTH_LONG).show()
+                                        makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء Excel", Toast.LENGTH_LONG).show()
                                     }
                                 }
                             ) { Text("حفظ Excel") }
@@ -1246,11 +1247,11 @@ internal fun WarehouseMatrixReportDialog(
                                         runCatching { saveLocalMatrixReport(context, raw) }
                                             .onSuccess {
                                                 localReports = loadLocalMatrixReports(context)
-                                                Toast.makeText(context, "تم تحديث مرجع الشهر محلياً: " + it.displayName, Toast.LENGTH_LONG).show()
+                                                makeCenteredToast(context, "تم تحديث مرجع الشهر محلياً: " + it.displayName, Toast.LENGTH_LONG).show()
                                             }
-                                            .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
+                                            .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
                                     }
-                                    .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
+                                    .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
                             }) { Text("حفظ مرجع محلي") }
                             TextButton(onClick = {
                                 runCatching { buildCurrentReportJson() }
@@ -1270,11 +1271,11 @@ internal fun WarehouseMatrixReportDialog(
                                                 reportJson = saved.json.toString()
                                             )
                                         }.onFailure {
-                                            Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ المرجع محلياً", Toast.LENGTH_LONG).show()
+                                            makeCenteredToast(context, it.localizedMessage ?: "تعذر حفظ المرجع محلياً", Toast.LENGTH_LONG).show()
                                         }
                                     }
                                     }
-                                    .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
+                                    .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
                             }) { Text("حفظ محلي + سحابي") }
                         }
                     }
@@ -1344,21 +1345,21 @@ internal fun WarehouseMatrixReportDialog(
                                                 scope.launch {
                                                     runCatching { withContext(Dispatchers.IO) { createPdfForReport(report.json) } }
                                                         .onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
-                                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذرت معاينة المرجع", Toast.LENGTH_LONG).show() }
+                                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذرت معاينة المرجع", Toast.LENGTH_LONG).show() }
                                                 }
                                             }) { Icon(Icons.Default.Visibility, contentDescription = "معاينة " + report.displayName) }
                                             IconButton(onClick = {
                                                 scope.launch {
                                                     runCatching { withContext(Dispatchers.IO) { createPdfForReport(report.json) } }
                                                         .onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ " + report.displayName + " PDF") }
-                                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء PDF", Toast.LENGTH_LONG).show() }
+                                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء PDF", Toast.LENGTH_LONG).show() }
                                                 }
                                             }) { Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ PDF") }
                                             IconButton(onClick = {
                                                 scope.launch {
                                                     runCatching { withContext(Dispatchers.IO) { createExcelForReport(report.json) } }
                                                         .onSuccess { ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ " + report.displayName + " Excel") }
-                                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء Excel", Toast.LENGTH_LONG).show() }
+                                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء Excel", Toast.LENGTH_LONG).show() }
                                                 }
                                             }) { Icon(Icons.Default.TableChart, contentDescription = "حفظ Excel") }
                                             TextButton(onClick = {
@@ -1397,7 +1398,7 @@ internal fun WarehouseMatrixReportDialog(
                                         comparison = buildMatrixComparison(chosen[0], chosen[1])
                                         page = "compare"
                                     } else {
-                                        Toast.makeText(context, "اختر تقريرين من الفئة نفسها للمقارنة.", Toast.LENGTH_LONG).show()
+                                        makeCenteredToast(context, "اختر تقريرين من الفئة نفسها للمقارنة.", Toast.LENGTH_LONG).show()
                                     }
                                 },
                                 modifier = Modifier.weight(1f)
@@ -1446,7 +1447,7 @@ internal fun WarehouseMatrixReportDialog(
                                     )
                                 }.onSuccess {
                                     ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ فروقات الجرد Excel")
-                                }.onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء ملف الفروقات", Toast.LENGTH_LONG).show() }
+                                }.onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء ملف الفروقات", Toast.LENGTH_LONG).show() }
                             }) { Text("حفظ الفروقات Excel") }
                             OutlinedButton(onClick = {
                                 val r = comparison ?: return@OutlinedButton
@@ -1460,7 +1461,7 @@ internal fun WarehouseMatrixReportDialog(
                                             )
                                         }
                                     }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ فروقات الجرد PDF") }
-                                        .onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر إنشاء ملف الفروقات PDF", Toast.LENGTH_LONG).show() }
+                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء ملف الفروقات PDF", Toast.LENGTH_LONG).show() }
                                 }
                             }) { Text("حفظ الفروقات PDF") }
                         }
@@ -1544,7 +1545,7 @@ internal fun WarehouseMatrixReportDialog(
                 TextButton(onClick = {
                     categoryDesignPrefs.edit().remove("design_" + matrixCategoryKey(savedCategory)).apply()
                     pendingCategoryDesignDelete = null
-                    Toast.makeText(context, "تم حذف تصميم الفئة.", Toast.LENGTH_SHORT).show()
+                    makeCenteredToast(context, "تم حذف تصميم الفئة.", Toast.LENGTH_SHORT).show()
                 }) { Text("حذف التصميم") }
             },
             dismissButton = {
@@ -1571,9 +1572,9 @@ internal fun WarehouseMatrixReportDialog(
                         if (deleted) {
                             localReports = withContext(Dispatchers.IO) { loadLocalMatrixReports(context) }
                             compareSelection.remove(target.file.name)
-                            Toast.makeText(context, "تم حذف التقرير محلياً.", Toast.LENGTH_LONG).show()
+                            makeCenteredToast(context, "تم حذف التقرير محلياً.", Toast.LENGTH_LONG).show()
                         } else {
-                            Toast.makeText(context, "تعذر حذف التقرير المحلي.", Toast.LENGTH_LONG).show()
+                            makeCenteredToast(context, "تعذر حذف التقرير المحلي.", Toast.LENGTH_LONG).show()
                         }
                     }
                 }) { Text("حذف محلي") }
