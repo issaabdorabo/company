@@ -747,7 +747,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     legacyGlobalGrant && when (action) {
                         DeviceAction.INWARD -> perms.canInward
                         DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse
-                        DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS -> false
+                        DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS,
+                        DeviceAction.RESTORE_EXCLUDED_ITEMS, DeviceAction.DELETE_EXCLUDED_ITEMS -> false
                         DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
                         DeviceAction.ADJUST_STOCK, DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> perms.canEditInventory
                         DeviceAction.ADD_ITEM_TO_WAREHOUSE -> perms.canAddItems
@@ -780,6 +781,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> grant.canView && grant.canDisburse
                     DeviceAction.TRANSFER -> false
                     DeviceAction.EXCLUDE_SERIAL_UNITS -> grant.canView && grant.canExcludeSerialUnits
+                    DeviceAction.RESTORE_EXCLUDED_ITEMS -> grant.canView && grant.canRestoreExcludedItems
+                    DeviceAction.DELETE_EXCLUDED_ITEMS -> grant.canView && grant.canDeleteExcludedItems
                     DeviceAction.ADJUST_STOCK -> grant.canView && grant.canAdjust
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEdit
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
@@ -818,7 +821,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
             DeviceAction.INWARD -> perms.canInward || perms.warehousePermissions.any { it.canView && it.canInward }
             DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canDisburse }
-            DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS -> false
+            DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS,
+            DeviceAction.RESTORE_EXCLUDED_ITEMS, DeviceAction.DELETE_EXCLUDED_ITEMS -> false
             DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
             // Inventory and serial edits without an explicit warehouse are allowed only for
             // legacy configurations; current UI always supplies the affected warehouse IDs.
@@ -953,7 +957,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             )
             viewModelScope.launch {
                 try {
-                    if (!hasValidatedInternetConnection()) {
+                    val usesDedicatedLocalExcludedGrant = action == DeviceAction.RESTORE_EXCLUDED_ITEMS ||
+                        action == DeviceAction.DELETE_EXCLUDED_ITEMS
+                    if (usesDedicatedLocalExcludedGrant) {
+                        _lastSyncError.value = "تم اعتماد صلاحية المستبعدات المحفوظة محلياً وستتم مزامنة العملية."
+                    } else if (!hasValidatedInternetConnection()) {
                         // A serial-unit stock increase is a local Room transaction followed by
                         // durable outbox events. Do not make its success depend on a cloud preflight.
                         _lastSyncError.value = "لا يوجد اتصال بالإنترنت؛ تم السماح بالعملية وفق الصلاحية المحلية وستتم المزامنة عند عودة الاتصال."
@@ -2650,9 +2658,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         operationContext: String = ""
     ) {
         runAuthorizedAction(
-            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+            action = DeviceAction.DELETE_EXCLUDED_ITEMS,
             warehouseIds = setOf(warehouseId),
-            deniedMessage = "لا تملك صلاحية حذف الصنف من قائمة المستبعدات"
+            deniedMessage = "لا تملك صلاحية حذف الوحدات نهائياً من قائمة المستبعدات"
         ) {
             val itemName = items.value.find { it.id == itemId }?.name ?: "الصنف"
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "المخزن"
@@ -5161,7 +5169,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onDone: (List<ItemUnitSerialRecord>) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
-        viewModelScope.launch {
+        runAuthorizedAction(
+            action = DeviceAction.RESTORE_EXCLUDED_ITEMS,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = "لا تملك صلاحية إعادة الوحدات من المستبعدات إلى الفعلي"
+        ) {
             try {
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                 val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
@@ -5668,6 +5680,8 @@ enum class DeviceAction {
     EDIT_INVENTORY,
     EDIT_SERIALS,
     EXCLUDE_SERIAL_UNITS,
+    RESTORE_EXCLUDED_ITEMS,
+    DELETE_EXCLUDED_ITEMS,
     ADD_ITEM_TO_WAREHOUSE,
     REMOVE_ITEM_FROM_WAREHOUSE,
     DELETE_ITEM,
