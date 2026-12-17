@@ -560,8 +560,8 @@ fun PersonnelReportsTabScreen(
             }
             val summaryMain = "mainUnitTotal" in selectedSummaryColumns && "mainUnit" in groupKeys
             val summarySub = "subUnitTotal" in selectedSummaryColumns && "subUnit" in groupKeys
-            val summaryPresent = "presentTotal" in selectedSummaryColumns
-            val summaryOutside = "outsideTotal" in selectedSummaryColumns
+            val summaryPresent = showPersonnelStatusColumn && "presentTotal" in selectedSummaryColumns
+            val summaryOutside = showPersonnelStatusColumn && "outsideTotal" in selectedSummaryColumns
 
             val headers = buildList {
                 activeColumns.forEach { key ->
@@ -826,6 +826,10 @@ fun PersonnelReportsTabScreen(
 
     fun exportPersonnelModelTwo(asPdf: Boolean, previewOnly: Boolean = false) {
         val warehouseId = personnelWarehouse?.id
+        if (!showPersonnelStatusColumn) {
+            saveError = "النموذج التفصيلي يعتمد على حالة الفرد؛ لا يمكن عرضه مع إخفاء هذه الحالة."
+            return
+        }
         if (warehouseId == null) {
             saveError = "لم يتم العثور على مخزن البشرية"
             return
@@ -1072,6 +1076,7 @@ fun PersonnelReportsTabScreen(
                                     val available = when (key) {
                                         "mainUnitTotal" -> "mainUnit" in activeColumns && "mainUnit" !in activePivot
                                         "subUnitTotal" -> "subUnit" in activeColumns && "subUnit" !in activePivot
+                                        "presentTotal", "outsideTotal" -> showPersonnelStatusColumn
                                         else -> true
                                     }
                                     Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -1262,7 +1267,7 @@ fun PersonnelReportsTabScreen(
                         Text("Excel", fontSize = 11.sp)
                     }
                 }
-                if (canViewPersonnelDetailedModel) {
+                if (canViewPersonnelDetailedModel && showPersonnelStatusColumn) {
                     Button(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = filtered.isNotEmpty(),
@@ -1274,6 +1279,9 @@ fun PersonnelReportsTabScreen(
                         Spacer(Modifier.width(5.dp))
                         Text("نموذج تفصيلي")
                     }
+                }
+                if (canViewPersonnelDetailedModel && !showPersonnelStatusColumn) {
+                    Text("النموذج التفصيلي يتطلب إظهار صلاحية حالة الفرد.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 if (!canSaveAllColumns && !canSaveArmingOnly && !canViewPersonnelDetailedModel) {
                     Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
