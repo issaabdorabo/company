@@ -1149,7 +1149,7 @@ fun ItemUnitSerialTrackingScreen(
                         value = exclusionReason,
                         onValueChange = { exclusionReason = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("سبب الاستبعاد") },
+                        label = { Text("ملاحظة سبب الاستبعاد") },
                         minLines = 2
                     )
                     OutlinedButton(
@@ -1259,7 +1259,7 @@ fun ItemUnitSerialTrackingScreen(
                         value = exclusionEditReason,
                         onValueChange = { exclusionEditReason = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("سبب الاستبعاد") },
+                        label = { Text("ملاحظة سبب الاستبعاد") },
                         minLines = 2
                     )
                     OutlinedButton(
