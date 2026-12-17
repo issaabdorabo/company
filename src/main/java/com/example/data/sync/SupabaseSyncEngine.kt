@@ -1383,6 +1383,8 @@ class SupabaseSyncEngine(
                     .put("canView", grant.canView).put("canInward", grant.canInward)
                     .put("canDisburse", grant.canDisburse).put("canTransfer", false)
                     .put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
+                    .put("canRestoreExcludedItems", grant.canRestoreExcludedItems)
+                    .put("canDeleteExcludedItems", grant.canDeleteExcludedItems)
                     .put("canAdjust", grant.canAdjust).put("canReports", grant.canReports)
                     .put("canEdit", grant.canEdit).put("canEditInventory", grant.canEditInventory)
                     .put("canDeleteItem", grant.canDeleteItem).put("canAddItem", grant.canAddItem)
@@ -1584,6 +1586,8 @@ class SupabaseSyncEngine(
                 canDisburse = flag(row, "canDisburse"),
                 canTransfer = false,
                 canExcludeSerialUnits = flag(row, "canExcludeSerialUnits"),
+                canRestoreExcludedItems = flag(row, "canRestoreExcludedItems"),
+                canDeleteExcludedItems = flag(row, "canDeleteExcludedItems"),
                 canAdjust = flag(row, "canAdjust"),
                 canReports = flag(row, "canReports"),
                 canEdit = flag(row, "canEdit"),
