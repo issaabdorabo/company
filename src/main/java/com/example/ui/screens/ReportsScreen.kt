@@ -141,6 +141,7 @@ fun ReportsScreen(
     // 1. Report Category
     // Options: "ALL_STOCK", "IN_STOCK", "OUT_OF_STOCK", "LOW_STOCK", "INWARD", "DISBURSEMENT", "TRANSFER", "ITEM_FLOW"
     var selectedReportCategory by remember { mutableStateOf("ALL_STOCK") }
+    var wasAmmunitionReport by remember { mutableStateOf(false) }
 
     // 2. Filters State
     var searchVoucherNumber by remember { mutableStateOf("") }
@@ -443,6 +444,10 @@ fun ReportsScreen(
                 .map { it.id }
                 .toSet()
             selectedItemIds.retainAll { it in ammunitionIds }
+            wasAmmunitionReport = true
+        } else if (wasAmmunitionReport) {
+            selectedItemIds.clear()
+            wasAmmunitionReport = false
         }
     }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
@@ -1528,7 +1533,8 @@ fun ReportsScreen(
                         (column.third != null &&
                             (if (column.third == "بدون وحدة فرعية") serial.subUnit.isBlank()
                             else serial.subUnit.trim() == column.third)) ||
-                        (column.third == null && serial.subUnit.trim() in selectedAmmunitionSubUnits)
+                        (column.third == null &&
+                            serial.subUnit.trim().ifBlank { "بدون وحدة فرعية" } in selectedAmmunitionSubUnits)
                     )
             }
         val dataRows = ammoItems.mapIndexed { index, item ->
