@@ -708,6 +708,16 @@ class UserPreferencesManager(private val context: Context) {
                 put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
                 put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
                 put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                put("showPersonnelArmedStatusInCards", grant.showPersonnelArmedStatusInCards)
+                put("showPersonnelWeaponNumberInCards", grant.showPersonnelWeaponNumberInCards)
+                put("showPersonnelWeaponNoteInCards", grant.showPersonnelWeaponNoteInCards)
+                put("showPersonnelArmedStatusInEditor", grant.showPersonnelArmedStatusInEditor)
+                put("showPersonnelWeaponNumberInEditor", grant.showPersonnelWeaponNumberInEditor)
+                put("showPersonnelWeaponNoteInEditor", grant.showPersonnelWeaponNoteInEditor)
+                put("showPersonnelArmedStatusInReports", grant.showPersonnelArmedStatusInReports)
+                put("showPersonnelWeaponNumberInReports", grant.showPersonnelWeaponNumberInReports)
+                put("showPersonnelWeaponNoteInReports", grant.showPersonnelWeaponNoteInReports)
+                put("showPersonnelOutsideRateOnDashboard", grant.showPersonnelOutsideRateOnDashboard)
                 put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                             })
@@ -851,6 +861,16 @@ class UserPreferencesManager(private val context: Context) {
                     showPersonnelNotesInCards = obj.optBoolean("showPersonnelNotesInCards", true),
                     showPersonnelStatusInReports = obj.optBoolean("showPersonnelStatusInReports", true),
                     showPersonnelNotesInReports = obj.optBoolean("showPersonnelNotesInReports", true),
+                    showPersonnelArmedStatusInCards = obj.optBoolean("showPersonnelArmedStatusInCards", true),
+                    showPersonnelWeaponNumberInCards = obj.optBoolean("showPersonnelWeaponNumberInCards", true),
+                    showPersonnelWeaponNoteInCards = obj.optBoolean("showPersonnelWeaponNoteInCards", true),
+                    showPersonnelArmedStatusInEditor = obj.optBoolean("showPersonnelArmedStatusInEditor", true),
+                    showPersonnelWeaponNumberInEditor = obj.optBoolean("showPersonnelWeaponNumberInEditor", true),
+                    showPersonnelWeaponNoteInEditor = obj.optBoolean("showPersonnelWeaponNoteInEditor", true),
+                    showPersonnelArmedStatusInReports = obj.optBoolean("showPersonnelArmedStatusInReports", true),
+                    showPersonnelWeaponNumberInReports = obj.optBoolean("showPersonnelWeaponNumberInReports", true),
+                    showPersonnelWeaponNoteInReports = obj.optBoolean("showPersonnelWeaponNoteInReports", true),
+                    showPersonnelOutsideRateOnDashboard = obj.optBoolean("showPersonnelOutsideRateOnDashboard", true),
                     canViewPersonnelDetailedModel = obj.optBoolean("canViewPersonnelDetailedModel", false),
                     canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false)
                 ))
