@@ -276,11 +276,11 @@ fun PersonnelReportsTabScreen(
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
 
-    LaunchedEffect(showHomeOnly) {
+    LaunchedEffect(showHomeOnly, showPersonnelStatusColumn) {
         selectedMainUnits.clear()
         selectedSubUnits.clear()
-        selectedStatuses.clear()
         selectedArmed.clear()
+        if (showHomeOnly || !showPersonnelStatusColumn) selectedStatuses.clear()
     }
     val recordsScopedToMainUnits = remember(recordsForReport, selectedMainUnits.toList()) {
         if (selectedMainUnits.isEmpty()) recordsForReport
