@@ -43,6 +43,7 @@ data class WarehousePermission(
     val showPersonnelWeaponNoteInEditor: Boolean = true,
     val showPersonnelArmedStatusInReports: Boolean = true,
     val showPersonnelWeaponNumberInReports: Boolean = true,
+    val showPersonnelWeaponNoteInReports: Boolean = true,
     val showPersonnelOutsideRateOnDashboard: Boolean = true,
     val canViewPrivateReportTemplates: Boolean = false,
     val canViewPersonnelDetailedModel: Boolean = false,
