@@ -265,7 +265,7 @@ fun PersonnelReportsTabScreen(
         mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
     }
     val selectedColumns = remember {
-        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
     }
     var selectedHeaderKey by remember { mutableStateOf<String?>(null) }
     val columnWidths = remember {
