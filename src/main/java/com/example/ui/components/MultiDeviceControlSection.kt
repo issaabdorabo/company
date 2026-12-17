@@ -1075,9 +1075,9 @@ private fun WarehousePermissionsEditor(
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
-                        PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
+                        PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح وملاحظة السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
                         PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
-                        PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
+                        PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح وملاحظة السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
                         PermissionSwitchRow("حفظ تقرير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
                         PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
                         PermissionSwitchRow("إظهار زر «نموذج تفصيلي» في تقارير البشرية", current.canViewPersonnelDetailedModel) { enabled -> update { it.copy(canViewPersonnelDetailedModel = enabled) } }
