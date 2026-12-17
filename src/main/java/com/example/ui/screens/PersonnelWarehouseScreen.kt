@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import com.example.util.makeCenteredToast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -502,7 +503,7 @@ fun PersonnelWarehouseScreen(
                     if (rows.isEmpty()) throw IllegalArgumentException("لم يتم العثور على صفوف تحتوي على أرقام أفراد")
                     if (excelMode == "IMPORT") {
                         viewModel.importPersonnelRows(warehouse.id, rows)
-                        Toast.makeText(context, "تم إرسال ${rows.size} سجل للاستيراد", Toast.LENGTH_LONG).show()
+                        makeCenteredToast(context, "تم إرسال ${rows.size} سجل للاستيراد", Toast.LENGTH_LONG).show()
                     } else {
                         val armingProperties = setOf("armedStatus", "weaponNumber", "weaponNote")
                         val available = personnelExcelColumns
