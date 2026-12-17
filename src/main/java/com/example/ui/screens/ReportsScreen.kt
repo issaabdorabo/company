@@ -1935,67 +1935,194 @@ fun ReportsScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("كشف الذخائر حسب الوحدات الفرعية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("كشف الذخائر حسب الوحدات الفرعية والمخازن", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "يعرض عدد الوحدات المسجلة لكل صنف تحت كل وحدة فرعية، بأعداد صحيحة فقط.",
+                            "يعرض أعداد وحدات كل صنف وفق الوحدات الفرعية والمخازن المسموح بها.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        OutlinedButton(
+                            onClick = { showReportColumnSettings = !showReportColumnSettings },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (showReportColumnSettings) "إخفاء إعدادات الأعمدة" else "إظهار إعدادات الوحدات والأعمدة")
+                        }
+                        if (showReportColumnSettings) {
+                            Text("الوحدات الفرعية التي ستظهر في التقرير", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            if (ammunitionSubUnits.isEmpty()) {
+                                Text("لا توجد وحدات فرعية ضمن أصناف الذخائر المحددة.", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                ammunitionSubUnits.forEach { subUnit ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            if (subUnit in visibleAmmunitionSubUnits) visibleAmmunitionSubUnits.remove(subUnit)
+                                            else visibleAmmunitionSubUnits.add(subUnit)
+                                        },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = subUnit in visibleAmmunitionSubUnits,
+                                            onCheckedChange = { checked ->
+                                                if (checked) {
+                                                    if (subUnit !in visibleAmmunitionSubUnits) visibleAmmunitionSubUnits.add(subUnit)
+                                                } else {
+                                                    visibleAmmunitionSubUnits.remove(subUnit)
+                                                }
+                                            }
+                                        )
+                                        Text(subUnit)
+                                    }
+                                }
+                            }
+                            Text("طريقة عرض الوحدات الفرعية", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                FilterChip(
+                                    selected = ammunitionSubUnitDisplayMode == "HORIZONTAL",
+                                    onClick = { ammunitionSubUnitDisplayMode = "HORIZONTAL" },
+                                    label = { Text("عرضي: إجمالي الوحدات") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = ammunitionSubUnitDisplayMode == "VERTICAL",
+                                    onClick = { ammunitionSubUnitDisplayMode = "VERTICAL" },
+                                    label = { Text("عمودي: عمود لكل وحدة") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Text("طريقة عرض المخازن", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                FilterChip(
+                                    selected = ammunitionWarehouseDisplayMode == "HORIZONTAL",
+                                    onClick = { ammunitionWarehouseDisplayMode = "HORIZONTAL" },
+                                    label = { Text("عرضي: إجمالي المخازن") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = ammunitionWarehouseDisplayMode == "VERTICAL",
+                                    onClick = { ammunitionWarehouseDisplayMode = "VERTICAL" },
+                                    label = { Text("عمودي: عمود لكل مخزن") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                         if (ammunitionItemIds.isEmpty()) {
                             Text("لا توجد أصناف من فئة الذخائر ضمن المخازن والفلاتر المحددة.")
                         } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val headers = listOf("م", "الصنف") + ammunitionSubUnits
-                                headers.forEachIndexed { index, header ->
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
+                            Text("المعاينة المباشرة للتقرير (${ammunitionItemIds.size} صنف)", fontWeight = FontWeight.Bold)
+                            Column(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                Row(
+                                    modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ammunitionExcelHeaders.forEachIndexed { index, header ->
                                         Text(
                                             header,
-                                            modifier = Modifier.width(if (index == 0) 48.dp else if (index == 1) 160.dp else 104.dp).padding(7.dp),
+                                            modifier = Modifier.width(if (index == 0) 48.dp else if (index == 1) 160.dp else 110.dp).padding(horizontal = 4.dp),
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.labelSmall
                                         )
                                     }
                                 }
-                            }
-                            ammunitionExcelRows.forEachIndexed { rowIndex, row ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    row.forEachIndexed { columnIndex, value ->
-                                        OutlinedTextField(
-                                            value = value,
-                                            onValueChange = {},
-                                            readOnly = true,
-                                            singleLine = true,
-                                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                                keyboardType = if (columnIndex >= 2 && rowIndex < ammunitionExcelRows.lastIndex) androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text
-                                            ),
-                                            modifier = Modifier.width(if (columnIndex == 0) 48.dp else if (columnIndex == 1) 160.dp else 104.dp),
-                                            textStyle = MaterialTheme.typography.bodySmall
-                                        )
+                                ammunitionExcelRows.forEachIndexed { rowIndex, row ->
+                                    val isTotalRow = rowIndex == ammunitionExcelRows.lastIndex
+                                    Row(
+                                        modifier = Modifier
+                                            .background(
+                                                if (isTotalRow) MaterialTheme.colorScheme.secondaryContainer
+                                                else if (rowIndex % 2 == 0) MaterialTheme.colorScheme.surface
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                            )
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        row.forEachIndexed { columnIndex, value ->
+                                            if (isTotalRow && columnIndex == 1) return@forEachIndexed
+                                            val width = when {
+                                                isTotalRow && columnIndex == 0 -> 208.dp
+                                                columnIndex == 0 -> 48.dp
+                                                columnIndex == 1 -> 160.dp
+                                                else -> 110.dp
+                                            }
+                                            Text(
+                                                value,
+                                                modifier = Modifier.width(width).padding(horizontal = 4.dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (isTotalRow) FontWeight.ExtraBold else if (columnIndex == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                                softWrap = true
+                                            )
+                                        }
                                     }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val file = PersonnelReportGenerator.generatePdf(
+                                            context = context,
+                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
+                                            title = dynamicReportTitle,
+                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
+                                            headers = ammunitionExcelHeaders,
+                                            rows = ammunitionExcelRows,
+                                            landscape = true,
+                                            totalsEnabled = false,
+                                            totalPeopleCount = ammunitionSerials.size,
+                                            totalLabelSpan = 2,
+                                            columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
+                                                if (index == 0) 42f else if (index == 1) 145f else 105f
+                                            },
+                                            headerSettings = reportHeaderSettings
+                                        )
+                                        ReportGenerator.viewFile(context, file, "application/pdf")
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("معاينة PDF")
+                                }
+                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val file = PersonnelReportGenerator.generatePdf(
+                                            context = context,
+                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
+                                            title = dynamicReportTitle,
+                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
+                                            headers = ammunitionExcelHeaders,
+                                            rows = ammunitionExcelRows,
+                                            landscape = true,
+                                            totalsEnabled = false,
+                                            totalPeopleCount = ammunitionSerials.size,
+                                            totalLabelSpan = 2,
+                                            columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
+                                                if (index == 0) 42f else if (index == 1) 145f else 105f
+                                            },
+                                            headerSettings = reportHeaderSettings
+                                        )
+                                        ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة كشف الذخائر PDF")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("حفظ PDF")
                                 }
                             }
                             Button(
                                 onClick = {
-                                    val headers = listOf("م", "الصنف") + ammunitionSubUnits
                                     val file = ExcelWorkbookWriter.create(
                                         context = context,
                                         title = dynamicReportTitle,
-                                        headers = headers,
+                                        headers = ammunitionExcelHeaders,
                                         rows = ammunitionExcelRows,
                                         totalRowIndices = setOf(ammunitionExcelRows.lastIndex),
-                                        mergeTotalLabelAcrossFirstTwoColumns = false,
-                                        columnWidths = headers.mapIndexed { index, _ -> if (index == 0) 7 else if (index == 1) 24 else 12 },
+                                        mergeTotalLabelAcrossFirstTwoColumns = true,
+                                        columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
+                                            if (index == 0) 7 else if (index == 1) 24 else 15
+                                        },
                                         pageOrientation = "landscape",
-                                        integerInputColumns = (2 until headers.size).toSet()
+                                        integerInputColumns = (2 until ammunitionExcelHeaders.size).toSet()
                                     )
                                     pendingExcelExport = file
                                     excelSaveLauncher.launch(file.name)
