@@ -205,8 +205,9 @@ fun PersonnelReportsTabScreen(
         }.orEmpty()
     }
     var showHomeOnly by remember { mutableStateOf(false) }
-    val recordsForReport = remember(records, showHomeOnly) {
-        records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
+    val recordsForReport = remember(records, showHomeOnly, showPersonnelStatusColumn) {
+        if (!showPersonnelStatusColumn) records
+        else records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
     val options = remember(allOptions, personnelWarehouse?.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
         if (!canViewPersonnelWarehouse) emptyList() else {
