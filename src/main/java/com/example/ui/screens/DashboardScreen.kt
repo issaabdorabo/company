@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.widget.Toast
+import com.example.util.makeCenteredToast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -2061,7 +2062,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     )
                 }
             }
-            Toast.makeText(
+            makeCenteredToast(
                 context,
                 if (result.isSuccess) "تم حفظ تقرير البشرية PDF" else "تعذر حفظ PDF: ${result.exceptionOrNull()?.localizedMessage.orEmpty()}",
                 Toast.LENGTH_LONG
@@ -2654,7 +2655,7 @@ private fun AnimatedWarehouseBarChartCard(
                         writeWarehouseComparisonPdf(context, uri, "مقارنة أرصدة الأصناف", subtitle, names, rows)
                     }
                 }
-                Toast.makeText(
+                makeCenteredToast(
                     context,
                     if (result.isSuccess) "تم حفظ ملف PDF بنجاح" else "تعذر حفظ ملف PDF: " + (result.exceptionOrNull()?.localizedMessage ?: ""),
                     Toast.LENGTH_LONG
