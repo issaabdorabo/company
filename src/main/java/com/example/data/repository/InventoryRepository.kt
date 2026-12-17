@@ -2093,6 +2093,26 @@ class InventoryRepository(
             require(selected.isNotEmpty() && selected.size == serialRecordIds.size) {
                 "بعض الوحدات المحددة لم تعد ضمن المستبعدات"
             }
+            // Never restore a distinguished number that is already assigned to an
+            // active unit of the same item in this warehouse.
+            val activeSerialNumbers = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+                .map { it.serialNumber.trim() }
+                .filter { it.isNotBlank() }
+                .map { it.lowercase(Locale.ROOT) }
+                .toSet()
+            val selectedSerialNumbers = selected.map { it.serialNumber.trim() }
+                .filter { it.isNotBlank() }
+                .map { it.lowercase(Locale.ROOT) }
+            require(selectedSerialNumbers.size == selectedSerialNumbers.distinct().size) {
+                "لا يمكن استعادة الوحدات لأن بينها أرقاماً مميزة مكررة للصنف نفسه"
+            }
+            val conflictingNumber = selected.firstOrNull { row ->
+                row.serialNumber.trim().isNotBlank() &&
+                    row.serialNumber.trim().lowercase(Locale.ROOT) in activeSerialNumbers
+            }?.serialNumber?.trim()
+            require(conflictingNumber == null) {
+                "لا يمكن استعادة الرقم المميز ($conflictingNumber) لأنه مستخدم بالفعل للصنف نفسه في المخزن الفعلي. غيّر الرقم أو عالج التعارض أولاً."
+            }
             val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
             val nextIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1
             val now = System.currentTimeMillis()
