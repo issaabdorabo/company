@@ -1630,16 +1630,20 @@ fun ReportsScreen(
     }
     val ammunitionVisibleColumnWidths = ammunitionVisibleColumnKeys.map(::ammunitionColumnWidthForKey)
     val ammunitionMergeTotalLabelAcrossFirstTwoColumns =
-        ammunitionVisibleColumnKeys.take(2) == listOf("sequence", "item")
+        ammunitionVisibleColumnKeys.take(2).toSet() == setOf("sequence", "item")
+    val ammunitionTotalLabelKey = ammunitionVisibleColumnKeys.firstOrNull {
+        it == "sequence" || it == "item"
+    }
     val ammunitionVisibleRows = ammunitionExcelRows.mapIndexed { rowIndex, row ->
         val isTotalRow = rowIndex == ammunitionExcelRows.lastIndex
-        ammunitionVisibleColumnIndices.map { sourceIndex ->
+        ammunitionVisibleColumnIndices.mapIndexed { visibleIndex, sourceIndex ->
             if (!isTotalRow) {
                 row.getOrElse(sourceIndex) { "" }
             } else {
-                when (sourceIndex) {
-                    0 -> "الإجمالي"
-                    1 -> if ("sequence" !in ammunitionVisibleColumnKeys) "الإجمالي" else ""
+                val key = ammunitionVisibleColumnKeys[visibleIndex]
+                when {
+                    key == ammunitionTotalLabelKey -> "الإجمالي"
+                    key == "sequence" || key == "item" -> ""
                     else -> row.getOrElse(sourceIndex) { "" }
                 }
             }
