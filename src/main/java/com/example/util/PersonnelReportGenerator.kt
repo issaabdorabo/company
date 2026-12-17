@@ -89,7 +89,8 @@ object PersonnelReportGenerator {
         totalPeopleCount: Int = rows.size,
         columnWidths: List<Float> = emptyList(),
         totalLabelSpan: Int = 1,
-        headerSettings: ReportHeaderSettings = ReportHeaderSettings()
+        headerSettings: ReportHeaderSettings = ReportHeaderSettings(),
+        totalCountLabel: String = "إجمالي الأفراد"
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val pageWidth = if (landscape) 842f else 595f
@@ -311,7 +312,7 @@ object PersonnelReportGenerator {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = bodyTextSize
             paint.textAlign = Paint.Align.RIGHT
-            canvas!!.drawText("إجمالي الأفراد: $totalPeopleCount", pageWidth - margin - 4f, y + 11f, paint)
+            canvas!!.drawText("$totalCountLabel: $totalPeopleCount", pageWidth - margin - 4f, y + 11f, paint)
             y += 26f
         }
         finishPage()
