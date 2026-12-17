@@ -12,6 +12,8 @@ data class WarehousePermission(
     val canDisburse: Boolean = false,
     val canTransfer: Boolean = false, // Legacy compatibility only; the transfer permission is disabled.
     val canExcludeSerialUnits: Boolean = false,
+    val canRestoreExcludedItems: Boolean = false,
+    val canDeleteExcludedItems: Boolean = false,
     val canAdjust: Boolean = false,
     val canReports: Boolean = false,
     val canEdit: Boolean = false,
