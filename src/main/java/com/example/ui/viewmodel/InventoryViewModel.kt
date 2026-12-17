@@ -723,6 +723,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseIds: Set<Long> = emptySet(),
         onAllowed: () -> Unit
     ) {
+        val personnelExcludedAction = action == DeviceAction.RESTORE_EXCLUDED_ITEMS ||
+            action == DeviceAction.DELETE_EXCLUDED_ITEMS
+        if (personnelExcludedAction && warehouseIds.any { warehouseId ->
+                warehouses.value.firstOrNull { it.id == warehouseId }
+                    ?.name?.trim()
+                    ?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+            }) {
+            onDenied()
+            return
+        }
         val perms = devicePermissions.value
         if (isMainDevice.value || perms.isMainDevice) {
             // The main user is the workspace owner and has unrestricted access
@@ -5100,7 +5110,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onDone: (List<ItemUnitSerialRecord>) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
-        viewModelScope.launch {
+        runAuthorizedAction(
+            action = DeviceAction.EXCLUDE_SERIAL_UNITS,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = "لا تملك صلاحية نقل الوحدات إلى المستبعدات في هذا المخزن"
+        ) {
             try {
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                 val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
