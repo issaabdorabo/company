@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import com.example.util.makeCenteredToast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -212,7 +213,7 @@ fun ReportsScreen(
                         } ?: error("تعذر فتح ملف Excel للحفظ")
                     }
                 }.onSuccess {
-                    Toast.makeText(context, "تم حفظ ملف Excel", Toast.LENGTH_SHORT).show()
+                    makeCenteredToast(context, "تم حفظ ملف Excel", Toast.LENGTH_SHORT).show()
                     runCatching {
                         ReportGenerator.viewFile(context, source, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                     }.onFailure {
@@ -223,7 +224,7 @@ fun ReportsScreen(
                         )
                     }
                 }.onFailure {
-                    Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ ملف Excel", Toast.LENGTH_LONG).show()
+                    makeCenteredToast(context, it.localizedMessage ?: "تعذر حفظ ملف Excel", Toast.LENGTH_LONG).show()
                 }
                 pendingExcelExport = null
             }
@@ -1665,7 +1666,7 @@ fun ReportsScreen(
                                             onClick = {
                                                 runCatching { applyInventoryTemplatePayload(template.payload) }
                                                     .onFailure {
-                                                        Toast.makeText(context, it.localizedMessage ?: "تعذر تطبيق التصميم", Toast.LENGTH_LONG).show()
+                                                        makeCenteredToast(context, it.localizedMessage ?: "تعذر تطبيق التصميم", Toast.LENGTH_LONG).show()
                                                     }
                                             }
                                         ) { Text("اختيار") }
@@ -2805,7 +2806,7 @@ fun ReportsScreen(
                                     orgName = orgName,
                                     headerSettings = reportHeaderSettings
                                 )
-                                Toast.makeText(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
+                                makeCenteredToast(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
                                 pendingExcelExport = file
                                 excelSaveLauncher.launch(file.name)
                             },
@@ -3438,7 +3439,7 @@ fun ReportsScreen(
                         runCatching {
                             viewModel.deleteReportTemplate(templateOwnerKey, "inventory", name)
                             savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
-                        }.onFailure { Toast.makeText(context, it.localizedMessage ?: "تعذر حذف طريقة التقرير", Toast.LENGTH_LONG).show() }
+                        }.onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر حذف طريقة التقرير", Toast.LENGTH_LONG).show() }
                     }
                 }) { Text("تأكيد الحذف") }
             },
