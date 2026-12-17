@@ -2172,7 +2172,7 @@ fun ReportsScreen(
                                             val target = ammunitionColumnOrder.indexOf(targetKey)
                                             if (targetKey != null && from >= 0 && target >= 0) {
                                                 val moved = ammunitionColumnOrder.removeAt(from)
-                                                ammunitionColumnOrder.add((target + 1).coerceAtMost(ammunitionColumnOrder.size), moved)
+                                                ammunitionColumnOrder.add(target, moved)
                                             }
                                         },
                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
