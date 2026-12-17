@@ -163,6 +163,12 @@ fun ItemUnitSerialTrackingScreen(
     val dbStatuses by viewModel.itemStatuses.collectAsState()
     val dbSubUnits by viewModel.serialSubUnits.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
+    val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val warehouseGrant = remember(devicePermissions, warehouse.id) {
+        devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+    }
+    val canRestoreExcludedItems = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canRestoreExcludedItems == true
+    val canDeleteExcludedItems = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canDeleteExcludedItems == true
 
     // Never allocate an unbounded number of serial rows from a corrupt or
     // unexpectedly large stock quantity; this previously could exhaust memory
@@ -229,6 +235,7 @@ fun ItemUnitSerialTrackingScreen(
     var exclusionReason by remember { mutableStateOf("") }
     var exclusionAttachmentsJson by remember { mutableStateOf("[]") }
     var showRestoreExcludedConfirm by remember { mutableStateOf(false) }
+    var showDeleteExcludedConfirm by remember { mutableStateOf(false) }
     var pendingAttachmentDelete by remember { mutableStateOf<Triple<String, Long, Int>?>(null) }
     val exclusionAttachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -566,14 +573,23 @@ fun ItemUnitSerialTrackingScreen(
                             Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المحددة", tint = DangerRed)
                         }
                     }
-                    if (initiallyExcluded) {
+                    if (initiallyExcluded && canRestoreExcludedItems) {
                         IconButton(
                             enabled = hasSelectedSavedUnits,
                             onClick = { showRestoreExcludedConfirm = true }
                         ) {
                             Icon(Icons.Default.Reply, contentDescription = "إعادة الوحدات المحددة إلى الفعلي", tint = SuccessGreen)
                         }
-                    } else {
+                    }
+                    if (initiallyExcluded && canDeleteExcludedItems) {
+                        IconButton(
+                            enabled = hasSelectedSavedUnits,
+                            onClick = { showDeleteExcludedConfirm = true }
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "حذف الوحدات المستبعدة نهائياً", tint = DangerRed)
+                        }
+                    }
+                    if (!initiallyExcluded) {
                         IconButton(
                             enabled = hasSelectedSavedUnits,
                             modifier = Modifier.testTag("exclude_selected_serial_units_btn"),
@@ -1327,11 +1343,39 @@ fun ItemUnitSerialTrackingScreen(
             confirmButton = {
                 Button(onClick = {
                     showRestoreExcludedConfirm = false
-                    viewModel.checkPermission(
-                        action = DeviceAction.ADJUST_STOCK,
-                        warehouseIds = setOf(warehouse.id),
-                        onDenied = { restrictedActionName = "إعادة الوحدات المستبعدة إلى الفعلي" }
-                    ) {
+                    coroutineScope.launch {
+                        val persisted = saveCurrentSerials() ?: return@launch
+                        val selectedIds = selectedSerialRecordIds.toSet()
+                        val validIds = persisted.filter { it.id in selectedIds && it.isExcluded }.map { it.id }.toSet()
+                        if (validIds.size != selectedIds.size) {
+                            Toast.makeText(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        viewModel.restoreExcludedSerialUnits(
+                            warehouseId = warehouse.id,
+                            itemId = itemStock.itemId,
+                            serialRecordIds = validIds
+                        ) {
+                            selectedSerialRecordIds.clear()
+                            serialReloadToken += 1
+                        }
+                    }
+                }) { Text("تأكيد الإرجاع") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showRestoreExcludedConfirm = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showDeleteExcludedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteExcludedConfirm = false },
+            title = { Text("حذف الوحدات المستبعدة نهائياً") },
+            text = { Text("سيتم حذف " + selectedSerialRecordIds.size + " وحدة من سجل المستبعدات فقط. لن يتغير رصيد الصنف الفعلي. لا يمكن التراجع عن الحذف.") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                    onClick = {
+                        showDeleteExcludedConfirm = false
                         coroutineScope.launch {
                             val persisted = saveCurrentSerials() ?: return@launch
                             val selectedIds = selectedSerialRecordIds.toSet()
@@ -1340,7 +1384,7 @@ fun ItemUnitSerialTrackingScreen(
                                 Toast.makeText(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
                                 return@launch
                             }
-                            viewModel.restoreExcludedSerialUnits(
+                            viewModel.deleteExcludedSerialUnitsForItem(
                                 warehouseId = warehouse.id,
                                 itemId = itemStock.itemId,
                                 serialRecordIds = validIds
@@ -1350,9 +1394,11 @@ fun ItemUnitSerialTrackingScreen(
                             }
                         }
                     }
-                }) { Text("تأكيد الإرجاع") }
+                ) { Text("حذف نهائي") }
             },
-            dismissButton = { OutlinedButton(onClick = { showRestoreExcludedConfirm = false }) { Text("إلغاء") } }
+            dismissButton = {
+                OutlinedButton(onClick = { showDeleteExcludedConfirm = false }) { Text("إلغاء") }
+            }
         )
     }
 
