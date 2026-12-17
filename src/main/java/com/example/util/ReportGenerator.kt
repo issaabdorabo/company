@@ -30,7 +30,7 @@ object ReportGenerator {
         ITEM_UNIT("unit", "الوحدة"),
         WAREHOUSE("warehouse", "المخزن"),
         BENEFICIARY("beneficiary", "الجهة المستفيدة"),
-        RECEIVER("receiver", "المستلم"),
+        RECEIVER("receiver", "مستلم العهدة"),
         DISBURSER("disburser", "القائم بالصرف"),
         VOUCHER_DATE("date", "تاريخ الحركة"),
         CURRENT_STOCK("stock", "الكمية"),
