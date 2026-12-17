@@ -310,13 +310,14 @@ fun PersonnelWarehouseScreen(
     // with this status moves that person directly into the home-only section.
     val personStatuses = (
         options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } +
-            records.map { it.personStatus } +
-            "منزل"
+            records.map { it.personStatus }
         ).map { it.trim() }
         .filter { it.isNotBlank() }
         .distinct()
+        .ifEmpty { listOf("موجود", "مفقود", "عاطل") }
+        .plus("منزل")
+        .distinct()
         .sorted()
-        .ifEmpty { listOf("موجود", "مفقود", "عاطل", "منزل") }
     val ranks = (options.filter { it.optionType == "RANK" }.map { it.name } +
         records.map { it.rank })
         .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
