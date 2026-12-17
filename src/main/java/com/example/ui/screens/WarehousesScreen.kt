@@ -305,6 +305,7 @@ fun WarehousesScreen(
                         val warehousePersonnel = if (isPersonnelWarehouse) {
                             allPersonnelRecords.filter { person ->
                                 person.warehouseId == warehouse.id &&
+                                    !person.personStatus.trim().equals("منزل", ignoreCase = true) &&
                                     (isMainDevice || devicePermissions.isMainDevice ||
                                         warehouseGrant?.restrictPersonnelMainUnits != true ||
                                         person.mainUnit in warehouseGrant.visiblePersonnelMainUnits)
