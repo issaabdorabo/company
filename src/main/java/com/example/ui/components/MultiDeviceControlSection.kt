@@ -1061,8 +1061,10 @@ private fun WarehousePermissionsEditor(
                         )
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
-                    PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
-                        update { it.copy(canViewPrivateReportTemplates = enabled) }
+                    if (!isPersonnelWarehouse) {
+                        PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
+                            update { it.copy(canViewPrivateReportTemplates = enabled) }
+                        }
                     }
                     if (visible) {
                         PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
@@ -1081,6 +1083,9 @@ private fun WarehousePermissionsEditor(
                     }
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("نقل الوحدات إلى المستبعدات", current.canExcludeSerialUnits) { enabled ->
+                            update { it.copy(canExcludeSerialUnits = enabled) }
+                        }
                         PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
                         PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح وملاحظة السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
                         PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
