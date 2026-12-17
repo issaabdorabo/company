@@ -480,7 +480,7 @@ fun WarehouseDetailsScreen(
             .sorted()
     }
     LaunchedEffect(warehouse.id, warehouseCategoryTabNames) {
-        if (selectedCategoryFilter !in warehouseCategoryTabNames) {
+        if (selectedCategoryFilter == null || selectedCategoryFilter !in warehouseCategoryTabNames) {
             selectedCategoryFilter = warehouseCategoryTabNames.firstOrNull(::isMachineryWarehouseCategory)
                 ?: warehouseCategoryTabNames.firstOrNull()
         }
