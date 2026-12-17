@@ -1407,8 +1407,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     allWarehouses.any { it.id == grant.warehouseId }
                 }
 
+                val safeSelectedGrants = selectedGrants.map { grant ->
+                    val isPersonnelWarehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
+                        ?.name?.trim()
+                        ?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+                    if (isPersonnelWarehouse) {
+                        grant.copy(canRestoreExcludedItems = false, canDeleteExcludedItems = false)
+                    } else grant
+                }
                 val cloudGrants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
-                selectedGrants.forEach { grant ->
+                safeSelectedGrants.forEach { grant ->
                     val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
                         ?: throw IllegalStateException("المخزن المحدد للصلاحيات غير موجود محلياً")
                     val cloudWarehouseId = cloudOperationRepository.ensureCloudWarehouse(
@@ -1472,7 +1480,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     "تمت الموافقة في مساحة عمل مختلفة عن المساحة الحالية"
                 }
 
-                val storedSlot = slot.copy(warehousePermissions = selectedGrants)
+                val storedSlot = slot.copy(warehousePermissions = safeSelectedGrants)
                 if (existingIndex >= 0) current[existingIndex] = storedSlot else current.add(0, storedSlot)
                 preferences.saveLinkedSubDevices(current)
                 _pendingAccountJoinRequests.value =
@@ -1730,8 +1738,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         } else permissions.warehousePermissions.filter { grant ->
             allWarehouses.any { it.id == grant.warehouseId }
         }
+        val safeSelected = selected.map { grant ->
+            val isPersonnelWarehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
+                ?.name?.trim()
+                ?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+            if (isPersonnelWarehouse) {
+                grant.copy(canRestoreExcludedItems = false, canDeleteExcludedItems = false)
+            } else grant
+        }
         val grants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
-        selected.forEach { grant ->
+        safeSelected.forEach { grant ->
             val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
                 ?: throw IllegalStateException("المخزن المحدد للصلاحيات غير موجود")
             val cloudId = cloudOperationRepository.ensureCloudWarehouse(workspaceId, warehouse.id, warehouse.name)
@@ -1810,6 +1826,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         viewModelScope.launch {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+            val knownWarehouses = repository.allWarehouses.first()
+            val safeWarehousePermissions = warehousePermissions.map { grant ->
+                val isPersonnelWarehouse = knownWarehouses.firstOrNull { it.id == grant.warehouseId }
+                    ?.name?.trim()
+                    ?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+                if (isPersonnelWarehouse) {
+                    grant.copy(
+                        canTransfer = false,
+                        canRestoreExcludedItems = false,
+                        canDeleteExcludedItems = false
+                    )
+                } else grant.copy(canTransfer = false)
+            }
             val idx = current.indexOfFirst { it.id == slotId }
             if (idx >= 0) {
                 val updated = current[idx].copy(
@@ -1827,7 +1856,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canManageUnitsAndCategories = canManageUnitsAndCategories,
                     canBackup = canBackup,
                     canViewAllWarehouses = canViewAllWarehouses,
-                    warehousePermissions = warehousePermissions.map { it.copy(canTransfer = false) },
+                    warehousePermissions = safeWarehousePermissions,
                     updatedAt = System.currentTimeMillis()
                 )
                 current[idx] = updated
