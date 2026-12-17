@@ -1410,32 +1410,37 @@ private fun PersonnelEditorDialog(
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) }
                     )
                 }
-                if (canEditPersonnelArming) {
-                    if (showArmedStatusInEditor) item {
-                        PersonnelChoiceField("حالة التسليح", armedStatus, listOf("مسلح", "غير مسلح"), Icons.Default.Security) { armedStatus = it }
-                    }
-                    if (showWeaponNumberInEditor) item {
-                        OutlinedTextField(
-                            value = weaponNumber,
-                            onValueChange = { weaponNumber = it.filter(Char::isDigit) },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = armedStatus == "مسلح",
-                            singleLine = true,
-                            label = { Text("رقم السلاح") },
-                            leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                    }
-                    if (showWeaponNoteInEditor) item {
-                        OutlinedTextField(
-                            value = weaponNote,
-                            onValueChange = { weaponNote = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text("ملاحظة السلاح") },
-                            leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) }
-                        )
-                    }
+                if (showArmedStatusInEditor) item {
+                    PersonnelChoiceField(
+                        "حالة التسليح",
+                        armedStatus,
+                        listOf("مسلح", "غير مسلح"),
+                        Icons.Default.Security,
+                        enabled = canManagePersonnel && canEditPersonnelArming
+                    ) { armedStatus = it }
+                }
+                if (showWeaponNumberInEditor) item {
+                    OutlinedTextField(
+                        value = weaponNumber,
+                        onValueChange = { weaponNumber = it.filter(Char::isDigit) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = canManagePersonnel && canEditPersonnelArming && armedStatus == "مسلح",
+                        singleLine = true,
+                        label = { Text("رقم السلاح") },
+                        leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+                if (showWeaponNoteInEditor) item {
+                    OutlinedTextField(
+                        value = weaponNote,
+                        onValueChange = { weaponNote = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = canManagePersonnel && canEditPersonnelArming,
+                        singleLine = true,
+                        label = { Text("ملاحظة السلاح") },
+                        leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) }
+                    )
                 }
                 item { PersonnelChoiceField("الوحدة الرئيسية", mainUnit, mainUnits, Icons.Default.Apartment, canManagePersonnel) { mainUnit = it } }
                 item { PersonnelChoiceField("الوحدة الفرعية", subUnit, subUnits, Icons.Default.AccountTree, canManagePersonnel) { subUnit = it } }
