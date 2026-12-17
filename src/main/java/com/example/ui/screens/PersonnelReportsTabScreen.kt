@@ -251,8 +251,11 @@ fun PersonnelReportsTabScreen(
     val canSaveArmingOnly = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val armingOnly = !canSaveAllColumns && canSaveArmingOnly
-    val showPersonnelStatusColumn = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInReports != false
-    val showPersonnelNotesColumn = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInReports != false
+    val isPersonnelPermissionOwner = isMainDevice || devicePermissions.isMainDevice
+    val showPersonnelStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelStatusInReports != false
+    val showPersonnelNotesColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInReports != false
+    val showPersonnelArmedStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
+    val showPersonnelWeaponNumberColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
 
     val columnOrder = remember {
         mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
@@ -363,7 +366,9 @@ fun PersonnelReportsTabScreen(
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
         .filterNot {
             (it == "personStatus" || it == "statusDate") && !showPersonnelStatusColumn ||
-                it == "notes" && !showPersonnelNotesColumn
+                it == "notes" && !showPersonnelNotesColumn ||
+                it == "armedStatus" && !showPersonnelArmedStatusColumn ||
+                it == "weaponNumber" && !showPersonnelWeaponNumberColumn
         }
     val activePivot = pivotColumns.filter { it in activeColumns }
     val filtered = remember(recordsForReport, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
@@ -979,15 +984,17 @@ fun PersonnelReportsTabScreen(
 
                 PersonnelReportFilterRow("الوحدة الرئيسية", mainUnits, selectedMainUnits) { toggleFilter(selectedMainUnits, it) }
         PersonnelReportFilterRow("الوحدة الفرعية", availableSubUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
-        if (showHomeOnly) {
-            FilterChip(
-                modifier = Modifier.height(32.dp),
-                selected = true,
-                onClick = {},
-                label = { Text("منزل (${recordsForReport.size})") }
-            )
-        } else if (showPersonnelStatusColumn) {
-            PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses.filterNot { it.equals("منزل", true) }, selectedStatuses) { toggleFilter(selectedStatuses, it) }
+        if (showPersonnelStatusColumn) {
+            if (showHomeOnly) {
+                FilterChip(
+                    modifier = Modifier.height(32.dp),
+                    selected = true,
+                    onClick = {},
+                    label = { Text("منزل (${recordsForReport.size})") }
+                )
+            } else {
+                PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses.filterNot { it.equals("منزل", true) }, selectedStatuses) { toggleFilter(selectedStatuses, it) }
+            }
         }
         if (!showHomeOnly) PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
 
@@ -1015,7 +1022,9 @@ fun PersonnelReportsTabScreen(
                     personnelReportColumnTitles.entries
                         .filterNot { (key, _) ->
                             (key == "personStatus" || key == "statusDate") && !showPersonnelStatusColumn ||
-                                key == "notes" && !showPersonnelNotesColumn
+                                key == "notes" && !showPersonnelNotesColumn ||
+                                key == "armedStatus" && !showPersonnelArmedStatusColumn ||
+                                key == "weaponNumber" && !showPersonnelWeaponNumberColumn
                         }
                         .chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
