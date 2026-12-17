@@ -147,6 +147,7 @@ private val personnelExcelColumns = linkedMapOf(
     "اسم الفرد" to "personName",
     "حالة التسليح" to "armedStatus",
     "رقم السلاح" to "weaponNumber",
+    "ملاحظة السلاح" to "weaponNote",
     "الوحدة الرئيسية" to "mainUnit",
     "الوحدة الفرعية" to "subUnit",
     "حالة الفرد" to "personStatus",
@@ -292,6 +293,17 @@ fun PersonnelWarehouseScreen(
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
     val canSavePersonnelArmingReports = canViewPersonnelWarehouse &&
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
+    val isPersonnelPermissionOwner = isMainDevice || devicePermissions.isMainDevice
+    val showPersonnelStatusInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelStatusInCards != false
+    val showPersonnelStatusInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelStatusInReports != false
+    val showPersonnelArmedStatusInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInCards != false
+    val showPersonnelWeaponNumberInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInCards != false
+    val showPersonnelWeaponNoteInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInCards != false
+    val showPersonnelArmedStatusInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInEditor != false
+    val showPersonnelWeaponNumberInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInEditor != false
+    val showPersonnelWeaponNoteInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInEditor != false
+    val showPersonnelArmedStatusInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
+    val showPersonnelWeaponNumberInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
     var showHomeOnly by remember { mutableStateOf(false) }
     val personnelListState = rememberLazyListState()
     val recordsForDisplay = remember(records, showHomeOnly) {
@@ -452,7 +464,7 @@ fun PersonnelWarehouseScreen(
                         throw IllegalArgumentException("عمود «رقم الفرد» إلزامي، خصوصاً عند تصحيح البيانات.")
                     }
                     if (excelMode == "IMPORT") {
-                        val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
+                        val armingHeaders = setOf("حالة التسليح", "رقم السلاح", "ملاحظة السلاح")
                         val optionalHeaders = armingHeaders + setOf("التصنيف", "الرتبة", "تاريخ الحالة", "ملاحظة")
                         val missing = personnelExcelColumns.keys.filter { header ->
                             header !in sheet.headers && header !in optionalHeaders
@@ -479,6 +491,7 @@ fun PersonnelWarehouseScreen(
                             rank = row["الرتبة"].orEmpty().trim(),
                             armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
                             weaponNumber = if (canReadArmingFromSheet) normalizePersonnelInteger(row["رقم السلاح"].orEmpty()) else "",
+                            weaponNote = if (canReadArmingFromSheet) row["ملاحظة السلاح"].orEmpty() else "",
                             mainUnit = row["الوحدة الرئيسية"].orEmpty(),
                             subUnit = row["الوحدة الفرعية"].orEmpty(),
                             personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
@@ -491,7 +504,7 @@ fun PersonnelWarehouseScreen(
                         viewModel.importPersonnelRows(warehouse.id, rows)
                         Toast.makeText(context, "تم إرسال ${rows.size} سجل للاستيراد", Toast.LENGTH_LONG).show()
                     } else {
-                        val armingProperties = setOf("armedStatus", "weaponNumber")
+                        val armingProperties = setOf("armedStatus", "weaponNumber", "weaponNote")
                         val available = personnelExcelColumns
                             .filter { (header, property) ->
                                 header in sheet.headers && property != "personNumber" &&
@@ -731,7 +744,7 @@ fun PersonnelWarehouseScreen(
                             }
                         }
                     }
-                    item(key = "personnel_status_filter") {
+                    if (showPersonnelStatusInCards) item(key = "personnel_status_filter") {
                         if (showHomeOnly) {
                             FilterChip(
                                 modifier = Modifier.height(32.dp),
@@ -832,8 +845,11 @@ fun PersonnelWarehouseScreen(
                                     if (person.id in selectedPersonnelIds) selectedPersonnelIds.remove(person.id)
                                     else selectedPersonnelIds.add(person.id)
                                 },
-                                showStatus = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInCards != false,
-                                showNotes = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInCards != false,
+                                showStatus = showPersonnelStatusInCards,
+                                showNotes = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInCards != false,
+                                showArmedStatus = showPersonnelArmedStatusInCards,
+                                showWeaponNumber = showPersonnelWeaponNumberInCards,
+                                showWeaponNote = showPersonnelWeaponNoteInCards,
                                 onEdit = { editorRecord = person; showEditor = true },
                                 onDelete = if (canManagePersonnel && selectedPersonnelIds.isEmpty()) ({ recordToDelete = person }) else null
                             )
@@ -865,6 +881,9 @@ fun PersonnelWarehouseScreen(
             classifications = classifications,
             canManagePersonnel = canManagePersonnel,
             canEditPersonnelArming = canEditPersonnelArming,
+            showArmedStatusInEditor = showPersonnelArmedStatusInEditor,
+            showWeaponNumberInEditor = showPersonnelWeaponNumberInEditor,
+            showWeaponNoteInEditor = showPersonnelWeaponNoteInEditor,
             onDismiss = { showEditor = false },
             onSave = { record ->
                 viewModel.savePersonnelRecord(record) { showEditor = false }
@@ -942,8 +961,10 @@ fun PersonnelWarehouseScreen(
             statuses = personStatuses,
             canSaveAllColumns = canSavePersonnelReports,
             canSaveArmingOnly = canSavePersonnelArmingReports,
-            showStatusInReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInReports != false,
-            showNotesInReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInReports != false,
+            showStatusInReports = showPersonnelStatusInReports,
+            showNotesInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelNotesInReports != false,
+            showArmedStatusInReports = showPersonnelArmedStatusInReports,
+            showWeaponNumberInReports = showPersonnelWeaponNumberInReports,
             onDismiss = { showPersonnelReport = false },
             onSavePdf = { title, headers, rows, landscape, includeTotals, totalPeopleCount ->
                 viewModel.authorizePersonnelReportExport(
@@ -1130,6 +1151,9 @@ private fun PersonnelRecordCard(
     onToggleSelection: () -> Unit,
     showStatus: Boolean = true,
     showNotes: Boolean = true,
+    showArmedStatus: Boolean = true,
+    showWeaponNumber: Boolean = true,
+    showWeaponNote: Boolean = true,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
@@ -1189,11 +1213,14 @@ private fun PersonnelRecordCard(
                     }
                 }
             }
-            Text(
-                "التسليح: ${person.armedStatus} • رقم السلاح: ${person.weaponNumber.ifBlank { "غير مسجل" }}",
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1
-            )
+            val weaponDetails = buildList {
+                if (showArmedStatus) add("حالة السلاح: ${person.armedStatus}")
+                if (showWeaponNumber) add("رقم السلاح: ${person.weaponNumber.ifBlank { "غير مسجل" }}")
+                if (showWeaponNote && person.weaponNote.isNotBlank()) add("ملاحظة السلاح: ${person.weaponNote}")
+            }.joinToString(" • ")
+            if (weaponDetails.isNotBlank()) {
+                Text(weaponDetails, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val unitAndStatus = buildAnnotatedString {
                 withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
                     append("الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}")
@@ -1237,6 +1264,9 @@ private fun PersonnelEditorDialog(
     classifications: List<String>,
     canManagePersonnel: Boolean,
     canEditPersonnelArming: Boolean,
+    showArmedStatusInEditor: Boolean,
+    showWeaponNumberInEditor: Boolean,
+    showWeaponNoteInEditor: Boolean,
     onDismiss: () -> Unit,
     onSave: (PersonnelRecord) -> Unit
 ) {
@@ -1246,6 +1276,7 @@ private fun PersonnelEditorDialog(
     var name by remember(initial?.id) { mutableStateOf(initial?.personName.orEmpty()) }
     var armedStatus by remember(initial?.id) { mutableStateOf(initial?.armedStatus ?: "غير مسلح") }
     var weaponNumber by remember(initial?.id) { mutableStateOf(initial?.weaponNumber.orEmpty()) }
+    var weaponNote by remember(initial?.id) { mutableStateOf(initial?.weaponNote.orEmpty()) }
     var mainUnit by remember(initial?.id) { mutableStateOf(initial?.mainUnit.orEmpty()) }
     var subUnit by remember(initial?.id) { mutableStateOf(initial?.subUnit.orEmpty()) }
     var personStatus by remember(initial?.id) { mutableStateOf(initial?.personStatus ?: "موجود") }
@@ -1256,12 +1287,12 @@ private fun PersonnelEditorDialog(
     var showUnsavedConfirm by remember { mutableStateOf(false) }
     val hasUnsavedChanges = if (initial == null) {
         number.isNotBlank() || classification.isNotBlank() || rank.isNotBlank() || name.isNotBlank() ||
-            weaponNumber.isNotBlank() || mainUnit.isNotBlank() || subUnit.isNotBlank() ||
+            weaponNumber.isNotBlank() || weaponNote.isNotBlank() || mainUnit.isNotBlank() || subUnit.isNotBlank() ||
             notes.isNotBlank() || statusDate.isNotBlank() ||
             armedStatus != "غير مسلح" || personStatus != "موجود"
     } else {
         number != initial.personNumber || classification != initial.classification || rank != initial.rank || name != initial.personName ||
-            armedStatus != initial.armedStatus || weaponNumber != initial.weaponNumber ||
+            armedStatus != initial.armedStatus || weaponNumber != initial.weaponNumber || weaponNote != initial.weaponNote ||
             mainUnit != initial.mainUnit || subUnit != initial.subUnit ||
             personStatus != initial.personStatus || statusDate != initial.statusDate ||
             notes != initial.notes
@@ -1273,6 +1304,9 @@ private fun PersonnelEditorDialog(
         when {
             number.isBlank() -> validationError = "رقم الفرد إلزامي"
             name.isBlank() -> validationError = "اسم الفرد إلزامي"
+            mainUnit.isBlank() -> validationError = "الوحدة الرئيسية إلزامية"
+            subUnit.isBlank() -> validationError = "الوحدة الفرعية إلزامية"
+            personStatus.isBlank() -> validationError = "حالة الفرد إلزامية"
             else -> onSave(
                 (initial ?: PersonnelRecord(
                     warehouseId = warehouseId,
@@ -1285,6 +1319,7 @@ private fun PersonnelEditorDialog(
                     personName = name.trim(),
                     armedStatus = armedStatus,
                     weaponNumber = if (armedStatus == "مسلح") normalizePersonnelInteger(weaponNumber) else "",
+                    weaponNote = weaponNote.trim(),
                     mainUnit = mainUnit,
                     subUnit = subUnit,
                     personStatus = personStatus,
@@ -1375,10 +1410,10 @@ private fun PersonnelEditorDialog(
                     )
                 }
                 if (canEditPersonnelArming) {
-                    item {
+                    if (showArmedStatusInEditor) item {
                         PersonnelChoiceField("حالة التسليح", armedStatus, listOf("مسلح", "غير مسلح"), Icons.Default.Security) { armedStatus = it }
                     }
-                    item {
+                    if (showWeaponNumberInEditor) item {
                         OutlinedTextField(
                             value = weaponNumber,
                             onValueChange = { weaponNumber = it.filter(Char::isDigit) },
@@ -1388,6 +1423,16 @@ private fun PersonnelEditorDialog(
                             label = { Text("رقم السلاح") },
                             leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+                    }
+                    if (showWeaponNoteInEditor) item {
+                        OutlinedTextField(
+                            value = weaponNote,
+                            onValueChange = { weaponNote = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("ملاحظة السلاح") },
+                            leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) }
                         )
                     }
                 }
@@ -1738,6 +1783,8 @@ private fun PersonnelReportDialog(
     canSaveArmingOnly: Boolean,
     showStatusInReports: Boolean = true,
     showNotesInReports: Boolean = true,
+    showArmedStatusInReports: Boolean = true,
+    showWeaponNumberInReports: Boolean = true,
     onDismiss: () -> Unit,
     onSavePdf: (String, List<String>, List<List<String>>, Boolean, Boolean, Int) -> Unit,
     onSaveCsv: (String, List<String>, List<List<String>>, Int, Boolean, Boolean) -> Unit
@@ -1761,7 +1808,12 @@ private fun PersonnelReportDialog(
     val armedOnly = !canSaveAllColumns && canSaveArmingOnly
     val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
     val columns = (if (armedOnly) limitedColumns.filter { it == "sequence" || it in selectedColumns } else selectedColumns.toList())
-        .filterNot { (it == "personStatus" || it == "statusDate") && !showStatusInReports || it == "notes" && !showNotesInReports }
+        .filterNot {
+            (it == "personStatus" || it == "statusDate") && !showStatusInReports ||
+                it == "notes" && !showNotesInReports ||
+                it == "armedStatus" && !showArmedStatusInReports ||
+                it == "weaponNumber" && !showWeaponNumberInReports
+        }
     val pivot = pivotColumns.filter { it in columns }
     val sortedFiltered = remember(records, selectedMain.toList(), selectedSub.toList(), selectedStatus.toList(), selectedArmed.toList(), sortOrders.toList()) {
         sortPersonnelRows(
@@ -1844,15 +1896,19 @@ private fun PersonnelReportDialog(
                     item { FilterChip(selected = selectedSub.isEmpty(), onClick = { selectedSub.clear() }, label = { Text("الكل") }) }
                     items(subUnits) { v -> FilterChip(selected = v in selectedSub, onClick = { toggle(selectedSub, v) }, label = { Text(v, fontSize = 11.sp) }) }
                 }
-                Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    item { FilterChip(selected = selectedStatus.isEmpty(), onClick = { selectedStatus.clear() }, label = { Text("الكل") }) }
-                    items(statuses) { v -> FilterChip(selected = v in selectedStatus, onClick = { toggle(selectedStatus, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                if (showStatusInReports) {
+                    Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item { FilterChip(selected = selectedStatus.isEmpty(), onClick = { selectedStatus.clear() }, label = { Text("الكل") }) }
+                        items(statuses) { v -> FilterChip(selected = v in selectedStatus, onClick = { toggle(selectedStatus, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                    }
                 }
-                Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    item { FilterChip(selected = selectedArmed.isEmpty(), onClick = { selectedArmed.clear() }, label = { Text("الكل") }) }
-                    items(listOf("مسلح", "غير مسلح")) { v -> FilterChip(selected = v in selectedArmed, onClick = { toggle(selectedArmed, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                if (showArmedStatusInReports) {
+                    Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item { FilterChip(selected = selectedArmed.isEmpty(), onClick = { selectedArmed.clear() }, label = { Text("الكل") }) }
+                        items(listOf("مسلح", "غير مسلح")) { v -> FilterChip(selected = v in selectedArmed, onClick = { toggle(selectedArmed, v) }, label = { Text(v, fontSize = 11.sp) }) }
+                    }
                 }
                 if (!armedOnly) {
                     Text("نوع التقرير", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -1876,7 +1932,9 @@ private fun PersonnelReportDialog(
                 } else {
                     personnelReportColumns.filterNot { (key, _) ->
                         (key == "personStatus" || key == "statusDate") && !showStatusInReports ||
-                            key == "notes" && !showNotesInReports
+                            key == "notes" && !showNotesInReports ||
+                            key == "armedStatus" && !showArmedStatusInReports ||
+                            key == "weaponNumber" && !showWeaponNumberInReports
                     }.forEach { entry ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = entry.key in selectedColumns, onCheckedChange = { checked ->
