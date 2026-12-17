@@ -190,6 +190,10 @@ fun ReportsScreen(
             "machineCount" to 85, "fuelType" to 82, "tankCapacity" to 100, "petrol" to 100, "diesel" to 100
         )
     }
+    var showReportColumnSettings by remember { mutableStateOf(false) }
+    var ammunitionWarehouseDisplayMode by remember { mutableStateOf("VERTICAL") }
+    var ammunitionSubUnitDisplayMode by remember { mutableStateOf("VERTICAL") }
+    val visibleAmmunitionSubUnits = remember { mutableStateListOf<String>() }
     var fuelPageOrientation by remember { mutableStateOf(ReportGenerator.PageOrientation.LANDSCAPE) }
     var fuelWarehouseDisplayMode by remember { mutableStateOf("HORIZONTAL") }
     var showReportTotals by remember { mutableStateOf(true) }
@@ -392,12 +396,53 @@ fun ReportsScreen(
     val allItemCategories = remember(allItems) {
         allItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
-    LaunchedEffect(snapshot, warehouses, reportItemIds, allItemCategories) {
+    // Sub-users only see categories granted on report-enabled warehouses.
+    // For unrestricted category grants, derive categories from items actually in those warehouses.
+    val reportVisibleCategories = remember(
+        snapshot, allItems, reportWarehouseIds, globalReportAccess, devicePermissions
+    ) {
+        if (globalReportAccess) {
+            allItemCategories
+        } else {
+            val reportGrants = devicePermissions.warehousePermissions.filter { grant ->
+                grant.warehouseId in reportWarehouseIds && grant.canView && grant.canReports
+            }
+            val explicitlyGranted = reportGrants
+                .filter { it.restrictItemCategories }
+                .flatMap { it.visibleItemCategories }
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toSet()
+            val unrestrictedWarehouseIds = reportGrants
+                .filter { !it.restrictItemCategories }
+                .map { it.warehouseId }
+                .toSet()
+            val unrestrictedItemIds = (snapshot?.warehouseItemStocks ?: emptyList())
+                .filter { it.warehouseId in unrestrictedWarehouseIds }
+                .map { it.itemId }
+                .toSet()
+            val categoriesFromUnrestrictedWarehouses = (snapshot?.items ?: emptyList())
+                .filter { it.id in unrestrictedItemIds }
+                .map { it.category.ifBlank { "عام" } }
+                .toSet()
+            (explicitlyGranted + categoriesFromUnrestrictedWarehouses).distinct().sorted()
+        }
+    }
+    LaunchedEffect(snapshot, warehouses, reportItemIds, reportVisibleCategories) {
         if (snapshot != null) {
             val allowedWarehouseIds = warehouses.map { it.id }.toSet()
             selectedWarehouseIds.retainAll { it in allowedWarehouseIds }
             selectedItemIds.retainAll { it in reportItemIds }
-            selectedItemCategories.retainAll { it in allItemCategories }
+            selectedItemCategories.retainAll { it in reportVisibleCategories }
+        }
+    }
+    LaunchedEffect(selectedReportCategory, allItems) {
+        if (selectedReportCategory == "AMMUNITION") {
+            val ammunitionIds = allItems
+                .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+                .map { it.id }
+                .toSet()
+            selectedItemIds.retainAll { it in ammunitionIds }
         }
     }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
@@ -475,6 +520,9 @@ fun ReportsScreen(
         put("fuelSortAscending", fuelSortAscending)
         put("fuelPageOrientation", fuelPageOrientation.name)
         put("fuelWarehouseDisplayMode", fuelWarehouseDisplayMode)
+        put("ammunitionWarehouseDisplayMode", ammunitionWarehouseDisplayMode)
+        put("ammunitionSubUnitDisplayMode", ammunitionSubUnitDisplayMode)
+        put("ammunitionVisibleSubUnits", JSONArray(visibleAmmunitionSubUnits.toList()))
         put("fuelSelectedColumns", JSONArray(fuelSelectedColumns.toList()))
         put("fuelColumnOrder", JSONArray(fuelColumnOrder.toList()))
         put("fuelColumnWidths", JSONObject().apply { fuelColumnWidths.forEach { (key, value) -> put(key, value) } })
@@ -537,6 +585,10 @@ fun ReportsScreen(
             ReportGenerator.PageOrientation.valueOf(json.optString("fuelPageOrientation", ReportGenerator.PageOrientation.LANDSCAPE.name))
         }.getOrDefault(ReportGenerator.PageOrientation.LANDSCAPE)
         fuelWarehouseDisplayMode = json.optString("fuelWarehouseDisplayMode", "HORIZONTAL")
+        ammunitionWarehouseDisplayMode = json.optString("ammunitionWarehouseDisplayMode", "VERTICAL")
+        ammunitionSubUnitDisplayMode = json.optString("ammunitionSubUnitDisplayMode", "VERTICAL")
+        visibleAmmunitionSubUnits.clear()
+        visibleAmmunitionSubUnits.addAll(strings("ammunitionVisibleSubUnits"))
         val savedFuelColumns = strings("fuelSelectedColumns")
         if (savedFuelColumns.isNotEmpty()) {
             fuelSelectedColumns.clear()
@@ -1405,34 +1457,80 @@ fun ReportsScreen(
                 }
         }.map { it.id }.toSet()
     }
-    val ammunitionSerials = remember(reportSerialRecords, ammunitionItemIds, selectedWarehouseIds.toList()) {
+    val ammunitionSerials = remember(
+        reportSerialRecords, ammunitionItemIds, selectedWarehouseIds.toList(), selectedSerialStatuses.toList(),
+        selectedSerialSubUnits.toList()
+    ) {
         reportSerialRecords.filter { serial ->
             serial.itemId in ammunitionItemIds &&
                 (selectedWarehouseIds.isEmpty() || serial.warehouseId in selectedWarehouseIds) &&
+                (selectedSerialStatuses.isEmpty() || serial.status in selectedSerialStatuses) &&
+                (selectedSerialSubUnits.isEmpty() || serial.subUnit in selectedSerialSubUnits) &&
                 !serial.isExcluded && serial.disbursedVoucherId == null
         }
     }
-    val ammunitionSubUnits = remember(serialSubUnits, ammunitionSerials) {
-        (serialSubUnits.map { it.name } + ammunitionSerials.map { it.subUnit })
-            .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val ammunitionSubUnits = remember(ammunitionSerials) {
+        ammunitionSerials.map { it.subUnit.trim() }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val ammunitionExcelRows: List<List<String>> =
-        remember(ammunitionItemIds, allItems, ammunitionSubUnits, ammunitionSerials) {
-            val ammoItems = allItems.filter { it.id in ammunitionItemIds }
-                .sortedBy { it.name.lowercase(Locale.ROOT) }
-            val dataRows: List<List<String>> = ammoItems.mapIndexed { index, item ->
-                listOf((index + 1).toString(), item.name) +
-                    ammunitionSubUnits.map { subUnit ->
-                        ammunitionSerials.count {
-                            it.itemId == item.id && it.subUnit.trim() == subUnit
-                        }.toString()
-                    }
-            }
-            val totalRow: List<String> = listOf("الإجمالي", "") + ammunitionSubUnits.map { subUnit ->
-                ammunitionSerials.count { it.subUnit.trim() == subUnit }.toString()
-            }
-            dataRows + listOf(totalRow)
+    LaunchedEffect(ammunitionSubUnits) {
+        visibleAmmunitionSubUnits.retainAll { it in ammunitionSubUnits }
+        ammunitionSubUnits.filter { it !in visibleAmmunitionSubUnits }.forEach {
+            visibleAmmunitionSubUnits.add(it)
         }
+    }
+    val selectedAmmunitionSubUnits = ammunitionSubUnits.filter { it in visibleAmmunitionSubUnits }
+    val ammunitionWarehouseOptions = remember(warehouses, selectedWarehouseIds.toList()) {
+        warehouses.filter { selectedWarehouseIds.isEmpty() || it.id in selectedWarehouseIds }
+    }
+    val ammunitionWarehouseSlots: List<Long?> =
+        if (ammunitionWarehouseDisplayMode == "VERTICAL" && ammunitionWarehouseOptions.isNotEmpty()) {
+            ammunitionWarehouseOptions.map { it.id }
+        } else listOf(null)
+    val ammunitionSubUnitSlots: List<String?> =
+        if (ammunitionSubUnitDisplayMode == "VERTICAL" && selectedAmmunitionSubUnits.isNotEmpty()) {
+            selectedAmmunitionSubUnits.map { it }
+        } else listOf(null)
+    val ammunitionReportColumns = buildList<Triple<String, Long?, String?>> {
+        ammunitionWarehouseSlots.forEach { warehouseId ->
+            ammunitionSubUnitSlots.forEach { subUnit ->
+                add(Triple("${warehouseId ?: "all"}::${subUnit ?: "all"}", warehouseId, subUnit))
+            }
+        }
+    }
+    fun ammunitionColumnTitle(column: Triple<String, Long?, String?>): String {
+        val warehouseName = column.second?.let { id ->
+            ammunitionWarehouseOptions.firstOrNull { it.id == id }?.name
+        }
+        val subUnit = column.third
+        return when {
+            warehouseName != null && subUnit != null -> "$warehouseName / $subUnit"
+            warehouseName != null -> warehouseName
+            subUnit != null -> subUnit
+            else -> "إجمالي الوحدات"
+        }
+    }
+    val ammunitionExcelHeaders = listOf("م", "الصنف") + ammunitionReportColumns.map(::ammunitionColumnTitle)
+    val ammunitionExcelRows: List<List<String>> = remember(
+        ammunitionItemIds, allItems, ammunitionSerials, ammunitionReportColumns, selectedAmmunitionSubUnits
+    ) {
+        val ammoItems = allItems.filter { it.id in ammunitionItemIds }
+            .sortedBy { it.name.lowercase(Locale.ROOT) }
+        fun countUnits(itemId: Long?, column: Triple<String, Long?, String?>): Int =
+            ammunitionSerials.count { serial ->
+                (itemId == null || serial.itemId == itemId) &&
+                    (column.second == null || serial.warehouseId == column.second) &&
+                    (column.third != null && serial.subUnit.trim() == column.third ||
+                        column.third == null && (selectedAmmunitionSubUnits.isEmpty() ||
+                            serial.subUnit.trim() in selectedAmmunitionSubUnits))
+            }
+        val dataRows = ammoItems.mapIndexed { index, item ->
+            listOf((index + 1).toString(), item.name) +
+                ammunitionReportColumns.map { column -> countUnits(item.id, column).toString() }
+        }
+        val totalRow = listOf("الإجمالي", "") +
+            ammunitionReportColumns.map { column -> countUnits(null, column).toString() }
+        dataRows + listOf(totalRow)
+    }
 
     val selectedWarehouseTitle = remember(warehouses, selectedWarehouseIds.size) {
         if (selectedWarehouseIds.isEmpty()) "كافة المخازن"
