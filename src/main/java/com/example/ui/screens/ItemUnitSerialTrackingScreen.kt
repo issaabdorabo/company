@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import android.widget.Toast
+import com.example.util.makeCenteredToast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -258,7 +259,7 @@ fun ItemUnitSerialTrackingScreen(
                             })
                         }.onFailure { error ->
                             withContext(Dispatchers.Main) {
-                                Toast.makeText(context, error.localizedMessage ?: "تعذر إضافة المرفق", Toast.LENGTH_LONG).show()
+                                makeCenteredToast(context, error.localizedMessage ?: "تعذر إضافة المرفق", Toast.LENGTH_LONG).show()
                             }
                         }
                     }
@@ -290,7 +291,7 @@ fun ItemUnitSerialTrackingScreen(
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(Intent.createChooser(intent, "فتح المرفق"))
         }.onFailure {
-            Toast.makeText(context, it.localizedMessage ?: "تعذر فتح المرفق", Toast.LENGTH_LONG).show()
+            makeCenteredToast(context, it.localizedMessage ?: "تعذر فتح المرفق", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -324,7 +325,7 @@ fun ItemUnitSerialTrackingScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Toast.makeText(
+                makeCenteredToast(
                     context,
                     error.localizedMessage ?: "تعذر فحص الأرقام المميزة المكررة",
                     Toast.LENGTH_LONG
@@ -345,7 +346,7 @@ fun ItemUnitSerialTrackingScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Toast.makeText(
+            makeCenteredToast(
                 context,
                 error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ تحقق من عدم تكراره",
                 Toast.LENGTH_LONG
@@ -629,7 +630,7 @@ fun ItemUnitSerialTrackingScreen(
                                 coroutineScope.launch {
                                     val saved = saveCurrentSerials()
                                     if (saved != null) {
-                                        Toast.makeText(context, "تم حفظ بيانات الترقيم بنجاح", Toast.LENGTH_SHORT).show()
+                                        makeCenteredToast(context, "تم حفظ بيانات الترقيم بنجاح", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -1039,7 +1040,7 @@ fun ItemUnitSerialTrackingScreen(
                             ) {
                                 displayedStockQuantity = nextQuantity
                                 serialReloadToken += 1
-                                Toast.makeText(context, "تمت إضافة $count وحدة إلى الصنف", Toast.LENGTH_SHORT).show()
+                                makeCenteredToast(context, "تمت إضافة $count وحدة إلى الصنف", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -1213,7 +1214,7 @@ fun ItemUnitSerialTrackingScreen(
                                 val selectedIds = selectedSerialRecordIds.toSet()
                                 val validIds = persisted.filter { it.id in selectedIds }.map { it.id }.toSet()
                                 if (validIds.size != selectedIds.size) {
-                                    Toast.makeText(context, "تغيرت الوحدات المحددة؛ أعد تحديدها", Toast.LENGTH_LONG).show()
+                                    makeCenteredToast(context, "تغيرت الوحدات المحددة؛ أعد تحديدها", Toast.LENGTH_LONG).show()
                                     return@launch
                                 }
                                 showExcludeSelectedDialog = false
@@ -1320,7 +1321,7 @@ fun ItemUnitSerialTrackingScreen(
                                 val saved = saveCurrentSerials()
                                 if (saved != null) {
                                     exclusionEditRecordId = null
-                                    Toast.makeText(context, "تم تحديث بيانات الاستبعاد", Toast.LENGTH_SHORT).show()
+                                    makeCenteredToast(context, "تم تحديث بيانات الاستبعاد", Toast.LENGTH_SHORT).show()
                                 }
                             } else {
                                 exclusionEditRecordId = null
@@ -1348,7 +1349,7 @@ fun ItemUnitSerialTrackingScreen(
                         val selectedIds = selectedSerialRecordIds.toSet()
                         val validIds = persisted.filter { it.id in selectedIds && it.isExcluded }.map { it.id }.toSet()
                         if (validIds.size != selectedIds.size) {
-                            Toast.makeText(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
+                            makeCenteredToast(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
                             return@launch
                         }
                         viewModel.restoreExcludedSerialUnits(
@@ -1381,7 +1382,7 @@ fun ItemUnitSerialTrackingScreen(
                             val selectedIds = selectedSerialRecordIds.toSet()
                             val validIds = persisted.filter { it.id in selectedIds && it.isExcluded }.map { it.id }.toSet()
                             if (validIds.size != selectedIds.size) {
-                                Toast.makeText(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
+                                makeCenteredToast(context, "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة", Toast.LENGTH_LONG).show()
                                 return@launch
                             }
                             viewModel.deleteExcludedSerialUnitsForItem(
@@ -1467,7 +1468,7 @@ fun ItemUnitSerialTrackingScreen(
                                 val validSelectedIds = persisted.map { it.id }.toSet().intersect(selectedIds)
                                 if (validSelectedIds.isEmpty() || validSelectedIds.size != selectedIds.size) {
                                     selectedSerialRecordIds.clear()
-                                    Toast.makeText(context, "لم تعد الوحدات المحددة موجودة", Toast.LENGTH_SHORT).show()
+                                    makeCenteredToast(context, "لم تعد الوحدات المحددة موجودة", Toast.LENGTH_SHORT).show()
                                     return@launch
                                 }
                                 viewModel.deleteSerialUnits(
