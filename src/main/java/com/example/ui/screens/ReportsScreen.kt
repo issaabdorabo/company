@@ -1533,6 +1533,30 @@ fun ReportsScreen(
             }
         }
     }
+    val ammunitionColumnWidths = remember {
+        mutableStateMapOf<String, Int>("sequence" to 48, "item" to 160)
+    }
+    LaunchedEffect(ammunitionReportColumns) {
+        ammunitionReportColumns.forEach { column ->
+            if (column.first !in ammunitionColumnWidths) ammunitionColumnWidths[column.first] = 110
+        }
+    }
+    fun ammunitionColumnWidth(index: Int): Int {
+        val key = when (index) {
+            0 -> "sequence"
+            1 -> "item"
+            else -> ammunitionReportColumns.getOrNull(index - 2)?.first ?: "sequence"
+        }
+        return ammunitionColumnWidths[key] ?: if (index == 1) 160 else if (index == 0) 48 else 110
+    }
+    fun resizeAmmunitionColumn(index: Int, delta: Int) {
+        val key = when (index) {
+            0 -> "sequence"
+            1 -> "item"
+            else -> ammunitionReportColumns.getOrNull(index - 2)?.first ?: return
+        }
+        ammunitionColumnWidths[key] = ((ammunitionColumnWidths[key] ?: ammunitionColumnWidth(index)) + delta).coerceIn(44, 300)
+    }
     fun ammunitionColumnTitle(column: Triple<String, Long?, String?>): String {
         val warehouseName = column.second?.let { id ->
             ammunitionWarehouseOptions.firstOrNull { it.id == id }?.name
@@ -2048,12 +2072,28 @@ fun ReportsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     ammunitionExcelHeaders.forEachIndexed { index, header ->
-                                        Text(
-                                            header,
-                                            modifier = Modifier.width(if (index == 0) 48.dp else if (index == 1) 160.dp else 110.dp).padding(horizontal = 4.dp),
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
+                                        Column(
+                                            modifier = Modifier.width(ammunitionColumnWidth(index).dp).padding(horizontal = 3.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                TextButton(
+                                                    onClick = { resizeAmmunitionColumn(index, -8) },
+                                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)
+                                                ) { Text("−", fontSize = 12.sp) }
+                                                TextButton(
+                                                    onClick = { resizeAmmunitionColumn(index, 8) },
+                                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)
+                                                ) { Text("+", fontSize = 12.sp) }
+                                            }
+                                            Text(
+                                                header,
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 2,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
                                     }
                                 }
                                 ammunitionExcelRows.forEachIndexed { rowIndex, row ->
@@ -2070,12 +2110,9 @@ fun ReportsScreen(
                                     ) {
                                         row.forEachIndexed { columnIndex, value ->
                                             if (isTotalRow && columnIndex == 1) return@forEachIndexed
-                                            val width = when {
-                                                isTotalRow && columnIndex == 0 -> 208.dp
-                                                columnIndex == 0 -> 48.dp
-                                                columnIndex == 1 -> 160.dp
-                                                else -> 110.dp
-                                            }
+                                            val width = if (isTotalRow && columnIndex == 0) {
+                                                (ammunitionColumnWidth(0) + ammunitionColumnWidth(1)).dp
+                                            } else ammunitionColumnWidth(columnIndex).dp
                                             Text(
                                                 value,
                                                 modifier = Modifier.width(width).padding(horizontal = 4.dp),
@@ -2103,8 +2140,8 @@ fun ReportsScreen(
                                             totalPeopleCount = ammunitionItemIds.size,
                                             totalLabelSpan = 2,
                                             totalCountLabel = "إجمالي أصناف الذخائر",
-                                            columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
-                                                if (index == 0) 42f else if (index == 1) 145f else 105f
+                                            columnWidths = ammunitionExcelHeaders.indices.map { index ->
+                                                ammunitionColumnWidth(index).toFloat()
                                             },
                                             headerSettings = reportHeaderSettings
                                         )
@@ -2130,8 +2167,8 @@ fun ReportsScreen(
                                             totalPeopleCount = ammunitionItemIds.size,
                                             totalLabelSpan = 2,
                                             totalCountLabel = "إجمالي أصناف الذخائر",
-                                            columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
-                                                if (index == 0) 42f else if (index == 1) 145f else 105f
+                                            columnWidths = ammunitionExcelHeaders.indices.map { index ->
+                                                ammunitionColumnWidth(index).toFloat()
                                             },
                                             headerSettings = reportHeaderSettings
                                         )
@@ -2153,8 +2190,8 @@ fun ReportsScreen(
                                         rows = ammunitionExcelRows,
                                         totalRowIndices = setOf(ammunitionExcelRows.lastIndex),
                                         mergeTotalLabelAcrossFirstTwoColumns = true,
-                                        columnWidths = ammunitionExcelHeaders.mapIndexed { index, _ ->
-                                            if (index == 0) 7 else if (index == 1) 24 else 15
+                                        columnWidths = ammunitionExcelHeaders.indices.map { index ->
+                                            (ammunitionColumnWidth(index) / 7).coerceIn(6, 42)
                                         },
                                         pageOrientation = "landscape",
                                         integerInputColumns = (2 until ammunitionExcelHeaders.size).toSet()
