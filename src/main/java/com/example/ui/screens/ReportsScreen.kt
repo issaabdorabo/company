@@ -194,6 +194,11 @@ fun ReportsScreen(
         )
     }
     var showReportColumnSettings by remember { mutableStateOf(false) }
+    val ammunitionColumnWidths = remember {
+        mutableStateMapOf<String, Int>("sequence" to 48, "item" to 160)
+    }
+    val ammunitionColumnOrder = remember { mutableStateListOf("sequence", "item") }
+    val ammunitionHiddenColumns = remember { mutableStateListOf<String>() }
     var ammunitionWarehouseDisplayMode by remember { mutableStateOf("VERTICAL") }
     var ammunitionSubUnitDisplayMode by remember { mutableStateOf("VERTICAL") }
     val visibleAmmunitionSubUnits = remember { mutableStateListOf<String>() }
@@ -301,7 +306,6 @@ fun ReportsScreen(
             selectedColumns.removeAll(exclusionColumns.toSet())
         }
     }
-    var selectedHeaderColumn by remember { mutableStateOf<ReportGenerator.ReportColumn?>(null) }
     val columnWidths = remember {
         mutableStateMapOf<ReportGenerator.ReportColumn, Int>().apply {
             ReportGenerator.ReportColumn.values().forEach { column ->
@@ -556,6 +560,11 @@ fun ReportsScreen(
         put("ammunitionWarehouseDisplayMode", ammunitionWarehouseDisplayMode)
         put("ammunitionSubUnitDisplayMode", ammunitionSubUnitDisplayMode)
         put("ammunitionVisibleSubUnits", JSONArray(visibleAmmunitionSubUnits.toList()))
+        put("ammunitionColumnOrder", JSONArray(ammunitionColumnOrder.toList()))
+        put("ammunitionHiddenColumns", JSONArray(ammunitionHiddenColumns.toList()))
+        put("ammunitionColumnWidths", JSONObject().apply {
+            ammunitionColumnWidths.forEach { (key, value) -> put(key, value) }
+        })
         put("fuelSelectedColumns", JSONArray(fuelSelectedColumns.toList()))
         put("fuelColumnOrder", JSONArray(fuelColumnOrder.toList()))
         put("fuelColumnWidths", JSONObject().apply { fuelColumnWidths.forEach { (key, value) -> put(key, value) } })
@@ -622,6 +631,18 @@ fun ReportsScreen(
         ammunitionSubUnitDisplayMode = json.optString("ammunitionSubUnitDisplayMode", "VERTICAL")
         visibleAmmunitionSubUnits.clear()
         visibleAmmunitionSubUnits.addAll(strings("ammunitionVisibleSubUnits"))
+        val savedAmmunitionOrder = strings("ammunitionColumnOrder")
+        if (savedAmmunitionOrder.isNotEmpty()) {
+            ammunitionColumnOrder.clear()
+            ammunitionColumnOrder.addAll(savedAmmunitionOrder.distinct())
+        }
+        ammunitionHiddenColumns.clear()
+        ammunitionHiddenColumns.addAll(strings("ammunitionHiddenColumns").distinct())
+        val savedAmmunitionWidths = json.optJSONObject("ammunitionColumnWidths") ?: JSONObject()
+        savedAmmunitionWidths.keys().forEach { key ->
+            val width = savedAmmunitionWidths.optInt(key, 0)
+            if (width > 0) ammunitionColumnWidths[key] = width.coerceIn(44, 300)
+        }
         val savedFuelColumns = strings("fuelSelectedColumns")
         if (savedFuelColumns.isNotEmpty()) {
             fuelSelectedColumns.clear()
@@ -1535,30 +1556,17 @@ fun ReportsScreen(
             }
         }
     }
-    val ammunitionColumnWidths = remember {
-        mutableStateMapOf<String, Int>("sequence" to 48, "item" to 160)
-    }
     LaunchedEffect(ammunitionReportColumns) {
         ammunitionReportColumns.forEach { column ->
             if (column.first !in ammunitionColumnWidths) ammunitionColumnWidths[column.first] = 110
         }
     }
-    fun ammunitionColumnWidth(index: Int): Int {
-        val key = when (index) {
-            0 -> "sequence"
-            1 -> "item"
-            else -> ammunitionReportColumns.getOrNull(index - 2)?.first ?: "sequence"
+    fun ammunitionColumnWidthForKey(key: String): Int =
+        ammunitionColumnWidths[key] ?: when (key) {
+            "sequence" -> 48
+            "item" -> 160
+            else -> 110
         }
-        return ammunitionColumnWidths[key] ?: if (index == 1) 160 else if (index == 0) 48 else 110
-    }
-    fun resizeAmmunitionColumn(index: Int, delta: Int) {
-        val key = when (index) {
-            0 -> "sequence"
-            1 -> "item"
-            else -> ammunitionReportColumns.getOrNull(index - 2)?.first ?: return
-        }
-        ammunitionColumnWidths[key] = ((ammunitionColumnWidths[key] ?: ammunitionColumnWidth(index)) + delta).coerceIn(44, 300)
-    }
     fun ammunitionColumnTitle(column: Triple<String, Long?, String?>): String {
         val warehouseName = column.second?.let { id ->
             ammunitionWarehouseOptions.firstOrNull { it.id == id }?.name
@@ -1596,6 +1604,46 @@ fun ReportsScreen(
         val totalRow = listOf("الإجمالي", "") +
             ammunitionReportColumns.map { column -> countUnits(null, column).toString() }
         dataRows + listOf(totalRow)
+    }
+    val ammunitionAvailableColumnKeys = listOf("sequence", "item") + ammunitionReportColumns.map { it.first }
+    LaunchedEffect(ammunitionAvailableColumnKeys) {
+        ammunitionAvailableColumnKeys.forEach { key ->
+            if (key !in ammunitionColumnOrder) ammunitionColumnOrder.add(key)
+        }
+    }
+    val ammunitionVisibleColumnKeys = ammunitionColumnOrder.filter { key ->
+        key in ammunitionAvailableColumnKeys && key !in ammunitionHiddenColumns
+    }
+    val ammunitionVisibleColumnIndices = ammunitionVisibleColumnKeys.map { key ->
+        when (key) {
+            "sequence" -> 0
+            "item" -> 1
+            else -> ammunitionReportColumns.indexOfFirst { it.first == key } + 2
+        }
+    }
+    val ammunitionVisibleHeaders = ammunitionVisibleColumnKeys.map { key ->
+        when (key) {
+            "sequence" -> "م"
+            "item" -> "الصنف"
+            else -> ammunitionReportColumns.firstOrNull { it.first == key }?.let(::ammunitionColumnTitle).orEmpty()
+        }
+    }
+    val ammunitionVisibleColumnWidths = ammunitionVisibleColumnKeys.map(::ammunitionColumnWidthForKey)
+    val ammunitionMergeTotalLabelAcrossFirstTwoColumns =
+        ammunitionVisibleColumnKeys.take(2) == listOf("sequence", "item")
+    val ammunitionVisibleRows = ammunitionExcelRows.mapIndexed { rowIndex, row ->
+        val isTotalRow = rowIndex == ammunitionExcelRows.lastIndex
+        ammunitionVisibleColumnIndices.map { sourceIndex ->
+            if (!isTotalRow) {
+                row.getOrElse(sourceIndex) { "" }
+            } else {
+                when (sourceIndex) {
+                    0 -> "الإجمالي"
+                    1 -> if ("sequence" !in ammunitionVisibleColumnKeys) "الإجمالي" else ""
+                    else -> row.getOrElse(sourceIndex) { "" }
+                }
+            }
+        }
     }
 
     val selectedWarehouseTitle = remember(warehouses, selectedWarehouseIds.size) {
@@ -2063,6 +2111,83 @@ fun ReportsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                            Text("الأعمدة الظاهرة وترتيبها وعرضها", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            val orderedAmmunitionSettingsKeys = ammunitionColumnOrder.filter { it in ammunitionAvailableColumnKeys }
+                            orderedAmmunitionSettingsKeys.forEachIndexed { orderIndex, key ->
+                                val columnTitle = when (key) {
+                                    "sequence" -> "م"
+                                    "item" -> "الصنف"
+                                    else -> ammunitionReportColumns.firstOrNull { it.first == key }
+                                        ?.let(::ammunitionColumnTitle).orEmpty()
+                                }
+                                val visible = key !in ammunitionHiddenColumns
+                                val visibleStaticCountAfterHide = listOf("sequence", "item").count {
+                                    it in ammunitionAvailableColumnKeys && it !in ammunitionHiddenColumns && it != key
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = visible,
+                                        onCheckedChange = { checked ->
+                                            if (checked) {
+                                                ammunitionHiddenColumns.remove(key)
+                                            } else if (
+                                                ammunitionVisibleColumnKeys.size > 1 &&
+                                                (key !in setOf("sequence", "item") || visibleStaticCountAfterHide > 0)
+                                            ) {
+                                                if (key !in ammunitionHiddenColumns) ammunitionHiddenColumns.add(key)
+                                            }
+                                        }
+                                    )
+                                    Text(
+                                        columnTitle,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    TextButton(
+                                        enabled = orderIndex > 0,
+                                        onClick = {
+                                            val targetKey = orderedAmmunitionSettingsKeys.getOrNull(orderIndex - 1)
+                                            val from = ammunitionColumnOrder.indexOf(key)
+                                            val target = ammunitionColumnOrder.indexOf(targetKey)
+                                            if (targetKey != null && from >= 0 && target >= 0) {
+                                                val moved = ammunitionColumnOrder.removeAt(from)
+                                                ammunitionColumnOrder.add(target, moved)
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("↑") }
+                                    TextButton(
+                                        enabled = orderIndex < orderedAmmunitionSettingsKeys.lastIndex,
+                                        onClick = {
+                                            val targetKey = orderedAmmunitionSettingsKeys.getOrNull(orderIndex + 1)
+                                            val from = ammunitionColumnOrder.indexOf(key)
+                                            val target = ammunitionColumnOrder.indexOf(targetKey)
+                                            if (targetKey != null && from >= 0 && target >= 0) {
+                                                val moved = ammunitionColumnOrder.removeAt(from)
+                                                ammunitionColumnOrder.add((target + 1).coerceAtMost(ammunitionColumnOrder.size), moved)
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("↓") }
+                                    IconButton(
+                                        onClick = {
+                                            ammunitionColumnWidths[key] =
+                                                (ammunitionColumnWidthForKey(key) - 10).coerceAtLeast(44)
+                                        }
+                                    ) { Icon(Icons.Default.Remove, contentDescription = "تصغير عرض العمود", modifier = Modifier.size(16.dp)) }
+                                    Text("${ammunitionColumnWidthForKey(key)}", style = MaterialTheme.typography.labelSmall)
+                                    IconButton(
+                                        onClick = {
+                                            ammunitionColumnWidths[key] =
+                                                (ammunitionColumnWidthForKey(key) + 10).coerceAtMost(300)
+                                        }
+                                    ) { Icon(Icons.Default.Add, contentDescription = "تكبير عرض العمود", modifier = Modifier.size(16.dp)) }
+                                }
+                            }
                         }
                         if (ammunitionItemIds.isEmpty()) {
                             Text("لا توجد أصناف من فئة الذخائر ضمن المخازن والفلاتر المحددة.")
@@ -2073,23 +2198,13 @@ fun ReportsScreen(
                                     modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    ammunitionExcelHeaders.forEachIndexed { index, header ->
+                                    ammunitionVisibleColumnKeys.forEachIndexed { index, key ->
                                         Column(
-                                            modifier = Modifier.width(ammunitionColumnWidth(index).dp).padding(horizontal = 3.dp),
+                                            modifier = Modifier.width(ammunitionVisibleColumnWidths[index].dp).padding(horizontal = 3.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                TextButton(
-                                                    onClick = { resizeAmmunitionColumn(index, -8) },
-                                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)
-                                                ) { Text("−", fontSize = 12.sp) }
-                                                TextButton(
-                                                    onClick = { resizeAmmunitionColumn(index, 8) },
-                                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)
-                                                ) { Text("+", fontSize = 12.sp) }
-                                            }
                                             Text(
-                                                header,
+                                                ammunitionVisibleHeaders[index],
                                                 fontWeight = FontWeight.Bold,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 2,
@@ -2098,8 +2213,8 @@ fun ReportsScreen(
                                         }
                                     }
                                 }
-                                ammunitionExcelRows.forEachIndexed { rowIndex, row ->
-                                    val isTotalRow = rowIndex == ammunitionExcelRows.lastIndex
+                                ammunitionVisibleRows.forEachIndexed { rowIndex, row ->
+                                    val isTotalRow = rowIndex == ammunitionVisibleRows.lastIndex
                                     Row(
                                         modifier = Modifier
                                             .background(
@@ -2111,15 +2226,18 @@ fun ReportsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         row.forEachIndexed { columnIndex, value ->
-                                            if (isTotalRow && columnIndex == 1) return@forEachIndexed
-                                            val width = if (isTotalRow && columnIndex == 0) {
-                                                (ammunitionColumnWidth(0) + ammunitionColumnWidth(1)).dp
-                                            } else ammunitionColumnWidth(columnIndex).dp
+                                            if (isTotalRow && ammunitionMergeTotalLabelAcrossFirstTwoColumns && columnIndex == 1) {
+                                                return@forEachIndexed
+                                            }
+                                            val width = if (isTotalRow && ammunitionMergeTotalLabelAcrossFirstTwoColumns && columnIndex == 0) {
+                                                (ammunitionVisibleColumnWidths[0] + ammunitionVisibleColumnWidths[1]).dp
+                                            } else ammunitionVisibleColumnWidths[columnIndex].dp
                                             Text(
                                                 value,
                                                 modifier = Modifier.width(width).padding(horizontal = 4.dp),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = if (isTotalRow) FontWeight.ExtraBold else if (columnIndex == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                                fontWeight = if (isTotalRow) FontWeight.ExtraBold
+                                                    else if (ammunitionVisibleColumnKeys[columnIndex] == "item") FontWeight.SemiBold else FontWeight.Normal,
                                                 softWrap = true
                                             )
                                         }
@@ -2135,16 +2253,14 @@ fun ReportsScreen(
                                             organizationName = orgName.ifBlank { "مخزني الذكي" },
                                             title = dynamicReportTitle,
                                             userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = ammunitionExcelHeaders,
-                                            rows = ammunitionExcelRows,
+                                            headers = ammunitionVisibleHeaders,
+                                            rows = ammunitionVisibleRows,
                                             landscape = true,
                                             totalsEnabled = false,
                                             totalPeopleCount = ammunitionItemIds.size,
-                                            totalLabelSpan = 2,
+                                            totalLabelSpan = if (ammunitionMergeTotalLabelAcrossFirstTwoColumns) 2 else 1,
                                             totalCountLabel = "إجمالي أصناف الذخائر",
-                                            columnWidths = ammunitionExcelHeaders.indices.map { index ->
-                                                ammunitionColumnWidth(index).toFloat()
-                                            },
+                                            columnWidths = ammunitionVisibleColumnWidths.map { it.toFloat() },
                                             headerSettings = reportHeaderSettings
                                         )
                                         ReportGenerator.viewFile(context, file, "application/pdf")
@@ -2162,16 +2278,14 @@ fun ReportsScreen(
                                             organizationName = orgName.ifBlank { "مخزني الذكي" },
                                             title = dynamicReportTitle,
                                             userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = ammunitionExcelHeaders,
-                                            rows = ammunitionExcelRows,
+                                            headers = ammunitionVisibleHeaders,
+                                            rows = ammunitionVisibleRows,
                                             landscape = true,
                                             totalsEnabled = false,
                                             totalPeopleCount = ammunitionItemIds.size,
-                                            totalLabelSpan = 2,
+                                            totalLabelSpan = if (ammunitionMergeTotalLabelAcrossFirstTwoColumns) 2 else 1,
                                             totalCountLabel = "إجمالي أصناف الذخائر",
-                                            columnWidths = ammunitionExcelHeaders.indices.map { index ->
-                                                ammunitionColumnWidth(index).toFloat()
-                                            },
+                                            columnWidths = ammunitionVisibleColumnWidths.map { it.toFloat() },
                                             headerSettings = reportHeaderSettings
                                         )
                                         ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة كشف الذخائر PDF")
@@ -2188,15 +2302,15 @@ fun ReportsScreen(
                                     val file = ExcelWorkbookWriter.create(
                                         context = context,
                                         title = dynamicReportTitle,
-                                        headers = ammunitionExcelHeaders,
-                                        rows = ammunitionExcelRows,
-                                        totalRowIndices = setOf(ammunitionExcelRows.lastIndex),
-                                        mergeTotalLabelAcrossFirstTwoColumns = true,
-                                        columnWidths = ammunitionExcelHeaders.indices.map { index ->
-                                            (ammunitionColumnWidth(index) / 7).coerceIn(6, 42)
-                                        },
+                                        headers = ammunitionVisibleHeaders,
+                                        rows = ammunitionVisibleRows,
+                                        totalRowIndices = setOf(ammunitionVisibleRows.lastIndex),
+                                        mergeTotalLabelAcrossFirstTwoColumns = ammunitionMergeTotalLabelAcrossFirstTwoColumns,
+                                        columnWidths = ammunitionVisibleColumnWidths.map { (it / 7).coerceIn(6, 42) },
                                         pageOrientation = "landscape",
-                                        integerInputColumns = (2 until ammunitionExcelHeaders.size).toSet()
+                                        integerInputColumns = ammunitionVisibleColumnKeys.mapIndexedNotNull { index, key ->
+                                            index.takeIf { key !in setOf("sequence", "item") }
+                                        }.toSet()
                                     )
                                     pendingExcelExport = file
                                     excelSaveLauncher.launch(file.name)
@@ -2565,6 +2679,17 @@ fun ReportsScreen(
                                         onClick = { moveReportColumn(col, 1) },
                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                                     ) { Text("↓") }
+                                    IconButton(
+                                        onClick = { resizeReportColumn(col, -10) }
+                                    ) {
+                                        Icon(Icons.Default.Remove, contentDescription = "تصغير عرض العمود", modifier = Modifier.size(16.dp))
+                                    }
+                                    Text("${columnWidths[col] ?: 110}", style = MaterialTheme.typography.labelSmall)
+                                    IconButton(
+                                        onClick = { resizeReportColumn(col, 10) }
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = "تكبير عرض العمود", modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
@@ -2805,7 +2930,8 @@ fun ReportsScreen(
                                     ),
                                     columnEntityValues = activeDimensionColumns,
                                     orgName = orgName,
-                                    headerSettings = reportHeaderSettings
+                                    headerSettings = reportHeaderSettings,
+                                    columnWidths = columnWidths.toMap()
                                 )
                                 makeCenteredToast(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
                                 pendingExcelExport = file
@@ -2956,42 +3082,9 @@ fun ReportsScreen(
                                             modifier = Modifier.width(colWidth),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            if (selectedHeaderColumn == col && headerIndex == 0) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                                    Box(
-                                                        modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, -8) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier.size(24.dp).clickable { resizeReportColumn(col, 8) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
-                                                    }
-                                                }
-                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                                    Box(
-                                                        modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, -1) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier.size(24.dp).clickable { moveReportColumn(col, 1) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
-                                                    }
-                                                }
-                                            }
                                             Text(
                                                 text = headerName,
-                                                modifier = Modifier.fillMaxWidth().combinedClickable(
-                                                    onClick = { selectedHeaderColumn = null },
-                                                    onLongClick = { selectedHeaderColumn = col }
-                                                ).padding(horizontal = 4.dp),
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -3008,30 +3101,9 @@ fun ReportsScreen(
                                             modifier = Modifier.width((columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            if (selectedHeaderColumn == ReportGenerator.ReportColumn.BENEFICIARY && index == 0) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                                    Box(Modifier.size(24.dp).clickable { resizeReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, -8) }, contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
-                                                    }
-                                                    Box(Modifier.size(24.dp).clickable { resizeReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, 8) }, contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
-                                                    }
-                                                }
-                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                                    Box(Modifier.size(24.dp).clickable { moveReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, -1) }, contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود لليسار", modifier = Modifier.size(16.dp))
-                                                    }
-                                                    Box(Modifier.size(24.dp).clickable { moveReportColumn(ReportGenerator.ReportColumn.BENEFICIARY, 1) }, contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود لليمين", modifier = Modifier.size(16.dp))
-                                                    }
-                                                }
-                                            }
                                             Text(
                                                 text = entName,
-                                                modifier = Modifier.fillMaxWidth().combinedClickable(
-                                                    onClick = { selectedHeaderColumn = null },
-                                                    onLongClick = { selectedHeaderColumn = ReportGenerator.ReportColumn.BENEFICIARY }
-                                                ).padding(horizontal = 4.dp),
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -3051,7 +3123,6 @@ fun ReportsScreen(
 
                                 Row(
                                     modifier = Modifier
-                                        .combinedClickable(onClick = {}, onLongClick = { selectedHeaderColumn = null })
                                         .background(rowBg)
                                         .padding(vertical = 8.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
