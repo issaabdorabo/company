@@ -308,8 +308,9 @@ fun PersonnelWarehouseScreen(
     val showPersonnelWeaponNumberInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
     var showHomeOnly by remember { mutableStateOf(false) }
     val personnelListState = rememberLazyListState()
-    val recordsForDisplay = remember(records, showHomeOnly) {
-        records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
+    val recordsForDisplay = remember(records, showHomeOnly, showPersonnelStatusInCards) {
+        if (!showPersonnelStatusInCards) records
+        else records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
     // Form choices come from the saved lookup lists, not only from values already
     // used by existing people. Keep record values as a fallback for older imported data.
