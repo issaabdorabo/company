@@ -1946,7 +1946,8 @@ private fun PersonnelReportDialog(
                         (key == "personStatus" || key == "statusDate") && !showStatusInReports ||
                             key == "notes" && !showNotesInReports ||
                             key == "armedStatus" && !showArmedStatusInReports ||
-                            key == "weaponNumber" && !showWeaponNumberInReports
+                            key == "weaponNumber" && !showWeaponNumberInReports ||
+                            key == "weaponNote" && !showWeaponNoteInReports
                     }.forEach { entry ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = entry.key in selectedColumns, onCheckedChange = { checked ->
