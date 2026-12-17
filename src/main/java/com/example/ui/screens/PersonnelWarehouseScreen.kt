@@ -1665,9 +1665,7 @@ private fun PersonnelLookupDialog(
 }
 
 private val personnelReportColumns = linkedMapOf(
-    "sequence" to "م",
     "personNumber" to "رقم الفرد",
-    "rank" to "الرتبة",
     "personName" to "اسم الفرد",
     "mainUnit" to "الوحدة الرئيسية",
     "subUnit" to "الوحدة الفرعية",
@@ -1707,7 +1705,7 @@ private fun PersonnelReportDialog(
     onSaveCsv: (String, List<String>, List<List<String>>, Int, Boolean, Boolean) -> Unit
 ) {
     val selectedColumns = remember {
-        mutableStateListOf("personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+        mutableStateListOf("personNumber", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
     }
     val selectedMain = remember { mutableStateListOf<String>() }
     val selectedSub = remember { mutableStateListOf<String>() }
@@ -1723,8 +1721,9 @@ private fun PersonnelReportDialog(
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     val armedOnly = !canSaveAllColumns && canSaveArmingOnly
-    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
-    val columns = (if (armedOnly) limitedColumns.filter { it == "sequence" || it in selectedColumns } else selectedColumns.toList())
+    val limitedColumns = listOf("personNumber", "personName", "armedStatus", "weaponNumber", "notes")
+        .filterNot { it == "notes" && !showNotesInReports }
+    val columns = (if (armedOnly) limitedColumns.filter { it in selectedColumns } else selectedColumns.toList())
         .filterNot { (it == "personStatus" || it == "statusDate") && !showStatusInReports || it == "notes" && !showNotesInReports }
     val pivot = pivotColumns.filter { it in columns }
     val sortedFiltered = remember(records, selectedMain.toList(), selectedSub.toList(), selectedStatus.toList(), selectedArmed.toList(), sortOrders.toList()) {
@@ -1743,11 +1742,7 @@ private fun PersonnelReportDialog(
             val headers = columns.map { key ->
                 headerOverrides[key]?.takeIf { it.isNotBlank() } ?: personnelReportColumns[key].orEmpty()
             }
-            val rows = sortedFiltered.mapIndexed { index, person ->
-                columns.map { key ->
-                    if (key == "sequence") (index + 1).toString() else personnelReportValue(person, key)
-                }
-            }
+            val rows = sortedFiltered.map { person -> columns.map { personnelReportValue(person, it) } }
             headers to rows
         } else {
             val groupCols = columns.filterNot { it in pivot }
@@ -1781,7 +1776,7 @@ private fun PersonnelReportDialog(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("تقارير مخزن البشرية", fontWeight = FontWeight.Bold)
                 Text(
-                    if (armedOnly) "صلاحية التسليح: يعرض التقرير م، رقم الفرد، الرتبة، الاسم، حالة التسليح، ورقم السلاح فقط"
+                    if (armedOnly) "صلاحية التسليح: الحفظ يعرض رقم الفرد والاسم وحالة التسليح ورقم السلاح والملاحظة فقط"
                     else "معاينة مباشرة وإعداد الأعمدة والفلاتر",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1818,17 +1813,15 @@ private fun PersonnelReportDialog(
                     item { FilterChip(selected = selectedArmed.isEmpty(), onClick = { selectedArmed.clear() }, label = { Text("الكل") }) }
                     items(listOf("مسلح", "غير مسلح")) { v -> FilterChip(selected = v in selectedArmed, onClick = { toggle(selectedArmed, v) }, label = { Text(v, fontSize = 11.sp) }) }
                 }
-                if (!armedOnly) {
-                    Text("نوع التقرير", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilterChip(selected = !summary, onClick = { summary = false }, label = { Text("تفصيلي") })
-                        FilterChip(selected = summary, onClick = { summary = true }, label = { Text("إجمالي") })
-                    }
+                Text("نوع التقرير", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(selected = !summary, onClick = { summary = false }, label = { Text("تفصيلي") })
+                    FilterChip(selected = summary, onClick = { summary = true }, label = { Text("إجمالي") })
                 }
                 Text("الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 if (armedOnly) {
                     Text("حدد الأعمدة التي تريد إظهارها في تقرير التسليح المحدود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    limitedColumns.filterNot { it == "sequence" }.forEach { key ->
+                    limitedColumns.forEach { key ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = key in selectedColumns, onCheckedChange = { checked ->
                                 if (checked) { if (key !in selectedColumns) selectedColumns.add(key) }

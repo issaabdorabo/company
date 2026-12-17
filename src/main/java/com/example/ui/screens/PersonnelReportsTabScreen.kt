@@ -273,6 +273,9 @@ fun PersonnelReportsTabScreen(
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
 
+    LaunchedEffect(armingOnly) {
+        if (armingOnly) summaryMode = false
+    }
     LaunchedEffect(showHomeOnly) {
         selectedMainUnits.clear()
         selectedSubUnits.clear()
@@ -818,19 +821,15 @@ fun PersonnelReportsTabScreen(
             saveError = "لم يتم العثور على مخزن البشرية"
             return
         }
-        if (!canViewPersonnelDetailedModel && !canSaveAllColumns) {
-            saveError = "لا تملك صلاحية عرض التقرير التفصيلي للبشرية"
-            return
-        }
-        if (!previewOnly && !canSaveAllColumns) {
-            saveError = "صلاحية عرض النموذج التفصيلي لا تمنح صلاحية حفظه؛ اطلب صلاحية حفظ تقارير البشرية"
+        if (!canSaveAllColumns) {
+            saveError = "لا تملك صلاحية حفظ التقرير التفصيلي للبشرية"
             return
         }
         if (filtered.isEmpty()) {
             saveError = "لا توجد سجلات أفراد مطابقة للفلاتر الحالية"
             return
         }
-        val generateReport: () -> Unit = {
+        viewModel.authorizePersonnelReportExport(warehouseId, armingOnly = false) {
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) {
@@ -870,15 +869,6 @@ fun PersonnelReportsTabScreen(
                     saveError = error.localizedMessage ?: "تعذر إنشاء التقرير التفصيلي للبشرية"
                 }
             }
-        }
-        if (previewOnly && !canSaveAllColumns) {
-            generateReport()
-        } else {
-            viewModel.authorizePersonnelReportExport(
-                warehouseId = warehouseId,
-                armingOnly = false,
-                onAllowed = generateReport
-            )
         }
     }
 
@@ -987,7 +977,7 @@ fun PersonnelReportsTabScreen(
         }
         if (!showHomeOnly) PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (!armingOnly) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FilterChip(
                 modifier = Modifier.height(32.dp),
                 selected = !summaryMode,
@@ -1006,15 +996,7 @@ fun PersonnelReportsTabScreen(
             Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("الأعمدة", fontWeight = FontWeight.Bold)
                 if (armingOnly) {
-                    Text("صلاحية التسليح: حدد الأعمدة التي تريد إظهارها في التقرير المحدود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    limitedColumns.filter { it != "sequence" }.forEach { key ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = key in selectedColumns, onCheckedChange = { checked ->
-                                if (checked) { if (key !in selectedColumns) selectedColumns.add(key) } else selectedColumns.remove(key)
-                            })
-                            Text(personnelReportColumnTitles[key].orEmpty(), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+                    Text("الأعمدة الثابتة: م • رقم الفرد • الرتبة • اسم الفرد • حالة التسليح • رقم السلاح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     personnelReportColumnTitles.entries.toList().chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1454,7 +1436,6 @@ fun PersonnelReportsTabScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Button(
                         modifier = Modifier.weight(1f),
-                        enabled = filtered.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                         onClick = {
                             showPersonnelModelTwoDialog = false
@@ -1463,7 +1444,6 @@ fun PersonnelReportsTabScreen(
                     ) { Text("معاينة PDF", fontSize = 10.sp) }
                     Button(
                         modifier = Modifier.weight(1f),
-                        enabled = canSaveAllColumns && filtered.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                         onClick = {
                             showPersonnelModelTwoDialog = false
@@ -1472,20 +1452,12 @@ fun PersonnelReportsTabScreen(
                     ) { Text("حفظ PDF", fontSize = 10.sp) }
                     Button(
                         modifier = Modifier.weight(1f),
-                        enabled = canSaveAllColumns && filtered.isNotEmpty(),
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                         onClick = {
                             showPersonnelModelTwoDialog = false
                             exportPersonnelModelTwo(asPdf = false)
                         }
                     ) { Text("حفظ Excel", fontSize = 10.sp) }
-                }
-                if (!canSaveAllColumns) {
-                    Text(
-                        "يمكنك معاينة النموذج بهذا الإذن فقط. حفظ PDF أو Excel يتطلب صلاحية حفظ تقارير البشرية بجميع الأعمدة.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             },
             dismissButton = {
