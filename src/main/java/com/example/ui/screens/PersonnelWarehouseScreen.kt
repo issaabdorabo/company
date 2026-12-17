@@ -1317,19 +1317,38 @@ private fun PersonnelEditorDialog(
                         classifications,
                         Icons.Default.Badge,
                         enabled = canManagePersonnel
-                    ) { classification = it }
+                    ) { selectedClassification ->
+                        classification = selectedClassification
+                        when {
+                            selectedClassification.trim().equals("جندي", ignoreCase = true) -> {
+                                rank = "جندي"
+                            }
+                            selectedClassification.trim().equals("ضابط", ignoreCase = true) ||
+                                selectedClassification.trim().equals("ضباط", ignoreCase = true) -> {
+                                if (rank.trim().equals("جندي", ignoreCase = true)) rank = ""
+                            }
+                        }
+                    }
                 }
                 item {
+                    val isSoldierClassification = classification.trim().equals("جندي", ignoreCase = true)
+                    val rankChoices = if (isSoldierClassification) listOf("جندي") else ranks
                     PersonnelChoiceField(
                         "الرتبة",
                         rank,
-                        ranks,
+                        rankChoices,
                         Icons.Default.MilitaryTech,
-                        enabled = canManagePersonnel && ranks.isNotEmpty()
+                        enabled = canManagePersonnel && !isSoldierClassification && rankChoices.isNotEmpty()
                     ) { rank = it }
-                    if (ranks.isEmpty()) {
+                    if (isSoldierClassification) {
                         Text(
-                            "لا توجد رتب محفوظة بعد. أضف الرتب أولاً من «إدارة القوائم».",
+                            "تم تعيين رتبة جندي تلقائياً حسب التصنيف.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (ranks.isEmpty()) {
+                        Text(
+                            "لا توجد رتب محفوظة بعد. أضف الرتب من إدارة القوائم.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
