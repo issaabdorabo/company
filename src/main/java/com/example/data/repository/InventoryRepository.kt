@@ -59,6 +59,40 @@ internal data class SerialUnitDeletionPlan(
     val retainedSelectedRecordIds: Set<Long>
 )
 
+internal fun isSafeToAutoRemoveSurplusSerial(record: ItemUnitSerialRecord): Boolean =
+    !record.isExcluded &&
+        record.disbursedVoucherId == null &&
+        record.inwardVoucherId == null &&
+        record.serialNumber.isBlank() &&
+        record.subUnit.isBlank() &&
+        record.status in setOf("", "موجود") &&
+        record.statusDate.isBlank() &&
+        record.fuelTypeOverride.isBlank() &&
+        record.fuelTankCapacityOverride == null &&
+        record.notes.isBlank() &&
+        record.receiverNameOverride.isNullOrBlank() &&
+        record.exclusionDate.isBlank() &&
+        record.exclusionReason.isBlank() &&
+        (record.exclusionAttachmentsJson.isBlank() || record.exclusionAttachmentsJson == "[]")
+
+internal fun serialRowsNeedingIndexUpdate(
+    originalRows: List<ItemUnitSerialRecord>,
+    reindexedRows: List<ItemUnitSerialRecord>
+): List<ItemUnitSerialRecord> {
+    val originalIndexes = originalRows.associate { it.id to it.unitIndex }
+    return reindexedRows.filter { record -> originalIndexes[record.id] != record.unitIndex }
+}
+
+internal fun selectSafeSurplusSerialRows(
+    currentRows: List<ItemUnitSerialRecord>,
+    expectedCount: Int
+): List<ItemUnitSerialRecord> {
+    val safeBlankRows = currentRows.filter(::isSafeToAutoRemoveSurplusSerial)
+    val dataBearingRowsCount = currentRows.size - safeBlankRows.size
+    val safeBlankRowsToKeep = (expectedCount - dataBearingRowsCount).coerceAtLeast(0)
+    return safeBlankRows.drop(safeBlankRowsToKeep)
+}
+
 internal fun planSerialUnitDeletion(
     activeRows: List<ItemUnitSerialRecord>,
     selectedRecordIds: Set<Long>,
@@ -207,6 +241,12 @@ class InventoryRepository(
         personnelRecordDao.deleteById(recordId)
     }
 
+    suspend fun deletePersonnelRecords(warehouseId: Long, recordIds: Collection<Long>): Int =
+        withContext(Dispatchers.IO) {
+            val ids = recordIds.filter { it > 0L }.distinct()
+            if (ids.isEmpty()) 0 else personnelRecordDao.deleteByIds(warehouseId, ids)
+        }
+
     suspend fun importPersonnelRecords(
         warehouseId: Long,
         importedRows: List<PersonnelRecord>,
@@ -287,7 +327,7 @@ class InventoryRepository(
         optionType: String,
         name: String
     ): Long = withContext(Dispatchers.IO) {
-        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
+        require(optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "RANK", "CLASSIFICATION", "OUTSIDE_LIMIT")) { "نوع القائمة غير صالح" }
         val clean = name.trim()
         require(clean.isNotBlank()) { "أدخل اسم الخيار" }
         val existing = personnelLookupOptionDao.getForWarehouseList(warehouseId)
@@ -311,6 +351,8 @@ class InventoryRepository(
                 "MAIN_UNIT" -> record.mainUnit.equals(normalized, ignoreCase = true)
                 "SUB_UNIT" -> record.subUnit.equals(normalized, ignoreCase = true)
                 "PERSON_STATUS" -> record.personStatus.equals(normalized, ignoreCase = true)
+                "RANK" -> record.rank.equals(normalized, ignoreCase = true)
+                "CLASSIFICATION" -> record.classification.equals(normalized, ignoreCase = true)
                 else -> false
             }
         }
@@ -1056,7 +1098,8 @@ class InventoryRepository(
         }
     }
 
-    // Warehouse Item Associations (Direct add, permanent remove, custom min stock)
+    // Warehouse item visibility is controlled by the association flag. Hiding an
+    // item from a warehouse table must never erase its stock history or serial identities.
     suspend fun addItemDirectlyToWarehouse(
         warehouseId: Long,
         itemId: Long,
@@ -1066,38 +1109,81 @@ class InventoryRepository(
         actorDeviceName: String = "الجهاز الرئيسي"
     ) = withContext(Dispatchers.IO) {
         database.withTransaction {
-            warehouseItemAssociationDao.insertAssociation(
-                WarehouseItemAssociation(
+            val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+            val currentStock = calculateWarehouseItemStock(warehouseId, itemId)
+            val membershipAlreadyActive = existingAssociation?.isRemoved == false ||
+                (existingAssociation == null && currentStock > 0.0001)
+
+            if (membershipAlreadyActive) {
+                // Selecting an item already shown in this warehouse adds more stock rows;
+                // it does not create another catalogue item or duplicate the association.
+                if (quantity <= 0.0001) null
+                else adjustWarehouseStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
-                    customMinStock = customMinStock,
-                    isRemoved = false
-                )
-            )
-            if (quantity > 0.0001) {
-                adjustWarehouseStock(
-                    warehouseId = warehouseId,
-                    itemId = itemId,
-                    newQuantity = quantity,
-                    reasonNote = "إضافة صنف أولي للمخزن",
+                    newQuantity = currentStock + quantity,
+                    reasonNote = "",
                     actorName = actorName,
                     actorDeviceName = actorDeviceName
                 )
-            } else null
+            } else {
+                warehouseItemAssociationDao.insertAssociation(
+                    (existingAssociation ?: WarehouseItemAssociation(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        customMinStock = customMinStock,
+                        isRemoved = false
+                    )).copy(
+                        customMinStock = customMinStock ?: existingAssociation?.customMinStock,
+                        isRemoved = false
+                    )
+                )
+
+                val preservedStock = calculateWarehouseItemStock(warehouseId, itemId)
+                if (preservedStock > 0.0001 || quantity <= 0.0001) {
+                    // Restore existing voucher/adjustment stock instead of overwriting it
+                    // with the quantity field used for a brand-new item.
+                    null
+                } else {
+                    adjustWarehouseStock(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        newQuantity = quantity,
+                        reasonNote = "",
+                        actorName = actorName,
+                        actorDeviceName = actorDeviceName
+                    )
+                }
+            }
         }
     }
 
+    /** Re-activate a previously hidden item while preserving its exact stock and units. */
+    suspend fun restoreRemovedWarehouseItem(warehouseId: Long, itemId: Long): Double? =
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val existing = warehouseItemAssociationDao.getAllAssociationsList()
+                    .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+                    ?: return@withTransaction null
+                if (!existing.isRemoved) return@withTransaction null
+
+                warehouseItemAssociationDao.insertAssociation(existing.copy(isRemoved = false))
+                calculateWarehouseItemStock(warehouseId, itemId)
+            }
+        }
+
+    /**
+     * Hide an item from this warehouse's table only. Stock movements, balances,
+     * serial records, and metadata remain intact so Add Item can restore the row.
+     */
     suspend fun removeItemFromWarehouse(
         warehouseId: Long,
         itemId: Long,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي"
-    ) = withContext(Dispatchers.IO) {
+    ): Pair<Long?, List<ItemUnitSerialRecord>> = withContext(Dispatchers.IO) {
         database.withTransaction {
-            // Some items enter a warehouse through opening stock or vouchers without
-            // an explicit warehouse_items row. Updating only an existing row then
-            // affects zero rows, so the item remains visible. Always persist a
-            // removal tombstone for this warehouse/item pair.
             val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
                 .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
             warehouseItemAssociationDao.insertAssociation(
@@ -1108,17 +1194,47 @@ class InventoryRepository(
                     isRemoved = true
                 )).copy(isRemoved = true)
             )
-            val currentStock = getWarehouseItemStockQty(warehouseId, itemId)
-            if (currentStock > 0.0001) {
-                adjustWarehouseStock(
+            // No stock adjustment and no serial deletion: this is a table hide operation only.
+            null to emptyList()
+        }
+    }
+
+    /**
+     * Permanently remove one warehouse item's row data. Historical voucher headers remain,
+     * while the zero-balance adjustment establishes a clean stock baseline for a later re-add.
+     */
+    suspend fun permanentlyDeleteItemFromWarehouse(
+        warehouseId: Long,
+        itemId: Long,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val deletedSerialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
+                .distinctBy { it.id }
+            val adjustmentId = adjustWarehouseStock(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                newQuantity = 0.0,
+                reasonNote = "حذف نهائي لبيانات الصنف من جدول المخزن",
+                actorName = actorName,
+                actorDeviceName = actorDeviceName
+            )
+            itemUnitSerialDao.deleteAllSerialsForWarehouseItem(warehouseId, itemId)
+            // Create or update the removed-membership tombstone. Some catalogue items
+            // are visible by default without a warehouse_items row; UPDATE alone would
+            // affect zero rows and the supposedly deleted final item would remain visible.
+            val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+            warehouseItemAssociationDao.insertAssociation(
+                (existingAssociation ?: WarehouseItemAssociation(
                     warehouseId = warehouseId,
                     itemId = itemId,
-                    newQuantity = 0.0,
-                    reasonNote = "حذف الصنف نهائياً من المخزن",
-                    actorName = actorName,
-                    actorDeviceName = actorDeviceName
-                )
-            } else null
+                    customMinStock = null,
+                    isRemoved = true
+                )).copy(isRemoved = true)
+            )
+            deletedSerialRecords to adjustmentId
         }
     }
 
@@ -1163,6 +1279,19 @@ class InventoryRepository(
         Pair(true, null)
     }
 
+    /** Ensure imported item rows are registered in their destination warehouse, preserving custom minimum stock. */
+    suspend fun ensureWarehouseItemAssociation(warehouseId: Long, itemId: Long) = withContext(Dispatchers.IO) {
+        require(warehouseDao.getWarehouseById(warehouseId) != null) { "المخزن المحدد غير موجود" }
+        require(itemDao.getItemById(itemId) != null) { "الصنف المحدد غير موجود" }
+        val existing = warehouseItemAssociationDao.getAllAssociationsList()
+            .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+        if (existing == null || existing.isRemoved) {
+            warehouseItemAssociationDao.insertAssociation(
+                (existing ?: WarehouseItemAssociation(warehouseId = warehouseId, itemId = itemId))
+                    .copy(isRemoved = false)
+            )
+        }
+    }
     // 7. Stock Adjustment (with mandatory reason note)
     suspend fun adjustWarehouseStock(
         warehouseId: Long,
@@ -1418,6 +1547,7 @@ class InventoryRepository(
         return itemUnitSerialDao.getAllSerialsList().filter { row ->
             row.serialNumber.isNotBlank() &&
                 row.disbursedVoucherId == null &&
+                !row.isExcluded &&
                 row.itemId in liveItemIds &&
                 row.warehouseId in liveWarehouseIds &&
                 (row.warehouseId to row.itemId) !in removedWarehouseItems
@@ -1430,6 +1560,7 @@ class InventoryRepository(
         val itemNames = itemDao.getAllItemsList().associateBy { it.id }
         val warehouseNames = warehouseDao.getAllWarehousesList().associateBy { it.id }
         val serials = getLiveUndisbursedSerials()
+            .filter { it.serialNumber.isNotBlank() }
             .filter { allowedWarehouseIds == null || it.warehouseId in allowedWarehouseIds }
         if (serials.isEmpty()) return@withContext emptyList()
 
@@ -1464,7 +1595,7 @@ class InventoryRepository(
     suspend fun validateUniqueSerialNumbers(changedSerials: List<ItemUnitSerialRecord>) =
         withContext(Dispatchers.IO) {
             val candidates = changedSerials.filter {
-                it.serialNumber.isNotBlank() && it.disbursedVoucherId == null
+                it.serialNumber.isNotBlank() && it.disbursedVoucherId == null && !it.isExcluded
             }
             if (candidates.isEmpty()) return@withContext
 
@@ -1571,6 +1702,59 @@ class InventoryRepository(
         (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1
     }
 
+    /**
+     * Repairs legacy numeric Excel identifiers stored as decimal text (for example "123.0").
+     * Only exact non-negative integers are rewritten; fractional identifiers are left intact
+     * because rounding them could change the identity of a unit.
+     * Returns Pair(repairedRows, fractionalRowsNeedingManualReview).
+     */
+    suspend fun normalizeLegacySerialIdentifiers(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val all = itemUnitSerialDao.getAllSerialsList()
+        var repaired = 0
+        var fractional = 0
+        val now = System.currentTimeMillis()
+        fun normalizeDigits(value: String): String = buildString(value.length) {
+            value.forEach { ch ->
+                append(
+                    when (ch) {
+                        in '٠'..'٩' -> '0' + (ch - '٠')
+                        in '۰'..'۹' -> '0' + (ch - '۰')
+                        in '０'..'９' -> '0' + (ch - '０')
+                        else -> ch
+                    }
+                )
+            }
+        }
+        all.forEach { record ->
+            val raw = record.serialNumber.trim()
+            val normalized = normalizeDigits(raw)
+            if (normalized.isBlank() || normalized.matches(Regex("[0-9]+"))) {
+                if (normalized != record.serialNumber) {
+                    itemUnitSerialDao.updateSerialNumberById(record.id, normalized, now)
+                    repaired++
+                }
+                return@forEach
+            }
+            val decimalIntegerPart = Regex("^([0-9]+)\\.0+$").matchEntire(normalized)?.groupValues?.get(1)
+            val numeric = runCatching { java.math.BigDecimal(normalized) }.getOrNull() ?: return@forEach
+            if (numeric.signum() < 0) return@forEach
+            val exact = numeric.stripTrailingZeros()
+            if (decimalIntegerPart != null || exact.scale() <= 0) {
+                // Preserve leading zeros when an Excel text cell carries them (e.g. 00123.0).
+                val canonical = decimalIntegerPart
+                    ?: runCatching { exact.toBigIntegerExact().toString() }.getOrNull()
+                    ?: return@forEach
+                if (canonical != record.serialNumber) {
+                    itemUnitSerialDao.updateSerialNumberById(record.id, canonical, now)
+                    repaired++
+                }
+            } else {
+                fractional++
+            }
+        }
+        repaired to fractional
+    }
+
     suspend fun saveSerialsAndReturn(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         if (serials.isEmpty()) return@withContext emptyList()
         database.withTransaction {
@@ -1633,7 +1817,13 @@ class InventoryRepository(
                     actual.statusDate == expected.statusDate &&
                     actual.fuelTypeOverride == expected.fuelTypeOverride &&
                     actual.fuelTankCapacityOverride == expected.fuelTankCapacityOverride &&
-                    actual.notes == expected.notes
+                    actual.notes == expected.notes &&
+                    actual.receiverNameOverride == expected.receiverNameOverride &&
+                    actual.inwardVoucherId == expected.inwardVoucherId &&
+                    actual.isExcluded == expected.isExcluded &&
+                    actual.exclusionDate == expected.exclusionDate &&
+                    actual.exclusionReason == expected.exclusionReason &&
+                    actual.exclusionAttachmentsJson == expected.exclusionAttachmentsJson
                 ) {
                     "تعذر التحقق من حفظ بيانات الوحدة رقم " + expected.unitIndex
                 }
@@ -1655,9 +1845,8 @@ class InventoryRepository(
      * physical unit should be removed. A stock mismatch is not permission to delete
      * rows by their visible unitIndex; only an explicit delete-by-ID action may do that.
      *
-     * If more rows exist than the current balance, keep every row and let the screen
-     * surface the mismatch for an explicit user decision. If fewer rows exist, create
-     * fresh blank records with new identities.
+     * If more populated rows exist than the current balance, keep those rows for review.
+     * Surplus blank placeholders are safely removed; missing rows are created with new IDs.
      */
     suspend fun ensureSerialUnitsForStock(
         warehouseId: Long,
@@ -1670,9 +1859,17 @@ class InventoryRepository(
                 .distinctBy { it.id }
                 .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
 
+            // Preserve every row that contains user-entered unit data. Remove only blank
+            // placeholders that exceed the available balance, regardless of their order
+            // among populated rows, so a blank row cannot keep an extra active slot alive.
+            val safeSurplusRows = selectSafeSurplusSerialRows(currentRows, expectedCount)
+            safeSurplusRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+            val safeSurplusIds = safeSurplusRows.mapTo(mutableSetOf()) { it.id }
+            val retainedRows = currentRows.filterNot { it.id in safeSurplusIds }
+
             val now = System.currentTimeMillis()
-            var changed = false
-            val orderedRows = currentRows.mapIndexed { index, record ->
+            var changed = safeSurplusRows.isNotEmpty()
+            val orderedRows = retainedRows.mapIndexed { index, record ->
                 val visibleIndex = index + 1
                 if (record.unitIndex == visibleIndex) record
                 else {
@@ -1680,9 +1877,7 @@ class InventoryRepository(
                     record.copy(unitIndex = visibleIndex, updatedAt = now)
                 }
             }
-            val rowsToUpdate = orderedRows.filterIndexed { index, record ->
-                currentRows[index].unitIndex != record.unitIndex
-            }
+            val rowsToUpdate = serialRowsNeedingIndexUpdate(currentRows, orderedRows)
             if (rowsToUpdate.isNotEmpty()) {
                 itemUnitSerialDao.insertOrUpdateSerials(rowsToUpdate)
             }
@@ -1718,7 +1913,7 @@ class InventoryRepository(
 
             SerialUnitReconciliationResult(
                 records = orderedRows + newRows,
-                deletedRecords = emptyList(),
+                deletedRecords = safeSurplusRows,
                 changed = changed
             )
         }
@@ -1797,6 +1992,126 @@ class InventoryRepository(
 
     suspend fun getAllSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
+    }
+
+    suspend fun getExcludedSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> =
+        withContext(Dispatchers.IO) { itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId) }
+
+    suspend fun getAllExcludedSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> =
+        withContext(Dispatchers.IO) { itemUnitSerialDao.getAllExcludedSerialsForWarehouse(warehouseId) }
+
+    /**
+     * Remove a serialized item only from the excluded stock list.
+     * Active stock and the warehouse-item association are intentionally untouched.
+     */
+    suspend fun deleteExcludedSerialUnitsForItem(
+        warehouseId: Long,
+        itemId: Long,
+        serialRecordIds: Set<Long>? = null
+    ): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val allExcludedRows = itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId)
+                .distinctBy { it.id }
+            val excludedRows = if (serialRecordIds == null) allExcludedRows
+            else allExcludedRows.filter { it.id in serialRecordIds }
+            if (serialRecordIds != null) {
+                require(excludedRows.size == serialRecordIds.size) {
+                    "تغيرت بعض الوحدات المستبعدة؛ حدّث القائمة ثم أعد المحاولة"
+                }
+            }
+            excludedRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
+            excludedRows
+        }
+    }
+
+    /**
+     * Move selected serial identities into the excluded section without changing
+     * their IDs or unit metadata. The active stock balance is reduced atomically.
+     */
+    suspend fun excludeSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        serialRecordIds: Set<Long>,
+        exclusionDate: String,
+        exclusionReason: String,
+        attachmentsJson: String,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
+        require(serialRecordIds.isNotEmpty()) { "حدد وحدة واحدة على الأقل للاستبعاد" }
+        require(exclusionDate.isNotBlank()) { "تاريخ الاستبعاد مطلوب" }
+        require(exclusionReason.isNotBlank()) { "سبب الاستبعاد مطلوب" }
+        database.withTransaction {
+            val activeRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId).distinctBy { it.id }
+            val selected = activeRows.filter { it.id in serialRecordIds }
+            require(selected.isNotEmpty() && selected.size == serialRecordIds.size) {
+                "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة"
+            }
+            val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
+            require(currentQuantity + 0.0001 >= selected.size.toDouble()) {
+                "الرصيد الفعلي لا يكفي لاستبعاد الوحدات المحددة"
+            }
+            val now = System.currentTimeMillis()
+            val excluded = selected.map { row ->
+                row.copy(
+                    isExcluded = true,
+                    exclusionDate = exclusionDate.trim(),
+                    exclusionReason = exclusionReason.trim(),
+                    exclusionAttachmentsJson = attachmentsJson.ifBlank { "[]" },
+                    updatedAt = now
+                )
+            }
+            itemUnitSerialDao.insertOrUpdateSerials(excluded)
+            reindexActiveSerialUnits(warehouseId, itemId, now)
+            val adjustmentId = adjustWarehouseStock(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                newQuantity = (currentQuantity - selected.size).coerceAtLeast(0.0),
+                reasonNote = "استبعاد ${selected.size} وحدة: ${exclusionReason.trim()}",
+                actorName = actorName,
+                actorDeviceName = actorDeviceName
+            )
+            excluded to adjustmentId
+        }
+    }
+
+    /** Restore excluded units into active stock while retaining their immutable IDs. */
+    suspend fun restoreExcludedSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        serialRecordIds: Set<Long>,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
+        require(serialRecordIds.isNotEmpty()) { "حدد وحدة واحدة على الأقل لإعادتها إلى الفعلي" }
+        database.withTransaction {
+            val excludedRows = itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId)
+            val selected = excludedRows.filter { it.id in serialRecordIds }
+            require(selected.isNotEmpty() && selected.size == serialRecordIds.size) {
+                "بعض الوحدات المحددة لم تعد ضمن المستبعدات"
+            }
+            val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
+            val nextIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1
+            val now = System.currentTimeMillis()
+            val restored = selected.sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
+                .mapIndexed { offset, row ->
+                    row.copy(
+                        unitIndex = nextIndex + offset,
+                        isExcluded = false,
+                        updatedAt = now
+                    )
+                }
+            itemUnitSerialDao.insertOrUpdateSerials(restored)
+            val adjustmentId = adjustWarehouseStock(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                newQuantity = currentQuantity + restored.size,
+                reasonNote = "إعادة ${restored.size} وحدة من المستبعدات إلى الفعلي",
+                actorName = actorName,
+                actorDeviceName = actorDeviceName
+            )
+            restored to adjustmentId
+        }
     }
 
     // 8. Sequential Voucher Number Generator (Non-editable, Unique)
@@ -2052,6 +2367,202 @@ class InventoryRepository(
             }
     }
 
+    /**
+     * Ammunition balances are represented by individual serial rows grouped by sub-unit.
+     * Convert a requested quantity into exact row identities before saving the voucher,
+     * so the selected sub-unit is actually decremented and the same IDs can be restored
+     * if the voucher is later edited or deleted.
+     */
+    private suspend fun prepareAmmunitionDisbursementItems(
+        sourceWarehouseId: Long,
+        requestedItems: List<VoucherItem>
+    ): List<VoucherItem> {
+        val catalogueById = itemDao.getAllItemsList().associateBy { it.id }
+        val reservedRecordIds = mutableSetOf<Long>()
+        val prepared = mutableListOf<VoucherItem>()
+
+        requestedItems.forEach { line ->
+            val catalogueItem = catalogueById[line.itemId]
+            val isAmmunition = catalogueItem?.category?.trim()?.equals("ذخائر", ignoreCase = true) == true
+            if (!isAmmunition) {
+                prepared += line
+                return@forEach
+            }
+
+            val subUnitLabel = line.serialSubUnit.trim()
+            require(subUnitLabel.isNotBlank()) {
+                "اختر الوحدة الفرعية التي سيتم الصرف منها للصنف (${line.itemName})"
+            }
+            val requestedCount = kotlin.math.round(line.quantity).toInt()
+            require(line.quantity > 0.0 && kotlin.math.abs(line.quantity - requestedCount.toDouble()) <= 0.0001) {
+                "كمية الذخائر للصنف (${line.itemName}) يجب أن تكون عدداً صحيحاً"
+            }
+            val expectedSubUnit = if (subUnitLabel.equals("بدون وحدة", ignoreCase = true)) "" else subUnitLabel
+            val activeRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(sourceWarehouseId, line.itemId)
+                .filter { record ->
+                    !record.isExcluded &&
+                        record.disbursedVoucherId == null &&
+                        record.subUnit.trim().equals(expectedSubUnit, ignoreCase = true)
+                }
+
+            val selectedRecords = if ((line.sourceSerialRecordId ?: 0L) > 0L) {
+                require(requestedCount == 1) {
+                    "عند اختيار وحدة تسلسلية محددة يجب أن تكون كمية السطر وحدة واحدة فقط"
+                }
+                val selected = activeRecords.firstOrNull { it.id == line.sourceSerialRecordId }
+                    ?: throw IllegalStateException(
+                        "الوحدة المختارة للصنف (${line.itemName}) لم تعد متاحة في الفرعية (${subUnitLabel})"
+                    )
+                listOf(selected)
+            } else {
+                require(catalogueItem?.hasSerialNumbers != true) {
+                    "اختر الوحدة التسلسلية للصنف (${line.itemName}) قبل الصرف"
+                }
+                val candidates = activeRecords.filterNot { it.id in reservedRecordIds }
+                require(candidates.size >= requestedCount) {
+                    "الرصيد غير كافٍ في الفرعية (${subUnitLabel}) للصنف (${line.itemName}). المتاح: ${candidates.size}"
+                }
+                candidates.take(requestedCount)
+            }
+
+            selectedRecords.forEach { record ->
+                require(reservedRecordIds.add(record.id)) {
+                    "تم اختيار الوحدة نفسها أكثر من مرة للصنف (${line.itemName})"
+                }
+                prepared += line.copy(
+                    id = 0L,
+                    packageQuantity = 0.0,
+                    mediumQuantity = 0.0,
+                    singleQuantity = 1.0,
+                    quantity = 1.0,
+                    serialNumber = record.serialNumber,
+                    itemStatus = record.status,
+                    serialStatusDate = record.statusDate,
+                    serialFuelTypeOverride = record.fuelTypeOverride,
+                    serialFuelTankCapacityOverride = record.fuelTankCapacityOverride,
+                    sourceSerialRecordId = record.id,
+                    sourceUnitIndex = record.unitIndex,
+                    serialSubUnit = subUnitLabel
+                )
+            }
+        }
+        return prepared
+    }
+
+    /**
+     * Remove only rows created by this inward voucher. A receipt cannot be edited or
+     * deleted after one of its units has been moved, disbursed, or excluded.
+     */
+    private suspend fun removeInwardVoucherSerialRows(voucherId: Long, expectedWarehouseId: Long?) {
+        val linkedRows = itemUnitSerialDao.getSerialsCreatedByInwardVoucher(voucherId)
+        if (linkedRows.isEmpty()) return
+        val warehouseId = expectedWarehouseId
+            ?: throw IllegalStateException("لا يمكن تعديل سند التوريد لأن المخزن المستلم غير محدد")
+        val moved = linkedRows.firstOrNull { it.warehouseId != warehouseId }
+        if (moved != null) {
+            throw IllegalStateException("لا يمكن تعديل أو حذف سند التوريد بعد نقل إحدى وحداته إلى مخزن آخر")
+        }
+        val unavailable = linkedRows.firstOrNull { it.disbursedVoucherId != null || it.isExcluded }
+        if (unavailable != null) {
+            throw IllegalStateException("لا يمكن تعديل أو حذف سند التوريد بعد صرف إحدى وحداته أو نقلها إلى المستبعدات")
+        }
+        val customized = linkedRows.firstOrNull { record ->
+            record.serialNumber.isNotBlank() ||
+                record.status != "موجود" ||
+                record.statusDate.isNotBlank() ||
+                record.fuelTypeOverride.isNotBlank() ||
+                record.fuelTankCapacityOverride != null ||
+                record.notes.isNotBlank() ||
+                !record.receiverNameOverride.isNullOrBlank()
+        }
+        if (customized != null) {
+            throw IllegalStateException("لا يمكن تعديل أو حذف سند التوريد بعد إدخال بيانات خاصة في إحدى وحداته؛ احفظ بيانات الوحدات أولاً دون تغيير السند")
+        }
+        val affectedItems = linkedRows.map { it.itemId }.distinct()
+        itemUnitSerialDao.deleteSerialsCreatedByInwardVoucher(voucherId)
+        affectedItems.forEach { itemId ->
+            reindexActiveSerialUnits(warehouseId, itemId, System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * Ammunition is displayed as one item row with a count per sub-unit column.
+     * Keep those counts as stable serial rows and link them to their inward voucher
+     * so editing/deleting the receipt cannot leave duplicate or phantom ammunition.
+     */
+    private suspend fun createInwardAmmunitionSerialRows(
+        voucherId: Long,
+        warehouseId: Long,
+        voucherItems: List<VoucherItem>,
+        allowedAdditionalSubUnits: List<String> = emptyList()
+    ) {
+        val ammunitionItems = itemDao.getAllItemsList()
+            .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+        val ammunitionItemIds = ammunitionItems.mapTo(mutableSetOf()) { it.id }
+        val inwardLines = voucherItems.filter { it.itemId in ammunitionItemIds }
+        if (inwardLines.isEmpty()) return
+
+        val configuredSubUnits = serialSubUnitDao.getAllList().map { it.name.trim() }
+        val currentTableSubUnits = itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
+            .filter { it.itemId in ammunitionItemIds }
+            .map { it.subUnit.trim() }
+        val allowedSubUnits = (configuredSubUnits + currentTableSubUnits + allowedAdditionalSubUnits.map { it.trim() })
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        inwardLines.forEach { line ->
+            val roundedQuantity = kotlin.math.round(line.quantity)
+            require(
+                line.quantity.isFinite() &&
+                    roundedQuantity >= 1.0 &&
+                    roundedQuantity <= Int.MAX_VALUE.toDouble() &&
+                    kotlin.math.abs(line.quantity - roundedQuantity) <= 0.0001
+            ) {
+                "كمية الذخائر للصنف (${line.itemName}) يجب أن تكون عدداً صحيحاً من الوحدات"
+            }
+            val subUnit = line.serialSubUnit.trim()
+            require(subUnit.isNotBlank() && allowedSubUnits.any { it.equals(subUnit, ignoreCase = true) }) {
+                "اختر وحدة فرعية موجودة في جدول الذخائر للصنف (${line.itemName})"
+            }
+        }
+
+        val reservedIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
+        fun allocateSerialId(): Long {
+            var candidate: Long
+            do {
+                candidate = nextCloudSafeId()
+            } while (candidate <= 0L || candidate in reservedIds)
+            reservedIds.add(candidate)
+            return candidate
+        }
+
+        val now = System.currentTimeMillis()
+        val newRows = mutableListOf<ItemUnitSerialRecord>()
+        val nextIndexByItem = mutableMapOf<Long, Int>()
+        inwardLines.groupBy { it.itemId to it.serialSubUnit.trim() }.forEach { (key, groupedLines) ->
+            var nextIndex = nextIndexByItem.getOrPut(key.first) {
+                (itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, key.first).maxOfOrNull { it.unitIndex } ?: 0) + 1
+            }
+            val count = groupedLines.sumOf { it.quantity.toInt() }
+            repeat(count) {
+                newRows.add(
+                    ItemUnitSerialRecord(
+                        id = allocateSerialId(),
+                        warehouseId = warehouseId,
+                        itemId = key.first,
+                        unitIndex = nextIndex++,
+                        subUnit = key.second,
+                        status = "موجود",
+                        inwardVoucherId = voucherId,
+                        updatedAt = now
+                    )
+                )
+            }
+            nextIndexByItem[key.first] = nextIndex
+        }
+        if (newRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(newRows)
+    }
+
     // 9. Voucher Operations
     suspend fun saveVoucherWithItems(
         voucher: Voucher,
@@ -2061,10 +2572,13 @@ class InventoryRepository(
             val now = System.currentTimeMillis()
             val previous = if (voucher.id > 0L) voucherDao.getVoucherById(voucher.id) else null
             if (previous != null) {
-                if (previous.voucher.voucherType == VoucherType.TRANSFER) {
-                    restoreTransferredSerialRecords(previous.voucher, previous.items, now)
-                } else {
-                    itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+                when (previous.voucher.voucherType) {
+                    VoucherType.TRANSFER -> restoreTransferredSerialRecords(previous.voucher, previous.items, now)
+                    VoucherType.INWARD -> removeInwardVoucherSerialRows(
+                        voucherId = voucher.id,
+                        expectedWarehouseId = previous.voucher.destinationWarehouseId
+                    )
+                    VoucherType.DISBURSEMENT -> itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
                 }
             }
 
@@ -2077,19 +2591,49 @@ class InventoryRepository(
                 voucher.id
             }
 
-            val preparedItems = if (voucher.voucherType == VoucherType.TRANSFER) {
-                val sourceId = voucher.sourceWarehouseId
-                    ?: throw IllegalArgumentException("يرجى اختيار مخزن المصدر")
-                val destinationId = voucher.destinationWarehouseId
-                    ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
-                prepareTransferVoucherItems(sourceId, destinationId, items, now)
-            } else items
+            val preparedItems = when (voucher.voucherType) {
+                VoucherType.TRANSFER -> {
+                    val sourceId = voucher.sourceWarehouseId
+                        ?: throw IllegalArgumentException("يرجى اختيار مخزن المصدر")
+                    val destinationId = voucher.destinationWarehouseId
+                        ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
+                    prepareTransferVoucherItems(sourceId, destinationId, items, now)
+                }
+                VoucherType.DISBURSEMENT -> {
+                    val sourceId = voucher.sourceWarehouseId
+                        ?: throw IllegalArgumentException("يرجى اختيار مخزن الصرف")
+                    prepareAmmunitionDisbursementItems(sourceId, items)
+                }
+                VoucherType.INWARD -> items
+            }
 
             val itemsWithVoucherId = preparedItems.map { item ->
                 val itemIdSafe = if (item.id == 0L) nextCloudSafeId() else item.id
                 item.copy(id = itemIdSafe, voucherId = voucherId)
             }
             voucherDao.insertVoucherItems(itemsWithVoucherId)
+
+            if (voucher.voucherType == VoucherType.INWARD) {
+                val destinationId = voucher.destinationWarehouseId
+                    ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
+                val ammunitionItemIds = itemDao.getAllItemsList()
+                    .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+                    .mapTo(mutableSetOf()) { it.id }
+                itemsWithVoucherId.map { it.itemId }.filter { it in ammunitionItemIds }.distinct().forEach { itemId ->
+                    val association = warehouseItemAssociationDao.getAllAssociationsList()
+                        .firstOrNull { it.warehouseId == destinationId && it.itemId == itemId }
+                    warehouseItemAssociationDao.insertAssociation(
+                        (association ?: WarehouseItemAssociation(warehouseId = destinationId, itemId = itemId))
+                            .copy(isRemoved = false)
+                    )
+                }
+                createInwardAmmunitionSerialRows(
+                    voucherId = voucherId,
+                    warehouseId = destinationId,
+                    voucherItems = itemsWithVoucherId,
+                    allowedAdditionalSubUnits = previous?.items.orEmpty().map { it.serialSubUnit }
+                )
+            }
 
             if (voucher.voucherType == VoucherType.DISBURSEMENT) {
                 val idsToMark = itemsWithVoucherId
@@ -2107,6 +2651,9 @@ class InventoryRepository(
     suspend fun getVoucherWithItemsById(voucherId: Long): VoucherWithItems? =
         withContext(Dispatchers.IO) { voucherDao.getVoucherById(voucherId) }
 
+    suspend fun getSerialsCreatedByInwardVoucher(voucherId: Long): List<ItemUnitSerialRecord> =
+        withContext(Dispatchers.IO) { itemUnitSerialDao.getSerialsCreatedByInwardVoucher(voucherId) }
+
     /** Apply an already-authorized remote voucher event without creating another cloud event. */
     suspend fun applyRemoteVoucherSnapshot(
         voucher: Voucher,
@@ -2115,10 +2662,14 @@ class InventoryRepository(
         database.withTransaction {
             val now = System.currentTimeMillis()
             val existing = voucherDao.getVoucherById(voucher.id)
-            if (existing?.voucher?.voucherType == VoucherType.TRANSFER) {
-                restoreTransferredSerialRecords(existing.voucher, existing.items, now)
-            } else {
-                itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+            when (existing?.voucher?.voucherType) {
+                VoucherType.TRANSFER -> restoreTransferredSerialRecords(existing.voucher, existing.items, now)
+                // The ordered entity snapshot already contains the new receipt units and
+                // tombstones for replaced rows. Do not delete that snapshot while replaying
+                // the voucher event on linked devices.
+                VoucherType.INWARD -> Unit
+                VoucherType.DISBURSEMENT -> itemUnitSerialDao.restoreSerialsForVoucher(voucher.id, now)
+                null -> Unit
             }
             if (existing == null) voucherDao.insertVoucher(voucher) else voucherDao.updateVoucher(voucher)
             voucherDao.deleteVoucherItemsByVoucherId(voucher.id)
@@ -2148,10 +2699,14 @@ class InventoryRepository(
         database.withTransaction {
             val now = System.currentTimeMillis()
             val existing = voucherDao.getVoucherById(voucherId)
-            if (existing?.voucher?.voucherType == VoucherType.TRANSFER) {
-                restoreTransferredSerialRecords(existing.voucher, existing.items, now)
-            } else {
-                itemUnitSerialDao.restoreSerialsForVoucher(voucherId, now)
+            when (existing?.voucher?.voucherType) {
+                VoucherType.TRANSFER -> restoreTransferredSerialRecords(existing.voucher, existing.items, now)
+                VoucherType.INWARD -> removeInwardVoucherSerialRows(
+                    voucherId = voucherId,
+                    expectedWarehouseId = existing.voucher.destinationWarehouseId
+                )
+                VoucherType.DISBURSEMENT -> itemUnitSerialDao.restoreSerialsForVoucher(voucherId, now)
+                null -> Unit
             }
 
             if (existing != null && existing.voucher.voucherType == VoucherType.DISBURSEMENT) {
@@ -2579,7 +3134,7 @@ class InventoryRepository(
         // quantity and whether it belonged to that warehouse at backup time.
         val associationByPair = associations.associateBy { it.warehouseId to it.itemId }
         val activeSerialPairs = serials
-            .filter { it.disbursedVoucherId == null }
+            .filter { it.disbursedVoucherId == null && !it.isExcluded }
             .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
         val firstWarehouseId = warehouses.firstOrNull()?.id
         val warehouseInventorySnapshots = JSONArray()
@@ -2611,7 +3166,7 @@ class InventoryRepository(
                     put("customMinStock", association?.customMinStock ?: JSONObject.NULL)
                     put("minStockLevel", association?.customMinStock ?: item.minStockLevel)
                     put("serialCount", if (hasActiveSerials) {
-                        serials.count { it.warehouseId == warehouse.id && it.itemId == item.id && it.disbursedVoucherId == null }
+                        serials.count { it.warehouseId == warehouse.id && it.itemId == item.id && it.disbursedVoucherId == null && !it.isExcluded }
                     } else 0)
                 })
                 if (isVisible) {
@@ -2904,8 +3459,14 @@ class InventoryRepository(
                 put("fuelTypeOverride", ser.fuelTypeOverride)
                 put("fuelTankCapacityOverride", ser.fuelTankCapacityOverride ?: JSONObject.NULL)
                 put("notes", ser.notes)
+                put("receiverNameOverride", ser.receiverNameOverride ?: JSONObject.NULL)
+                put("inwardVoucherId", ser.inwardVoucherId ?: JSONObject.NULL)
                 put("disbursedVoucherId", ser.disbursedVoucherId ?: JSONObject.NULL)
                 put("updatedAt", ser.updatedAt)
+                put("isExcluded", ser.isExcluded)
+                put("exclusionDate", ser.exclusionDate)
+                put("exclusionReason", ser.exclusionReason)
+                put("exclusionAttachmentsJson", ser.exclusionAttachmentsJson)
             })
         }
         json.put("itemUnitSerials", serArr)
@@ -3386,8 +3947,14 @@ class InventoryRepository(
                                 fuelTypeOverride = obj.optString("fuelTypeOverride", ""),
                                 fuelTankCapacityOverride = if (obj.isNull("fuelTankCapacityOverride")) null else obj.optDouble("fuelTankCapacityOverride"),
                                 notes = obj.optString("notes", ""),
+                                receiverNameOverride = if (!obj.has("receiverNameOverride") || obj.isNull("receiverNameOverride")) null else obj.optString("receiverNameOverride"),
+                                inwardVoucherId = if (!obj.has("inwardVoucherId") || obj.isNull("inwardVoucherId")) null else obj.optLong("inwardVoucherId"),
                                 disbursedVoucherId = if (obj.isNull("disbursedVoucherId")) null else obj.optLong("disbursedVoucherId"),
-                                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
+                                isExcluded = obj.optBoolean("isExcluded", false),
+                                exclusionDate = obj.optString("exclusionDate", ""),
+                                exclusionReason = obj.optString("exclusionReason", ""),
+                                exclusionAttachmentsJson = obj.optString("exclusionAttachmentsJson", "[]")
                             )
                         )
                     }
@@ -3410,6 +3977,7 @@ class InventoryRepository(
                                 warehouseId = warehouseId,
                                 personNumber = personNumber,
                                 personName = row.optString("personName", ""),
+                                classification = row.optString("classification", ""),
                                 rank = row.optString("rank", ""),
                                 armedStatus = row.optString("armedStatus", "غير مسلح"),
                                 weaponNumber = row.optString("weaponNumber", ""),
@@ -4333,8 +4901,14 @@ class InventoryRepository(
                         "fuelTypeOverride" to ser.fuelTypeOverride,
                         "fuelTankCapacityOverride" to ser.fuelTankCapacityOverride,
                         "notes" to ser.notes,
+                        "receiverNameOverride" to ser.receiverNameOverride,
+                        "inwardVoucherId" to ser.inwardVoucherId,
                         "disbursedVoucherId" to ser.disbursedVoucherId,
-                        "updatedAt" to ser.updatedAt
+                        "updatedAt" to ser.updatedAt,
+                        "isExcluded" to ser.isExcluded,
+                        "exclusionDate" to ser.exclusionDate,
+                        "exclusionReason" to ser.exclusionReason,
+                        "exclusionAttachmentsJson" to ser.exclusionAttachmentsJson
                     )
                 )
             )
@@ -4776,8 +5350,14 @@ class InventoryRepository(
                                 fuelTypeOverride = asStr(p, "fuelTypeOverride"),
                                 fuelTankCapacityOverride = asNullableDouble(p, "fuelTankCapacityOverride"),
                                 notes = asStr(p, "notes"),
+                                receiverNameOverride = asNullableStr(p, "receiverNameOverride"),
+                                inwardVoucherId = asNullableLong(p, "inwardVoucherId"),
                                 disbursedVoucherId = asNullableLong(p, "disbursedVoucherId"),
-                                updatedAt = asLong(p, "updatedAt", System.currentTimeMillis())
+                                updatedAt = asLong(p, "updatedAt", System.currentTimeMillis()),
+                                isExcluded = p["isExcluded"]?.toString()?.toBoolean() ?: false,
+                                exclusionDate = asStr(p, "exclusionDate"),
+                                exclusionReason = asStr(p, "exclusionReason"),
+                                exclusionAttachmentsJson = asStr(p, "exclusionAttachmentsJson", "[]")
                             )
                         )
                     }
@@ -4820,7 +5400,7 @@ class InventoryRepository(
                     val optionType = asStr(p, "optionType")
                     val name = asStr(p, "name").trim()
                     if (id > 0L && warehouseId > 0L &&
-                        optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS") && name.isNotBlank()
+                        optionType in setOf("MAIN_UNIT", "SUB_UNIT", "PERSON_STATUS", "RANK", "CLASSIFICATION") && name.isNotBlank()
                     ) {
                         personnelOptions.add(
                             PersonnelLookupOption(

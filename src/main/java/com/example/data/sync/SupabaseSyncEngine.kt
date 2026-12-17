@@ -70,7 +70,7 @@ internal fun refreshStaleSerialSnapshotEvents(
     for (eventIndex in 0 until queuedEvents.length()) {
         val event = queuedEvents.optJSONObject(eventIndex) ?: continue
         val payload = event.optJSONObject("payload")
-        if (event.optString("operationType") != "EDIT_SERIALS" ||
+        if (event.optString("operationType") !in setOf("EDIT_SERIALS", "SERIAL_RECONCILIATION") ||
             payload?.optString("kind") != "ENTITY_SNAPSHOT"
         ) {
             refreshed.put(JSONObject(event.toString()))
@@ -129,6 +129,61 @@ internal fun refreshStaleSerialSnapshotEvents(
         refreshed.put(updatedEvent)
     }
     return refreshed
+}
+
+/**
+ * Serial uniqueness is checked by a deferred database constraint at commit.
+ * If an offline deletion is queued after an older serial edit, uploading the edit
+ * first makes the still-active cloud copy collide with the newly edited unit.
+ * Upload serial tombstones before the first active serial snapshot; leave every
+ * unrelated event and the relative order of non-tombstone events unchanged.
+ */
+internal fun prioritizeSerialDeletionOrder(
+    activeSerialEvents: List<Boolean>,
+    serialTombstoneEvents: List<Boolean>
+): List<Int> {
+    val originalIndexes = activeSerialEvents.indices.toList()
+    val firstActiveIndex = activeSerialEvents.indexOfFirst { it }
+    if (firstActiveIndex < 0) return originalIndexes
+    val movedIndexes = originalIndexes.filter { index ->
+        index > firstActiveIndex && serialTombstoneEvents.getOrElse(index) { false }
+    }.toSet()
+    if (movedIndexes.isEmpty()) return originalIndexes
+    val moved = originalIndexes.filter { it in movedIndexes }
+    return buildList {
+        originalIndexes.forEach { index ->
+            if (index == firstActiveIndex) addAll(moved)
+            if (index !in movedIndexes) add(index)
+        }
+    }
+}
+
+internal fun prioritizeSerialDeletionSnapshots(queuedEvents: JSONArray): JSONArray {
+    fun serialRows(event: JSONObject): JSONArray? {
+        val payload = event.optJSONObject("payload") ?: return null
+        if (payload.optString("kind") != "ENTITY_SNAPSHOT") return null
+        return payload.optJSONArray("records")
+    }
+    fun containsSerialTombstone(event: JSONObject): Boolean {
+        val rows = serialRows(event) ?: return false
+        return (0 until rows.length()).any { index ->
+            val row = rows.optJSONObject(index) ?: return@any false
+            row.optString("entity_type") == "serial" && row.optBoolean("is_deleted", false)
+        }
+    }
+    fun containsActiveSerial(event: JSONObject): Boolean {
+        val rows = serialRows(event) ?: return false
+        return (0 until rows.length()).any { index ->
+            val row = rows.optJSONObject(index) ?: return@any false
+            row.optString("entity_type") == "serial" && !row.optBoolean("is_deleted", false)
+        }
+    }
+    val original = (0 until queuedEvents.length()).mapNotNull { index -> queuedEvents.optJSONObject(index) }
+    val order = prioritizeSerialDeletionOrder(
+        activeSerialEvents = original.map(::containsActiveSerial),
+        serialTombstoneEvents = original.map(::containsSerialTombstone)
+    )
+    return JSONArray().also { result -> order.forEach { index -> result.put(original[index]) } }
 }
 
 /**
@@ -209,11 +264,17 @@ class SupabaseSyncEngine(
 
         val client = com.example.data.cloud.SupabaseAuthClient.client
         val channel = client.realtime.channel("workspace-stock-operations-$deviceId")
+        val roleChannel = client.realtime.channel("workspace-role-changes-$deviceId")
         // This supabase-kt version does not expose the Realtime filter setter.
         // RLS limits rows sent to the authenticated member; verify workspace and
         // source device again before using an insert as a sync wake-up signal.
         val changes = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
             table = "stock_operations"
+        }
+        // The membership publication contains only the authenticated user's row under
+        // members_read RLS. It wakes the old owner immediately after an atomic role swap.
+        val membershipChanges = roleChannel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "workspace_members"
         }
         try {
             coroutineScope {
@@ -229,12 +290,25 @@ class SupabaseSyncEngine(
                         }
                     }
                 }
+                val roleEvents = async(start = CoroutineStart.UNDISPATCHED) {
+                    membershipChanges.collect { change ->
+                        val changedWorkspace = (change.record["workspace_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                        val changedUser = (change.record["user_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                        val currentUser = com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().orEmpty()
+                        if (changedWorkspace == workspaceId && changedUser == currentUser) {
+                            onRemoteChange("workspace-role-change")
+                        }
+                    }
+                }
                 client.realtime.connect()
                 channel.subscribe(blockUntilSubscribed = true)
+                roleChannel.subscribe(blockUntilSubscribed = true)
                 operationEvents.await()
+                roleEvents.await()
             }
         } finally {
             runCatching { client.realtime.removeChannel(channel) }
+            runCatching { client.realtime.removeChannel(roleChannel) }
         }
     }
 
@@ -682,6 +756,21 @@ class SupabaseSyncEngine(
 
         var uploaded = 0
         var downloaded = 0
+        // The server role is authoritative. This makes ownership changes converge on
+        // every device at its next sync, without creating a second workspace.
+        when (cloud.getMyWorkspaceRole(workspaceId, deviceId)) {
+            "OWNER" -> {
+                if (preferences.deviceRoleFlow.first() != DeviceRole.MAIN) {
+                    preferences.clearSubPairingAndSwitchToMain()
+                }
+            }
+            "SUBUSER", "MULTI_WAREHOUSE" -> {
+                if (preferences.deviceRoleFlow.first() != DeviceRole.SUB) {
+                    preferences.switchMainToCloudSubDevice(workspaceId, deviceId)
+                }
+            }
+            else -> throw IllegalStateException("دور حساب مساحة العمل غير معروف")
+        }
         val role = preferences.deviceRoleFlow.first()
         // Full history replay is only for a fresh/cleared secondary database (new
         // installation or approved re-link after revocation). Existing active
@@ -737,7 +826,7 @@ class SupabaseSyncEngine(
         var queue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
         val hasSerialEditsWaiting = (0 until queue.length()).any { index ->
             val queued = queue.optJSONObject(index) ?: return@any false
-            queued.optString("operationType") == "EDIT_SERIALS" &&
+            queued.optString("operationType") in setOf("EDIT_SERIALS", "SERIAL_RECONCILIATION") &&
                 queued.optJSONObject("payload")?.optString("kind") == "ENTITY_SNAPSHOT"
         }
         if (hasSerialEditsWaiting) {
@@ -755,6 +844,10 @@ class SupabaseSyncEngine(
                 queue = replaceQueuePreservingConcurrentEvents(baseQueue, refreshed)
             }
         }
+
+        // A serial deletion must reach the cloud before an older queued edit can
+        // be rejected by the deferred duplicate-number constraint.
+        queue = prioritizeSerialDeletionSnapshots(queue)
 
         // The 11->12 database migration stores the IDs it removed locally.
         // The owner must publish those tombstones once so older Supabase catalog
@@ -1190,6 +1283,12 @@ class SupabaseSyncEngine(
         val operationById = operations.associateBy { it.id }
         val knownLogs = repository.operationAuditLogs.first().toMutableList()
         for (audit in auditRows) {
+            // Older app versions logged this automatic reconciliation as EDIT_SERIALS.
+            // Keep it out of the user-facing history on devices restoring cloud history.
+            if (audit.operationType.equals("SERIAL_RECONCILIATION", ignoreCase = true) ||
+                (audit.operationType.equals("EDIT_SERIALS", ignoreCase = true) &&
+                    audit.title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
+            ) continue
             val marker = audit.operationId?.let { "[cloud-operation:$it]" }
                 ?: "[supabase-audit:${audit.id}]"
             if (knownLogs.any { marker in it.details }) continue
@@ -1268,7 +1367,7 @@ class SupabaseSyncEngine(
                     WarehousePermission(
                         warehouseId = warehouse.id, canView = true,
                         canInward = slot.canInward, canDisburse = slot.canDisburse,
-                        canTransfer = slot.canDisburse, canAdjust = slot.canEditInventory,
+                        canTransfer = false, canExcludeSerialUnits = false, canAdjust = slot.canEditInventory,
                         canReports = true, canEdit = slot.canEditDelete,
                         canEditInventory = slot.canEditInventory, canDeleteItem = slot.canDeleteItem,
                         canAddItem = slot.canAddItems, canDeleteWarehouse = false
@@ -1282,7 +1381,8 @@ class SupabaseSyncEngine(
                     ?: throw IllegalStateException("المخزن المحلي ${grant.warehouseId} غير مرتبط بسجل Supabase")
                 val permissionJson = JSONObject()
                     .put("canView", grant.canView).put("canInward", grant.canInward)
-                    .put("canDisburse", grant.canDisburse).put("canTransfer", grant.canTransfer)
+                    .put("canDisburse", grant.canDisburse).put("canTransfer", false)
+                    .put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                     .put("canAdjust", grant.canAdjust).put("canReports", grant.canReports)
                     .put("canEdit", grant.canEdit).put("canEditInventory", grant.canEditInventory)
                     .put("canDeleteItem", grant.canDeleteItem).put("canAddItem", grant.canAddItem)
@@ -1293,6 +1393,17 @@ class SupabaseSyncEngine(
                     .put("canCorrectPersonnelArmingExcel", grant.canCorrectPersonnelArmingExcel)
                     .put("canSavePersonnelReports", grant.canSavePersonnelReports)
                     .put("canSavePersonnelArmingReports", grant.canSavePersonnelArmingReports)
+                    .put("restrictItemCategories", grant.restrictItemCategories)
+                    .put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
+                    .put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
+                    .put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                    .put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                    .put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                    .put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                    .put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                    .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                    .put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
+                    .put("canTransferMainOwnership", grant.canTransferMainOwnership)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditIssueVoucher", slot.canEditIssueVoucher)
                     .put("canDeleteIssueVoucher", slot.canDeleteIssueVoucher)
@@ -1452,13 +1563,18 @@ class SupabaseSyncEngine(
         val rows = cloud.getMyWarehousePermissions(workspaceId)
         fun flag(row: com.example.data.cloud.SupabaseWarehousePermissionRow, key: String, default: Boolean = false): Boolean =
             row.permissions[key]?.toString()?.trim('"')?.toBooleanStrictOrNull() ?: default
+        fun stringList(row: com.example.data.cloud.SupabaseWarehousePermissionRow, key: String): List<String> =
+            (row.permissions[key] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { value -> value.isNotBlank() } }
+                .orEmpty()
         val grants = rows.map { row ->
             WarehousePermission(
                 warehouseId = row.localId,
                 canView = flag(row, "canView", true),
                 canInward = flag(row, "canInward"),
                 canDisburse = flag(row, "canDisburse"),
-                canTransfer = flag(row, "canTransfer"),
+                canTransfer = false,
+                canExcludeSerialUnits = flag(row, "canExcludeSerialUnits"),
                 canAdjust = flag(row, "canAdjust"),
                 canReports = flag(row, "canReports"),
                 canEdit = flag(row, "canEdit"),
@@ -1471,7 +1587,18 @@ class SupabaseSyncEngine(
                 canCorrectPersonnelExcel = flag(row, "canCorrectPersonnelExcel"),
                 canCorrectPersonnelArmingExcel = flag(row, "canCorrectPersonnelArmingExcel"),
                 canSavePersonnelReports = flag(row, "canSavePersonnelReports"),
-                canSavePersonnelArmingReports = flag(row, "canSavePersonnelArmingReports")
+                canSavePersonnelArmingReports = flag(row, "canSavePersonnelArmingReports"),
+                restrictItemCategories = flag(row, "restrictItemCategories"),
+                visibleItemCategories = stringList(row, "visibleItemCategories"),
+                restrictPersonnelMainUnits = flag(row, "restrictPersonnelMainUnits"),
+                visiblePersonnelMainUnits = stringList(row, "visiblePersonnelMainUnits"),
+                showPersonnelStatusInCards = flag(row, "showPersonnelStatusInCards", true),
+                showPersonnelNotesInCards = flag(row, "showPersonnelNotesInCards", true),
+                showPersonnelStatusInReports = flag(row, "showPersonnelStatusInReports", true),
+                showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true),
+                canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
+                canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
+                canTransferMainOwnership = flag(row, "canTransferMainOwnership")
             )
         }
         preferences.updateSubDevicePermissions(
@@ -1605,8 +1732,12 @@ class SupabaseSyncEngine(
         val title = payloadText("auditTitle") ?: "عملية مخزنية واردة"
         val details = payloadText("auditDetails").orEmpty()
         val auditDetails = listOf(details, marker).filter { it.isNotBlank() }.joinToString(" • ")
+        val isSilentReconciliation =
+            event.operationType.equals("SERIAL_RECONCILIATION", ignoreCase = true) ||
+                (event.operationType.equals("EDIT_SERIALS", ignoreCase = true) &&
+                    title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
         val alreadyLogged = repository.operationAuditLogs.first().any { marker in it.details }
-        if (!alreadyLogged) {
+        if (!isSilentReconciliation && !alreadyLogged) {
             val actorName = payloadText("actorName") ?: event.actorUserId
             val actorDevice = payloadText("deviceName") ?: "جهاز مرتبط"
             repository.recordOperation(

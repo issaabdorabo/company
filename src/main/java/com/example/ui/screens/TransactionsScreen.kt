@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.dao.VoucherWithItems
@@ -91,6 +92,8 @@ import com.example.ui.theme.WarningOrange
 import com.example.ui.viewmodel.DeviceAction
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
+import com.example.util.AmmunitionVoucherLineSummary
+import com.example.util.buildAmmunitionVoucherLineSummaries
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -126,12 +129,14 @@ fun TransactionsScreen(
 
     // Voucher Export & Preview Dialog
     var voucherToExport by remember { mutableStateOf<VoucherWithItems?>(null) }
+    var voucherToExportAmmunitionDetails by remember { mutableStateOf<List<AmmunitionVoucherLineSummary>>(emptyList()) }
     var restrictedActionName by remember { mutableStateOf<String?>(null) }
 
     // Read vouchers from the dedicated permission-scoped live flow so both the
     // owner and linked devices render the same shared transaction stream.
     val vouchers by viewModel.vouchers.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
+    val configuredSubUnits by viewModel.serialSubUnits.collectAsState()
     val warehouses = snapshot?.warehouses ?: emptyList()
     val items = snapshot?.items ?: emptyList()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
@@ -195,8 +200,10 @@ fun TransactionsScreen(
             } else {
                 listOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
             }
+            val legacyGlobalWarehouseAccess = devicePermissions.canViewAllWarehouses &&
+                devicePermissions.warehousePermissions.isEmpty()
             val accessibleWarehouseIds = involvedWarehouseIds.filter { warehouseId ->
-                devicePermissions.canViewAllWarehouses ||
+                legacyGlobalWarehouseAccess ||
                     isMainDevice ||
                     devicePermissions.isMainDevice ||
                     devicePermissions.warehousePermissions.any { it.warehouseId == warehouseId && it.canView }
@@ -287,30 +294,10 @@ fun TransactionsScreen(
                 ) {
                     Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("صرف جهة", fontSize = 12.sp)
+                    Text("صرف ذخائر", fontSize = 12.sp)
                 }
 
-                Button(
-                    onClick = {
-                        viewModel.checkPermission(
-                            action = DeviceAction.TRANSFER,
-                            warehouseIds = selectedWarehouseFilterId?.let { setOf(it) } ?: emptySet(),
-                            onDenied = { restrictedActionName = "إجراء تحويل مخزني" }
-                        ) {
-                            coroutineScope.launch {
-                                nextVoucherNumForCreate = viewModel.getNextVoucherNumber(VoucherType.TRANSFER, selectedWarehouseFilterId)
-                                activeVoucherTypeForCreate = VoucherType.TRANSFER
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = InfoBlue),
-                    modifier = Modifier.weight(1f).testTag("new_transfer_btn"),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("تحويل مخزني", fontSize = 12.sp)
-                }
+
             }
 
             // Search input
@@ -396,8 +383,27 @@ fun TransactionsScreen(
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
                     items(filteredVouchers, key = { it.voucher.id }) { vWithItems ->
+                        val ammunitionDetails = remember(
+                            vWithItems, categoryByItemId, serialRecords, vouchers
+                        ) {
+                            val isAmmunitionVoucher = !vWithItems.voucher.isStockAdjustment &&
+                                vWithItems.voucher.voucherType != VoucherType.TRANSFER &&
+                                vWithItems.items.isNotEmpty() &&
+                                vWithItems.items.all { line ->
+                                    categoryByItemId[line.itemId].orEmpty().contains("ذخائر", ignoreCase = true)
+                                }
+                            if (isAmmunitionVoucher) {
+                                buildAmmunitionVoucherLineSummaries(
+                                    voucher = vWithItems.voucher,
+                                    lineItems = vWithItems.items,
+                                    serialRecords = serialRecords,
+                                    allVouchers = vouchers
+                                )
+                            } else emptyList()
+                        }
                         ExpandableVoucherCard(
                             vWithItems = vWithItems,
+                            ammunitionDetails = ammunitionDetails,
                             warehouses = warehouses,
                             dateFormat = dateFormat,
                             deviceNameResolver = { rawName -> resolveTransactionDeviceName(rawName) },
@@ -437,7 +443,10 @@ fun TransactionsScreen(
                                     onDenied = { restrictedActionName = "حذف العملية: تحقق من صلاحية المخزن" }
                                 ) { voucherToDelete = vWithItems }
                             },
-                            onExport = { voucherToExport = vWithItems },
+                            onExport = {
+                                voucherToExport = vWithItems
+                                voucherToExportAmmunitionDetails = ammunitionDetails
+                            },
                             onDeleteAttachment = {
                                 viewModel.checkPermission(
                                     action = DeviceAction.EDIT_OR_DELETE,
@@ -482,6 +491,7 @@ fun TransactionsScreen(
             stockMap = stockMap,
             allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
+            configuredSubUnits = configuredSubUnits.map { it.name },
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
             onAddNewParty = { pty, onDone -> viewModel.saveParty(pty, onDone) },
@@ -514,6 +524,7 @@ fun TransactionsScreen(
             stockMap = stockMap,
             allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
+            configuredSubUnits = configuredSubUnits.map { it.name },
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
             onAddNewParty = { pty, onDone -> viewModel.saveParty(pty, onDone) },
@@ -536,10 +547,14 @@ fun TransactionsScreen(
     if (voucherToExport != null) {
         SingleVoucherExportDialog(
             voucherWithItems = voucherToExport!!,
+            ammunitionDetails = voucherToExportAmmunitionDetails,
             warehouses = warehouses,
             appUserName = appUserName,
             orgName = orgName,
-            onDismiss = { voucherToExport = null }
+            onDismiss = {
+                voucherToExport = null
+                voucherToExportAmmunitionDetails = emptyList()
+            }
         )
     }
 
@@ -631,6 +646,7 @@ fun TransactionsScreen(
 @Composable
 private fun ExpandableVoucherCard(
     vWithItems: VoucherWithItems,
+    ammunitionDetails: List<AmmunitionVoucherLineSummary>,
     warehouses: List<Warehouse>,
     dateFormat: SimpleDateFormat,
     deviceNameResolver: (String) -> String,
@@ -731,68 +747,87 @@ private fun ExpandableVoucherCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Parties & Warehouses Overview
-            if (v.isStockAdjustment) {
-                val line = vWithItems.items.firstOrNull()
-                Text(
-                    text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | الرصيد المعتمد: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    softWrap = true
-                )
-            } else when (v.voucherType) {
-                VoucherType.INWARD -> {
+            if (ammunitionDetails.isEmpty()) {
+                // Parties & Warehouses Overview
+                if (v.isStockAdjustment) {
+                    val line = vWithItems.items.firstOrNull()
                     Text(
-                        text = "المخزن: $destWarehouse | المورد: ${v.supplierName.ifBlank { "غير محدد" }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        softWrap = true
-                    )
-                }
-                VoucherType.TRANSFER -> {
-                    Text(
-                        text = "من: $srcWarehouse ⬅️ إلى: $destWarehouse",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        softWrap = true
-                    )
-                }
-                VoucherType.DISBURSEMENT -> {
-                    Text(
-                        text = "مخزن الصرف: $srcWarehouse | الجهة المستفيدة: ${v.beneficiaryName.ifBlank { "غير محددة" }}",
+                        text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | الرصيد المعتمد: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                         softWrap = true
                     )
+                } else when (v.voucherType) {
+                    VoucherType.INWARD -> {
+                        Text(
+                            text = "المخزن: $destWarehouse | المورد: ${v.supplierName.ifBlank { "غير محدد" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            softWrap = true
+                        )
+                    }
+                    VoucherType.TRANSFER -> {
+                        Text(
+                            text = "من: $srcWarehouse ⬅️ إلى: $destWarehouse",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            softWrap = true
+                        )
+                    }
+                    VoucherType.DISBURSEMENT -> {
+                        Text(
+                            text = "مخزن الصرف: $srcWarehouse | الجهة المستفيدة: ${v.beneficiaryName.ifBlank { "غير محددة" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            softWrap = true
+                        )
+                    }
                 }
+    
+                if (!v.isStockAdjustment && v.voucherType == VoucherType.DISBURSEMENT) {
+                    val itemRecipients = vWithItems.items
+                        .filter { it.itemReceiverName.isNotBlank() }
+                        .joinToString(" • ") { "${it.itemName}: ${it.itemReceiverName}" }
+                    if (itemRecipients.isNotBlank()) {
+                        Text(
+                            text = "مستلمو الأصناف: $itemRecipients",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+    
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text("المستخدم: ${v.createdBy.ifBlank { "غير محدد" }}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Text("الجهاز: ${deviceNameResolver(v.deviceName)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Text(
+                    text = "التاريخ والوقت: ${SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()).format(Date(v.createdAt))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+    
+                // Summary of line items count
+                Text(
+                    text = if (v.isStockAdjustment) {
+                        "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                    } else {
+                        "عدد الأصناف: ${vWithItems.items.size} | إجمالي الكمية: ${vWithItems.items.sumOf { it.quantity }.toInt()} حبة"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+    
+    
             }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text("المستخدم: ${v.createdBy.ifBlank { "غير محدد" }}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                }
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text("الجهاز: ${deviceNameResolver(v.deviceName)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Text(
-                text = "التاريخ والوقت: ${SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()).format(Date(v.createdAt))}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Summary of line items count
-            Text(
-                text = if (v.isStockAdjustment) {
-                    "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
-                } else {
-                    "عدد الأصناف: ${vWithItems.items.size} | إجمالي الكمية: ${vWithItems.items.sumOf { it.quantity }.toInt()} حبة"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
 
             if (canManage && (!v.isStockAdjustment || isMainDevice)) {
                 Row(
@@ -833,103 +868,149 @@ private fun ExpandableVoucherCard(
                 exit = shrinkVertically() + fadeOut()
             ) {
                 Column(modifier = Modifier.padding(top = 10.dp)) {
-                    Text(
-                        text = "تفاصيل الأصناف والكميات بالعملية:",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        vWithItems.items.forEachIndexed { idx, itm ->
+                    if (ammunitionDetails.isNotEmpty()) {
+                        val isInward = v.voucherType == VoucherType.INWARD
+                        val subUnitTitle = if (isInward) "الوحدة الفرعية الوارد إليها" else "الوحدة الفرعية المنصرف منها"
+                        val transactionTitle = if (isInward) "الوارد" else "المنصرف"
+                        val finalTitle = if (isInward) "الإجمالي" else "المتبقي"
+                        Text(
+                            text = if (isInward) "تفاصيل أمر التوريد للذخائر" else "تفاصيل أمر الصرف للذخائر",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Column(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .padding(8.dp)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${idx + 1}. ${itm.itemName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Bold,
-                                        softWrap = true
-                                    )
-                                    val pkgDetail = buildList {
-                                        if (itm.packageQuantity > 0) add("${itm.packageQuantity.toInt()} ${itm.packageUnit}")
-                                        if (itm.mediumQuantity > 0 && itm.mediumUnit.isNotBlank()) add("${itm.mediumQuantity.toInt()} ${itm.mediumUnit}")
-                                        if (itm.singleQuantity > 0 || (itm.packageQuantity == 0.0 && itm.mediumQuantity == 0.0)) {
-                                            val qtyVal = if (itm.singleQuantity > 0) itm.singleQuantity else itm.quantity
-                                            add("${qtyVal.toInt()} ${itm.itemUnit}")
-                                        }
-                                    }.joinToString(" + ")
-                                    Text(
-                                        text = "الكمية: $pkgDetail (المجموع: ${itm.quantity.toInt()} ${itm.itemUnit})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = badgeColor
-                                    )
-                                    val unitMeta = listOfNotNull(
-                                        itm.serialNumber.takeIf { it.isNotBlank() }?.let { "الرقم المميز: $it" },
-                                        itm.itemStatus.takeIf { it.isNotBlank() }?.let { "الحالة: $it" },
-                                        itm.notes.takeIf { it.isNotBlank() }?.let { "ملاحظة: $it" }
-                                    ).joinToString(" | ")
-                                    if (unitMeta.isNotBlank()) {
+                                Text("م", Modifier.width(34.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("الصنف", Modifier.width(125.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(subUnitTitle, Modifier.width(125.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("الكمية السابقة", Modifier.width(88.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(transactionTitle, Modifier.width(78.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(finalTitle, Modifier.width(78.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("الملاحظة", Modifier.width(130.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                            ammunitionDetails.forEachIndexed { index, detail ->
+                                Row(modifier = Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text((index + 1).toString(), Modifier.width(34.dp), fontSize = 11.sp)
+                                    Text(detail.itemName, Modifier.width(125.dp), fontSize = 11.sp)
+                                    Text(detail.subUnit, Modifier.width(125.dp), fontSize = 11.sp)
+                                    Text(detail.previousQuantity.toInt().toString(), Modifier.width(88.dp), fontSize = 11.sp)
+                                    Text(detail.transactionQuantity.toInt().toString(), Modifier.width(78.dp), fontSize = 11.sp)
+                                    Text(detail.resultingQuantity.toInt().toString(), Modifier.width(78.dp), fontSize = 11.sp)
+                                    Text(detail.notes.ifBlank { "—" }, Modifier.width(130.dp), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "تفاصيل الأصناف والكميات بالعملية:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+    
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            vWithItems.items.forEachIndexed { idx, itm ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = unitMeta,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = "${idx + 1}. ${itm.itemName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
                                             softWrap = true
+                                        )
+                                        val pkgDetail = buildList {
+                                            if (itm.packageQuantity > 0) add("${itm.packageQuantity.toInt()} ${itm.packageUnit}")
+                                            if (itm.mediumQuantity > 0 && itm.mediumUnit.isNotBlank()) add("${itm.mediumQuantity.toInt()} ${itm.mediumUnit}")
+                                            if (itm.singleQuantity > 0 || (itm.packageQuantity == 0.0 && itm.mediumQuantity == 0.0)) {
+                                                val qtyVal = if (itm.singleQuantity > 0) itm.singleQuantity else itm.quantity
+                                                add("${qtyVal.toInt()} ${itm.itemUnit}")
+                                            }
+                                        }.joinToString(" + ")
+                                        Text(
+                                            text = "الكمية: $pkgDetail (المجموع: ${itm.quantity.toInt()} ${itm.itemUnit})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = badgeColor
+                                        )
+                                        val unitMeta = listOfNotNull(
+                                            itm.itemReceiverName.takeIf { it.isNotBlank() }?.let { "المستلم للصنف: $it" },
+                                            itm.serialNumber.takeIf { it.isNotBlank() }?.let { "الرقم المميز: $it" },
+                                            itm.itemStatus.takeIf { it.isNotBlank() }?.let { "الحالة: $it" },
+                                            itm.notes.takeIf { it.isNotBlank() }?.let { "ملاحظة: $it" }
+                                        ).joinToString(" | ")
+                                        if (unitMeta.isNotBlank()) {
+                                            Text(
+                                                text = unitMeta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                softWrap = true
+                                            )
+                                        }
+                                    }
+                                    if (itm.unitPrice > 0) {
+                                        Text(
+                                            text = "%.2f $".format(itm.quantity * itm.unitPrice),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
-                                if (itm.unitPrice > 0) {
+                            }
+                        }
+    
+                        // Parties Details in expanded view
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (v.receiverName.isNotBlank() || v.disburserName.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (v.disburserName.isNotBlank()) {
                                     Text(
-                                        text = "%.2f $".format(itm.quantity * itm.unitPrice),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
+                                        text = "القائم بالصرف: ${v.disburserName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (v.receiverName.isNotBlank()) {
+                                    Text(
+                                        text = "المستلم: ${v.receiverName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
-                    }
-
-                    // Parties Details in expanded view
-                    Spacer(modifier = Modifier.height(6.dp))
-                    if (v.receiverName.isNotBlank() || v.disburserName.isNotBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (v.disburserName.isNotBlank()) {
-                                Text(
-                                    text = "القائم بالصرف: ${v.disburserName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (v.receiverName.isNotBlank()) {
-                                Text(
-                                    text = "المستلم: ${v.receiverName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+    
+                        if (v.notes.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "ملاحظات: ${v.notes}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    }
-
-                    if (v.notes.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "ملاحظات: ${v.notes}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    
+    
                     }
 
                     // Export voucher button inside expanded view
@@ -1001,6 +1082,7 @@ private fun ExpandableVoucherCard(
 @Composable
 private fun SingleVoucherExportDialog(
     voucherWithItems: VoucherWithItems,
+    ammunitionDetails: List<AmmunitionVoucherLineSummary>,
     warehouses: List<Warehouse>,
     appUserName: String,
     orgName: String,
@@ -1008,6 +1090,7 @@ private fun SingleVoucherExportDialog(
 ) {
     val context = LocalContext.current
     val v = voucherWithItems.voucher
+    val isAmmunitionVoucher = ammunitionDetails.isNotEmpty()
 
     // Columns that can be shown/hidden
     val showVoucherNum = remember { mutableStateOf(true) }
@@ -1018,6 +1101,8 @@ private fun SingleVoucherExportDialog(
     val showTotalPieces = remember { mutableStateOf(true) }
     val showUnitPrice = remember { mutableStateOf(true) }
     val showTotalPrice = remember { mutableStateOf(true) }
+    val showItemReceiver = remember { mutableStateOf(v.voucherType == VoucherType.DISBURSEMENT) }
+    val showItemNotes = remember { mutableStateOf(true) }
 
     val destWarehouse = warehouses.find { it.id == v.destinationWarehouseId }?.name ?: ""
     val srcWarehouse = warehouses.find { it.id == v.sourceWarehouseId }?.name ?: ""
@@ -1045,192 +1130,327 @@ private fun SingleVoucherExportDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Header details
-                Text(
-                    text = "${v.voucherType.titleAr} - $warehouseName",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "التاريخ: ${dateFormat.format(Date(v.date))} | المستخدم: $appUserName",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Column Selection Checkboxes
-                Text("تخصيص أعمدة المعاينة والتصدير:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Checkbox(checked = showVoucherNum.value, onCheckedChange = { showVoucherNum.value = it })
-                        Text("رقم الحركة", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Checkbox(checked = showItemName.value, onCheckedChange = { showItemName.value = it })
-                        Text("اسم الصنف", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Checkbox(checked = showWarehouse.value, onCheckedChange = { showWarehouse.value = it })
-                        Text("المخزن", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Checkbox(checked = showUnit.value, onCheckedChange = { showUnit.value = it })
-                        Text("الوحدة", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Checkbox(checked = showTotalPieces.value, onCheckedChange = { showTotalPieces.value = it })
-                        Text("إجمالي الكمية", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Checkbox(checked = showUnitPrice.value, onCheckedChange = { showUnitPrice.value = it })
-                        Text("السعر", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Checkbox(checked = showTotalPrice.value, onCheckedChange = { showTotalPrice.value = it })
-                        Text("الإجمالي", style = MaterialTheme.typography.labelSmall)
-                    }
-                    if (v.beneficiaryName.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Checkbox(checked = showBeneficiary.value, onCheckedChange = { showBeneficiary.value = it })
-                            Text("الجهة المستفيدة", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Preview Table
-                val scrollState = rememberScrollState()
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                        .padding(8.dp)
-                ) {
-                    Column {
-                        // Header
-                        Row(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(6.dp)) {
-                            Text("م", modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showVoucherNum.value) Text("رقم الحركة", modifier = Modifier.width(90.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showItemName.value) Text("الصنف", modifier = Modifier.width(130.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showUnit.value) Text("الوحدة", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showWarehouse.value) Text("المخزن", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showTotalPieces.value) Text("الكمية", modifier = Modifier.width(80.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showUnitPrice.value) Text("السعر", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            if (showTotalPrice.value) Text("الإجمالي", modifier = Modifier.width(70.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        }
-
-                        // Rows
-                        voucherWithItems.items.forEachIndexed { idx, itm ->
-                            Row(modifier = Modifier.padding(6.dp)) {
-                                Text("${idx + 1}", modifier = Modifier.width(36.dp), fontSize = 11.sp)
-                                if (showVoucherNum.value) Text(compactVoucherNumber(v.voucherNumber), modifier = Modifier.width(90.dp), fontSize = 11.sp)
-                                if (showItemName.value) Text(itm.itemName, modifier = Modifier.width(130.dp), fontSize = 11.sp)
-                                if (showUnit.value) Text(itm.itemUnit, modifier = Modifier.width(60.dp), fontSize = 11.sp)
-                                if (showWarehouse.value) Text(warehouseName, modifier = Modifier.width(110.dp), fontSize = 11.sp)
-                                if (showTotalPieces.value) Text("${itm.quantity.toInt()} حبة", modifier = Modifier.width(80.dp), fontSize = 11.sp)
-                                if (showUnitPrice.value) Text("%.1f".format(itm.unitPrice), modifier = Modifier.width(60.dp), fontSize = 11.sp)
-                                if (showTotalPrice.value) Text("%.1f".format(itm.quantity * itm.unitPrice), modifier = Modifier.width(70.dp), fontSize = 11.sp)
+                if (isAmmunitionVoucher) {
+                    val isInward = v.voucherType == VoucherType.INWARD
+                    val subUnitTitle = if (isInward) "الوحدة الفرعية الوارد إليها" else "الوحدة الفرعية المنصرف منها"
+                    val transactionTitle = if (isInward) "الوارد" else "المنصرف"
+                    val finalTitle = if (isInward) "الإجمالي" else "المتبقي"
+                    Text(
+                        text = if (isInward) "تفاصيل أمر التوريد للذخائر" else "تفاصيل أمر الصرف للذخائر",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "تاريخ العملية: ${dateFormat.format(Date(v.date))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Box(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    ) {
+                        Column {
+                            Row(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(6.dp)) {
+                                Text("م", Modifier.width(34.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("الصنف", Modifier.width(125.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(subUnitTitle, Modifier.width(125.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("الكمية السابقة", Modifier.width(88.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(transactionTitle, Modifier.width(78.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(finalTitle, Modifier.width(78.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("الملاحظة", Modifier.width(130.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                            ammunitionDetails.forEachIndexed { index, detail ->
+                                Row(modifier = Modifier.padding(6.dp)) {
+                                    Text((index + 1).toString(), Modifier.width(34.dp), fontSize = 11.sp)
+                                    Text(detail.itemName, Modifier.width(125.dp), fontSize = 11.sp)
+                                    Text(detail.subUnit, Modifier.width(125.dp), fontSize = 11.sp)
+                                    Text(detail.previousQuantity.toInt().toString(), Modifier.width(88.dp), fontSize = 11.sp)
+                                    Text(detail.transactionQuantity.toInt().toString(), Modifier.width(78.dp), fontSize = 11.sp)
+                                    Text(detail.resultingQuantity.toInt().toString(), Modifier.width(78.dp), fontSize = 11.sp)
+                                    Text(detail.notes.ifBlank { "—" }, Modifier.width(130.dp), fontSize = 11.sp)
+                                }
                             }
                         }
                     }
+                } else {
+                    // Header details
+                    Text(
+                        text = "${v.voucherType.titleAr} - $warehouseName",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "التاريخ: ${dateFormat.format(Date(v.date))} | المستخدم: $appUserName",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+    
+                    Spacer(modifier = Modifier.height(4.dp))
+    
+                    // Column Selection Checkboxes
+                    Text("تخصيص أعمدة المعاينة والتصدير:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showVoucherNum.value, onCheckedChange = { showVoucherNum.value = it })
+                            Text("رقم الحركة", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showItemName.value, onCheckedChange = { showItemName.value = it })
+                            Text("اسم الصنف", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showWarehouse.value, onCheckedChange = { showWarehouse.value = it })
+                            Text("المخزن", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showUnit.value, onCheckedChange = { showUnit.value = it })
+                            Text("الوحدة", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showTotalPieces.value, onCheckedChange = { showTotalPieces.value = it })
+                            Text("إجمالي الكمية", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showUnitPrice.value, onCheckedChange = { showUnitPrice.value = it })
+                            Text("السعر", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showTotalPrice.value, onCheckedChange = { showTotalPrice.value = it })
+                            Text("الإجمالي", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (v.beneficiaryName.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(checked = showBeneficiary.value, onCheckedChange = { showBeneficiary.value = it })
+                                Text("الجهة المستفيدة", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        if (v.voucherType == VoucherType.DISBURSEMENT) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(checked = showItemReceiver.value, onCheckedChange = { showItemReceiver.value = it })
+                                Text("اسم المستلم للصنف", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showItemNotes.value, onCheckedChange = { showItemNotes.value = it })
+                            Text("الملاحظة", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+    
+                    Spacer(modifier = Modifier.height(6.dp))
+    
+                    // Preview Table
+                    val scrollState = rememberScrollState()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(scrollState)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    ) {
+                        Column {
+                            // Header
+                            Row(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(6.dp)) {
+                                Text("م", modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showVoucherNum.value) Text("رقم الحركة", modifier = Modifier.width(90.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showItemName.value) Text("الصنف", modifier = Modifier.width(130.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showUnit.value) Text("الوحدة", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showWarehouse.value) Text("المخزن", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) Text("الجهة المستفيدة", modifier = Modifier.width(125.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showTotalPieces.value) Text("الكمية", modifier = Modifier.width(80.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showUnitPrice.value) Text("السعر", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showTotalPrice.value) Text("الإجمالي", modifier = Modifier.width(70.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) Text("اسم المستلم للصنف", modifier = Modifier.width(135.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showItemNotes.value) Text("الملاحظة", modifier = Modifier.width(130.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+    
+                            // Rows
+                            voucherWithItems.items.forEachIndexed { idx, itm ->
+                                Row(modifier = Modifier.padding(6.dp)) {
+                                    Text("${idx + 1}", modifier = Modifier.width(36.dp), fontSize = 11.sp)
+                                    if (showVoucherNum.value) Text(compactVoucherNumber(v.voucherNumber), modifier = Modifier.width(90.dp), fontSize = 11.sp)
+                                    if (showItemName.value) Text(itm.itemName, modifier = Modifier.width(130.dp), fontSize = 11.sp)
+                                    if (showUnit.value) Text(itm.itemUnit, modifier = Modifier.width(60.dp), fontSize = 11.sp)
+                                    if (showWarehouse.value) Text(warehouseName, modifier = Modifier.width(110.dp), fontSize = 11.sp)
+                                    if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) Text(v.beneficiaryName, modifier = Modifier.width(125.dp), fontSize = 11.sp)
+                                    if (showTotalPieces.value) Text("${itm.quantity.toInt()} حبة", modifier = Modifier.width(80.dp), fontSize = 11.sp)
+                                    if (showUnitPrice.value) Text("%.1f".format(itm.unitPrice), modifier = Modifier.width(60.dp), fontSize = 11.sp)
+                                    if (showTotalPrice.value) Text("%.1f".format(itm.quantity * itm.unitPrice), modifier = Modifier.width(70.dp), fontSize = 11.sp)
+                                    if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) Text(itm.itemReceiverName.ifBlank { "—" }, modifier = Modifier.width(135.dp), fontSize = 11.sp)
+                                    if (showItemNotes.value) Text(itm.notes.ifBlank { "—" }, modifier = Modifier.width(130.dp), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+    
                 }
             }
         },
         confirmButton = {
             val buildSelectedColumns = {
-                mutableSetOf(ReportGenerator.ReportColumn.SERIAL).apply {
-                    if (showVoucherNum.value) add(ReportGenerator.ReportColumn.VOUCHER_NUMBER)
-                    if (showItemName.value) add(ReportGenerator.ReportColumn.ITEM_NAME)
-                    if (showUnit.value) add(ReportGenerator.ReportColumn.ITEM_UNIT)
-                    if (showWarehouse.value) add(ReportGenerator.ReportColumn.WAREHOUSE)
-                    if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) add(ReportGenerator.ReportColumn.BENEFICIARY)
-                    if (showTotalPieces.value) add(ReportGenerator.ReportColumn.TOTAL_QUANTITY)
-                    if (showUnitPrice.value) add(ReportGenerator.ReportColumn.PURCHASE_PRICE)
-                    if (showTotalPrice.value) add(ReportGenerator.ReportColumn.TOTAL_VALUE)
+                if (isAmmunitionVoucher) {
+                    setOf(
+                        ReportGenerator.ReportColumn.SERIAL,
+                        ReportGenerator.ReportColumn.ITEM_NAME,
+                        ReportGenerator.ReportColumn.SUB_UNIT,
+                        ReportGenerator.ReportColumn.CURRENT_STOCK,
+                        ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                        ReportGenerator.ReportColumn.MIN_STOCK,
+                        ReportGenerator.ReportColumn.ITEM_STATUS
+                    )
+                } else {
+                    mutableSetOf(ReportGenerator.ReportColumn.SERIAL).apply {
+                        if (showVoucherNum.value) add(ReportGenerator.ReportColumn.VOUCHER_NUMBER)
+                        if (showItemName.value) add(ReportGenerator.ReportColumn.ITEM_NAME)
+                        if (showUnit.value) add(ReportGenerator.ReportColumn.ITEM_UNIT)
+                        if (showWarehouse.value) add(ReportGenerator.ReportColumn.WAREHOUSE)
+                        if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) add(ReportGenerator.ReportColumn.BENEFICIARY)
+                        if (showTotalPieces.value) add(ReportGenerator.ReportColumn.TOTAL_QUANTITY)
+                        if (showUnitPrice.value) add(ReportGenerator.ReportColumn.PURCHASE_PRICE)
+                        if (showTotalPrice.value) add(ReportGenerator.ReportColumn.TOTAL_VALUE)
+                        if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) add(ReportGenerator.ReportColumn.RECEIVER)
+                        if (showItemNotes.value) add(ReportGenerator.ReportColumn.ITEM_STATUS)
+                    }
                 }
             }
-            val reportRows = voucherWithItems.items.map { vi ->
-                ReportGenerator.ReportRowData(
-                    voucherNumber = compactVoucherNumber(v.voucherNumber),
-                    warehouseName = warehouseName,
-                    itemName = vi.itemName,
-                    itemUnit = vi.itemUnit,
-                    beneficiaryName = v.beneficiaryName,
-                    receiverName = v.receiverName,
-                    disburserName = v.disburserName,
-                    voucherDate = dateFormat.format(Date(v.date)),
-                    quantity = vi.quantity,
-                    totalQuantity = vi.quantity,
-                    minStockLevel = 0.0,
-                    unitPrice = vi.unitPrice,
-                    totalValue = vi.quantity * vi.unitPrice
+            val reportRows = if (isAmmunitionVoucher) {
+                ammunitionDetails.map { detail ->
+                    ReportGenerator.ReportRowData(
+                        itemName = detail.itemName,
+                        itemUnit = detail.itemUnit,
+                        subUnit = detail.subUnit,
+                        quantity = detail.previousQuantity,
+                        totalQuantity = detail.transactionQuantity,
+                        minStockLevel = detail.resultingQuantity,
+                        itemStatus = detail.notes
+                    )
+                }
+            } else {
+                voucherWithItems.items.map { vi ->
+                    ReportGenerator.ReportRowData(
+                        voucherNumber = compactVoucherNumber(v.voucherNumber),
+                        warehouseName = warehouseName,
+                        itemName = vi.itemName,
+                        itemUnit = vi.itemUnit,
+                        beneficiaryName = v.beneficiaryName,
+                        receiverName = vi.itemReceiverName,
+                        disburserName = v.disburserName,
+                        itemStatus = vi.notes,
+                        voucherDate = dateFormat.format(Date(v.date)),
+                        quantity = vi.quantity,
+                        totalQuantity = vi.quantity,
+                        minStockLevel = 0.0,
+                        unitPrice = vi.unitPrice,
+                        totalValue = vi.quantity * vi.unitPrice
+                    )
+                }
+            }
+            val exportColumnOrder = if (isAmmunitionVoucher) {
+                listOf(
+                    ReportGenerator.ReportColumn.SERIAL,
+                    ReportGenerator.ReportColumn.ITEM_NAME,
+                    ReportGenerator.ReportColumn.SUB_UNIT,
+                    ReportGenerator.ReportColumn.CURRENT_STOCK,
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                    ReportGenerator.ReportColumn.MIN_STOCK,
+                    ReportGenerator.ReportColumn.ITEM_STATUS
+                )
+            } else {
+                listOf(
+                    ReportGenerator.ReportColumn.SERIAL,
+                    ReportGenerator.ReportColumn.VOUCHER_NUMBER,
+                    ReportGenerator.ReportColumn.ITEM_NAME,
+                    ReportGenerator.ReportColumn.ITEM_UNIT,
+                    ReportGenerator.ReportColumn.WAREHOUSE,
+                    ReportGenerator.ReportColumn.BENEFICIARY,
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                    ReportGenerator.ReportColumn.PURCHASE_PRICE,
+                    ReportGenerator.ReportColumn.TOTAL_VALUE,
+                    ReportGenerator.ReportColumn.RECEIVER,
+                    ReportGenerator.ReportColumn.ITEM_STATUS
                 )
             }
-
+            val customTitles = if (isAmmunitionVoucher) {
+                mapOf(
+                    ReportGenerator.ReportColumn.SUB_UNIT to if (v.voucherType == VoucherType.INWARD) "الوحدة الفرعية الوارد إليها" else "الوحدة الفرعية المنصرف منها",
+                    ReportGenerator.ReportColumn.CURRENT_STOCK to "الكمية السابقة",
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY to if (v.voucherType == VoucherType.INWARD) "الوارد" else "المنصرف",
+                    ReportGenerator.ReportColumn.MIN_STOCK to if (v.voucherType == VoucherType.INWARD) "الإجمالي" else "المتبقي",
+                    ReportGenerator.ReportColumn.ITEM_STATUS to "الملاحظة"
+                )
+            } else {
+                mapOf(
+                    ReportGenerator.ReportColumn.RECEIVER to "اسم المستلم للصنف",
+                    ReportGenerator.ReportColumn.ITEM_STATUS to "الملاحظة"
+                )
+            }
+            val title = "${v.voucherType.titleAr} - ${compactVoucherNumber(v.voucherNumber)}"
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
                     onClick = {
                         val pdf = ReportGenerator.generatePdf(
                             context = context,
-                            title = "${v.voucherType.titleAr} - ${v.voucherNumber}",
+                            title = title,
                             warehouseName = warehouseName,
                             appUserName = appUserName,
                             orgName = orgName,
                             rows = reportRows,
-                            selectedColumns = buildSelectedColumns()
+                            selectedColumns = buildSelectedColumns(),
+                            customColumnTitles = customTitles,
+                            columnOrder = exportColumnOrder
                         )
                         ReportGenerator.viewFile(context, pdf, "application/pdf")
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text("معاينة مباشرة", fontSize = 11.sp)
-                }
-
+                ) { Text("معاينة PDF", fontSize = 11.sp) }
                 Button(
                     onClick = {
                         val pdf = ReportGenerator.generatePdf(
                             context = context,
-                            title = "${v.voucherType.titleAr} - ${v.voucherNumber}",
+                            title = title,
                             warehouseName = warehouseName,
                             appUserName = appUserName,
                             orgName = orgName,
                             rows = reportRows,
-                            selectedColumns = buildSelectedColumns()
+                            selectedColumns = buildSelectedColumns(),
+                            customColumnTitles = customTitles,
+                            columnOrder = exportColumnOrder
                         )
                         ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة السند PDF")
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
-                ) {
-                    Text("مشاركة PDF", fontSize = 11.sp)
-                }
-
+                ) { Text("مشاركة PDF", fontSize = 11.sp) }
                 Button(
                     onClick = {
                         val excel = ReportGenerator.generateExcel(
                             context = context,
-                            title = "${v.voucherType.titleAr} - ${v.voucherNumber}",
+                            title = title,
                             warehouseName = warehouseName,
                             appUserName = appUserName,
                             rows = reportRows,
-                            selectedColumns = buildSelectedColumns()
+                            selectedColumns = buildSelectedColumns(),
+                            customColumnTitles = customTitles,
+                            columnOrder = exportColumnOrder
                         )
-                        ReportGenerator.shareFile(context, excel, "text/csv", "مشاركة السند Excel")
+                        ReportGenerator.shareFile(
+                            context,
+                            excel,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "مشاركة السند Excel"
+                        )
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
-                ) {
-                    Text("مشاركة Excel", fontSize = 11.sp)
-                }
+                ) { Text("مشاركة Excel", fontSize = 11.sp) }
             }
         },
         dismissButton = {

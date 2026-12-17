@@ -40,6 +40,18 @@ data class CloudBackupItem(
     val backupPartCount: Int = 0
 )
 
+data class CloudMonthlyReportReference(
+    val id: String,
+    val name: String,
+    val category: String,
+    val categoryKey: String,
+    val month: Int,
+    val year: Int,
+    val userEmail: String,
+    val updatedAtMillis: Long = 0L,
+    val revision: Long = 0L
+)
+
 class CloudBackupRepository(
     @Suppress("UNUSED_PARAMETER") context: Context? = null,
     private val httpClient: OkHttpClient = defaultDriveHttpClient()
@@ -328,6 +340,137 @@ class CloudBackupRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun listMonthlyReportReferences(
+        accessToken: String,
+        accountEmail: String
+    ): Result<List<CloudMonthlyReportReference>> = withContext(Dispatchers.IO) {
+        try {
+            val query = "'appDataFolder' in parents and trashed = false and appProperties has { key='reportType' and value='monthly_inventory_report' }"
+            val encodedQuery = URLEncoder.encode(query, "UTF-8")
+            val fields = URLEncoder.encode("nextPageToken,files(id,name,description,modifiedTime,appProperties)", "UTF-8")
+            val results = mutableListOf<CloudMonthlyReportReference>()
+            var pageToken: String? = null
+            do {
+                val page = pageToken?.let { "&pageToken=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                val request = Request.Builder()
+                    .url("$DRIVE_API_BASE/files?q=$encodedQuery&spaces=appDataFolder&fields=$fields&orderBy=modifiedTime%20desc&pageSize=100$page")
+                    .addHeader("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            GoogleApiHttpException(response.code, parseGoogleApiError(response.code, body, "تعذر جلب تقارير الجرد الشهرية من Google Drive"))
+                        )
+                    }
+                    val root = JSONObject(body)
+                    val files = root.optJSONArray("files") ?: JSONArray()
+                    for (index in 0 until files.length()) {
+                        val file = files.optJSONObject(index) ?: continue
+                        val props = file.optJSONObject("appProperties") ?: continue
+                        results += CloudMonthlyReportReference(
+                            id = file.optString("id"),
+                            name = props.optString("reportName").ifBlank { file.optString("name").removeSuffix(".json") },
+                            category = props.optString("reportCategory"),
+                            categoryKey = props.optString("reportCategoryKey"),
+                            month = props.optString("reportMonth").toIntOrNull() ?: 0,
+                            year = props.optString("reportYear").toIntOrNull() ?: 0,
+                            userEmail = props.optString("userEmail").ifBlank { accountEmail },
+                            updatedAtMillis = parseIsoTimestampMillis(file.optString("modifiedTime")),
+                            revision = props.optString("reportRevision").toLongOrNull() ?: 0L
+                        )
+                    }
+                    pageToken = root.optString("nextPageToken").takeIf { it.isNotBlank() && it != "null" }
+                }
+            } while (pageToken != null)
+            Result.success(results.distinctBy { it.id }.sortedByDescending { it.updatedAtMillis })
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun upsertMonthlyReportReference(
+        accessToken: String,
+        accountEmail: String,
+        reportName: String,
+        category: String,
+        categoryKey: String,
+        month: Int,
+        year: Int,
+        reportJson: String,
+        revision: Long
+    ): Result<CloudMonthlyReportReference> = withContext(Dispatchers.IO) {
+        try {
+            require(month in 1..12 && year in 2000..2200) { "الشهر أو السنة غير صالحين" }
+            val existing = listMonthlyReportReferences(accessToken, accountEmail).getOrThrow()
+            val cleanName = reportName.trim().take(120)
+            val safeFileName = cleanName.replace(Regex("[\\\\/:*?\\\"<>|]"), "_")
+            val metadata = JSONObject().apply {
+                put("name", "$safeFileName.json")
+                put("mimeType", "application/json")
+                put("description", cleanName)
+                put("parents", JSONArray().put("appDataFolder"))
+                put("appProperties", JSONObject().apply {
+                    put("reportType", "monthly_inventory_report")
+                    put("reportName", cleanName)
+                    put("reportCategory", category.take(120))
+                    put("reportCategoryKey", categoryKey.take(120))
+                    put("reportMonth", month.toString())
+                    put("reportYear", year.toString())
+                    put("userEmail", accountEmail.trim().take(160))
+                    put("reportVersion", "1")
+                    put("reportRevision", revision.coerceAtLeast(0L).toString())
+                })
+            }.toString()
+            val boundary = "smart_monthly_report_" + UUID.randomUUID().toString().replace("-", "")
+            val multipart = buildString {
+                append("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n")
+                append(metadata)
+                append("\r\n--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n")
+                append(reportJson)
+                append("\r\n--$boundary--")
+            }
+            val fields = URLEncoder.encode("id,name,description,modifiedTime,appProperties", "UTF-8")
+            val request = Request.Builder()
+                .url("$DRIVE_UPLOAD_BASE/files?uploadType=multipart&fields=$fields")
+                .addHeader("Authorization", "Bearer $accessToken")
+                .post(multipart.toByteArray(Charsets.UTF_8).toRequestBody("multipart/related; boundary=$boundary".toMediaType()))
+                .build()
+            val created = httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        GoogleApiHttpException(response.code, parseGoogleApiError(response.code, body, "تعذر رفع مرجع الجرد الشهري"))
+                    )
+                }
+                val file = JSONObject(body)
+                CloudMonthlyReportReference(
+                    id = file.optString("id"),
+                    name = cleanName,
+                    category = category,
+                    categoryKey = categoryKey,
+                    month = month,
+                    year = year,
+                    userEmail = accountEmail,
+                    updatedAtMillis = parseIsoTimestampMillis(file.optString("modifiedTime")),
+                    revision = revision.coerceAtLeast(0L)
+                )
+            }
+            // Replace only the prior reference for this exact category + month + year.
+            val obsolete = existing.filter {
+                it.id != created.id && it.categoryKey == categoryKey && it.month == month && it.year == year
+            }
+            for (old in obsolete) deleteCloudBackup(accessToken, old.id).getOrThrow()
+            Result.success(created)
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun downloadMonthlyReportReference(accessToken: String, fileId: String): Result<String> =
+        downloadBackupJson(accessToken, fileId)
 
     suspend fun deleteCloudBackup(
         accessToken: String,

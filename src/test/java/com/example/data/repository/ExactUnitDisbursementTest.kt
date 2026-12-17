@@ -23,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE)
+@Config(sdk = [36], manifest = Config.NONE)
 class ExactUnitDisbursementTest {
 
     private lateinit var db: AppDatabase
@@ -828,6 +828,152 @@ class ExactUnitDisbursementTest {
         assertTrue(repository.getSerialsList(destinationId, itemId).isEmpty())
         assertEquals(2.0, repository.getWarehouseItemStockQty(sourceId, itemId), 0.001)
         assertEquals(0.0, repository.getWarehouseItemStockQty(destinationId, itemId), 0.001)
+    }
+
+    @Test
+    fun hidingWarehouseItemOnlyRemovesTableMembershipAndRestorePreservesStockAndSerialMetadata() = runBlocking {
+        val warehouseId = repository.insertWarehouse(
+            Warehouse(name = "مخزن الإخفاء", managerName = "أمين")
+        )
+        val itemId = repository.insertItem(
+            Item(name = "جهاز محفوظ", hasSerialNumbers = true)
+        )
+        repository.ensureWarehouseItemAssociation(warehouseId, itemId)
+        repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "IN-HIDE-1",
+                voucherType = VoucherType.INWARD,
+                destinationWarehouseId = warehouseId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "جهاز محفوظ",
+                    quantity = 2.0,
+                    singleQuantity = 2.0
+                )
+            )
+        )
+        val originalSerials = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "KEEP-001",
+                    notes = "ملاحظة محفوظة 1"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 2,
+                    serialNumber = "KEEP-002",
+                    notes = "ملاحظة محفوظة 2"
+                )
+            )
+        )
+        val originalBalance = repository.getWarehouseItemStockQty(warehouseId, itemId)
+        assertEquals(2.0, originalBalance, 0.001)
+
+        val hidden = repository.removeItemFromWarehouse(warehouseId, itemId)
+        assertNull(hidden.first)
+        assertTrue(hidden.second.isEmpty())
+        assertEquals(originalBalance, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+        assertEquals(
+            originalSerials.map { it.id }.toSet(),
+            repository.getSerialsList(warehouseId, itemId).map { it.id }.toSet()
+        )
+        assertTrue(
+            repository.getCombinedStockStream().first().warehouseItemStocks.none {
+                it.warehouseId == warehouseId && it.itemId == itemId
+            }
+        )
+
+        val restoredBalance = repository.restoreRemovedWarehouseItem(warehouseId, itemId)
+        assertTrue(restoredBalance != null)
+        assertEquals(originalBalance, restoredBalance!!, 0.001)
+        assertEquals(
+            originalSerials.map { it.id to it.notes }.toMap(),
+            repository.getSerialsList(warehouseId, itemId).associate { it.id to it.notes }
+        )
+        assertTrue(
+            repository.getCombinedStockStream().first().warehouseItemStocks.any {
+                it.warehouseId == warehouseId && it.itemId == itemId && kotlin.math.abs(it.currentStock - originalBalance) < 0.001
+            }
+        )
+    }
+
+
+    @Test
+    fun permanentlyDeletingMachineryItem_removesUnitRowsAndZerosBalance_beforeFreshReAdd() = runBlocking {
+        val warehouseId = repository.insertWarehouse(Warehouse(name = "مخزن الآليات"))
+        val itemId = repository.insertItem(Item(name = "رافعة شوكية", category = "الآليات", hasSerialNumbers = true))
+        repository.addItemDirectlyToWarehouse(warehouseId, itemId, 2.0)
+        val original = repository.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "FORK-001",
+                    subUnit = "رافعة",
+                    status = "موجود",
+                    notes = "بيانات يجب حذفها"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 2,
+                    serialNumber = "FORK-002",
+                    subUnit = "رافعة",
+                    status = "عاطل",
+                    notes = "ملاحظة قديمة"
+                )
+            )
+        )
+        assertEquals(2.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+
+        val deleted = repository.permanentlyDeleteItemFromWarehouse(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            actorName = "اختبار",
+            actorDeviceName = "جهاز الاختبار"
+        )
+        assertEquals(original.map { it.id }.toSet(), deleted.first.map { it.id }.toSet())
+        assertTrue(deleted.second != null)
+        assertEquals(0.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+        assertTrue(repository.getSerialsList(warehouseId, itemId).isEmpty())
+        assertTrue(repository.getExcludedSerialsList(warehouseId, itemId).isEmpty())
+        assertTrue(
+            repository.getCombinedStockStream().first().warehouseItemStocks.none {
+                it.warehouseId == warehouseId && it.itemId == itemId
+            }
+        )
+
+        // Re-activating the tombstoned item after permanent deletion must start at zero.
+        val restoredBalance = repository.restoreRemovedWarehouseItem(warehouseId, itemId)
+        assertTrue(restoredBalance != null)
+        assertEquals(0.0, restoredBalance!!, 0.001)
+        assertEquals(0.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+
+        repository.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = 1.0,
+            reasonNote = "إضافة رصيد جديد بعد الحذف"
+        )
+        val freshRows = repository.ensureSerialUnitsForStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            expectedCount = 1
+        ).records
+        assertEquals(1, freshRows.size)
+        assertTrue(freshRows.none { fresh -> original.any { old -> old.id == fresh.id } })
+        assertEquals("", freshRows.single().serialNumber)
+        assertEquals("", freshRows.single().notes)
+        assertEquals("موجود", freshRows.single().status)
+        assertEquals(1.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
     }
 
 }

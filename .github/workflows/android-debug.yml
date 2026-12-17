@@ -99,7 +99,7 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Build APK (retry Maven rate limits)
+      - name: Build APK (Maven Central mirror and retries)
         shell: bash
         env:
           ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD }}
@@ -109,7 +109,7 @@ jobs:
 
           for attempt in 1 2 3 4 5; do
             echo "Build attempt ${attempt}/5"
-            gradle --no-daemon --max-workers=2 --no-parallel clean testDebugUnitTest assembleDebug 2>&1 | tee "${RUNNER_TEMP}/gradle-build-${attempt}.log"
+            gradle --no-daemon --max-workers=2 --no-parallel --no-configuration-cache clean testDebugUnitTest assembleDebug 2>&1 | tee "${RUNNER_TEMP}/gradle-build-${attempt}.log"
             status=${PIPESTATUS[0]}
 
             if [ "$status" -eq 0 ]; then
@@ -123,7 +123,7 @@ jobs:
             fi
 
             if [ "$attempt" -lt 5 ]; then
-              delay=$((attempt * 15))
+              delay=$((30 * (2 ** (attempt - 1))))
               echo "Maven Central rate limit detected. Waiting ${delay}s before retry..."
               sleep "$delay"
             fi

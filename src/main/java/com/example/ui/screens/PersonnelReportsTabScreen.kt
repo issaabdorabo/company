@@ -5,9 +5,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +42,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,6 +85,7 @@ import com.example.ui.theme.DangerRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelReportGenerator
+import com.example.util.PersonnelModelTwoReportGenerator
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -108,6 +113,7 @@ private val personnelReportSortKeys = listOf(
     "mainUnit" to "الوحدة الرئيسية",
     "subUnit" to "الوحدة الفرعية",
     "personStatus" to "حالة الفرد",
+    "classification" to "التصنيف",
     "armedStatus" to "حالة التسليح"
 )
 
@@ -179,46 +185,74 @@ fun PersonnelReportsTabScreen(
             it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
         }
     }
-    val records = remember(allRecords, personnelWarehouse?.id, devicePermissions, isMainDevice) {
-        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
-        personnelWarehouse?.let { warehouse ->
-            allRecords.filter { person ->
-                person.warehouseId == warehouse.id &&
-                    (isMainDevice || devicePermissions.isMainDevice || grant?.restrictPersonnelMainUnits != true ||
-                        person.mainUnit in grant.visiblePersonnelMainUnits)
-            }
-        }.orEmpty()
-    }
-    val options = remember(allOptions, personnelWarehouse?.id) {
-        allOptions.filter { it.warehouseId == personnelWarehouse?.id }
-    }
-    val mainUnits = remember(records, options, devicePermissions, isMainDevice) {
-        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
-        (options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } + records.map { it.mainUnit })
-            .filter { unit ->
-                unit.isNotBlank() &&
-                    (isMainDevice || devicePermissions.isMainDevice || grant?.restrictPersonnelMainUnits != true ||
-                        unit in grant.visiblePersonnelMainUnits)
-            }.distinct().sorted()
-    }
-    val subUnits = remember(records, options, devicePermissions, isMainDevice) {
-        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
-        val allowedMainUnitRestriction = !isMainDevice && !devicePermissions.isMainDevice && grant?.restrictPersonnelMainUnits == true
-        val optionsForVisibleUnits = if (allowedMainUnitRestriction) records.map { it.subUnit }
-            else options.filter { it.optionType == "SUB_UNIT" }.map { it.name } + records.map { it.subUnit }
-        optionsForVisibleUnits.filter { it.isNotBlank() }.distinct().sorted()
-    }
-    val statuses = remember(records, options) {
-        (options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus })
-            .filter { it.isNotBlank() }.distinct().sorted()
-    }
-
     val warehouseGrant = remember(devicePermissions, personnelWarehouse?.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
     }
-    val canSaveAllColumns = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true
-    val canSaveArmingOnly = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true
+    val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
+        warehouseGrant?.canView == true
+    val restrictVisibleMainUnits = canViewPersonnelWarehouse && !isMainDevice &&
+        !devicePermissions.isMainDevice && warehouseGrant?.restrictPersonnelMainUnits == true
+    val allowedPersonnelMainUnits = remember(warehouseGrant, restrictVisibleMainUnits) {
+        if (restrictVisibleMainUnits) warehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet() else emptySet()
+    }
+    val records = remember(allRecords, personnelWarehouse?.id, devicePermissions, isMainDevice, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
+        if (!canViewPersonnelWarehouse) emptyList() else personnelWarehouse?.let { warehouse ->
+            allRecords.filter { person ->
+                person.warehouseId == warehouse.id &&
+                    (!restrictVisibleMainUnits || person.mainUnit in allowedPersonnelMainUnits)
+            }
+        }.orEmpty()
+    }
+    var showHomeOnly by remember { mutableStateOf(false) }
+    val recordsForReport = remember(records, showHomeOnly) {
+        records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
+    }
+    val options = remember(allOptions, personnelWarehouse?.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
+        if (!canViewPersonnelWarehouse) emptyList() else {
+            val warehouseOptions = allOptions.filter { it.warehouseId == personnelWarehouse?.id }
+            if (!restrictVisibleMainUnits) warehouseOptions else {
+                val visibleSubUnits = records.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
+                val visibleStatuses = records.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
+                val visibleRanks = records.map { it.rank }.filter { it.isNotBlank() }.toSet()
+                warehouseOptions.filter { option ->
+                    when (option.optionType) {
+                        "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                        "SUB_UNIT" -> option.name in visibleSubUnits
+                        "PERSON_STATUS" -> option.name in visibleStatuses
+                        "RANK" -> option.name in visibleRanks
+                        "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                        else -> false
+                    }
+                }
+            }
+        }
+    }
+    val mainUnits = remember(recordsForReport, restrictVisibleMainUnits) {
+        recordsForReport.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val subUnits = remember(recordsForReport) {
+        recordsForReport.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val statuses = remember(recordsForReport, showHomeOnly) {
+        if (showHomeOnly) listOf("منزل")
+        else recordsForReport.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val modelTwoStatuses = remember(options, statuses) {
+        (options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + statuses)
+            .filterNot { it.equals("منزل", true) }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+    val canViewPersonnelDetailedModel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canViewPersonnelDetailedModel == true)
+    val canSaveAllColumns = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
+    val canSaveArmingOnly = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val armingOnly = !canSaveAllColumns && canSaveArmingOnly
+    val showPersonnelStatusColumn = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInReports != false
+    val showPersonnelNotesColumn = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInReports != false
 
     val columnOrder = remember {
         mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
@@ -238,7 +272,44 @@ fun PersonnelReportsTabScreen(
     val selectedSubUnits = remember { mutableStateListOf<String>() }
     val selectedStatuses = remember { mutableStateListOf<String>() }
     val selectedArmed = remember { mutableStateListOf<String>() }
+
+    LaunchedEffect(showHomeOnly) {
+        selectedMainUnits.clear()
+        selectedSubUnits.clear()
+        selectedStatuses.clear()
+        selectedArmed.clear()
+    }
+    val recordsScopedToMainUnits = remember(recordsForReport, selectedMainUnits.toList()) {
+        if (selectedMainUnits.isEmpty()) recordsForReport
+        else recordsForReport.filter { it.mainUnit in selectedMainUnits }
+    }
+    val availableSubUnits = remember(recordsScopedToMainUnits) {
+        recordsScopedToMainUnits.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    LaunchedEffect(availableSubUnits) {
+        val retained = selectedSubUnits.filter { it in availableSubUnits }
+        if (retained != selectedSubUnits.toList()) {
+            selectedSubUnits.clear()
+            selectedSubUnits.addAll(retained)
+        }
+    }
+    val recordsScopedToMainAndSubUnits = remember(recordsScopedToMainUnits, selectedSubUnits.toList()) {
+        if (selectedSubUnits.isEmpty()) recordsScopedToMainUnits
+        else recordsScopedToMainUnits.filter { it.subUnit in selectedSubUnits }
+    }
+    val availablePersonStatuses = remember(recordsScopedToMainAndSubUnits, selectedMainUnits.toList(), selectedSubUnits.toList(), statuses) {
+        if (selectedMainUnits.isEmpty() && selectedSubUnits.isEmpty()) statuses
+        else recordsScopedToMainAndSubUnits.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    LaunchedEffect(availablePersonStatuses) {
+        val retained = selectedStatuses.filter { it in availablePersonStatuses }
+        if (retained != selectedStatuses.toList()) {
+            selectedStatuses.clear()
+            selectedStatuses.addAll(retained)
+        }
+    }
     val pivotColumns = remember { mutableStateListOf<String>() }
+    val pivotColumnOrders = remember { mutableStateMapOf<String, List<String>>() }
     val selectedSummaryColumns = remember {
         mutableStateListOf("mainUnitTotal", "subUnitTotal", "presentTotal", "outsideTotal")
     }
@@ -252,18 +323,51 @@ fun PersonnelReportsTabScreen(
     var pendingDeleteTemplate by remember { mutableStateOf<SavedReportTemplate?>(null) }
     val templateOwnerKey = FirebaseAuth.getInstance().currentUser?.uid ?: userName.trim().ifBlank { "local" }
     var summaryMode by remember { mutableStateOf(false) }
+
+    LaunchedEffect(armingOnly) {
+        if (armingOnly) summaryMode = false
+    }
     var landscape by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
+    val selectedTotalColumnIndices = remember { mutableStateListOf<Int>() }
+    val selectedTotalColumnModes = remember { mutableStateMapOf<Int, String>() }
+    var totalColumnModesInitialized by remember { mutableStateOf(false) }
+    var expandedTotalColumnMenu by remember { mutableStateOf<Int?>(null) }
+    val totalLabelSpan = 2
+
+    fun setPersonnelTotalMode(columnIndex: Int, mode: String) {
+        selectedTotalColumnModes[columnIndex] = mode
+        if (mode == "SUM") {
+            if (columnIndex !in selectedTotalColumnIndices) selectedTotalColumnIndices.add(columnIndex)
+        } else {
+            selectedTotalColumnIndices.remove(columnIndex)
+        }
+        expandedTotalColumnMenu = null
+    }
     var showHeaderEditors by remember { mutableStateOf(false) }
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingFile by remember { mutableStateOf<File?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    val modelTwoMonthNames = listOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+    )
+    var showPersonnelModelTwoDialog by remember { mutableStateOf(false) }
+    var modelTwoMonthIndex by remember { mutableStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) }
+    var modelTwoYear by remember { mutableStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
+    var modelTwoShowSignatures by remember { mutableStateOf(true) }
+    var modelTwoMonthMenuExpanded by remember { mutableStateOf(false) }
+    var modelTwoYearMenuExpanded by remember { mutableStateOf(false) }
 
-    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "notes")
-    val activeColumns = if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns }
+    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
+    val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
+        .filterNot {
+            (it == "personStatus" || it == "statusDate") && !showPersonnelStatusColumn ||
+                it == "notes" && !showPersonnelNotesColumn
+        }
     val activePivot = pivotColumns.filter { it in activeColumns }
-    val filtered = remember(records, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
-        val matching = records.filter { person ->
+    val filtered = remember(recordsForReport, selectedMainUnits.toList(), selectedSubUnits.toList(), selectedStatuses.toList(), selectedArmed.toList(), sortOrders.toList()) {
+        val matching = recordsForReport.filter { person ->
             (selectedMainUnits.isEmpty() || person.mainUnit in selectedMainUnits) &&
                 (selectedSubUnits.isEmpty() || person.subUnit in selectedSubUnits) &&
                 (selectedStatuses.isEmpty() || person.personStatus in selectedStatuses) &&
@@ -282,11 +386,26 @@ fun PersonnelReportsTabScreen(
         })
     }
 
+    fun orderedPivotValues(key: String, availableValues: List<String>): List<String> {
+        val savedOrder = pivotColumnOrders[key].orEmpty()
+        return savedOrder.filter { it in availableValues } + availableValues.filterNot { it in savedOrder }
+    }
+
+    fun previewColumnWidth(key: String): Int {
+        val baseKey = key.substringBefore('\u001F')
+        return columnWidths[key] ?: columnWidths[baseKey] ?: 124
+    }
+
     fun buildTemplatePayload(): String = JSONObject().apply {
         put("title", title)
         put("summaryMode", summaryMode)
         put("landscape", landscape)
         put("totalsEnabled", totalsEnabled)
+        put("totalColumnIndices", JSONArray(selectedTotalColumnIndices.toList()))
+        put("totalColumnModes", JSONObject().apply {
+            selectedTotalColumnModes.forEach { (index, mode) -> put(index.toString(), mode) }
+        })
+        put("totalLabelSpan", 2)
         put("selectedColumns", JSONArray(selectedColumns.toList()))
         put("columnOrder", JSONArray(columnOrder.toList()))
         put("selectedMainUnits", JSONArray(selectedMainUnits.toList()))
@@ -294,6 +413,9 @@ fun PersonnelReportsTabScreen(
         put("selectedStatuses", JSONArray(selectedStatuses.toList()))
         put("selectedArmed", JSONArray(selectedArmed.toList()))
         put("pivotColumns", JSONArray(pivotColumns.toList()))
+        put("pivotColumnOrders", JSONObject().apply {
+            pivotColumnOrders.forEach { (key, values) -> put(key, JSONArray(values)) }
+        })
         put("summaryColumns", JSONArray(selectedSummaryColumns.toList()))
         put("reportHeaderSettings", JSONObject().apply {
             put("organizationName", reportHeaderSettings.organizationName)
@@ -322,6 +444,21 @@ fun PersonnelReportsTabScreen(
         summaryMode = json.optBoolean("summaryMode", false)
         landscape = json.optBoolean("landscape", true)
         totalsEnabled = json.optBoolean("totalsEnabled", true)
+        // Older templates stored only the set of columns that displayed a sum.
+        selectedTotalColumnIndices.clear()
+        val restoredTotalIndices = json.optJSONArray("totalColumnIndices") ?: JSONArray()
+        selectedTotalColumnIndices.addAll((0 until restoredTotalIndices.length()).map { restoredTotalIndices.optInt(it, -1) }.filter { it >= 0 })
+        selectedTotalColumnModes.clear()
+        val restoredModes = json.optJSONObject("totalColumnModes")
+        if (restoredModes != null) {
+            restoredModes.keys().forEach { key ->
+                key.toIntOrNull()?.let { index -> selectedTotalColumnModes[index] = restoredModes.optString(key, "HIDDEN") }
+            }
+        } else {
+            selectedTotalColumnIndices.forEach { selectedTotalColumnModes[it] = "SUM" }
+        }
+        totalColumnModesInitialized = json.has("totalColumnIndices") || restoredModes != null
+
         fun strings(key: String): List<String> {
             val array = json.optJSONArray(key) ?: JSONArray()
             return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
@@ -339,6 +476,14 @@ fun PersonnelReportsTabScreen(
         selectedStatuses.clear(); selectedStatuses.addAll(strings("selectedStatuses"))
         selectedArmed.clear(); selectedArmed.addAll(strings("selectedArmed"))
         pivotColumns.clear(); pivotColumns.addAll(strings("pivotColumns"))
+        pivotColumnOrders.clear()
+        val restoredPivotOrders = json.optJSONObject("pivotColumnOrders")
+        if (restoredPivotOrders != null) {
+            restoredPivotOrders.keys().forEach { key ->
+                val values = restoredPivotOrders.optJSONArray(key) ?: JSONArray()
+                pivotColumnOrders[key] = (0 until values.length()).map { values.optString(it) }.filter { it.isNotBlank() }
+            }
+        }
         selectedSummaryColumns.clear()
         selectedSummaryColumns.addAll(strings("summaryColumns").ifEmpty { listOf("mainUnitTotal", "subUnitTotal", "presentTotal", "outsideTotal") })
         val header = json.optJSONObject("reportHeaderSettings")
@@ -380,7 +525,8 @@ fun PersonnelReportsTabScreen(
     }
 
     val reportData: Pair<List<String>, List<List<String>>> = remember(
-        filtered, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), headerOverrides
+        filtered, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), headerOverrides,
+        pivotColumnOrders.toMap()
     ) {
         if (!summaryMode) {
             val headers = activeColumns.map { key ->
@@ -394,7 +540,7 @@ fun PersonnelReportsTabScreen(
             headers to rows
         } else {
             val pivotValuesByKey = activePivot.associateWith { key ->
-                filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().sorted()
+                orderedPivotValues(key, filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().sorted())
             }
             val groupKeys = activeColumns.filterNot { it in activePivot || it == "sequence" }
             val groups = if (groupKeys.isEmpty()) {
@@ -453,13 +599,14 @@ fun PersonnelReportsTabScreen(
     }
 
     val reportPreviewColumnKeys = remember(
-        reportData.first, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), filtered
+        reportData.first, activeColumns, activePivot, summaryMode, selectedSummaryColumns.toList(), filtered,
+        pivotColumnOrders.toMap()
     ) {
         buildList {
             activeColumns.forEach { key ->
                 if (summaryMode && key in activePivot) {
-                    val categoryCount = filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().size
-                    repeat(categoryCount) { add(key) }
+                    val values = orderedPivotValues(key, filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct().sorted())
+                    values.forEach { value -> add("$key\u001F$value") }
                 } else {
                     add(key)
                     if (summaryMode && key == "mainUnit" && "mainUnitTotal" in selectedSummaryColumns && key !in activePivot) add(key)
@@ -470,7 +617,39 @@ fun PersonnelReportsTabScreen(
             if (summaryMode && "outsideTotal" in selectedSummaryColumns) add("personStatus")
         }.take(reportData.first.size)
     }
-    val reportRowsWithTotals: List<List<String>> = remember(reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys) {
+    val numericTotalColumnIndices = remember(reportData.first, reportData.second, reportPreviewColumnKeys) {
+        val identifierColumns = setOf("sequence", "personNumber", "weaponNumber")
+        reportData.first.indices.filter { index ->
+            val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
+            key !in identifierColumns && reportData.second.any { row -> row.getOrNull(index)?.toDoubleOrNull() != null }
+        }
+    }
+    LaunchedEffect(reportData.first, numericTotalColumnIndices) {
+        if (!totalColumnModesInitialized) {
+            reportData.first.indices.forEach { index ->
+                selectedTotalColumnModes[index] = if (index in numericTotalColumnIndices) "SUM" else "HIDDEN"
+            }
+            selectedTotalColumnIndices.clear()
+            selectedTotalColumnIndices.addAll(numericTotalColumnIndices)
+            totalColumnModesInitialized = true
+        } else {
+            reportData.first.indices.forEach { index ->
+                if (index !in selectedTotalColumnModes) {
+                    selectedTotalColumnModes[index] = if (index in numericTotalColumnIndices) "SUM" else "HIDDEN"
+                }
+            }
+            selectedTotalColumnModes.keys.toList().filter { it !in reportData.first.indices }.forEach {
+                selectedTotalColumnModes.remove(it)
+            }
+            selectedTotalColumnIndices.clear()
+            selectedTotalColumnIndices.addAll(selectedTotalColumnModes.filterValues { it == "SUM" }.keys)
+        }
+    }
+    val effectiveTotalLabelIndex = 0
+    val reportRowsWithTotals: List<List<String>> = remember(
+        reportData, totalsEnabled, summaryMode, activePivot, filtered, reportPreviewColumnKeys,
+        selectedTotalColumnModes.toMap(), totalLabelSpan
+    ) {
         val sourceRows: List<List<String>> = reportData.second
         if (!totalsEnabled || sourceRows.isEmpty()) {
             sourceRows
@@ -478,28 +657,35 @@ fun PersonnelReportsTabScreen(
             val pivotHeaders = activePivot.flatMap { key ->
                 filtered.map { personnelReportField(it, key) }.filter { it.isNotBlank() }.distinct()
             }.toSet()
-            val totalLabelIndex = reportData.first.indices.firstOrNull { index ->
-                val header = reportData.first[index]
-                header != "م" && header !in pivotHeaders && !header.startsWith("إجمالي")
-            } ?: 0
+            val totalLabelIndex = effectiveTotalLabelIndex
             fun totalForColumn(index: Int): String {
-                val sum = sourceRows.sumOf { row -> row.getOrNull(index)?.toDoubleOrNull() ?: 0.0 }
+                val values = sourceRows.mapNotNull { it.getOrNull(index)?.toDoubleOrNull() }
+                val sum = values.sum()
                 return if (sum % 1.0 == 0.0) sum.toLong().toString() else "%.2f".format(sum)
+            }
+            fun averageForColumn(index: Int): String {
+                val values = sourceRows.mapNotNull { it.getOrNull(index)?.toDoubleOrNull() }
+                return values.takeIf { it.isNotEmpty() }?.average()?.let { "%.2f".format(it) }.orEmpty()
             }
             val presentCount = filtered.count { it.personStatus == "موجود" }
             val outsideCount = filtered.size - presentCount
             val totalRow: List<String> = reportData.first.mapIndexed { index, header ->
-                val key = reportPreviewColumnKeys.getOrNull(index).orEmpty()
+                val key = reportPreviewColumnKeys.getOrNull(index)?.substringBefore('\u001F').orEmpty()
+                val mode = selectedTotalColumnModes[index] ?: "HIDDEN"
                 when {
-                    index == totalLabelIndex && summaryMode && header in pivotHeaders -> "الإجمالي: ${totalForColumn(index)}"
-                    index == totalLabelIndex -> if (summaryMode) "الإجمالي" else "الإجمالي (${filtered.size})"
+                    index == totalLabelIndex -> "الإجمالي"
+                    index in (totalLabelIndex + 1) until (totalLabelIndex + totalLabelSpan) -> ""
+                    mode == "HIDDEN" -> ""
+                    mode == "COUNT" -> sourceRows.count { !it.getOrNull(index).isNullOrBlank() }.toString()
+                    mode == "AVERAGE" && index in numericTotalColumnIndices -> averageForColumn(index)
+                    mode != "SUM" -> ""
                     summaryMode && header == "إجمالي الوحدة الرئيسية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الوحدة الفرعية" -> filtered.size.toString()
                     summaryMode && header == "إجمالي الموجود" -> presentCount.toString()
                     summaryMode && header == "إجمالي الخارج" -> outsideCount.toString()
                     summaryMode && key in activePivot && header in pivotHeaders ->
                         filtered.count { personnelReportField(it, key) == header }.toString()
-                    summaryMode && header.startsWith("إجمالي") -> totalForColumn(index)
+                    index in numericTotalColumnIndices -> totalForColumn(index)
                     else -> ""
                 }
             }
@@ -539,6 +725,21 @@ fun PersonnelReportsTabScreen(
                             source.inputStream().use { input -> input.copyTo(output) }
                         } ?: error("تعذر فتح ملف Excel للحفظ")
                     }
+                }.onSuccess {
+                    runCatching {
+                        ReportGenerator.viewFile(
+                            context,
+                            source,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        )
+                    }.onFailure {
+                        ReportGenerator.shareFile(
+                            context,
+                            source,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "فتح تقرير البشرية باستخدام تطبيق Excel"
+                        )
+                    }
                 }.onFailure { saveError = it.localizedMessage ?: "تعذر حفظ Excel" }
                 pendingFile = null
             }
@@ -551,6 +752,21 @@ fun PersonnelReportsTabScreen(
     }
 
     fun moveColumn(key: String, direction: Int) {
+        val separatorIndex = key.indexOf('\u001F')
+        if (separatorIndex >= 0) {
+            val baseKey = key.substring(0, separatorIndex)
+            val selectedValue = key.substring(separatorIndex + 1)
+            val availableValues = filtered.map { personnelReportField(it, baseKey) }.filter { it.isNotBlank() }.distinct().sorted()
+            val currentOrder = orderedPivotValues(baseKey, availableValues).toMutableList()
+            val from = currentOrder.indexOf(selectedValue)
+            val to = (from + direction).coerceIn(0, currentOrder.lastIndex)
+            if (from >= 0 && from != to) {
+                val moving = currentOrder.removeAt(from)
+                currentOrder.add(to, moving)
+                pivotColumnOrders[baseKey] = currentOrder
+            }
+            return
+        }
         val from = columnOrder.indexOf(key)
         val to = (from + direction).coerceIn(0, columnOrder.lastIndex)
         if (from >= 0 && from != to) {
@@ -587,6 +803,8 @@ fun PersonnelReportsTabScreen(
                             landscape = landscape,
                             totalsEnabled = false,
                             totalPeopleCount = filtered.size,
+                            columnWidths = reportPreviewColumnKeys.map { previewColumnWidth(it).toFloat() },
+                            totalLabelSpan = totalLabelSpan,
                             headerSettings = reportHeaderSettings
                         )
                     }
@@ -595,6 +813,76 @@ fun PersonnelReportsTabScreen(
                         .onFailure { saveError = it.localizedMessage ?: "تعذر فتح معاينة التقرير" }
                 }.onFailure { saveError = it.localizedMessage ?: "تعذر إنشاء معاينة التقرير" }
             }
+        }
+    }
+
+    fun exportPersonnelModelTwo(asPdf: Boolean, previewOnly: Boolean = false) {
+        val warehouseId = personnelWarehouse?.id
+        if (warehouseId == null) {
+            saveError = "لم يتم العثور على مخزن البشرية"
+            return
+        }
+        if (!canViewPersonnelDetailedModel && !canSaveAllColumns) {
+            saveError = "لا تملك صلاحية عرض التقرير التفصيلي للبشرية"
+            return
+        }
+        if (!previewOnly && !canSaveAllColumns) {
+            saveError = "صلاحية عرض النموذج التفصيلي لا تمنح صلاحية حفظه؛ اطلب صلاحية حفظ تقارير البشرية"
+            return
+        }
+        if (filtered.isEmpty()) {
+            saveError = "لا توجد سجلات أفراد مطابقة للفلاتر الحالية"
+            return
+        }
+        val generateReport: () -> Unit = {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val units = filtered.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+                        if (asPdf) {
+                            PersonnelModelTwoReportGenerator.generatePdf(
+                                context = context,
+                                records = filtered,
+                                mainUnits = units,
+                                statuses = modelTwoStatuses,
+                                monthIndex = modelTwoMonthIndex,
+                                year = modelTwoYear,
+                                showSignatures = modelTwoShowSignatures
+                            )
+                        } else {
+                            PersonnelModelTwoReportGenerator.generateXlsx(
+                                context = context,
+                                records = filtered,
+                                mainUnits = units,
+                                statuses = modelTwoStatuses,
+                                monthIndex = modelTwoMonthIndex,
+                                year = modelTwoYear,
+                                showSignatures = modelTwoShowSignatures
+                            )
+                        }
+                    }
+                }.onSuccess { file ->
+                    if (previewOnly) {
+                        runCatching { ReportGenerator.viewFile(context, file, "application/pdf") }
+                            .onFailure { saveError = it.localizedMessage ?: "تعذر فتح معاينة التقرير التفصيلي" }
+                    } else {
+                        pendingFile = file
+                        if (asPdf) pdfLauncher.launch("الجاهزية_العددية_البشرية.pdf")
+                        else excelLauncher.launch("الجاهزية_العددية_البشرية.xlsx")
+                    }
+                }.onFailure { error ->
+                    saveError = error.localizedMessage ?: "تعذر إنشاء التقرير التفصيلي للبشرية"
+                }
+            }
+        }
+        if (previewOnly && !canSaveAllColumns) {
+            generateReport()
+        } else {
+            viewModel.authorizePersonnelReportExport(
+                warehouseId = warehouseId,
+                armingOnly = false,
+                onAllowed = generateReport
+            )
         }
     }
 
@@ -627,6 +915,8 @@ fun PersonnelReportsTabScreen(
                                 landscape = landscape,
                                 totalsEnabled = false,
                                 totalPeopleCount = filtered.size,
+                                columnWidths = reportPreviewColumnKeys.map { previewColumnWidth(it).toFloat() },
+                                totalLabelSpan = totalLabelSpan,
                                 headerSettings = reportHeaderSettings
                             )
                         } else {
@@ -672,7 +962,13 @@ fun PersonnelReportsTabScreen(
                 Text("تقارير مخزن البشرية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("إعداد الأعمدة والفلاتر والمعاينة المباشرة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("${filtered.size} سجل", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${filtered.size} سجل", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                OutlinedButton(
+                    onClick = { showHomeOnly = !showHomeOnly },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+                ) { Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1) }
+            }
         }
         ReportHeaderSettingsEditor(
             settings = reportHeaderSettings,
@@ -682,11 +978,20 @@ fun PersonnelReportsTabScreen(
         )
 
                 PersonnelReportFilterRow("الوحدة الرئيسية", mainUnits, selectedMainUnits) { toggleFilter(selectedMainUnits, it) }
-        PersonnelReportFilterRow("الوحدة الفرعية", subUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
-        PersonnelReportFilterRow("حالة الفرد", statuses, selectedStatuses) { toggleFilter(selectedStatuses, it) }
-        PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
+        PersonnelReportFilterRow("الوحدة الفرعية", availableSubUnits, selectedSubUnits) { toggleFilter(selectedSubUnits, it) }
+        if (showHomeOnly) {
+            FilterChip(
+                modifier = Modifier.height(32.dp),
+                selected = true,
+                onClick = {},
+                label = { Text("منزل (${recordsForReport.size})") }
+            )
+        } else if (showPersonnelStatusColumn) {
+            PersonnelReportFilterRow("حالة الفرد", availablePersonStatuses.filterNot { it.equals("منزل", true) }, selectedStatuses) { toggleFilter(selectedStatuses, it) }
+        }
+        if (!showHomeOnly) PersonnelReportFilterRow("حالة التسليح", listOf("مسلح", "غير مسلح"), selectedArmed) { toggleFilter(selectedArmed, it) }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (!armingOnly) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FilterChip(
                 modifier = Modifier.height(32.dp),
                 selected = !summaryMode,
@@ -705,13 +1010,14 @@ fun PersonnelReportsTabScreen(
             Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("الأعمدة", fontWeight = FontWeight.Bold)
                 if (armingOnly) {
-                    Text(
-                        "صلاحية التسليح تعرض فقط رقم الفرد والاسم وحالة التسليح ورقم السلاح والملاحظة.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("الأعمدة الثابتة: م • رقم الفرد • الرتبة • اسم الفرد • حالة التسليح • رقم السلاح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    personnelReportColumnTitles.entries.toList().chunked(2).forEach { pair ->
+                    personnelReportColumnTitles.entries
+                        .filterNot { (key, _) ->
+                            (key == "personStatus" || key == "statusDate") && !showPersonnelStatusColumn ||
+                                key == "notes" && !showPersonnelNotesColumn
+                        }
+                        .chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             pair.forEach { (key, label) ->
                                 Row(
@@ -864,6 +1170,44 @@ fun PersonnelReportsTabScreen(
                         label = { Text("سطر الإجمالي", fontSize = 11.sp) }
                     )
                 }
+                if (totalsEnabled && reportData.first.isNotEmpty()) {
+                    Text("اختر إعداد الإجمالي لكل عمود", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items(reportData.first.indices.toList()) { columnIndex ->
+                            val mode = selectedTotalColumnModes[columnIndex] ?: "HIDDEN"
+                            Box {
+                                FilterChip(
+                                    selected = mode != "HIDDEN",
+                                    onClick = { expandedTotalColumnMenu = columnIndex },
+                                    label = { Text(reportData.first.getOrNull(columnIndex).orEmpty(), fontSize = 10.sp, maxLines = 1) }
+                                )
+                                DropdownMenu(
+                                    expanded = expandedTotalColumnMenu == columnIndex,
+                                    onDismissRequest = { expandedTotalColumnMenu = null }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("إظهار المجموع") },
+                                        enabled = columnIndex in numericTotalColumnIndices,
+                                        onClick = { setPersonnelTotalMode(columnIndex, "SUM") }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("إظهار عدد الأفراد") },
+                                        onClick = { setPersonnelTotalMode(columnIndex, "COUNT") }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("إظهار المتوسط الحسابي") },
+                                        enabled = columnIndex in numericTotalColumnIndices,
+                                        onClick = { setPersonnelTotalMode(columnIndex, "AVERAGE") }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("إخفاء الإجمالي") },
+                                        onClick = { setPersonnelTotalMode(columnIndex, "HIDDEN") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Button(
                         modifier = Modifier.weight(1f),
@@ -902,14 +1246,31 @@ fun PersonnelReportsTabScreen(
                         Text("Excel", fontSize = 11.sp)
                     }
                 }
-                if (!canSaveAllColumns && !canSaveArmingOnly) {
+                if (canViewPersonnelDetailedModel) {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = filtered.isNotEmpty(),
+                        onClick = { showPersonnelModelTwoDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("نموذج تفصيلي")
+                    }
+                }
+                if (!canSaveAllColumns && !canSaveArmingOnly && !canViewPersonnelDetailedModel) {
                     Text("ليس لديك صلاحية حفظ تقارير البشرية.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
-            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth().aspectRatio(if (landscape) 842f / 595f else 595f / 842f),
+            shape = RoundedCornerShape(12.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("معاينة التقرير", fontWeight = FontWeight.Bold)
                     Text("${reportRowsWithTotals.size} صف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -930,33 +1291,47 @@ fun PersonnelReportsTabScreen(
                             ) {
                                 reportData.first.forEachIndexed { headerIndex, header ->
                                     val key = reportPreviewColumnKeys.getOrElse(headerIndex) { activeColumns.lastOrNull() ?: "notes" }
-                                    val width = columnWidths[key] ?: 124
+                                    val width = previewColumnWidth(key)
                                     Column(
                                         modifier = Modifier.width(width.dp).padding(horizontal = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         if (selectedHeaderKey == key) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                IconButton(
-                                                    onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) - 8).coerceAtLeast(56) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(19.dp)) }
-                                                IconButton(
-                                                    onClick = { moveColumn(key, -1) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود إلى اليسار", modifier = Modifier.size(19.dp)) }
-                                                IconButton(
-                                                    onClick = { moveColumn(key, 1) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود إلى اليمين", modifier = Modifier.size(19.dp)) }
-                                                IconButton(
-                                                    onClick = { columnWidths[key] = ((columnWidths[key] ?: 124) + 8).coerceAtMost(280) },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) { Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(19.dp)) }
+                                            // Keep every control visible even at the minimum column width.
+                                            // Only the long-pressed column owns this compact two-row toolbar.
+                                            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable {
+                                                            columnWidths[key] = (previewColumnWidth(key) - 8).coerceAtLeast(56)
+                                                        },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Remove, contentDescription = "تقليل عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable {
+                                                            columnWidths[key] = (previewColumnWidth(key) + 8).coerceAtMost(280)
+                                                        },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.Add, contentDescription = "زيادة عرض العمود", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveColumn(key, -1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowBack, contentDescription = "نقل العمود إلى اليسار", modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.size(24.dp).clickable { moveColumn(key, 1) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Default.ArrowForward, contentDescription = "نقل العمود إلى اليمين", modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
                                             }
                                         }
                                         Text(
@@ -984,11 +1359,15 @@ fun PersonnelReportsTabScreen(
                                         .padding(vertical = 7.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val mergedLabelIndex = if (isTotalRow) row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 } else null
+                                    val mergedSpan = if (mergedLabelIndex != null) totalLabelSpan.coerceIn(1, row.size - mergedLabelIndex) else 1
                                     row.forEachIndexed { cellIndex, value ->
+                                        if (mergedLabelIndex != null && cellIndex > mergedLabelIndex && cellIndex < mergedLabelIndex + mergedSpan) return@forEachIndexed
                                         val key = reportPreviewColumnKeys.getOrElse(cellIndex) { activeColumns.lastOrNull() ?: "notes" }
+                                        val cellWidth = if (cellIndex == mergedLabelIndex) reportPreviewColumnKeys.drop(cellIndex).take(mergedSpan).sumOf { previewColumnWidth(it) } else previewColumnWidth(key)
                                         Text(
                                             value.ifBlank { "—" },
-                                            modifier = Modifier.width((columnWidths[key] ?: 124).dp).padding(horizontal = 4.dp),
+                                            modifier = Modifier.width(cellWidth.dp).padding(horizontal = 4.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = if (isTotalRow) FontWeight.Bold else FontWeight.Normal,
                                             textAlign = TextAlign.Center,
@@ -1009,6 +1388,111 @@ fun PersonnelReportsTabScreen(
         }
 
 
+    }
+
+    if (showPersonnelModelTwoDialog) {
+        AlertDialog(
+            onDismissRequest = { showPersonnelModelTwoDialog = false },
+            title = { Text("إعداد التقرير التفصيلي") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { modelTwoMonthMenuExpanded = true }
+                            ) { Text(modelTwoMonthNames[modelTwoMonthIndex], maxLines = 1) }
+                            DropdownMenu(
+                                expanded = modelTwoMonthMenuExpanded,
+                                onDismissRequest = { modelTwoMonthMenuExpanded = false }
+                            ) {
+                                modelTwoMonthNames.forEachIndexed { index, month ->
+                                    DropdownMenuItem(
+                                        text = { Text(month) },
+                                        onClick = {
+                                            modelTwoMonthIndex = index
+                                            modelTwoMonthMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { modelTwoYearMenuExpanded = true }
+                            ) { Text(modelTwoYear.toString()) }
+                            DropdownMenu(
+                                expanded = modelTwoYearMenuExpanded,
+                                onDismissRequest = { modelTwoYearMenuExpanded = false }
+                            ) {
+                                val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                                (1950..currentYear + 1).forEach { yearValue ->
+                                    DropdownMenuItem(
+                                        text = { Text(yearValue.toString()) },
+                                        onClick = {
+                                            modelTwoYear = yearValue
+                                            modelTwoYearMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { modelTwoShowSignatures = !modelTwoShowSignatures }
+                    ) {
+                        Text(if (modelTwoShowSignatures) "إخفاء التواقيع الأربعة" else "إظهار التواقيع الأربعة")
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = filtered.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                        onClick = {
+                            showPersonnelModelTwoDialog = false
+                            exportPersonnelModelTwo(asPdf = true, previewOnly = true)
+                        }
+                    ) { Text("معاينة PDF", fontSize = 10.sp) }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = canSaveAllColumns && filtered.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                        onClick = {
+                            showPersonnelModelTwoDialog = false
+                            exportPersonnelModelTwo(asPdf = true)
+                        }
+                    ) { Text("حفظ PDF", fontSize = 10.sp) }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        enabled = canSaveAllColumns && filtered.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                        onClick = {
+                            showPersonnelModelTwoDialog = false
+                            exportPersonnelModelTwo(asPdf = false)
+                        }
+                    ) { Text("حفظ Excel", fontSize = 10.sp) }
+                }
+                if (!canSaveAllColumns) {
+                    Text(
+                        "يمكنك معاينة النموذج بهذا الإذن فقط. حفظ PDF أو Excel يتطلب صلاحية حفظ تقارير البشرية بجميع الأعمدة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPersonnelModelTwoDialog = false }) { Text("إغلاق") }
+            }
+        )
     }
 
     if (showSaveTemplateDialog) {

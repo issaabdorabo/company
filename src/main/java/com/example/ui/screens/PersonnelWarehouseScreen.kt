@@ -4,6 +4,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -139,6 +142,7 @@ private fun normalizePersonnelExcelDate(rawValue: String): String {
 
 private val personnelExcelColumns = linkedMapOf(
     "رقم الفرد" to "personNumber",
+    "التصنيف" to "classification",
     "الرتبة" to "rank",
     "اسم الفرد" to "personName",
     "حالة التسليح" to "armedStatus",
@@ -159,6 +163,7 @@ private data class PersonnelSortColumn(val key: String, val title: String)
 
 private val personnelSortColumns = listOf(
     PersonnelSortColumn("personNumber", "رقم الفرد"),
+    PersonnelSortColumn("classification", "التصنيف"),
     PersonnelSortColumn("rank", "الرتبة"),
     PersonnelSortColumn("personName", "اسم الفرد"),
     PersonnelSortColumn("personStatus", "حالة الفرد"),
@@ -175,6 +180,7 @@ private fun personnelSortValue(person: PersonnelRecord, key: String): String = w
     "subUnit" -> person.subUnit
     "armedStatus" -> person.armedStatus
     "rank" -> person.rank
+    "classification" -> person.classification
     else -> ""
 }
 
@@ -213,6 +219,7 @@ private fun personnelLookupUsageCount(
         "SUB_UNIT" -> person.subUnit.equals(option.name, true)
         "PERSON_STATUS" -> person.personStatus.equals(option.name, true)
         "RANK" -> person.rank.equals(option.name, true)
+        "CLASSIFICATION" -> person.classification.equals(option.name, true)
         else -> false
     }
 }
@@ -230,51 +237,105 @@ fun PersonnelWarehouseScreen(
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allRecords by viewModel.personnelRecords.collectAsState()
     val allOptions by viewModel.personnelLookupOptions.collectAsState()
-    val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice) {
-        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
-        allRecords.filter { person ->
-            person.warehouseId == warehouse.id &&
-                (isMainDevice || devicePermissions.isMainDevice || grant?.restrictPersonnelMainUnits != true ||
-                    person.mainUnit in grant.visiblePersonnelMainUnits)
-        }.sortedBy { it.personNumber.lowercase() }
-    }
-    val options = remember(allOptions, warehouse.id) {
-        allOptions.filter { it.warehouseId == warehouse.id }
-    }
     val warehouseGrant = remember(devicePermissions, warehouse.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
     }
-    val canManagePersonnel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canAddPersonnel == true
-    val canEditPersonnelArming = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canEditPersonnelArming == true
-    val canCorrectPersonnelExcel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelExcel == true
-    val canCorrectPersonnelArmingExcel = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelArmingExcel == true
-    val canSavePersonnelReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true
-    val canSavePersonnelArmingReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true
-    val mainUnits = (
-        options.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
-            records.map { it.mainUnit }
-    ).filter { unit ->
-        unit.isNotBlank() &&
-            (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.restrictPersonnelMainUnits != true ||
-                unit in warehouseGrant.visiblePersonnelMainUnits)
-    }.distinct().sorted()
-    val subUnits = (
-        options.filter { it.optionType == "SUB_UNIT" }.map { it.name } +
-            records.map { it.subUnit }
-    ).filter { it.isNotBlank() }.distinct().sorted()
-    val personStatuses = (
-        options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } +
-            records.map { it.personStatus }
-    ).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
-    val ranks = (
-        options.filter { it.optionType == "RANK" }.map { it.name } + records.map { it.rank }
-    ).filter { it.isNotBlank() }.distinct().sorted()
+    val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
+        warehouseGrant?.canView == true
+    val restrictVisibleMainUnits = canViewPersonnelWarehouse && !isMainDevice &&
+        !devicePermissions.isMainDevice && warehouseGrant?.restrictPersonnelMainUnits == true
+    val allowedPersonnelMainUnits = remember(warehouseGrant, restrictVisibleMainUnits) {
+        if (restrictVisibleMainUnits) warehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet() else emptySet()
+    }
+    val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
+        if (!canViewPersonnelWarehouse) emptyList() else allRecords.filter { person ->
+            person.warehouseId == warehouse.id &&
+                (!restrictVisibleMainUnits || person.mainUnit in allowedPersonnelMainUnits)
+        }.sortedBy { it.personNumber.lowercase() }
+    }
+    val options = remember(allOptions, warehouse.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
+        if (!canViewPersonnelWarehouse) {
+            emptyList()
+        } else {
+            val warehouseOptions = allOptions.filter { it.warehouseId == warehouse.id }
+            if (!restrictVisibleMainUnits) {
+                warehouseOptions
+            } else {
+                val visibleSubUnits = records.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
+                val visibleStatuses = records.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
+                val visibleRanks = records.map { it.rank }.filter { it.isNotBlank() }.toSet()
+                val visibleClassifications = records.map { it.classification }.filter { it.isNotBlank() }.toSet()
+                warehouseOptions.filter { option ->
+                    when (option.optionType) {
+                        "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                        "SUB_UNIT" -> option.name in visibleSubUnits
+                        "PERSON_STATUS" -> option.name in visibleStatuses
+                        "RANK" -> option.name in visibleRanks
+                        "CLASSIFICATION" -> option.name in visibleClassifications
+                        "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                        else -> false
+                    }
+                }
+            }
+        }
+    }
+    val canManagePersonnel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canAddPersonnel == true)
+    val canEditPersonnelArming = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canEditPersonnelArming == true)
+    val canCorrectPersonnelExcel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelExcel == true)
+    val canCorrectPersonnelArmingExcel = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canCorrectPersonnelArmingExcel == true)
+    val canSavePersonnelReports = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelReports == true)
+    val canSavePersonnelArmingReports = canViewPersonnelWarehouse &&
+        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
+    var showHomeOnly by remember { mutableStateOf(false) }
+    val personnelListState = rememberLazyListState()
+    val recordsForDisplay = remember(records, showHomeOnly) {
+        records.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
+    }
+    val mainUnits = recordsForDisplay.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    val subUnits = recordsForDisplay.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    val personStatuses = if (showHomeOnly) listOf("منزل") else (
+        if (restrictVisibleMainUnits) recordsForDisplay.map { it.personStatus }
+        else options.filter { it.optionType == "PERSON_STATUS" }.map { it.name } + recordsForDisplay.map { it.personStatus }
+    ).filter { it.isNotBlank() && (showHomeOnly || !it.trim().equals("منزل", ignoreCase = true)) }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }
+    val ranks = recordsForDisplay.map { it.rank }.filter { it.isNotBlank() }.distinct().sorted()
+    val classifications = (options.filter { it.optionType == "CLASSIFICATION" }.map { it.name } +
+        recordsForDisplay.map { it.classification }).filter { it.isNotBlank() }.distinct().sorted()
+        .ifEmpty { listOf("فرد", "ضابط") }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedMainUnit by remember { mutableStateOf<String?>(null) }
     var selectedStatus by remember { mutableStateOf<String?>(null) }
     var selectedSubUnit by remember { mutableStateOf<String?>(null) }
     var selectedArmedStatus by remember { mutableStateOf<String?>(null) }
+    val selectedPersonnelIds = remember(warehouse.id) { mutableStateListOf<Long>() }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(showHomeOnly) {
+        selectedPersonnelIds.clear()
+        selectedMainUnit = null
+        selectedStatus = null
+        selectedSubUnit = null
+        selectedArmedStatus = null
+        scope.launch { personnelListState.animateScrollToItem(0) }
+    }
+    val mainUnitScopedRecords = remember(recordsForDisplay, selectedMainUnit) {
+        if (selectedMainUnit == null) recordsForDisplay else recordsForDisplay.filter { it.mainUnit == selectedMainUnit }
+    }
+    val availableSubUnitsForMain = remember(mainUnitScopedRecords) {
+        mainUnitScopedRecords.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val subUnitScopedRecords = remember(mainUnitScopedRecords, selectedSubUnit) {
+        if (selectedSubUnit == null) mainUnitScopedRecords else mainUnitScopedRecords.filter { it.subUnit == selectedSubUnit }
+    }
+    val availableStatusesForScope = remember(subUnitScopedRecords, selectedMainUnit, selectedSubUnit) {
+        if (selectedMainUnit == null && selectedSubUnit == null) personStatuses
+        else subUnitScopedRecords.map { it.personStatus }.filter { it.isNotBlank() }.distinct().sorted()
+    }
     val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
     var showSortFilters by remember { mutableStateOf(true) }
     var editorRecord by remember { mutableStateOf<PersonnelRecord?>(null) }
@@ -282,22 +343,27 @@ fun PersonnelWarehouseScreen(
     var recordToDelete by remember { mutableStateOf<PersonnelRecord?>(null) }
     var showLookupDialog by remember { mutableStateOf(false) }
     var excelMode by remember { mutableStateOf("IMPORT") }
+    var showExcelHeadersDialog by remember { mutableStateOf(false) }
     var pendingCorrection by remember { mutableStateOf<PendingPersonnelExcelCorrection?>(null) }
     val selectedCorrectionFields = remember { mutableStateListOf<String>() }
     var excelError by remember { mutableStateOf<String?>(null) }
     var showPersonnelReport by remember { mutableStateOf(false) }
     var showOutsideRatesDialog by remember { mutableStateOf(false) }
     var reportFileToSave by remember { mutableStateOf<File?>(null) }
-    val personnelListState = rememberLazyListState()
     val outsideLimits = remember(options) { parsePersonnelOutsideLimits(options) }
     var showLookupDeleteConfirm by remember { mutableStateOf<PersonnelLookupOption?>(null) }
     var lookupDeleteError by remember { mutableStateOf<String?>(null) }
     var reportSaveError by remember { mutableStateOf<String?>(null) }
 
-    val filtered = remember(records, searchQuery, selectedMainUnit, selectedStatus, selectedSubUnit, selectedArmedStatus, sortOrders.toList()) {
+    LaunchedEffect(records.map { it.id }) {
+        val validIds = records.mapTo(mutableSetOf()) { it.id }
+        selectedPersonnelIds.removeAll { it !in validIds }
+    }
+
+    val filtered = remember(recordsForDisplay, searchQuery, selectedMainUnit, selectedStatus, selectedSubUnit, selectedArmedStatus, sortOrders.toList()) {
         val query = searchQuery.trim()
         sortPersonnelRows(
-            records.filter { person ->
+            recordsForDisplay.filter { person ->
                 (query.isBlank() ||
                     person.personNumber.contains(query, ignoreCase = true) ||
                     person.weaponNumber.contains(query, ignoreCase = true) ||
@@ -370,9 +436,9 @@ fun PersonnelWarehouseScreen(
                     }
                     if (excelMode == "IMPORT") {
                         val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
-                        val optionalHeaders = armingHeaders + "الرتبة"
+                        val optionalHeaders = armingHeaders + setOf("التصنيف", "الرتبة", "تاريخ الحالة", "ملاحظة")
                         val missing = personnelExcelColumns.keys.filter { header ->
-                            header !in sheet.headers && (header !in optionalHeaders || (header in armingHeaders && canEditPersonnelArming))
+                            header !in sheet.headers && header !in optionalHeaders
                         }
                         if (missing.isNotEmpty()) {
                             throw IllegalArgumentException(
@@ -392,6 +458,7 @@ fun PersonnelWarehouseScreen(
                             warehouseId = warehouse.id,
                             personNumber = normalizePersonnelInteger(number),
                             personName = row["اسم الفرد"].orEmpty(),
+                            classification = row["التصنيف"].orEmpty().trim(),
                             rank = row["الرتبة"].orEmpty().trim(),
                             armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
                             weaponNumber = if (canReadArmingFromSheet) normalizePersonnelInteger(row["رقم السلاح"].orEmpty()) else "",
@@ -446,7 +513,7 @@ fun PersonnelWarehouseScreen(
                     Text("مخزن البشرية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text("إدارة سجلات الأفراد وحالاتهم", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("${filtered.size} / ${records.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("${filtered.size} / ${recordsForDisplay.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
@@ -460,10 +527,19 @@ fun PersonnelWarehouseScreen(
                         Spacer(Modifier.width(3.dp))
                         Text("إضافة فرد", fontSize = 12.sp, maxLines = 1)
                     }
+                }
+                OutlinedButton(
+                    onClick = { showHomeOnly = !showHomeOnly },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
+                ) {
+                    Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 12.sp, maxLines = 1)
+                }
+                if (canManagePersonnel) {
                     OutlinedButton(
                         onClick = {
                             excelMode = "IMPORT"
-                            excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                            showExcelHeadersDialog = true
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
@@ -473,22 +549,13 @@ fun PersonnelWarehouseScreen(
                         Text("استيراد Excel", fontSize = 12.sp, maxLines = 1)
                     }
                 }
-                OutlinedButton(
-                    onClick = onOpenPersonnelReports,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
-                ) {
-                    Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("التقرير", fontSize = 12.sp, maxLines = 1)
-                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                 if (canCorrectPersonnelExcel || canCorrectPersonnelArmingExcel) {
                     OutlinedButton(
                         onClick = {
                             excelMode = "CORRECT"
-                            excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                            showExcelHeadersDialog = true
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 7.dp)
@@ -520,6 +587,50 @@ fun PersonnelWarehouseScreen(
                 }
             }
 
+            if (canManagePersonnel && filtered.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selectedPersonnelIds.isNotEmpty()) {
+                        Text(
+                            "تم تحديد ${selectedPersonnelIds.size} فرد",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        Text("إدارة التحديد", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            onClick = {
+                                val visibleIds = filtered.map { it.id }
+                                if (visibleIds.all { it in selectedPersonnelIds }) {
+                                    selectedPersonnelIds.removeAll(visibleIds.toSet())
+                                } else {
+                                    visibleIds.forEach { if (it !in selectedPersonnelIds) selectedPersonnelIds.add(it) }
+                                }
+                            }
+                        ) {
+                            val allVisibleSelected = filtered.isNotEmpty() && filtered.all { it.id in selectedPersonnelIds }
+                            Text(if (allVisibleSelected) "إلغاء تحديد الكل" else "تحديد الكل")
+                        }
+                        TextButton(onClick = { selectedPersonnelIds.clear() }) {
+                            Text("إلغاء التحديد")
+                        }
+                        if (selectedPersonnelIds.isNotEmpty()) {
+                            Button(onClick = { showBulkDeleteConfirm = true }) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("حذف المحدد")
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -528,6 +639,14 @@ fun PersonnelWarehouseScreen(
                 label = { Text("بحث برقم الفرد أو رقم السلاح أو الاسم أو الملاحظة") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
             )
+            if (canManagePersonnel && selectedPersonnelIds.isEmpty()) {
+                Text(
+                    "لتحديد فرد، اضغط مطولاً على بطاقته. يمكنك تحديد عدة بطاقات، ثم حذفها دفعة واحدة.",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val showBackToTop by remember {
@@ -554,6 +673,8 @@ fun PersonnelWarehouseScreen(
                                         onClick = {
                                             selectedMainUnit = null
                                             selectedSubUnit = null
+                                            selectedStatus = null
+                                            selectedArmedStatus = null
                                             scope.launch { personnelListState.animateScrollToItem(0) }
                                         },
                                         label = { Text("الكل", fontSize = 11.sp) }
@@ -566,27 +687,12 @@ fun PersonnelWarehouseScreen(
                                         onClick = {
                                             selectedMainUnit = if (selectedMainUnit == unit) null else unit
                                             selectedSubUnit = null
+                                            selectedStatus = null
+                                            selectedArmedStatus = null
                                             scope.launch { personnelListState.animateScrollToItem(0) }
                                         },
-                                        label = { Text("$unit (${records.count { it.mainUnit == unit }})", fontSize = 11.sp, maxLines = 1) }
+                                        label = { Text("$unit (${recordsForDisplay.count { it.mainUnit == unit }})", fontSize = 11.sp, maxLines = 1) }
                                     )
-                                }
-                            }
-                        }
-                    }
-                    item(key = "personnel_status_filter") {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
-                                item {
-                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == null,
-                                        onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("الكل", fontSize = 11.sp) })
-                                }
-                                items(personStatuses) { status ->
-                                    FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
-                                        onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("$status (${records.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
                                 }
                             }
                         }
@@ -597,19 +703,45 @@ fun PersonnelWarehouseScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
                                 item {
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedSubUnit == null,
-                                        onClick = { selectedSubUnit = null; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                        onClick = { selectedSubUnit = null; selectedStatus = null; selectedArmedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
                                         label = { Text("الكل", fontSize = 11.sp) })
                                 }
-                                items((records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted() + subUnits).distinct()) { unit ->
+                                items(availableSubUnitsForMain) { unit ->
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedSubUnit == unit,
-                                        onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text("$unit (${records.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) })
+                                        onClick = { selectedSubUnit = if (selectedSubUnit == unit) null else unit; selectedStatus = null; selectedArmedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                        label = { Text("$unit (${mainUnitScopedRecords.count { it.subUnit == unit }})", fontSize = 11.sp, maxLines = 1) })
+                                }
+                            }
+                        }
+                    }
+                    item(key = "personnel_status_filter") {
+                        if (showHomeOnly) {
+                            FilterChip(
+                                modifier = Modifier.height(32.dp),
+                                selected = true,
+                                onClick = { scope.launch { personnelListState.animateScrollToItem(0) } },
+                                label = { Text("منزل (${recordsForDisplay.size})", fontSize = 11.sp, maxLines = 1) }
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("حالة الفرد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
+                                    item {
+                                        FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == null,
+                                            onClick = { selectedStatus = null; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                            label = { Text("الكل", fontSize = 11.sp) })
+                                    }
+                                    items(availableStatusesForScope) { status ->
+                                        FilterChip(modifier = Modifier.height(32.dp), selected = selectedStatus == status,
+                                            onClick = { selectedStatus = if (selectedStatus == status) null else status; scope.launch { personnelListState.animateScrollToItem(0) } },
+                                            label = { Text("$status (${subUnitScopedRecords.count { it.personStatus == status }})", fontSize = 11.sp, maxLines = 1) })
+                                    }
                                 }
                             }
                         }
                     }
                     item(key = "personnel_arming_filter") {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        if (!showHomeOnly) Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text("حالة التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
                                 item {
@@ -620,7 +752,7 @@ fun PersonnelWarehouseScreen(
                                 items(listOf("مسلح", "غير مسلح")) { armed ->
                                     FilterChip(modifier = Modifier.height(32.dp), selected = selectedArmedStatus == armed,
                                         onClick = { selectedArmedStatus = if (selectedArmedStatus == armed) null else armed; scope.launch { personnelListState.animateScrollToItem(0) } },
-                                        label = { Text(armed, fontSize = 11.sp, maxLines = 1) })
+                                        label = { Text("$armed (${subUnitScopedRecords.count { it.armedStatus == armed }})", fontSize = 11.sp, maxLines = 1) })
                                 }
                             }
                         }
@@ -676,8 +808,17 @@ fun PersonnelWarehouseScreen(
                                 person = person,
                                 canEdit = canManagePersonnel || canEditPersonnelArming,
                                 canDelete = canManagePersonnel,
+                                selected = person.id in selectedPersonnelIds,
+                                selectionMode = selectedPersonnelIds.isNotEmpty(),
+                                canSelect = canManagePersonnel,
+                                onToggleSelection = {
+                                    if (person.id in selectedPersonnelIds) selectedPersonnelIds.remove(person.id)
+                                    else selectedPersonnelIds.add(person.id)
+                                },
+                                showStatus = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInCards != false,
+                                showNotes = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInCards != false,
                                 onEdit = { editorRecord = person; showEditor = true },
-                                onDelete = if (canManagePersonnel) ({ recordToDelete = person }) else null
+                                onDelete = if (canManagePersonnel && selectedPersonnelIds.isEmpty()) ({ recordToDelete = person }) else null
                             )
                         }
                     }
@@ -704,11 +845,37 @@ fun PersonnelWarehouseScreen(
             subUnits = subUnits,
             statuses = personStatuses,
             ranks = ranks,
+            classifications = classifications,
             canManagePersonnel = canManagePersonnel,
             canEditPersonnelArming = canEditPersonnelArming,
             onDismiss = { showEditor = false },
             onSave = { record ->
                 viewModel.savePersonnelRecord(record) { showEditor = false }
+            }
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        val selectedCount = selectedPersonnelIds.size
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = { Text("حذف الأفراد المحددين") },
+            text = {
+                Text("هل تريد حذف $selectedCount سجل فرد من مخزن البشرية؟ لا يمكن التراجع عن هذا الإجراء.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ids = selectedPersonnelIds.toSet()
+                        showBulkDeleteConfirm = false
+                        viewModel.deletePersonnelRecords(warehouse.id, ids) { deleted ->
+                            if (deleted) selectedPersonnelIds.clear()
+                        }
+                    }
+                ) { Text("تأكيد حذف المحدد") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("إلغاء") }
             }
         )
     }
@@ -758,6 +925,8 @@ fun PersonnelWarehouseScreen(
             statuses = personStatuses,
             canSaveAllColumns = canSavePersonnelReports,
             canSaveArmingOnly = canSavePersonnelArmingReports,
+            showStatusInReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelStatusInReports != false,
+            showNotesInReports = isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.showPersonnelNotesInReports != false,
             onDismiss = { showPersonnelReport = false },
             onSavePdf = { title, headers, rows, landscape, includeTotals, totalPeopleCount ->
                 viewModel.authorizePersonnelReportExport(
@@ -817,6 +986,71 @@ fun PersonnelWarehouseScreen(
         )
     }
 
+    if (showExcelHeadersDialog) {
+        val isCorrection = excelMode == "CORRECT"
+        val armingHeaders = setOf("حالة التسليح", "رقم السلاح")
+        val armingProperties = setOf("armedStatus", "weaponNumber")
+        AlertDialog(
+            onDismissRequest = { showExcelHeadersDialog = false },
+            title = { Text(if (isCorrection) "أعمدة ملف تصحيح البشرية" else "أعمدة ملف استيراد البشرية") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("اكتب أسماء الأعمدة في الصف الأول من ملف Excel كما تظهر أدناه تماماً، دون تغيير أو اختصار.")
+                    personnelExcelColumns.forEach { (header, property) ->
+                        val optionalImportHeaders = armingHeaders + setOf("التصنيف", "الرتبة", "تاريخ الحالة", "ملاحظة")
+                        val rule = when {
+                            header == "رقم الفرد" -> "إلزامي"
+                            isCorrection && property in armingProperties ->
+                                if (canCorrectPersonnelArmingExcel) "مسموح للتصحيح" else "غير متاح بهذه الصلاحية"
+                            isCorrection ->
+                                if (canCorrectPersonnelExcel) "مسموح للتصحيح" else "غير متاح بهذه الصلاحية"
+                            header in optionalImportHeaders -> "اختياري"
+                            else -> "إلزامي"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(header, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                rule,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when {
+                                    rule == "إلزامي" -> MaterialTheme.colorScheme.primary
+                                    rule.startsWith("غير متاح") -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        if (isCorrection) {
+                            "للتصحيح: عمود «رقم الفرد» إلزامي للمطابقة، وأضف عموداً واحداً على الأقل من الحقول المسموح لك بتصحيحها. لن تتغير الحقول التي لم تحددها في الشاشة التالية."
+                        } else {
+                            "للاستيراد: يجب أن تتطابق أسماء الأعمدة الإلزامية حرفياً. «الرتبة» اختيارية، وحقلا التسليح اختياريان عندما لا تملك صلاحية تعديل التسليح."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("الملف المدعوم: Excel بصيغة ‎.xlsx", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showExcelHeadersDialog = false
+                    excelLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                }) { Text("اختيار ملف Excel") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExcelHeadersDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (pendingCorrection != null) {
         val pending = pendingCorrection!!
         AlertDialog(
@@ -867,43 +1101,74 @@ fun PersonnelWarehouseScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PersonnelRecordCard(
     person: PersonnelRecord,
     canEdit: Boolean,
     canDelete: Boolean,
+    selected: Boolean,
+    selectionMode: Boolean,
+    canSelect: Boolean,
+    onToggleSelection: () -> Unit,
+    showStatus: Boolean = true,
+    showNotes: Boolean = true,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                enabled = canSelect,
+                onClick = { if (selectionMode) onToggleSelection() },
+                onLongClick = { onToggleSelection() }
+            ),
         shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
+        ),
+        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 4.dp else 2.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(person.personNumber, fontWeight = FontWeight.Bold, color = Color.Black)
+                    if (canSelect && (selectionMode || selected)) {
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = { onToggleSelection() },
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Text(person.personNumber, fontWeight = FontWeight.ExtraBold, color = Color(0xFF2563EB))
+                    if (person.classification.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(person.classification, style = MaterialTheme.typography.bodySmall, color = Color(0xFF4C1D95), fontWeight = FontWeight.ExtraBold)
+                    }
                     if (person.rank.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
-                        Text(person.rank, style = MaterialTheme.typography.bodySmall, color = Color(0xFF166534), fontWeight = FontWeight.Bold)
+                        Text(person.rank, style = MaterialTheme.typography.bodySmall, color = Color(0xFF166534), fontWeight = FontWeight.ExtraBold)
                     }
                     Spacer(Modifier.width(7.dp))
                     Text(
                         person.personName,
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
                 }
-                Row {
-                    if (canEdit) {
-                        IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
-                    }
-                    if (canDelete && onDelete != null) {
-                        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
+                if (!selectionMode) {
+                    Row {
+                        if (canEdit) {
+                            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "تعديل") }
+                        }
+                        if (canDelete && onDelete != null) {
+                            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
             }
@@ -913,21 +1178,21 @@ private fun PersonnelRecordCard(
                 maxLines = 1
             )
             val unitAndStatus = buildAnnotatedString {
-                withStyle(SpanStyle(color = Color.Black)) {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
                     append("الوحدة: ${person.mainUnit.ifBlank { "غير محددة" }} / ${person.subUnit.ifBlank { "غير محددة" }}")
                 }
-                if (person.personStatus.isNotBlank()) {
+                if (showStatus && person.personStatus.isNotBlank()) {
                     append(" • حالة الفرد: ")
                     withStyle(SpanStyle(
-                        color = if (person.personStatus == "موجود") Color.Black else Color(0xFFB91C1C),
+                        color = if (person.personStatus == "موجود") MaterialTheme.colorScheme.onSurface else Color(0xFFB91C1C),
                         fontWeight = FontWeight.Bold
                     )) { append(person.personStatus) }
                 }
-                if (person.personStatus != "موجود" && person.statusDate.isNotBlank()) {
-                    withStyle(SpanStyle(color = Color.Black)) { append(" • التاريخ: ${person.statusDate}") }
+                if (showStatus && person.personStatus != "موجود" && person.statusDate.isNotBlank()) {
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) { append(" • التاريخ: ${person.statusDate}") }
                 }
-                if (person.notes.isNotBlank()) {
-                    withStyle(SpanStyle(color = Color.Black)) {
+                if (showNotes && person.notes.isNotBlank()) {
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
                         append(if (person.notes.length > 38) "\nملاحظة: " else " • ملاحظة: ")
                         append(person.notes)
                     }
@@ -952,12 +1217,14 @@ private fun PersonnelEditorDialog(
     subUnits: List<String>,
     statuses: List<String>,
     ranks: List<String>,
+    classifications: List<String>,
     canManagePersonnel: Boolean,
     canEditPersonnelArming: Boolean,
     onDismiss: () -> Unit,
     onSave: (PersonnelRecord) -> Unit
 ) {
     var number by remember(initial?.id) { mutableStateOf(initial?.personNumber.orEmpty()) }
+    var classification by remember(initial?.id) { mutableStateOf(initial?.classification.orEmpty()) }
     var rank by remember(initial?.id) { mutableStateOf(initial?.rank.orEmpty()) }
     var name by remember(initial?.id) { mutableStateOf(initial?.personName.orEmpty()) }
     var armedStatus by remember(initial?.id) { mutableStateOf(initial?.armedStatus ?: "غير مسلح") }
@@ -971,12 +1238,12 @@ private fun PersonnelEditorDialog(
     var showStatusDatePicker by remember { mutableStateOf(false) }
     var showUnsavedConfirm by remember { mutableStateOf(false) }
     val hasUnsavedChanges = if (initial == null) {
-        number.isNotBlank() || rank.isNotBlank() || name.isNotBlank() ||
+        number.isNotBlank() || classification.isNotBlank() || rank.isNotBlank() || name.isNotBlank() ||
             weaponNumber.isNotBlank() || mainUnit.isNotBlank() || subUnit.isNotBlank() ||
             notes.isNotBlank() || statusDate.isNotBlank() ||
             armedStatus != "غير مسلح" || personStatus != "موجود"
     } else {
-        number != initial.personNumber || rank != initial.rank || name != initial.personName ||
+        number != initial.personNumber || classification != initial.classification || rank != initial.rank || name != initial.personName ||
             armedStatus != initial.armedStatus || weaponNumber != initial.weaponNumber ||
             mainUnit != initial.mainUnit || subUnit != initial.subUnit ||
             personStatus != initial.personStatus || statusDate != initial.statusDate ||
@@ -996,6 +1263,7 @@ private fun PersonnelEditorDialog(
                     personName = name
                 )).copy(
                     personNumber = normalizePersonnelInteger(number),
+                    classification = classification.trim(),
                     rank = rank.trim(),
                     personName = name.trim(),
                     armedStatus = armedStatus,
@@ -1035,17 +1303,27 @@ private fun PersonnelEditorDialog(
                     )
                 }
                 item {
-                    if (ranks.isNotEmpty()) {
-                        PersonnelChoiceField("الرتبة", rank, ranks, Icons.Default.MilitaryTech, canManagePersonnel) { rank = it }
-                    } else {
-                        OutlinedTextField(
-                            value = rank,
-                            onValueChange = { rank = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = canManagePersonnel,
-                            singleLine = true,
-                            label = { Text("الرتبة") },
-                            leadingIcon = { Icon(Icons.Default.MilitaryTech, contentDescription = null) }
+                    PersonnelChoiceField(
+                        "التصنيف",
+                        classification,
+                        classifications,
+                        Icons.Default.Badge,
+                        enabled = canManagePersonnel
+                    ) { classification = it }
+                }
+                item {
+                    PersonnelChoiceField(
+                        "الرتبة",
+                        rank,
+                        ranks,
+                        Icons.Default.MilitaryTech,
+                        enabled = canManagePersonnel && ranks.isNotEmpty()
+                    ) { rank = it }
+                    if (ranks.isEmpty()) {
+                        Text(
+                            "لا توجد رتب محفوظة بعد. أضف الرتب أولاً من «إدارة القوائم».",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1316,7 +1594,8 @@ private fun PersonnelLookupDialog(
         "MAIN_UNIT" to "الوحدة الرئيسية",
         "SUB_UNIT" to "الوحدة الفرعية",
         "PERSON_STATUS" to "حالة الفرد",
-        "RANK" to "الرتبة"
+        "RANK" to "الرتبة",
+        "CLASSIFICATION" to "التصنيف"
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1386,7 +1665,9 @@ private fun PersonnelLookupDialog(
 }
 
 private val personnelReportColumns = linkedMapOf(
+    "sequence" to "م",
     "personNumber" to "رقم الفرد",
+    "rank" to "الرتبة",
     "personName" to "اسم الفرد",
     "mainUnit" to "الوحدة الرئيسية",
     "subUnit" to "الوحدة الفرعية",
@@ -1399,6 +1680,7 @@ private val personnelReportColumns = linkedMapOf(
 
 private fun personnelReportValue(person: PersonnelRecord, key: String): String = when (key) {
     "personNumber" -> person.personNumber
+    "rank" -> person.rank
     "personName" -> person.personName
     "mainUnit" -> person.mainUnit
     "subUnit" -> person.subUnit
@@ -1418,12 +1700,14 @@ private fun PersonnelReportDialog(
     statuses: List<String>,
     canSaveAllColumns: Boolean,
     canSaveArmingOnly: Boolean,
+    showStatusInReports: Boolean = true,
+    showNotesInReports: Boolean = true,
     onDismiss: () -> Unit,
     onSavePdf: (String, List<String>, List<List<String>>, Boolean, Boolean, Int) -> Unit,
     onSaveCsv: (String, List<String>, List<List<String>>, Int, Boolean, Boolean) -> Unit
 ) {
     val selectedColumns = remember {
-        mutableStateListOf("personNumber", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
+        mutableStateListOf("personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "notes")
     }
     val selectedMain = remember { mutableStateListOf<String>() }
     val selectedSub = remember { mutableStateListOf<String>() }
@@ -1439,8 +1723,9 @@ private fun PersonnelReportDialog(
     var headerOverrides by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     val armedOnly = !canSaveAllColumns && canSaveArmingOnly
-    val limitedColumns = listOf("personNumber", "personName", "armedStatus", "weaponNumber", "notes")
-    val columns = if (armedOnly) limitedColumns else selectedColumns.toList()
+    val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber")
+    val columns = (if (armedOnly) limitedColumns.filter { it == "sequence" || it in selectedColumns } else selectedColumns.toList())
+        .filterNot { (it == "personStatus" || it == "statusDate") && !showStatusInReports || it == "notes" && !showNotesInReports }
     val pivot = pivotColumns.filter { it in columns }
     val sortedFiltered = remember(records, selectedMain.toList(), selectedSub.toList(), selectedStatus.toList(), selectedArmed.toList(), sortOrders.toList()) {
         sortPersonnelRows(
@@ -1458,7 +1743,11 @@ private fun PersonnelReportDialog(
             val headers = columns.map { key ->
                 headerOverrides[key]?.takeIf { it.isNotBlank() } ?: personnelReportColumns[key].orEmpty()
             }
-            val rows = sortedFiltered.map { person -> columns.map { personnelReportValue(person, it) } }
+            val rows = sortedFiltered.mapIndexed { index, person ->
+                columns.map { key ->
+                    if (key == "sequence") (index + 1).toString() else personnelReportValue(person, key)
+                }
+            }
             headers to rows
         } else {
             val groupCols = columns.filterNot { it in pivot }
@@ -1492,7 +1781,7 @@ private fun PersonnelReportDialog(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("تقارير مخزن البشرية", fontWeight = FontWeight.Bold)
                 Text(
-                    if (armedOnly) "صلاحية التسليح: الحفظ يعرض رقم الفرد والاسم وحالة التسليح ورقم السلاح والملاحظة فقط"
+                    if (armedOnly) "صلاحية التسليح: يعرض التقرير م، رقم الفرد، الرتبة، الاسم، حالة التسليح، ورقم السلاح فقط"
                     else "معاينة مباشرة وإعداد الأعمدة والفلاتر",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1529,17 +1818,30 @@ private fun PersonnelReportDialog(
                     item { FilterChip(selected = selectedArmed.isEmpty(), onClick = { selectedArmed.clear() }, label = { Text("الكل") }) }
                     items(listOf("مسلح", "غير مسلح")) { v -> FilterChip(selected = v in selectedArmed, onClick = { toggle(selectedArmed, v) }, label = { Text(v, fontSize = 11.sp) }) }
                 }
-                Text("نوع التقرير", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(selected = !summary, onClick = { summary = false }, label = { Text("تفصيلي") })
-                    FilterChip(selected = summary, onClick = { summary = true }, label = { Text("إجمالي") })
+                if (!armedOnly) {
+                    Text("نوع التقرير", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = !summary, onClick = { summary = false }, label = { Text("تفصيلي") })
+                        FilterChip(selected = summary, onClick = { summary = true }, label = { Text("إجمالي") })
+                    }
                 }
                 Text("الأعمدة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 if (armedOnly) {
-                    Text("ستظهر عند الحفظ خمسة أعمدة فقط: رقم الفرد، اسم الفرد، حالة التسليح، رقم السلاح، الملاحظة. بقية الحقول تبقى متاحة للفلترة.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("حدد الأعمدة التي تريد إظهارها في تقرير التسليح المحدود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    limitedColumns.filterNot { it == "sequence" }.forEach { key ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = key in selectedColumns, onCheckedChange = { checked ->
+                                if (checked) { if (key !in selectedColumns) selectedColumns.add(key) }
+                                else selectedColumns.remove(key)
+                            })
+                            Text(personnelReportColumns[key].orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 } else {
-                    personnelReportColumns.forEach { entry ->
+                    personnelReportColumns.filterNot { (key, _) ->
+                        (key == "personStatus" || key == "statusDate") && !showStatusInReports ||
+                            key == "notes" && !showNotesInReports
+                    }.forEach { entry ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = entry.key in selectedColumns, onCheckedChange = { checked ->
                                 if (checked) selectedColumns.add(entry.key) else selectedColumns.remove(entry.key)

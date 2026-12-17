@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
@@ -129,6 +130,7 @@ fun MultiDeviceControlSection(
     var requestToApprove by remember { mutableStateOf<CloudJoinRequest?>(null) }
     var requestToReject by remember { mutableStateOf<CloudJoinRequest?>(null) }
     var deviceToKick by remember { mutableStateOf<LinkedSubDevice?>(null) }
+    var deviceToDelete by remember { mutableStateOf<LinkedSubDevice?>(null) }
 
 
     // Refresh the visible last-seen labels while the device list is open.
@@ -509,7 +511,8 @@ fun MultiDeviceControlSection(
                                 )
                             },
                             onKick = { deviceToKick = slot },
-                            onReactivate = { viewModel.reactivateSubDevice(slot.id) }
+                            onReactivate = { viewModel.reactivateSubDevice(slot.id) },
+                            onDelete = { deviceToDelete = slot }
                         )
                     }
                 }
@@ -685,7 +688,8 @@ fun MultiDeviceControlSection(
                                         canView = true,
                                         canInward = devicePermissions.canInward,
                                         canDisburse = devicePermissions.canDisburse,
-                                        canTransfer = devicePermissions.canDisburse,
+                                        canTransfer = false,
+            canExcludeSerialUnits = false,
                                         canAdjust = devicePermissions.canEditInventory,
                                         canReports = true,
                                         canEdit = devicePermissions.canEditDelete,
@@ -728,7 +732,7 @@ fun MultiDeviceControlSection(
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 PermissionBadge("صرف", grant.canDisburse)
-                                                PermissionBadge("تحويل", grant.canTransfer)
+                                                PermissionBadge("النقل إلى المستبعدات", grant.canExcludeSerialUnits)
                                                 PermissionBadge("تعديل الرصيد", grant.canAdjust)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -839,6 +843,20 @@ fun MultiDeviceControlSection(
         )
     }
 
+    deviceToDelete?.let { target ->
+        SimpleConfirmDialog(
+            title = "حذف الجهاز المرتبط",
+            message = "سيتم إيقاف عضوية الجهاز في Supabase أولاً ثم إزالة بطاقته من هذه القائمة. سيبقى سجل الإلغاء محفوظاً لدى الخادم لمنع إعادة الوصول دون موافقة جديدة.",
+            confirmButtonText = "حذف الجهاز",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteSubDeviceSlot(target.id)
+                deviceToDelete = null
+            },
+            onDismiss = { deviceToDelete = null }
+        )
+    }
+
     requestToReject?.let { request ->
         SimpleConfirmDialog(
             title = "رفض طلب الانضمام",
@@ -896,7 +914,8 @@ private fun SubDeviceManagementCard(
     currentTimeMillis: Long,
     onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
-    onReactivate: () -> Unit
+    onReactivate: () -> Unit,
+    onDelete: () -> Unit
 ) {
     var canBackup by remember(slot.id) { mutableStateOf(slot.canBackup) }
     var canViewAll by remember(slot.id) { mutableStateOf(slot.canViewAllWarehouses) }
@@ -959,6 +978,12 @@ private fun SubDeviceManagementCard(
                         OutlinedButton(onClick = onReactivate, modifier = Modifier.testTag("reactivate_device_btn_${slot.id}"), shape = RoundedCornerShape(8.dp)) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("إعادة الربط", fontSize = 11.sp)
                         }
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(36.dp).testTag("delete_linked_device_btn_${slot.id}")
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "حذف الجهاز ${slot.deviceName}", tint = DangerRed)
                     }
                 }
             }
@@ -1030,15 +1055,28 @@ private fun WarehousePermissionsEditor(
                         val updated = transform(current).copy(canView = visible)
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
+                    PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
+                        update { it.copy(canViewPrivateReportTemplates = enabled) }
+                    }
+                    if (visible) {
+                        PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
+                            update { it.copy(canTransferMainOwnership = enabled) }
+                        }
+                    }
                     val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إضافة وتعديل وحذف سجلات الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
-                        PermissionSwitchRow("إدخال وتعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
+                        PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
+                        PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
                         PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
                         PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
-                        PermissionSwitchRow("حفظ تقارير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
+                        PermissionSwitchRow("حفظ تقرير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
                         PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
+                        PermissionSwitchRow("إظهار زر «نموذج تفصيلي» في تقارير البشرية", current.canViewPersonnelDetailedModel) { enabled -> update { it.copy(canViewPersonnelDetailedModel = enabled) } }
+                        PermissionSwitchRow("إظهار حالة الفرد في بطاقة الفرد", current.showPersonnelStatusInCards) { enabled -> update { it.copy(showPersonnelStatusInCards = enabled) } }
+                        PermissionSwitchRow("إظهار الملاحظة في بطاقة الفرد", current.showPersonnelNotesInCards) { enabled -> update { it.copy(showPersonnelNotesInCards = enabled) } }
+                        PermissionSwitchRow("إظهار حالة الفرد في تقارير البشرية", current.showPersonnelStatusInReports) { enabled -> update { it.copy(showPersonnelStatusInReports = enabled) } }
+                        PermissionSwitchRow("إظهار الملاحظة في تقارير البشرية", current.showPersonnelNotesInReports) { enabled -> update { it.copy(showPersonnelNotesInReports = enabled) } }
                         PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
                             update { it.copy(restrictPersonnelMainUnits = enabled) }
                         }
@@ -1070,7 +1108,7 @@ private fun WarehousePermissionsEditor(
                         Text("صلاحيات عمليات المخزون", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
                         PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
-                        PermissionSwitchRow("التحويل المخزني", current.canTransfer) { enabled -> update { it.copy(canTransfer = enabled) } }
+                        PermissionSwitchRow("النقل إلى المستبعدات", current.canExcludeSerialUnits) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
                         PermissionSwitchRow("تعديل الأرصدة والتعديلات المخزنية", current.canAdjust) { enabled -> update { it.copy(canAdjust = enabled) } }
                         PermissionSwitchRow("التعديلات العامة داخل المخزن", current.canEdit) { enabled -> update { it.copy(canEdit = enabled) } }
                         PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }

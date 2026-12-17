@@ -10,7 +10,8 @@ data class WarehousePermission(
     val canView: Boolean = true,
     val canInward: Boolean = false,
     val canDisburse: Boolean = false,
-    val canTransfer: Boolean = false,
+    val canTransfer: Boolean = false, // Legacy compatibility only; the transfer permission is disabled.
+    val canExcludeSerialUnits: Boolean = false,
     val canAdjust: Boolean = false,
     val canReports: Boolean = false,
     val canEdit: Boolean = false,
@@ -27,7 +28,14 @@ data class WarehousePermission(
     val restrictItemCategories: Boolean = false,
     val visibleItemCategories: List<String> = emptyList(),
     val restrictPersonnelMainUnits: Boolean = false,
-    val visiblePersonnelMainUnits: List<String> = emptyList()
+    val visiblePersonnelMainUnits: List<String> = emptyList(),
+    val showPersonnelStatusInCards: Boolean = true,
+    val showPersonnelNotesInCards: Boolean = true,
+    val showPersonnelStatusInReports: Boolean = true,
+    val showPersonnelNotesInReports: Boolean = true,
+    val canViewPrivateReportTemplates: Boolean = false,
+    val canViewPersonnelDetailedModel: Boolean = false,
+    val canTransferMainOwnership: Boolean = false
 )
 
 data class DevicePermissions(
@@ -53,11 +61,11 @@ data class DevicePermissions(
     val isReadOnly: Boolean
         get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
             warehousePermissions.none {
-                it.canInward || it.canDisburse || it.canTransfer || it.canAdjust ||
+                it.canInward || it.canDisburse || it.canExcludeSerialUnits || it.canAdjust ||
                     it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
                     it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
-                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports || it.restrictItemCategories || it.restrictPersonnelMainUnits
+                    it.canSavePersonnelReports || it.canSavePersonnelArmingReports || it.restrictItemCategories || it.restrictPersonnelMainUnits || it.canTransferMainOwnership
             }
 }
 

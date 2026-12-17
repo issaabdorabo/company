@@ -85,7 +85,7 @@ class DatabaseConverters {
         PersonnelRecord::class,
         PersonnelLookupOption::class
     ],
-    version = 18,
+    version = 22,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -453,6 +453,47 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "item_unit_serials", "isExcluded")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `isExcluded` INTEGER NOT NULL DEFAULT 0")
+                }
+                if (!hasColumn(db, "item_unit_serials", "exclusionDate")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `exclusionDate` TEXT NOT NULL DEFAULT ''")
+                }
+                if (!hasColumn(db, "item_unit_serials", "exclusionReason")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `exclusionReason` TEXT NOT NULL DEFAULT ''")
+                }
+                if (!hasColumn(db, "item_unit_serials", "exclusionAttachmentsJson")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `exclusionAttachmentsJson` TEXT NOT NULL DEFAULT '[]'")
+                }
+            }
+        }
+
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "personnel_records", "classification")) {
+                    db.execSQL("ALTER TABLE `personnel_records` ADD COLUMN `classification` TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "item_unit_serials", "receiverNameOverride")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `receiverNameOverride` TEXT DEFAULT NULL")
+                }
+            }
+        }
+
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "item_unit_serials", "inwardVoucherId")) {
+                    db.execSQL("ALTER TABLE `item_unit_serials` ADD COLUMN `inwardVoucherId` INTEGER DEFAULT NULL")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -477,7 +518,11 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_14_15,
                         MIGRATION_15_16,
                         MIGRATION_16_17,
-                        MIGRATION_17_18
+                        MIGRATION_17_18,
+                        MIGRATION_18_19,
+                        MIGRATION_19_20,
+                        MIGRATION_20_21,
+                        MIGRATION_21_22
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()

@@ -33,7 +33,8 @@ object LocalSyncJson {
                     put("canView", grant.canView)
                     put("canInward", grant.canInward)
                     put("canDisburse", grant.canDisburse)
-                    put("canTransfer", grant.canTransfer)
+                    put("canTransfer", false)
+            put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                     put("canAdjust", grant.canAdjust)
                     put("canReports", grant.canReports)
                     put("canEdit", grant.canEdit)
@@ -43,6 +44,12 @@ object LocalSyncJson {
                     put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                     put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                     put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                    put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                    put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                    put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                    put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                    put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                    put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 })
             }
         })
@@ -78,7 +85,8 @@ object LocalSyncJson {
                         canView = g.optBoolean("canView", true),
                         canInward = g.optBoolean("canInward", false),
                         canDisburse = g.optBoolean("canDisburse", false),
-                        canTransfer = g.optBoolean("canTransfer", false),
+                        canTransfer = false,
+            canExcludeSerialUnits = g.optBoolean("canExcludeSerialUnits", false),
                         canAdjust = g.optBoolean("canAdjust", false),
                         canReports = g.optBoolean("canReports", false),
                         canEdit = g.optBoolean("canEdit", false),
@@ -91,7 +99,13 @@ object LocalSyncJson {
                         restrictPersonnelMainUnits = g.optBoolean("restrictPersonnelMainUnits", false),
                         visiblePersonnelMainUnits = g.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
                             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
-                        }.orEmpty()
+                        }.orEmpty(),
+                        showPersonnelStatusInCards = g.optBoolean("showPersonnelStatusInCards", true),
+                        showPersonnelNotesInCards = g.optBoolean("showPersonnelNotesInCards", true),
+                        showPersonnelStatusInReports = g.optBoolean("showPersonnelStatusInReports", true),
+                        showPersonnelNotesInReports = g.optBoolean("showPersonnelNotesInReports", true),
+                        canViewPrivateReportTemplates = g.optBoolean("canViewPrivateReportTemplates", false),
+                        canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false)
                     ))
                 }
             }

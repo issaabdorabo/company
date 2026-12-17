@@ -36,6 +36,33 @@ class SupabaseDeleteWarehouseScopeTest {
     }
 
     @Test
+    fun prioritizesOfflineSerialDeletionBeforeOlderQueuedSerialEdit() {
+        val order = prioritizeSerialDeletionOrder(
+            activeSerialEvents = listOf(false, true, false),
+            serialTombstoneEvents = listOf(false, false, true)
+        )
+        assertEquals(listOf(0, 2, 1), order)
+    }
+
+    @Test
+    fun keepsAlreadyOrderedDeletionAndSerialEditEventsStable() {
+        val order = prioritizeSerialDeletionOrder(
+            activeSerialEvents = listOf(false, true, false),
+            serialTombstoneEvents = listOf(true, false, false)
+        )
+        assertEquals(listOf(0, 1, 2), order)
+    }
+
+    @Test
+    fun doesNotReorderEventsWhenThereIsNoActiveSerialUpsert() {
+        val order = prioritizeSerialDeletionOrder(
+            activeSerialEvents = listOf(false, false),
+            serialTombstoneEvents = listOf(true, false)
+        )
+        assertEquals(listOf(0, 1), order)
+    }
+
+    @Test
     fun allowsOwnerGlobalDeleteWithoutWarehouseWhenWorkspaceHasNoWarehouses() {
         val result = resolveOwnerGlobalDeleteWarehouseIds(
             localWarehouseIds = emptyList(),

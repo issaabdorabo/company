@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -363,7 +364,7 @@ fun DeviceRoleStatusChip(
             if (permissions.canDeleteIssueVoucher) add("حذف الصرف")
             if (permissions.canEditSupplyVoucher) add("تعديل التوريد")
             if (permissions.canDeleteSupplyVoucher) add("حذف التوريد")
-            if (permissions.warehousePermissions.any { it.canInward || it.canDisburse || it.canTransfer || it.canAdjust || it.canEdit }) add("صلاحيات مخازن")
+            if (permissions.warehousePermissions.any { it.canInward || it.canDisburse || it.canExcludeSerialUnits || it.canAdjust || it.canEdit }) add("صلاحيات مخازن")
             if (permissions.canBackup) add("نسخ احتياطي")
         }.joinToString(" • ")
         "🔗 جهاز فرعي ($granted)"
@@ -393,7 +394,9 @@ fun DeviceRoleStatusChip(
                 text = label,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = textColor
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

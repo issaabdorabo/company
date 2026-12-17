@@ -450,6 +450,25 @@ class UserPreferencesManager(private val context: Context) {
         }
     }
 
+    /**
+     * Convert a device whose account has just become a workspace sub-user into the
+     * cloud-linked SUB role without discarding its existing local warehouse data.
+     */
+    suspend fun switchMainToCloudSubDevice(workspaceId: String, deviceId: String) {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "هوية مساحة العمل أو الجهاز غير مكتملة"
+        }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DEVICE_ROLE] = DeviceRole.SUB.name
+            prefs[KEY_MAIN_HOST_URL] = "cloud://$workspaceId"
+            prefs[KEY_WORKSPACE_CODE] = workspaceId
+            prefs[KEY_DEVICE_SLOT_ID] = deviceId
+            prefs[KEY_SUB_SESSION_TOKEN] = "SUPABASE_ACCOUNT"
+            prefs[KEY_DEVICE_NAME] = prefs[KEY_DEVICE_NAME]?.ifBlank { "الجهاز الفرعي" } ?: "الجهاز الفرعي"
+            prefs[KEY_IS_KICKED] = false
+        }
+    }
+
     suspend fun savePairedSubDevice(
         hostUrl: String,
         workspaceCode: String,
@@ -665,7 +684,8 @@ class UserPreferencesManager(private val context: Context) {
                                 put("canView", grant.canView)
                                 put("canInward", grant.canInward)
                                 put("canDisburse", grant.canDisburse)
-                                put("canTransfer", grant.canTransfer)
+                                put("canTransfer", false)
+                                put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                                 put("canAdjust", grant.canAdjust)
                                 put("canReports", grant.canReports)
                                 put("canEdit", grant.canEdit)
@@ -683,6 +703,13 @@ class UserPreferencesManager(private val context: Context) {
                                 put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                                 put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                                 put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
+                put("canTransferMainOwnership", grant.canTransferMainOwnership)
                             })
                         }
                     })
@@ -754,7 +781,8 @@ class UserPreferencesManager(private val context: Context) {
                 put("canView", grant.canView)
                 put("canInward", grant.canInward)
                 put("canDisburse", grant.canDisburse)
-                put("canTransfer", grant.canTransfer)
+                put("canTransfer", false)
+                put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                 put("canAdjust", grant.canAdjust)
                 put("canReports", grant.canReports)
                 put("canEdit", grant.canEdit)
@@ -772,6 +800,13 @@ class UserPreferencesManager(private val context: Context) {
                                 put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                                 put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                                 put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
+                put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
+                put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
+                put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
+                put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
+                put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
+                put("canTransferMainOwnership", grant.canTransferMainOwnership)
             })
         }
         return arr.toString()
@@ -788,7 +823,8 @@ class UserPreferencesManager(private val context: Context) {
                     canView = obj.optBoolean("canView", true),
                     canInward = obj.optBoolean("canInward", false),
                     canDisburse = obj.optBoolean("canDisburse", false),
-                    canTransfer = obj.optBoolean("canTransfer", false),
+                    canTransfer = false,
+                    canExcludeSerialUnits = obj.optBoolean("canExcludeSerialUnits", false),
                     canAdjust = obj.optBoolean("canAdjust", false),
                     canReports = obj.optBoolean("canReports", false),
                     canEdit = obj.optBoolean("canEdit", false),
@@ -809,7 +845,14 @@ class UserPreferencesManager(private val context: Context) {
                     restrictPersonnelMainUnits = obj.optBoolean("restrictPersonnelMainUnits", false),
                     visiblePersonnelMainUnits = obj.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
                         (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
-                    }.orEmpty()
+                    }.orEmpty(),
+                    canViewPrivateReportTemplates = obj.optBoolean("canViewPrivateReportTemplates", false),
+                    showPersonnelStatusInCards = obj.optBoolean("showPersonnelStatusInCards", true),
+                    showPersonnelNotesInCards = obj.optBoolean("showPersonnelNotesInCards", true),
+                    showPersonnelStatusInReports = obj.optBoolean("showPersonnelStatusInReports", true),
+                    showPersonnelNotesInReports = obj.optBoolean("showPersonnelNotesInReports", true),
+                    canViewPersonnelDetailedModel = obj.optBoolean("canViewPersonnelDetailedModel", false),
+                    canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false)
                 ))
             }
         }

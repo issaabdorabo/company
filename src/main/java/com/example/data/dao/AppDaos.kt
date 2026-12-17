@@ -481,13 +481,13 @@ interface BackupDao {
 
 @Dao
 interface ItemUnitSerialDao {
-    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL ORDER BY unitIndex ASC")
+    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND isExcluded = 0 ORDER BY unitIndex ASC")
     fun getSerialsForWarehouseItem(warehouseId: Long, itemId: Long): Flow<List<ItemUnitSerialRecord>>
 
-    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL ORDER BY unitIndex ASC")
+    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND isExcluded = 0 ORDER BY unitIndex ASC")
     suspend fun getSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord>
 
-    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND disbursedVoucherId IS NULL ORDER BY unitIndex ASC")
+    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND disbursedVoucherId IS NULL AND isExcluded = 0 ORDER BY unitIndex ASC")
     suspend fun getAllSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
 
     @Query("SELECT MAX(unitIndex) FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId")
@@ -495,6 +495,24 @@ interface ItemUnitSerialDao {
 
     @Query("SELECT * FROM item_unit_serials WHERE id = :id LIMIT 1")
     suspend fun getSerialById(id: Long): ItemUnitSerialRecord?
+
+    @Query("SELECT * FROM item_unit_serials WHERE inwardVoucherId = :voucherId ORDER BY warehouseId, itemId, unitIndex ASC")
+    suspend fun getSerialsCreatedByInwardVoucher(voucherId: Long): List<ItemUnitSerialRecord>
+
+    @Query("DELETE FROM item_unit_serials WHERE inwardVoucherId = :voucherId")
+    suspend fun deleteSerialsCreatedByInwardVoucher(voucherId: Long): Int
+
+    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND isExcluded = 1 ORDER BY unitIndex ASC")
+    suspend fun getExcludedSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord>
+
+    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId ORDER BY unitIndex ASC, id ASC")
+    suspend fun getAllSerialsForWarehouseItem(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord>
+
+    @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId")
+    suspend fun deleteAllSerialsForWarehouseItem(warehouseId: Long, itemId: Long)
+
+    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND isExcluded = 1 ORDER BY itemId, unitIndex ASC")
+    suspend fun getAllExcludedSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
 
     @Query("DELETE FROM item_unit_serials WHERE id = :id")
     suspend fun deleteSerialById(id: Long)
@@ -517,10 +535,13 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     suspend fun getAllSerialsList(): List<ItemUnitSerialRecord>
 
+    @Query("UPDATE item_unit_serials SET serialNumber = :serialNumber, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateSerialNumberById(id: Long, serialNumber: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     fun observeAllSerials(): Flow<List<ItemUnitSerialRecord>>
 
-    @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND unitIndex > :newCount")
+    @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND isExcluded = 0 AND unitIndex > :newCount")
     suspend fun deleteSerialsBeyondCount(warehouseId: Long, itemId: Long, newCount: Int)
 
     @Query("DELETE FROM item_unit_serials")
@@ -582,6 +603,9 @@ interface PersonnelRecordDao {
 
     @Query("DELETE FROM personnel_records WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM personnel_records WHERE warehouseId = :warehouseId AND id IN (:ids)")
+    suspend fun deleteByIds(warehouseId: Long, ids: List<Long>): Int
 
     @Query("DELETE FROM personnel_records WHERE warehouseId = :warehouseId")
     suspend fun deleteForWarehouse(warehouseId: Long)

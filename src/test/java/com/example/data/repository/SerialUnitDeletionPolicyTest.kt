@@ -20,6 +20,79 @@ class SerialUnitDeletionPolicyTest {
         }
 
     @Test
+    fun blankSurplusPlaceholderCanBeAutomaticallyRemoved() {
+        val placeholder = ItemUnitSerialRecord(
+            id = 90L,
+            warehouseId = 7L,
+            itemId = 11L,
+            unitIndex = 3,
+            serialNumber = "",
+            subUnit = "",
+            status = "موجود"
+        )
+        assertTrue(isSafeToAutoRemoveSurplusSerial(placeholder))
+    }
+
+    @Test
+    fun surplusUnitWithUserDataMustBeKeptForManualReview() {
+        val withSerial = ItemUnitSerialRecord(
+            id = 91L, warehouseId = 7L, itemId = 11L, unitIndex = 3,
+            serialNumber = "SERIAL-3"
+        )
+        val withNotes = ItemUnitSerialRecord(
+            id = 92L, warehouseId = 7L, itemId = 11L, unitIndex = 4,
+            notes = "بيانات الوحدة"
+        )
+        val withChangedStatus = ItemUnitSerialRecord(
+            id = 93L, warehouseId = 7L, itemId = 11L, unitIndex = 5,
+            status = "مفقود"
+        )
+        assertTrue(!isSafeToAutoRemoveSurplusSerial(withSerial))
+        assertTrue(!isSafeToAutoRemoveSurplusSerial(withNotes))
+        assertTrue(!isSafeToAutoRemoveSurplusSerial(withChangedStatus))
+    }
+
+    @Test
+    fun removesBlankSurplusEvenWhenItAppearsBeforePopulatedRows() {
+        val blankBeforeData = ItemUnitSerialRecord(
+            id = 1L, warehouseId = 7L, itemId = 11L, unitIndex = 1,
+            serialNumber = "", status = "موجود"
+        )
+        val populated = ItemUnitSerialRecord(
+            id = 2L, warehouseId = 7L, itemId = 11L, unitIndex = 2,
+            serialNumber = "SERIAL-2"
+        )
+        val blankAfterData = ItemUnitSerialRecord(
+            id = 3L, warehouseId = 7L, itemId = 11L, unitIndex = 3,
+            serialNumber = "", status = "موجود"
+        )
+
+        val surplus = selectSafeSurplusSerialRows(
+            currentRows = listOf(blankBeforeData, populated, blankAfterData),
+            expectedCount = 1
+        )
+
+        assertEquals(setOf(1L, 3L), surplus.map { it.id }.toSet())
+    }
+
+    @Test
+    fun compactionFindsMovedPopulatedRecordAfterRemovingEarlierBlankSurplus() {
+        val original = listOf(
+            ItemUnitSerialRecord(id = 1L, warehouseId = 7L, itemId = 11L, unitIndex = 1, serialNumber = "SERIAL-1"),
+            ItemUnitSerialRecord(id = 2L, warehouseId = 7L, itemId = 11L, unitIndex = 2),
+            ItemUnitSerialRecord(id = 3L, warehouseId = 7L, itemId = 11L, unitIndex = 3, serialNumber = ""),
+            ItemUnitSerialRecord(id = 4L, warehouseId = 7L, itemId = 11L, unitIndex = 4, serialNumber = "SERIAL-4")
+        )
+        val retained = original.filterNot { it.id == 3L }
+        val reindexed = retained.mapIndexed { index, record -> record.copy(unitIndex = index + 1) }
+
+        val updates = serialRowsNeedingIndexUpdate(original, reindexed)
+
+        assertEquals(listOf(4L), updates.map { it.id })
+        assertEquals(listOf(3), updates.map { it.unitIndex })
+    }
+
+    @Test
     fun selectingAll24RowsWithBalance2DeletesOnly22SurplusRows() {
         val result = planSerialUnitDeletion(
             activeRows = rows(24),

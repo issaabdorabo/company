@@ -70,6 +70,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -187,23 +188,76 @@ fun DashboardScreen(
     val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouseId) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouseId }
     }
-    val visiblePersonnelRecords = remember(personnelRecords, personnelWarehouseId, personnelWarehouseGrant, isMainDevice, devicePermissions.isMainDevice) {
-        personnelRecords.filter { record ->
+    val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
+        personnelWarehouseGrant?.canView == true
+    val restrictPersonnelMainUnits = canViewPersonnelWarehouse && !isMainDevice &&
+        !devicePermissions.isMainDevice && personnelWarehouseGrant?.restrictPersonnelMainUnits == true
+    val allowedPersonnelMainUnits = remember(personnelWarehouseGrant, restrictPersonnelMainUnits) {
+        if (restrictPersonnelMainUnits) personnelWarehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet()
+        else emptySet()
+    }
+    val visiblePersonnelRecords = remember(
+        personnelRecords, personnelWarehouseId, allowedPersonnelMainUnits,
+        restrictPersonnelMainUnits, canViewPersonnelWarehouse
+    ) {
+        if (!canViewPersonnelWarehouse) emptyList() else personnelRecords.filter { record ->
             record.warehouseId == personnelWarehouseId &&
-                (isMainDevice || devicePermissions.isMainDevice ||
-                    personnelWarehouseGrant?.restrictPersonnelMainUnits != true ||
-                    record.mainUnit in personnelWarehouseGrant.visiblePersonnelMainUnits)
+                (!restrictPersonnelMainUnits || record.mainUnit in allowedPersonnelMainUnits)
         }
     }
-    val visiblePersonnelLookupOptions = remember(personnelLookupOptions, personnelWarehouseId, personnelWarehouseGrant, isMainDevice, devicePermissions.isMainDevice) {
-        personnelLookupOptions.filter { option ->
-            option.warehouseId == personnelWarehouseId &&
-                (option.optionType != "MAIN_UNIT" ||
-                    isMainDevice || devicePermissions.isMainDevice ||
-                    personnelWarehouseGrant?.restrictPersonnelMainUnits != true ||
-                    option.name in personnelWarehouseGrant.visiblePersonnelMainUnits)
+    val visiblePersonnelLookupOptions = remember(
+        personnelLookupOptions, personnelWarehouseId, visiblePersonnelRecords,
+        allowedPersonnelMainUnits, restrictPersonnelMainUnits, canViewPersonnelWarehouse
+    ) {
+        if (!canViewPersonnelWarehouse) emptyList() else {
+            val warehouseOptions = personnelLookupOptions.filter { it.warehouseId == personnelWarehouseId }
+            if (!restrictPersonnelMainUnits) warehouseOptions else {
+                val visibleSubUnits = visiblePersonnelRecords.map { it.subUnit }.filter { it.isNotBlank() }.toSet()
+                val visibleStatuses = visiblePersonnelRecords.map { it.personStatus }.filter { it.isNotBlank() }.toSet()
+                val visibleRanks = visiblePersonnelRecords.map { it.rank }.filter { it.isNotBlank() }.toSet()
+                warehouseOptions.filter { option ->
+                    when (option.optionType) {
+                        "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                        "SUB_UNIT" -> option.name in visibleSubUnits
+                        "PERSON_STATUS" -> option.name in visibleStatuses
+                        "RANK" -> option.name in visibleRanks
+                        "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                        else -> false
+                    }
+                }
+            }
         }
     }
+
+    val dashboardCategoryAccess = remember(
+        snapshot.warehouses, snapshot.items, snapshot.warehouseItemStocks, devicePermissions, isMainDevice
+    ) {
+        val grants = devicePermissions.warehousePermissions.filter { it.canView }.associateBy { it.warehouseId }
+        val globalAccess = isMainDevice || devicePermissions.isMainDevice ||
+            (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+        val allowedWarehouseIds = if (globalAccess) {
+            snapshot.warehouses.map { it.id }.toSet()
+        } else {
+            grants.keys
+        }
+        val categoryByItemId = snapshot.items.associate { it.id to it.category.ifBlank { "عام" } }
+        val allowedPairs = snapshot.warehouseItemStocks.asSequence()
+            .filter { it.warehouseId in allowedWarehouseIds }
+            .filter { stock ->
+                if (globalAccess) true
+                else {
+                    val grant = grants[stock.warehouseId]
+                    grant != null && (!grant.restrictItemCategories ||
+                        (categoryByItemId[stock.itemId] ?: stock.category.ifBlank { "عام" }) in grant.visibleItemCategories)
+                }
+            }
+            .map { it.warehouseId to it.itemId }
+            .toSet()
+        allowedWarehouseIds to allowedPairs
+    }
+    val dashboardVisibleWarehouseIds = dashboardCategoryAccess.first
+    val dashboardVisibleWarehouseItemPairs = dashboardCategoryAccess.second
 
     val entryAnim = remember { Animatable(0f) }
     LaunchedEffect(
@@ -300,12 +354,14 @@ fun DashboardScreen(
             )
         }
 
-        item {
-            PersonnelOutsideHealthCard(
-                snapshot = snapshot,
-                personnelRecords = visiblePersonnelRecords,
-                personnelLookupOptions = visiblePersonnelLookupOptions
-            )
+        if (canViewPersonnelWarehouse) {
+            item {
+                PersonnelOutsideHealthCard(
+                    snapshot = snapshot,
+                    personnelRecords = visiblePersonnelRecords,
+                    personnelLookupOptions = visiblePersonnelLookupOptions
+                )
+            }
         }
 
         // Daily activity follows the stock-health indicator for faster access.
@@ -337,139 +393,32 @@ fun DashboardScreen(
                     AnimatedWarehouseBarChartCard(
                         snapshot = snapshot,
                         animProgress = animProgress,
+                        visibleWarehouseIds = dashboardVisibleWarehouseIds,
+                        visibleWarehouseItemPairs = dashboardVisibleWarehouseItemPairs,
                         onNavigateToWarehouses = onNavigateToWarehouses
                     )
                 } else {
-                    PersonnelComparisonCard(
-                        snapshot = snapshot,
-                        personnelRecords = visiblePersonnelRecords,
-                        personnelLookupOptions = visiblePersonnelLookupOptions,
-                        canSavePersonnelReports = canSavePersonnelReports,
-                        onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
-                        onNavigateToWarehouses = onNavigateToWarehouses
-                    )
-                }
-            }
-        }
-
-
-        // 6. Inventory Distribution Inside Selected Warehouse by Items (animated bars)
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "تفاصيل أصناف المخزن المحدد",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(snapshot.warehouses) { w ->
-                            FilterChip(
-                                selected = selectedWarehouseFilterId == w.id,
-                                onClick = { selectedWarehouseFilterId = w.id },
-                                label = { Text(w.name) }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val itemsInWarehouse = snapshot.warehouseItemStocks
-                        .filter { it.warehouseId == selectedWarehouseFilterId && it.currentStock > 0.001 }
-
-                    if (itemsInWarehouse.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "لا يوجد بضائع أو رصيد مسجل في هذا المخزن حالياً",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    if (canViewPersonnelWarehouse) {
+                        PersonnelComparisonCard(
+                            snapshot = snapshot,
+                            personnelRecords = visiblePersonnelRecords,
+                            personnelLookupOptions = visiblePersonnelLookupOptions,
+                            canSavePersonnelReports = canSavePersonnelReports,
+                            onAuthorizePersonnelReportExport = onAuthorizePersonnelReportExport,
+                            onNavigateToWarehouses = onNavigateToWarehouses
+                        )
                     } else {
-                        val maxQty = itemsInWarehouse.maxOfOrNull { it.currentStock } ?: 1.0
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsInWarehouse.forEach { stockItem ->
-                                val targetProgress = (stockItem.currentStock / maxQty).toFloat().coerceIn(0f, 1f)
-                                val animatedRatio by animateFloatAsState(
-                                    targetValue = targetProgress * animProgress,
-                                    animationSpec = tween(durationMillis = 700),
-                                    label = "wh_item_ratio"
-                                )
-                                val barTint = when {
-                                    stockItem.isOutOfStock -> DangerRed
-                                    stockItem.isLowStock -> WarningOrange
-                                    else -> MaterialTheme.colorScheme.secondary
-                                }
-
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                            RoundedCornerShape(10.dp)
-                                        )
-                                        .padding(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = stockItem.itemName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${stockItem.currentStock.toInt()} ${stockItem.itemUnit}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = barTint
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(8.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.surface)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(animatedRatio)
-                                                .fillMaxHeight()
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(barTint.copy(alpha = 0.7f), barTint)
-                                                    )
-                                                )
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Text(
+                            "لا تملك صلاحية عرض مخزن البشرية.",
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }
         }
+
 
         // 7. Recent Operations Feed
         item {
@@ -527,6 +476,12 @@ private fun DailyUserActivityCard(
     currentDeviceName: String
 ) {
     val visibleLogs = if (isMainDevice) logs else logs.filter { it.deviceName == currentDeviceName }
+    var selectedActorName by remember(isMainDevice) { mutableStateOf<String?>(null) }
+    val actorNames = remember(visibleLogs) { visibleLogs.map { it.actorName.trim() }.filter { it.isNotBlank() }.distinct().sorted() }
+    LaunchedEffect(actorNames) { if (selectedActorName != null && selectedActorName !in actorNames) selectedActorName = null }
+    val activityLogs = remember(visibleLogs, selectedActorName) {
+        if (isMainDevice && selectedActorName != null) visibleLogs.filter { it.actorName.trim() == selectedActorName } else visibleLogs
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(isMainDevice) {
         while (isMainDevice) {
@@ -537,7 +492,7 @@ private fun DailyUserActivityCard(
     val registeredDevices = if (isMainDevice) linkedDevices.filter { it.isClaimed && !it.isKicked } else emptyList()
     val online = registeredDevices.filter { it.lastSeenAt > 0L && now - it.lastSeenAt < 40_000L }
     val dayFormat = remember { SimpleDateFormat("MM/dd", Locale.getDefault()) }
-    val days = remember(visibleLogs) {
+    val days = remember(activityLogs) {
         val calendar = java.util.Calendar.getInstance()
         calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
         calendar.set(java.util.Calendar.MINUTE, 0)
@@ -548,7 +503,7 @@ private fun DailyUserActivityCard(
             day.add(java.util.Calendar.DAY_OF_YEAR, -offset)
             val start = day.timeInMillis
             val end = start + 86_400_000L
-            val dayLogs = visibleLogs.filter { it.timestamp in start until end }
+            val dayLogs = activityLogs.filter { it.timestamp in start until end }
             Triple(dayFormat.format(java.util.Date(start)), dayLogs.size, dayLogs.map { it.actorName }.filter { it.isNotBlank() }.distinct().size)
         }
     }
@@ -566,6 +521,19 @@ private fun DailyUserActivityCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         color = SuccessGreen, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium
                     )
+                }
+            }
+            if (isMainDevice) {
+                Text("عرض النشاط حسب المستخدم", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    item {
+                        FilterChip(selected = selectedActorName == null, onClick = { selectedActorName = null },
+                            label = { Text("جميع المستخدمين (${visibleLogs.size})", fontSize = 11.sp) })
+                    }
+                    items(actorNames) { actor ->
+                        FilterChip(selected = selectedActorName == actor, onClick = { selectedActorName = if (selectedActorName == actor) null else actor },
+                            label = { Text("$actor (${visibleLogs.count { it.actorName.trim() == actor }})", fontSize = 11.sp, maxLines = 1) })
+                    }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
@@ -1944,33 +1912,35 @@ private fun PersonnelComparisonCard(
             it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
         }
     }
-    val records = remember(personnelRecords, personnelWarehouse?.id) {
+    var showHomeOnly by remember { mutableStateOf(false) }
+    val allWarehouseRecords = remember(personnelRecords, personnelWarehouse?.id) {
         personnelWarehouse?.let { warehouse ->
             personnelRecords.filter { it.warehouseId == warehouse.id }
         }.orEmpty()
     }
-    val mainUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
-        (
-            personnelLookupOptions.filter {
-                it.warehouseId == personnelWarehouse?.id && it.optionType == "MAIN_UNIT"
-            }.map { it.name } + records.map { it.mainUnit }
-        ).filter { it.isNotBlank() }.distinct().sorted()
+    val records = remember(allWarehouseRecords, showHomeOnly) {
+        allWarehouseRecords.filter { it.personStatus.trim().equals("منزل", ignoreCase = true) == showHomeOnly }
     }
-    val allSubUnitOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
-        (
-            personnelLookupOptions.filter {
-                it.warehouseId == personnelWarehouse?.id && it.optionType == "SUB_UNIT"
-            }.map { it.name } + records.map { it.subUnit }
-        ).filter { it.isNotBlank() }.distinct().sorted()
+    val mainUnitOptions = remember(records) {
+        records.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val allStatusOptions = remember(records, personnelLookupOptions, personnelWarehouse?.id) {
-        (personnelLookupOptions.filter { it.warehouseId == personnelWarehouse?.id && it.optionType == "PERSON_STATUS" }.map { it.name } + records.map { it.personStatus })
-            .filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
+    val allSubUnitOptions = remember(records) {
+        records.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val allStatusOptions = remember(records, showHomeOnly) {
+        if (showHomeOnly) listOf("منزل")
+        else records.map { it.personStatus }.filter { it.isNotBlank() }.distinct().ifEmpty { listOf("موجود", "مفقود", "عاطل") }.sorted()
     }
     var selectedMainUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedArmedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(showHomeOnly) {
+        selectedMainUnits = emptySet()
+        selectedSubUnits = emptySet()
+        selectedStatuses = emptySet()
+        selectedArmedStatuses = emptySet()
+    }
     val mainUnitScopedRecords = remember(records, selectedMainUnits) {
         if (selectedMainUnits.isEmpty()) records else records.filter { it.mainUnit in selectedMainUnits }
     }
@@ -2004,13 +1974,18 @@ private fun PersonnelComparisonCard(
     val outsideTotal = remember(filtered) { calculatePersonnelOutsideTotal(filtered) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val chartDimensions = listOf(
-        "mainUnit" to "الوحدة الرئيسية",
-        "subUnit" to "الوحدة الفرعية",
-        "personStatus" to "حالة الفرد",
-        "armedStatus" to "حالة التسليح"
-    )
+    val chartDimensions = if (showHomeOnly) {
+        listOf("mainUnit" to "الوحدة الرئيسية", "subUnit" to "الوحدة الفرعية")
+    } else {
+        listOf(
+            "mainUnit" to "الوحدة الرئيسية",
+            "subUnit" to "الوحدة الفرعية",
+            "personStatus" to "حالة الفرد",
+            "armedStatus" to "حالة التسليح"
+        )
+    }
     var chartDimension by remember { mutableStateOf("mainUnit") }
+    LaunchedEffect(showHomeOnly) { chartDimension = "mainUnit" }
     var showChartLabels by remember { mutableStateOf(true) }
     val chartTitle = chartDimensions.firstOrNull { it.first == chartDimension }?.second ?: "الوحدة الرئيسية"
     val chartData = remember(
@@ -2109,7 +2084,12 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     Text("رسم بياني توضيحي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("اختر أكثر من وحدة أو حالة لمقارنة العدد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = onNavigateToWarehouses) { Text("فتح المخزن") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { showHomeOnly = !showHomeOnly }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
+                        Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1)
+                    }
+                    TextButton(onClick = onNavigateToWarehouses) { Text("فتح المخزن") }
+                }
             }
 
             Text("الوحدة الرئيسية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -2152,26 +2132,35 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 }
             }
 
-            Text("حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                item {
-                    FilterChip(
-                        selected = selectedStatuses.isEmpty(),
-                        onClick = { selectedStatuses = emptySet() },
-                        label = { Text("الكل") }
-                    )
-                }
-                items(filteredStatusOptions) { value ->
-                    FilterChip(
-                        selected = value in selectedStatuses,
-                        onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
-                        label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.personStatus == value }})") }
-                    )
+            if (showHomeOnly) {
+                FilterChip(
+                    selected = true,
+                    onClick = {},
+                    label = { Text("منزل (${records.size})") }
+                )
+            } else {
+                Text("حالة الفرد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedStatuses.isEmpty(),
+                            onClick = { selectedStatuses = emptySet() },
+                            label = { Text("الكل") }
+                        )
+                    }
+                    items(filteredStatusOptions) { value ->
+                        FilterChip(
+                            selected = value in selectedStatuses,
+                            onClick = { selectedStatuses = if (value in selectedStatuses) selectedStatuses - value else selectedStatuses + value },
+                            label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.personStatus == value }})") }
+                        )
+                    }
                 }
             }
 
-            Text("حالة التسليح", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (!showHomeOnly) {
+                Text("حالة التسليح", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 item {
                     FilterChip(
                         selected = selectedArmedStatuses.isEmpty(),
@@ -2186,6 +2175,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                         label = { Text("$value (${mainAndSubUnitScopedRecords.count { it.armedStatus == value }})") }
                     )
                 }
+            }
             }
 
             androidx.compose.material3.HorizontalDivider()
@@ -2223,21 +2213,22 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 Text("لا توجد سجلات لعرض الرسم البياني.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val plotHeight = 104.dp
+                // Reserve a dedicated strip above each bar for its value label so tall bars
+                // never push the label outside the chart viewport.
+                val barLabelSpace = 18.dp
+                val availableBarHeight = (plotHeight - barLabelSpace).coerceAtLeast(4.dp)
                 val grouped = chartDimension != "mainUnit"
-                val labelHeight = if (grouped) 82.dp else 42.dp
+                val labelHeight = 44.dp
                 val groupWidths = chartData.map { group ->
                     if (grouped) (group.bars.size * 25 + 8).coerceAtLeast(58) else 62
                 }
                 val chartContentWidth = groupWidths.sum().coerceAtLeast(260).dp
-                val chartContentHeight = 12.dp + plotHeight + 4.dp + labelHeight
+                val chartContentHeight = 12.dp + plotHeight + labelHeight
                 val chartPalette = listOf(
-                    MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.secondary,
-                    MaterialTheme.colorScheme.tertiary,
-                    SuccessGreen,
-                    InfoBlue,
-                    WarningOrange,
-                    DangerRed
+                    Color(0xFF1D4ED8), Color(0xFF16A34A), Color(0xFFF97316),
+                    Color(0xFF9333EA), Color(0xFF0891B2), Color(0xFFDC2626),
+                    Color(0xFFCA8A04), Color(0xFFDB2777), Color(0xFF4D7C0F),
+                    Color(0xFF0F766E), Color(0xFF7C3AED), Color(0xFFB91C1C)
                 )
                 val chartGridColor = MaterialTheme.colorScheme.outlineVariant
                 if (grouped) {
@@ -2267,7 +2258,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())) {
                         Box(modifier = Modifier.width(chartContentWidth).fillMaxHeight()) {
-                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = labelHeight + 4.dp)) {
+                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 12.dp, bottom = labelHeight)) {
                                 chartAxisTicks.forEach { tick ->
                                     val y = size.height * (chartAxisMaximum - tick).toFloat() / chartAxisMaximum.toFloat()
                                     drawLine(
@@ -2301,7 +2292,14 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                                     contentAlignment = Alignment.BottomCenter
                                                 ) {
                                                     if (entry.value > 0) {
-                                                        val barHeight = (entry.value.toFloat() / chartAxisMaximum.toFloat() * plotHeight.value).coerceAtLeast(1f).dp
+                                                        val targetBarRatio = (entry.value.toFloat() / chartAxisMaximum.toFloat()).coerceIn(0f, 1f)
+                                                        val animatedBarRatio by animateFloatAsState(
+                                                            targetValue = targetBarRatio,
+                                                            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+                                                            label = "personnel_bar_${groupIndex}_${entry.mainUnit}_${entry.categoryLabel}"
+                                                        )
+                                                        val barHeight = (availableBarHeight.value * animatedBarRatio)
+                                                            .coerceAtLeast(if (entry.value > 0) 1f else 0f).dp
                                                         Box(
                                                             modifier = Modifier.width(if (grouped) 20.dp else 30.dp).height(barHeight)
                                                                 .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
@@ -2311,7 +2309,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                                             Text(
                                                                 entry.value.toString(),
                                                                 modifier = Modifier.align(Alignment.TopCenter)
-                                                                    .offset(y = (plotHeight - barHeight - 13.dp).coerceAtLeast(0.dp)),
+                                                                    .offset(y = (plotHeight - barHeight - 14.dp).coerceAtLeast(0.dp)),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 fontWeight = FontWeight.Black,
                                                                 color = barColor,
@@ -2322,30 +2320,15 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                                                 }
                                             }
                                         }
-                                        if (grouped) {
-                                            Box(
-                                                modifier = Modifier.fillMaxWidth().height(labelHeight),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    group.categoryLabel,
-                                                    modifier = Modifier.width(labelHeight).rotate(-90f),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                )
-                                            }
-                                        } else {
-                                            Text(
-                                                group.categoryLabel,
-                                                modifier = Modifier.fillMaxWidth().height(labelHeight).padding(horizontal = 2.dp),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                            )
-                                        }
+                                        Text(
+                                            group.categoryLabel,
+                                            modifier = Modifier.fillMaxWidth().height(labelHeight).padding(horizontal = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 2,
+                                            softWrap = true,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
                                     }
                                 }
                             }
@@ -2362,7 +2345,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp, bottom = 9.dp)) {
                     Text("إجمالي الأفراد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("${filtered.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
@@ -2492,33 +2475,50 @@ private data class WarehouseComparisonPdfRow(
 private fun AnimatedWarehouseBarChartCard(
     snapshot: StockSnapshot,
     animProgress: Float,
+    visibleWarehouseIds: Set<Long>,
+    visibleWarehouseItemPairs: Set<Pair<Long, Long>>,
     onNavigateToWarehouses: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val categories = remember(snapshot.items) {
-        snapshot.items.map { it.category.ifBlank { "عام" } }.distinct().sorted()
+    val visibleItems = remember(snapshot.items, visibleWarehouseItemPairs) {
+        val permittedItemIds = visibleWarehouseItemPairs.map { it.second }.toSet()
+        snapshot.items.filter { it.id in permittedItemIds }
     }
-    val warehouses = snapshot.warehouses
-    val serialRecords = remember(snapshot.serialRecords) {
-        snapshot.serialRecords.filter { it.disbursedVoucherId == null }
+    val categories = remember(visibleItems) {
+        visibleItems.map { it.category.ifBlank { "عام" } }.distinct().sorted()
     }
-    val subUnitOptions = remember(serialRecords) {
-        (listOf("__NONE__") + serialRecords.map { it.subUnit.ifBlank { "__NONE__" } })
+    val warehouses = remember(snapshot.warehouses, visibleWarehouseIds) {
+        snapshot.warehouses.filter {
+            it.id in visibleWarehouseIds &&
+                !it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+        }
+    }
+    var excludedMode by remember { mutableStateOf(false) }
+    val serialRecords = remember(snapshot.serialRecords, visibleWarehouseItemPairs) {
+        snapshot.serialRecords.filter {
+            it.disbursedVoucherId == null && (it.warehouseId to it.itemId) in visibleWarehouseItemPairs
+        }
+    }
+    val selectedSectionSerialRecords = remember(serialRecords, excludedMode) {
+        serialRecords.filter { it.isExcluded == excludedMode }
+    }
+    val subUnitOptions = remember(selectedSectionSerialRecords) {
+        (listOf("__NONE__") + selectedSectionSerialRecords.map { it.subUnit.ifBlank { "__NONE__" } })
             .distinct()
             .filter { it == "__NONE__" || it.isNotBlank() }
     }
-    val statusOptions = remember(serialRecords) {
-        serialRecords.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
+    val statusOptions = remember(selectedSectionSerialRecords) {
+        selectedSectionSerialRecords.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
     }
 
-    var selectedCategory by remember(snapshot.items) {
+    var selectedCategory by remember(categories) {
         mutableStateOf(categories.firstOrNull() ?: "عام")
     }
     var fuelMode by remember { mutableStateOf(false) }
     var selectedFuelType by remember { mutableStateOf("بترول") }
-    var selectedWarehouseIds by remember(snapshot.warehouses) {
-        mutableStateOf(snapshot.warehouses.map { it.id }.toSet())
+    var selectedWarehouseIds by remember(warehouses) {
+        mutableStateOf(warehouses.map { it.id }.toSet())
     }
     var selectedSubUnits by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedStatuses by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -2536,13 +2536,16 @@ private fun AnimatedWarehouseBarChartCard(
     val serialsByPair = remember(serialRecords) {
         serialRecords.groupBy { it.warehouseId to it.itemId }
     }
-    val stockByPair = remember(snapshot.warehouseItemStocks) {
-        snapshot.warehouseItemStocks.associate { (it.warehouseId to it.itemId) to it.currentStock }
+    val stockByPair = remember(snapshot.warehouseItemStocks, visibleWarehouseItemPairs) {
+        snapshot.warehouseItemStocks
+            .filter { (it.warehouseId to it.itemId) in visibleWarehouseItemPairs }
+            .associate { (it.warehouseId to it.itemId) to it.currentStock }
     }
 
     fun selectedSerialsFor(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> {
         return serialsByPair[warehouseId to itemId].orEmpty().filter { serial ->
-            (!activeSubUnitFilter ||
+            serial.isExcluded == excludedMode &&
+                (!activeSubUnitFilter ||
                 (if (serial.subUnit.isBlank()) "__NONE__" else serial.subUnit) in selectedSubUnits) &&
                 (!activeStatusFilter || (serial.status.ifBlank { "موجود" }) in selectedStatuses)
         }
@@ -2552,6 +2555,11 @@ private fun AnimatedWarehouseBarChartCard(
         val stock = stockByPair[warehouse.id to item.id] ?: 0.0
         val records = serialsByPair[warehouse.id to item.id].orEmpty()
         val matchingRecords = selectedSerialsFor(warehouse.id, item.id)
+        if (excludedMode) {
+            return if (!fuelMode) matchingRecords.size.toDouble() else matchingRecords.sumOf {
+                it.fuelTankCapacityOverride ?: item.fuelTankCapacity
+            }
+        }
         if (!fuelMode) {
             return if (hasSerialFilters) matchingRecords.size.toDouble() else stock
         }
@@ -2568,19 +2576,19 @@ private fun AnimatedWarehouseBarChartCard(
         return stock * item.fuelTankCapacity
     }
 
-    val candidateItems = remember(snapshot.items, selectedCategory, fuelMode, serialRecords) {
+    val candidateItems = remember(visibleItems, selectedCategory, fuelMode, serialRecords, excludedMode) {
         if (fuelMode) {
-            snapshot.items.filter { item ->
+            visibleItems.filter { item ->
                 item.fuelTankCapacity > 0.0 ||
                     serialRecords.any { it.itemId == item.id && (it.fuelTankCapacityOverride ?: 0.0) > 0.0 } ||
                     item.category.equals("آليات", ignoreCase = true)
             }.sortedBy { it.name.lowercase(Locale.getDefault()) }
         } else {
-            snapshot.items.filter { it.category.ifBlank { "عام" } == selectedCategory }
+            visibleItems.filter { it.category.ifBlank { "عام" } == selectedCategory }
                 .sortedBy { it.name.lowercase(Locale.getDefault()) }
         }
     }
-    val quantitiesByPair = remember(candidateItems, chartWarehouses, selectedStatuses, selectedSubUnits, fuelMode, selectedFuelType, stockByPair, serialsByPair) {
+    val quantitiesByPair = remember(candidateItems, chartWarehouses, selectedStatuses, selectedSubUnits, fuelMode, selectedFuelType, excludedMode, stockByPair, serialsByPair) {
         buildMap {
             candidateItems.forEach { item ->
                 chartWarehouses.forEach { warehouse ->
@@ -2628,7 +2636,9 @@ private fun AnimatedWarehouseBarChartCard(
                     quantities = chartWarehouses.map { wh -> quantitiesByPair[wh.id to item.id] ?: 0.0 }
                 )
             }
-            val subtitle = if (fuelMode) {
+            val subtitle = if (excludedMode) {
+                "الوحدات المستبعدة • الفئة: " + selectedCategory
+            } else if (fuelMode) {
                 "الوقود: " + selectedFuelType + " • إجمالي سعة الخزانات باللتر"
             } else {
                 "مقارنة أرصدة الأصناف • الفئة: " + selectedCategory
@@ -2701,17 +2711,22 @@ private fun AnimatedWarehouseBarChartCard(
                 Text("لا توجد مخازن أو أصناف متاحة لعرض المقارنة", style = MaterialTheme.typography.bodySmall)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(modifier = Modifier.height(32.dp), 
-                        selected = !fuelMode,
-                        onClick = { fuelMode = false },
+                    FilterChip(modifier = Modifier.height(32.dp),
+                        selected = !fuelMode && !excludedMode,
+                        onClick = { fuelMode = false; excludedMode = false },
                         label = { Text("الأصناف") }
                     )
-                    FilterChip(modifier = Modifier.height(32.dp), 
-                        selected = fuelMode,
-                        onClick = { fuelMode = true },
+                    FilterChip(modifier = Modifier.height(32.dp),
+                        selected = fuelMode && !excludedMode,
+                        onClick = { fuelMode = true; excludedMode = false },
                         label = { Text("الوقود") }
                     )
-                    if (fuelMode) {
+                    FilterChip(modifier = Modifier.height(32.dp),
+                        selected = excludedMode,
+                        onClick = { excludedMode = true; fuelMode = false; selectedSubUnits = emptySet(); selectedStatuses = emptySet() },
+                        label = { Text("المستبعدات") }
+                    )
+                    if (fuelMode && !excludedMode) {
                         FilterChip(modifier = Modifier.height(32.dp), 
                             selected = selectedFuelType == "بترول",
                             onClick = { selectedFuelType = "بترول" },

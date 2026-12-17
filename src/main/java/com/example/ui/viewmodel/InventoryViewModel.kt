@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.InventoryApp
 import com.example.data.cloud.CloudBackupItem
+import com.example.data.cloud.CloudMonthlyReportReference
 import com.example.data.preferences.SavedReportTemplate
 import com.example.data.cloud.CreatedDeviceCredentials
 import com.example.data.cloud.DevicePermissions
@@ -75,6 +76,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -211,6 +213,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _isApprovingAccountJoinRequest = MutableStateFlow(false)
     val isApprovingAccountJoinRequest: StateFlow<Boolean> = _isApprovingAccountJoinRequest.asStateFlow()
+
+    private val _isOwnershipTransferBusy = MutableStateFlow(false)
+    val isOwnershipTransferBusy: StateFlow<Boolean> = _isOwnershipTransferBusy.asStateFlow()
 
     private val _accountJoinStatus = MutableStateFlow<String?>(null)
     val accountJoinStatus: StateFlow<String?> = _accountJoinStatus.asStateFlow()
@@ -385,6 +390,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _cloudBackupsState = MutableStateFlow<CloudBackupUiState>(CloudBackupUiState.SignedOut)
     val cloudBackupsState: StateFlow<CloudBackupUiState> = _cloudBackupsState.asStateFlow()
+    private val _monthlyReportCloudReferences = MutableStateFlow<List<CloudMonthlyReportReference>>(emptyList())
+    val monthlyReportCloudReferences: StateFlow<List<CloudMonthlyReportReference>> = _monthlyReportCloudReferences.asStateFlow()
+    private val _monthlyReportCloudBusy = MutableStateFlow(false)
+    val monthlyReportCloudBusy: StateFlow<Boolean> = _monthlyReportCloudBusy.asStateFlow()
+    private val _monthlyReportCloudError = MutableStateFlow<String?>(null)
+    val monthlyReportCloudError: StateFlow<String?> = _monthlyReportCloudError.asStateFlow()
+    private val _downloadedMonthlyReportJson = MutableStateFlow<String?>(null)
+    val downloadedMonthlyReportJson: StateFlow<String?> = _downloadedMonthlyReportJson.asStateFlow()
 
     private val _isCloudBackupBusy = MutableStateFlow(false)
     val isCloudBackupBusy: StateFlow<Boolean> = _isCloudBackupBusy.asStateFlow()
@@ -541,6 +554,22 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         runCatching { connectivityManager?.registerDefaultNetworkCallback(connectivityCallback) }
         startMultiDeviceCoordinator()
+        viewModelScope.launch {
+            delay(1_500L)
+            runCatchingCancellable { repository.normalizeLegacySerialIdentifiers() }
+                .onSuccess { (repaired, fractional) ->
+                    if (repaired > 0) {
+                        requestSerialCloudSync()
+                        _userMessage.emit("تم تصحيح $repaired رقم مميز قديماً كان محفوظاً بصيغة عشرية.")
+                    }
+                    if (fractional > 0) {
+                        _userMessage.emit("يوجد $fractional رقم مميز كسري قديم لم يتم تقريبه حتى لا تتغير هوية الوحدة؛ راجعه يدوياً.")
+                    }
+                }
+                .onFailure { error ->
+                    _lastSyncError.value = "تعذر فحص الأرقام المميزة القديمة: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                }
+        }
     }
 
     private fun startMultiDeviceCoordinator() {
@@ -717,7 +746,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (grant == null) {
                     legacyGlobalGrant && when (action) {
                         DeviceAction.INWARD -> perms.canInward
-                        DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER, DeviceAction.TRANSFER -> perms.canDisburse
+                        DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse
+                        DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS -> false
                         DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
                         DeviceAction.ADJUST_STOCK, DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> perms.canEditInventory
                         DeviceAction.ADD_ITEM_TO_WAREHOUSE -> perms.canAddItems
@@ -748,7 +778,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories && grant.canView
                     DeviceAction.INWARD -> grant.canView && grant.canInward
                     DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> grant.canView && grant.canDisburse
-                    DeviceAction.TRANSFER -> grant.canView && grant.canTransfer
+                    DeviceAction.TRANSFER -> false
+                    DeviceAction.EXCLUDE_SERIAL_UNITS -> grant.canView && grant.canExcludeSerialUnits
                     DeviceAction.ADJUST_STOCK -> grant.canView && grant.canAdjust
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEdit
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
@@ -787,7 +818,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
             DeviceAction.INWARD -> perms.canInward || perms.warehousePermissions.any { it.canView && it.canInward }
             DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canDisburse }
-            DeviceAction.TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canTransfer }
+            DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS -> false
             DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
             // Inventory and serial edits without an explicit warehouse are allowed only for
             // legacy configurations; current UI always supplies the affected warehouse IDs.
@@ -857,8 +888,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    private fun hasValidatedInternetConnection(): Boolean {
+        val activeNetwork = connectivityManager?.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     private fun isTransientCloudFailure(error: Throwable): Boolean {
-        val message = (error.message ?: error.toString()).lowercase()
+        val causes = generateSequence(error) { it.cause }.toList()
+        if (causes.any { it is java.io.IOException }) return true
+        val message = causes.joinToString(" ") { it.message.orEmpty() }.lowercase()
         return listOf(
             "timeout", "timed out", "network", "offline", "connection", "unreachable",
             "unknownhost", "unknown host", "unable to resolve host", "socket",
@@ -913,19 +953,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             )
             viewModelScope.launch {
                 try {
-                    try {
-                        val cloudVerified = withTimeoutOrNull(2_500L) {
-                            verifySupabaseWarehousePermission(action, warehouseIds)
-                            true
+                    if (!hasValidatedInternetConnection()) {
+                        // A serial-unit stock increase is a local Room transaction followed by
+                        // durable outbox events. Do not make its success depend on a cloud preflight.
+                        _lastSyncError.value = "لا يوجد اتصال بالإنترنت؛ تم السماح بالعملية وفق الصلاحية المحلية وستتم المزامنة عند عودة الاتصال."
+                    } else {
+                        try {
+                            val cloudVerified = withTimeoutOrNull(2_500L) {
+                                verifySupabaseWarehousePermission(action, warehouseIds)
+                                true
+                            }
+                            if (cloudVerified == null) {
+                                _lastSyncError.value = "الاتصال بطيء؛ تم اعتماد الصلاحية المحلية مؤقتاً وحفظ العملية للمزامنة عند عودة الاتصال."
+                            }
+                        } catch (cloudError: Exception) {
+                            // Transient cloud failures must not block an operation that passed
+                            // the local permission check; its durable event is revalidated on sync.
+                            if (!isTransientCloudFailure(cloudError)) throw cloudError
+                            _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
                         }
-                        if (cloudVerified == null) {
-                            _lastSyncError.value = "الاتصال بطيء؛ تم اعتماد الصلاحية المحلية مؤقتاً وحفظ العملية للمزامنة عند عودة الاتصال."
-                        }
-                    } catch (cloudError: Exception) {
-                        // Offline work is allowed only after the local grant check above.
-                        // Supabase revalidates the event before accepting the durable event when connectivity returns.
-                        if (!isTransientCloudFailure(cloudError)) throw cloudError
-                        _lastSyncError.value = "لا يوجد اتصال سحابي حالياً؛ ستبقى العملية محلية حتى عودة الإنترنت."
                     }
                     operation()
                 } catch (error: Exception) {
@@ -1081,12 +1127,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             val p = row.permissions
                             fun flag(key: String, default: Boolean = false) =
                                 p[key]?.let { runCatching { it.toString().toBooleanStrict() }.getOrNull() } ?: default
+                            fun stringList(key: String): List<String> =
+                                p[key]?.let { value ->
+                                    runCatching {
+                                        kotlinx.serialization.json.Json.decodeFromString<List<String>>(value.toString())
+                                    }.getOrDefault(emptyList())
+                                }.orEmpty().filter { it.isNotBlank() }
                             WarehousePermission(
                                 warehouseId = row.localId,
                                 canView = flag("canView", true),
                                 canInward = flag("canInward"),
                                 canDisburse = flag("canDisburse"),
-                                canTransfer = flag("canTransfer"),
+                                canTransfer = false,
+                                canExcludeSerialUnits = flag("canExcludeSerialUnits"),
                                 canAdjust = flag("canAdjust"),
                                 canReports = flag("canReports"),
                                 canEdit = flag("canEdit"),
@@ -1099,7 +1152,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canCorrectPersonnelExcel = flag("canCorrectPersonnelExcel"),
                                 canCorrectPersonnelArmingExcel = flag("canCorrectPersonnelArmingExcel"),
                                 canSavePersonnelReports = flag("canSavePersonnelReports"),
-                                canSavePersonnelArmingReports = flag("canSavePersonnelArmingReports")
+                                canSavePersonnelArmingReports = flag("canSavePersonnelArmingReports"),
+                                restrictItemCategories = flag("restrictItemCategories"),
+                                visibleItemCategories = stringList("visibleItemCategories"),
+                                restrictPersonnelMainUnits = flag("restrictPersonnelMainUnits"),
+                                visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits"),
+                                canViewPrivateReportTemplates = flag("canViewPrivateReportTemplates"),
+                                canViewPersonnelDetailedModel = flag("canViewPersonnelDetailedModel"),
+                                canTransferMainOwnership = flag("canTransferMainOwnership"),
+                                showPersonnelStatusInCards = flag("showPersonnelStatusInCards", true),
+                                showPersonnelNotesInCards = flag("showPersonnelNotesInCards", true),
+                                showPersonnelStatusInReports = flag("showPersonnelStatusInReports", true),
+                                showPersonnelNotesInReports = flag("showPersonnelNotesInReports", true)
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -1275,7 +1339,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canView = true,
                             canInward = configured?.canInward ?: restoredCanInward,
                             canDisburse = configured?.canDisburse ?: restoredCanDisburse,
-                            canTransfer = configured?.canTransfer ?: restoredCanDisburse,
+                            canTransfer = false,
+                            canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
                             canAdjust = configured?.canAdjust ?: restoredCanEditDelete,
                             canReports = configured?.canReports ?: true,
                             canEdit = configured?.canEdit ?: restoredCanEditDelete,
@@ -1288,7 +1353,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
                             canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
                             canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
-                            canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
+                            canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false,
+                            restrictItemCategories = configured?.restrictItemCategories ?: false,
+                            visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
+                            restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
+                            visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
+                            showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
+                            showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
+                            showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
+                            showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true,
+                            canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
+                            canViewPersonnelDetailedModel = configured?.canViewPersonnelDetailedModel ?: false,
+                            canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
@@ -1306,7 +1382,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canView", kotlinx.serialization.json.JsonPrimitive(grant.canView))
                         put("canInward", kotlinx.serialization.json.JsonPrimitive(grant.canInward))
                         put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
-                        put("canTransfer", kotlinx.serialization.json.JsonPrimitive(grant.canTransfer))
+                        put("canTransfer", kotlinx.serialization.json.JsonPrimitive(false))
+                        put("canExcludeSerialUnits", kotlinx.serialization.json.JsonPrimitive(grant.canExcludeSerialUnits))
                         put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
                         put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                         put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
@@ -1314,6 +1391,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                         put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
+                        put("restrictItemCategories", kotlinx.serialization.json.JsonPrimitive(grant.restrictItemCategories))
+                        put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                        put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
+                        put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                        put("showPersonnelStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInCards))
+                        put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
+                        put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
+                        put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
+                        put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
+                        put("canViewPersonnelDetailedModel", kotlinx.serialization.json.JsonPrimitive(grant.canViewPersonnelDetailedModel))
+                        put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
@@ -1553,7 +1641,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseId = warehouse.id, canView = true,
                     canInward = configured?.canInward ?: permissions.canInward,
                     canDisburse = configured?.canDisburse ?: permissions.canDisburse,
-                    canTransfer = configured?.canTransfer ?: permissions.canDisburse,
+                    canTransfer = false,
+                    canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
                     canAdjust = configured?.canAdjust ?: permissions.canEditInventory,
                     canReports = configured?.canReports ?: true,
                     canEdit = configured?.canEdit ?: permissions.canEditDelete,
@@ -1566,7 +1655,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canCorrectPersonnelExcel = configured?.canCorrectPersonnelExcel ?: false,
                     canCorrectPersonnelArmingExcel = configured?.canCorrectPersonnelArmingExcel ?: false,
                     canSavePersonnelReports = configured?.canSavePersonnelReports ?: false,
-                    canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false
+                    canSavePersonnelArmingReports = configured?.canSavePersonnelArmingReports ?: false,
+                    restrictItemCategories = configured?.restrictItemCategories ?: false,
+                    visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
+                    restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
+                    visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
+                    showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
+                    showPersonnelNotesInCards = configured?.showPersonnelNotesInCards ?: true,
+                    showPersonnelStatusInReports = configured?.showPersonnelStatusInReports ?: true,
+                    showPersonnelNotesInReports = configured?.showPersonnelNotesInReports ?: true,
+                    canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
+                    canViewPersonnelDetailedModel = configured?.canViewPersonnelDetailedModel ?: false,
+                    canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1581,7 +1681,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canView", kotlinx.serialization.json.JsonPrimitive(grant.canView))
                 put("canInward", kotlinx.serialization.json.JsonPrimitive(grant.canInward))
                 put("canDisburse", kotlinx.serialization.json.JsonPrimitive(grant.canDisburse))
-                put("canTransfer", kotlinx.serialization.json.JsonPrimitive(grant.canTransfer))
+                put("canTransfer", kotlinx.serialization.json.JsonPrimitive(false))
+                put("canExcludeSerialUnits", kotlinx.serialization.json.JsonPrimitive(grant.canExcludeSerialUnits))
                 put("canAdjust", kotlinx.serialization.json.JsonPrimitive(grant.canAdjust))
                 put("canReports", kotlinx.serialization.json.JsonPrimitive(grant.canReports))
                 put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
@@ -1595,6 +1696,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canCorrectPersonnelArmingExcel", kotlinx.serialization.json.JsonPrimitive(grant.canCorrectPersonnelArmingExcel))
                 put("canSavePersonnelReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelReports))
                 put("canSavePersonnelArmingReports", kotlinx.serialization.json.JsonPrimitive(grant.canSavePersonnelArmingReports))
+                put("restrictItemCategories", kotlinx.serialization.json.JsonPrimitive(grant.restrictItemCategories))
+                put("visibleItemCategories", kotlinx.serialization.json.JsonArray(grant.visibleItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("restrictPersonnelMainUnits", kotlinx.serialization.json.JsonPrimitive(grant.restrictPersonnelMainUnits))
+                put("visiblePersonnelMainUnits", kotlinx.serialization.json.JsonArray(grant.visiblePersonnelMainUnits.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("showPersonnelStatusInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInCards))
+                put("showPersonnelNotesInCards", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInCards))
+                put("showPersonnelStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelStatusInReports))
+                put("showPersonnelNotesInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelNotesInReports))
+                put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
+                put("canViewPersonnelDetailedModel", kotlinx.serialization.json.JsonPrimitive(grant.canViewPersonnelDetailedModel))
+                put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
@@ -1646,7 +1758,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canManageUnitsAndCategories = canManageUnitsAndCategories,
                     canBackup = canBackup,
                     canViewAllWarehouses = canViewAllWarehouses,
-                    warehousePermissions = warehousePermissions,
+                    warehousePermissions = warehousePermissions.map { it.copy(canTransfer = false) },
                     updatedAt = System.currentTimeMillis()
                 )
                 current[idx] = updated
@@ -1744,6 +1856,56 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Removes a linked-device card only after server-side access has been revoked.
+     * The revoked server record is retained to prevent an old installation from
+     * regaining access when its local device card is deleted.
+     */
+    fun deleteSubDeviceSlot(slotId: String) {
+        if (!isMainDevice.value) {
+            viewModelScope.launch { _userMessage.emit("حذف الأجهزة المرتبطة متاح للمستخدم الرئيسي فقط") }
+            return
+        }
+        viewModelScope.launch {
+            val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+            val target = current.firstOrNull { it.id == slotId } ?: return@launch
+
+            if (!target.isKicked) {
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                if (workspaceId.isBlank()) {
+                    _lastSyncError.value = "هوية مساحة العمل في Supabase غير موجودة"
+                    _userMessage.emit("تعذر حذف ${target.deviceName}: ${_lastSyncError.value}")
+                    return@launch
+                }
+                try {
+                    cloudOperationRepository.revokeWorkspaceMember(workspaceId, slotId)
+                } catch (error: Exception) {
+                    _lastSyncError.value = error.localizedMessage ?: "تعذر إيقاف الجهاز في Supabase"
+                    _userMessage.emit("لم يتم حذف ${target.deviceName}: ${_lastSyncError.value}")
+                    return@launch
+                }
+            }
+
+            current.removeAll { it.id == slotId }
+            preferences.saveLinkedSubDevices(current)
+            preferences.incrementSyncRevision()
+            repository.recordOperation(OperationAuditLog(
+                actorName = userName.value.ifBlank { "المسؤول" },
+                deviceName = "الجهاز الرئيسي",
+                operationType = "DELETE_DEVICE",
+                title = "حذف جهاز مرتبط",
+                details = "تمت إزالة بطاقة الجهاز ${target.deviceName} من قائمة الأجهزة بعد ضمان إيقاف عضويته السحابية"
+            ))
+            notificationManager.notifyOperation(
+                "حذف جهاز مرتبط",
+                "تم حذف ${target.deviceName} من قائمة الأجهزة",
+                false
+            )
+            _lastSyncError.value = null
+            _userMessage.emit("تم حذف ${target.deviceName} من قائمة الأجهزة وإيقاف وصوله السحابي")
+        }
+    }
+
     fun pairWithMainDevice(
         hostAddress: String,
         workspaceCodeInput: String,
@@ -1826,6 +1988,74 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
             } finally {
                 endSyncIndicator(indicatorToken)
+            }
+        }
+    }
+
+    /**
+     * Request ownership transfer for this authenticated sub-user. Server-side checks
+     * remain authoritative; local permissions are checked only to provide early UX feedback.
+     */
+    fun transferMainOwnership() {
+        if (_isOwnershipTransferBusy.value) return
+        _isOwnershipTransferBusy.value = true
+        _lastSyncError.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            var ownershipTransferred = false
+            try {
+                SupabaseAuthClient.awaitInitialization()
+                val userId = SupabaseAuthClient.currentUserIdOrNull()
+                    ?: throw IllegalStateException("سجّل الدخول بحساب Google أولاً")
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                val deviceId = preferences.getSupabaseDeviceId()
+                check(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+                    "هوية مساحة العمل أو الجهاز غير مكتملة"
+                }
+                check(preferences.deviceRoleFlow.first() == DeviceRole.SUB) {
+                    "نقل الملكية متاح للمستخدم الفرعي المصرح له فقط"
+                }
+                check(devicePermissions.value.warehousePermissions.any {
+                    it.canView && it.canTransferMainOwnership
+                }) {
+                    "لم يمنحك المستخدم الرئيسي صلاحية نقل ملكية الحساب الرئيسي"
+                }
+
+                val result = cloudOperationRepository.transferWorkspaceOwnership(workspaceId, deviceId)
+                val newOwnerId = result["new_owner_user_id"]?.toString()?.trim('"').orEmpty()
+                check(newOwnerId == userId) {
+                    "لم يؤكد الخادم انتقال ملكية مساحة العمل إلى هذا الحساب"
+                }
+                ownershipTransferred = true
+
+                // Preserve the Supabase workspace and exact registered device identity.
+                // Only the local role/session marker changes to the main-device role.
+                preferences.clearSubPairingAndSwitchToMain()
+                val syncResult = runCatchingCancellable { cloudSyncEngine.syncOnce() }
+                syncResult.onFailure { error ->
+                    _lastSyncError.value = "تم نقل الملكية بنجاح، لكن تعذرت مزامنة بيانات الجهاز الآن: ${formatCloudSyncFailure(error)}"
+                }
+                SupabaseSyncWorker.requestImmediate(getApplication())
+                _isCloudConnected.value = syncResult.isSuccess
+                _userMessage.emit(
+                    if (syncResult.isSuccess) {
+                        "تم نقل ملكية الحساب الرئيسي إليك بنجاح. أصبح هذا الجهاز رئيسياً والجهاز السابق فرعياً."
+                    } else {
+                        "تم نقل ملكية الحساب الرئيسي إليك بنجاح. ستُستكمل المزامنة عند عودة الاتصال."
+                    }
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: error.javaClass.simpleName
+                _lastSyncError.value = if (ownershipTransferred) {
+                    "تم نقل الملكية، لكن لم يكتمل إعداد الجهاز الرئيسي: $message"
+                } else {
+                    "تعذر نقل ملكية الحساب الرئيسي: $message"
+                }
+                _userMessage.emit(_lastSyncError.value ?: "تعذر نقل الملكية")
+            } finally {
+                _isOwnershipTransferBusy.value = false
             }
         }
     }
@@ -2209,26 +2439,65 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
-            val initialStockVoucherId = repository.addItemDirectlyToWarehouse(
-                warehouseId = warehouseId,
-                itemId = itemId,
-                quantity = quantity,
-                customMinStock = minStockAlert,
-                actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
-            )
+            val restoredStock = repository.restoreRemovedWarehouseItem(warehouseId, itemId)
+            val actor = userName.value.ifBlank { "مستخدم التطبيق" }
+            val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            val restoredWithoutStock = restoredStock != null && restoredStock <= 0.0001
+            val initialStockVoucherId = when {
+                restoredStock == null -> repository.addItemDirectlyToWarehouse(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    quantity = quantity,
+                    customMinStock = minStockAlert,
+                    actorName = actor,
+                    actorDeviceName = actorDevice
+                )
+                restoredWithoutStock && quantity > 0.0001 -> repository.adjustWarehouseStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    newQuantity = quantity,
+                    reasonNote = "",
+                    actorName = actor,
+                    actorDeviceName = actorDevice
+                )
+                else -> null
+            }
+            // Keep serial rows in sync for both first-time additions and repeat additions.
+            // Missing units are created with empty notes and fresh identities; existing
+            // unit identities and their metadata remain untouched.
+            val addedItem = items.value.firstOrNull { it.id == itemId }
+            if (addedItem != null && !addedItem.category.contains("ذخائر")) {
+                val currentStock = repository.getWarehouseItemStockQty(warehouseId, itemId)
+                ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = currentStock.toInt().coerceAtLeast(1)
+                )
+            }
+            val wasRestored = restoredStock != null
+            val eventDetails = when {
+                restoredWithoutStock && quantity > 0.0001 ->
+                    "تمت إعادة إضافة ($itemName) إلى ($warehouseName) برصيد جديد قدره ${quantity.toInt()} دون استعادة بيانات الوحدات المحذوفة"
+                wasRestored ->
+                    "تمت إعادة إظهار ($itemName) في ($warehouseName) مع الاحتفاظ بالرصيد السابق (${restoredStock!!.toInt()}) وبياناته المحفوظة"
+                else ->
+                    "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}"
+            }
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = initialStockVoucherId,
                 operationType = "ADD_ITEM_TO_WAREHOUSE",
-                title = "إضافة صنف لمخزن: $itemName",
-                details = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}"
+                title = if (wasRestored) "استعادة صنف إلى مخزن: $itemName" else "إضافة صنف لمخزن: $itemName",
+                details = eventDetails
             )
-            _userMessage.emit("تمت إضافة الصنف داخل المخزن بنجاح")
+            _userMessage.emit(
+                if (wasRestored) "تمت إعادة الصنف إلى جدول المخزن مع رصيده وبياناته السابقة"
+                else "تمت إضافة الصنف داخل المخزن بنجاح"
+            )
             notifyAndPropagate(
                 action = DeviceAction.ADD_ITEM_TO_WAREHOUSE,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "إضافة الصنف: $itemName إلى مخزن",
-                notificationDetails = "تم إضافة ($itemName) إلى ($warehouseName) بكمية ${quantity.toInt()}",
+                notificationTitle = if (wasRestored) "استعادة الصنف: $itemName إلى المخزن" else "إضافة الصنف: $itemName إلى مخزن",
+                notificationDetails = eventDetails,
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
             )
@@ -2248,27 +2517,107 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
-            val removalVoucherId = repository.removeItemFromWarehouse(
+            val removalResult = repository.removeItemFromWarehouse(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                 actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
             )
             val voucherEventQueued = queueGeneratedStockVoucher(
-                voucherId = removalVoucherId,
+                voucherId = removalResult.first,
                 operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
-                title = "حذف صنف من مخزن: $itemName",
-                details = "تم إزالة ($itemName) نهائياً من ($warehouseName)"
+                title = "إخفاء صنف من جدول مخزن: $itemName",
+                details = "تم إخفاء ($itemName) من جدول ($warehouseName) فقط مع الاحتفاظ بالرصيد والوحدات التسلسلية وجميع البيانات"
             )
-            _userMessage.emit("تم حذف الصنف من هذا المخزن فقط، وما زال موجوداً في شاشة الأصناف وبقية المخازن")
+            _userMessage.emit("تم إخفاء الصنف من جدول هذا المخزن فقط؛ لم يُحذف الرصيد أو الترقيم أو السجل، ويمكن إعادته من زر إضافة صنف")
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                 cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "حذف الصنف: $itemName من مخزن",
-                notificationDetails = "تم إزالة ($itemName) نهائياً من ($warehouseName)",
+                notificationTitle = "إخفاء الصنف: $itemName من جدول المخزن",
+                notificationDetails = "تم إخفاء ($itemName) من جدول ($warehouseName) فقط، مع بقاء الرصيد والوحدات والملاحظات محفوظة لإعادته لاحقاً",
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId)
             )
+            onDone()
+        }
+    }
+
+    fun permanentlyDeleteItemFromWarehouse(
+        warehouseId: Long,
+        itemId: Long,
+        onDone: () -> Unit = {}
+    ) {
+        runAuthorizedAction(
+            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = "لا تملك صلاحية الحذف النهائي للأصناف من هذا المخزن"
+        ) {
+            val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+            val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+            val actor = userName.value.ifBlank { "مستخدم التطبيق" }
+            val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            val (deletedSerials, adjustmentId) = app.supabaseSyncEngine.withLocalSerialMutation {
+                repository.permanentlyDeleteItemFromWarehouse(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    actorName = actor,
+                    actorDeviceName = actorDevice
+                )
+            }
+            val details = "تم حذف بيانات صفوف ($itemName) ووحداته من ($warehouseName) نهائياً وتصفير رصيده. يمكن إضافة الصنف لاحقاً كصف جديد دون استعادة بياناته السابقة."
+            val voucherQueued = if (adjustmentId != null) {
+                queueGeneratedStockVoucher(
+                    voucherId = adjustmentId,
+                    operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
+                    title = "حذف نهائي لصنف من مخزن: $itemName",
+                    details = details
+                )
+            } else false
+            _userMessage.emit("تم حذف بيانات الصنف ووحداته من هذا المخزن وتصفير رصيده")
+            notifyAndPropagate(
+                action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                cloudAuditViaVoucherEvent = voucherQueued,
+                notificationTitle = "حذف نهائي للصنف: $itemName",
+                notificationDetails = details,
+                warehouseIds = setOf(warehouseId),
+                targetItemIds = setOf(itemId),
+                deletedSerialRecords = deletedSerials
+            )
+            onDone()
+        }
+    }
+
+    fun deleteExcludedSerialUnitsForItem(
+        warehouseId: Long,
+        itemId: Long,
+        onDone: () -> Unit = {},
+        serialRecordIds: Set<Long>? = null,
+        operationContext: String = ""
+    ) {
+        runAuthorizedAction(
+            action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = "لا تملك صلاحية حذف الصنف من قائمة المستبعدات"
+        ) {
+            val itemName = items.value.find { it.id == itemId }?.name ?: "الصنف"
+            val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "المخزن"
+            val deleted = repository.deleteExcludedSerialUnitsForItem(warehouseId, itemId, serialRecordIds)
+            if (deleted.isEmpty()) {
+                _userMessage.emit("لا توجد وحدات مستبعدة لحذفها لهذا الصنف")
+                onDone()
+                return@runAuthorizedAction
+            }
+            val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
+                operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+            notifyAndPropagate(
+                action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+                notificationTitle = "حذف الصنف من المستبعدات: $itemName",
+                notificationDetails = details,
+                warehouseIds = setOf(warehouseId),
+                targetItemIds = setOf(itemId),
+                deletedSerialRecords = deleted
+            )
+            _userMessage.emit("تم حذف الوحدات المستبعدة فقط، وبقي الصنف ورصيده الفعلي دون تغيير")
             onDone()
         }
     }
@@ -2397,6 +2746,31 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                 actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
             )
+            // Keep serialized-unit records in step with the locally committed stock balance.
+            // This is deliberately done before any cloud notification so offline stock increases
+            // cannot leave the item with a higher balance but missing unit rows.
+            if (item?.hasSerialNumbers == true && newQuantity > currentQuantity + 0.0001) {
+                val reconciliation = repository.ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = newQuantity.toInt().coerceAtLeast(0)
+                )
+                if (reconciliation.changed) {
+                    notifyAndPropagate(
+                        action = DeviceAction.EDIT_SERIALS,
+                        notificationTitle = "إضافة وحدات تسلسلية للصنف: $itemName",
+                        notificationDetails = "تم إنشاء ${reconciliation.records.size} وحدة تسلسلية لتطابق الرصيد المحلي الجديد",
+                        warehouseIds = setOf(warehouseId),
+                        targetItemIds = setOf(itemId)
+                    )
+                }
+            } else if (item != null && !item.category.contains("ذخائر")) {
+                ensureSerialUnitsForStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    expectedCount = newQuantity.toInt().coerceAtLeast(1)
+                )
+            }
             val voucherEventQueued = queueGeneratedStockVoucher(
                 voucherId = adjustmentVoucherId,
                 operationType = "ADJUST_STOCK",
@@ -3137,6 +3511,56 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         else -> DeviceAction.EDIT_ISSUE_VOUCHER
     }
 
+    /**
+     * Edits a field stored on the latest voucher line. Used by warehouse table cells
+     * such as "مستلم العهدة" and the fallback details of non-serial items.
+     * Reuses the normal voucher save path so permissions and cloud synchronization
+     * remain identical to editing a voucher from the operations screen.
+     */
+    fun updateVoucherItemField(
+        voucherId: Long,
+        voucherItemId: Long,
+        field: String,
+        value: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val current = repository.getVoucherWithItemsById(voucherId)
+            if (current == null) {
+                _userMessage.emit("العملية المرتبطة بهذه الخلية لم تعد موجودة")
+                return@launch
+            }
+            val existingLine = current.items.firstOrNull { it.id == voucherItemId }
+            if (existingLine == null) {
+                _userMessage.emit("سطر الصنف المرتبط بهذه الخلية لم يعد موجوداً")
+                return@launch
+            }
+            val updatedLine = when (field) {
+                "serial" -> existingLine.copy(serialNumber = value.filter(Char::isDigit))
+                "subUnit" -> existingLine.copy(serialSubUnit = if (value == "بدون وحدة") "" else value)
+                "status" -> existingLine.copy(itemStatus = value)
+                "date" -> existingLine.copy(serialStatusDate = value)
+                "notes" -> existingLine.copy(notes = value)
+                "receiver" -> existingLine.copy(itemReceiverName = value)
+                "fuel" -> existingLine.copy(serialFuelTypeOverride = if (value == "حسب الصنف") "" else value)
+                "capacity" -> existingLine.copy(serialFuelTankCapacityOverride = value.toDoubleOrNull())
+                else -> {
+                    _userMessage.emit("هذا الحقل غير قابل للتعديل")
+                    return@launch
+                }
+            }
+            if (updatedLine == existingLine) {
+                onDone()
+                return@launch
+            }
+            saveVoucher(
+                current.voucher,
+                current.items.map { line -> if (line.id == voucherItemId) updatedLine else line },
+                onDone
+            )
+        }
+    }
+
     fun saveVoucher(
         voucher: Voucher,
         items: List<VoucherItem>,
@@ -3191,11 +3615,61 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
 
+                // Keep the exact old receipt row IDs before an inward edit replaces them.
+                // They are sent as cloud tombstones alongside the new serial snapshot.
+                val deletedInwardRows = if (!isAdjustment && original != null &&
+                    voucher.voucherType == VoucherType.INWARD
+                ) repository.getSerialsCreatedByInwardVoucher(original.id) else emptyList()
+
                 val savedVoucherId = if (isAdjustment) {
                     repository.updateStockAdjustmentVoucher(savedVoucher, items)
                 } else {
                     repository.saveVoucherWithItems(savedVoucher, items)
                 }
+
+                // Create the non-ammunition warehouse table rows immediately after a
+                // receipt/transfer changes stock, instead of waiting until its screen opens.
+                // Capture deleted row IDs so the same queued snapshot removes them on linked devices.
+                val serialRowsDeletedByStockChange = mutableListOf<ItemUnitSerialRecord>()
+                serialRowsDeletedByStockChange += deletedInwardRows
+                if (!isAdjustment &&
+                    (voucher.voucherType == VoucherType.INWARD || voucher.voucherType == VoucherType.TRANSFER)
+                ) {
+                    val latestStock = repository.getCombinedStockStream().first()
+                    val catalogById = repository.allItems.first().associateBy { it.id }
+                    val affectedItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId })
+                        .distinct()
+                    val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
+                        catalogById[itemId]?.category?.trim()
+                            ?.equals("ذخائر", ignoreCase = true) != true
+                    }
+                    val affectedWarehouseIds = buildSet {
+                        voucher.destinationWarehouseId?.let { add(it) }
+                        if (voucher.voucherType == VoucherType.INWARD) {
+                            existing?.voucher?.destinationWarehouseId?.let { add(it) }
+                        } else {
+                            voucher.sourceWarehouseId?.let { add(it) }
+                            existing?.voucher?.sourceWarehouseId?.let { add(it) }
+                            existing?.voucher?.destinationWarehouseId?.let { add(it) }
+                        }
+                    }
+                    affectedWarehouseIds.forEach { warehouseId ->
+                        nonAmmunitionItemIds.forEach { itemId ->
+                            val expectedCount = latestStock.warehouseItemStocks
+                                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+                                ?.currentStock
+                                ?.toInt()
+                                ?.coerceAtLeast(0) ?: 0
+                            val reconciliation = repository.ensureSerialUnitsForStock(
+                                warehouseId = warehouseId,
+                                itemId = itemId,
+                                expectedCount = expectedCount
+                            )
+                            serialRowsDeletedByStockChange += reconciliation.deletedRecords
+                        }
+                    }
+                }
+
                 val actionName = when {
                     isAdjustment -> "تعديل المخزون"
                     voucher.voucherType == VoucherType.INWARD -> "التوريد"
@@ -3224,12 +3698,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     // event is created. Queue the destination serial snapshot first so
                     // linked devices have its ID and all metadata before they replay the
                     // VOUCHER_UPSERT event. Otherwise they may move a stale local copy.
-                    if (voucher.voucherType == VoucherType.TRANSFER) {
+                    if (voucher.voucherType == VoucherType.TRANSFER || voucher.voucherType == VoucherType.INWARD) {
                         app.supabaseSyncEngine.enqueueEntitySnapshot(
                             operationType = eventAction.name,
                             warehouseIds = warehouseIds,
-                            targetItemIds = items.map { it.itemId }.toSet(),
+                            targetItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId }).toSet(),
                             targetVoucherIds = emptySet(),
+                            deletedSerialRecords = serialRowsDeletedByStockChange,
                             title = notifTitle,
                             details = notifDetails,
                             actorName = syncActorName,
@@ -3306,6 +3781,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 warehouseIds = scopedWarehouseIds,
                 deniedMessage = "لا تملك صلاحية حذف هذه العملية في المخزن المحدد"
             ) {
+                // Capture ammo receipt units before deletion so linked devices can
+                // remove the same stable row IDs after receiving the entity snapshot.
+                val deletedInwardRows = if (
+                    !preserveStock && voucher.voucherType == VoucherType.INWARD && !isAdjustment
+                ) repository.getSerialsCreatedByInwardVoucher(voucherId) else emptyList()
 
                 val preservedBaselines = if (preserveStock) {
                     repository.deleteVoucherPreservingStock(voucherId)
@@ -3318,6 +3798,33 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     if (!isAdjustment && !preserveStock) repository.deleteVoucher(voucherId)
                     null
                 }
+
+                val deletedSerialRowsByStockChange = mutableListOf<ItemUnitSerialRecord>()
+                deletedSerialRowsByStockChange += deletedInwardRows
+                if (!preserveStock && !isAdjustment) {
+                    val latestStock = repository.getCombinedStockStream().first()
+                    val catalogById = repository.allItems.first().associateBy { it.id }
+                    val nonAmmunitionItems = itemIds.filter { itemId ->
+                        catalogById[itemId]?.category?.trim()
+                            ?.equals("ذخائر", ignoreCase = true) != true
+                    }
+                    scopedWarehouseIds.forEach { warehouseId ->
+                        nonAmmunitionItems.forEach { itemId ->
+                            val expectedCount = latestStock.warehouseItemStocks
+                                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+                                ?.currentStock
+                                ?.toInt()
+                                ?.coerceAtLeast(0) ?: 0
+                            val reconciliation = repository.ensureSerialUnitsForStock(
+                                warehouseId = warehouseId,
+                                itemId = itemId,
+                                expectedCount = expectedCount
+                            )
+                            deletedSerialRowsByStockChange += reconciliation.deletedRecords
+                        }
+                    }
+                }
+
                 val operationName = when {
                     isAdjustment -> "تعديل المخزون"
                     voucher.voucherType == VoucherType.INWARD -> "التوريد"
@@ -3335,6 +3842,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     else -> "تم حذف السند رقم " + voucher.voucherNumber + " وعكس أرصدة المخزون المرتبطة به" + itemNameDetail
                 }
                 runCatchingCancellable {
+                    if (deletedSerialRowsByStockChange.isNotEmpty()) {
+                        app.supabaseSyncEngine.enqueueEntitySnapshot(
+                            operationType = eventAction.name,
+                            warehouseIds = scopedWarehouseIds,
+                            targetItemIds = itemIds,
+                            targetVoucherIds = emptySet(),
+                            deletedSerialRecords = deletedSerialRowsByStockChange,
+                            title = notifTitle,
+                            details = notifDetails,
+                            actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                            deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                        )
+                    }
                     app.supabaseSyncEngine.enqueueVoucherDelete(
                         voucherId = voucherId,
                         warehouseIds = scopedWarehouseIds,
@@ -3589,6 +4109,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             is PendingPostConsentAction.RenameBackup -> renameCloudBackup(context, action.item, action.newName)
             is PendingPostConsentAction.RestoreBackup -> restoreCloudBackup(context, action.item)
             is PendingPostConsentAction.DeleteBackup -> deleteCloudBackup(context, action.item)
+            is PendingPostConsentAction.ListMonthlyReports -> refreshMonthlyReportReferences(context)
+            is PendingPostConsentAction.UploadMonthlyReport -> uploadMonthlyReportReference(context, action.reportName, action.category, action.categoryKey, action.month, action.year, action.reportJson)
+            is PendingPostConsentAction.DownloadMonthlyReport -> downloadMonthlyReportReference(context, action.item)
+            is PendingPostConsentAction.DeleteMonthlyReport -> deleteMonthlyReportReference(context, action.item)
             null -> Unit
         }
     }
@@ -3684,6 +4208,133 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
+    }
+
+    fun refreshMonthlyReportReferences(context: Context) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim()
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            val result = executeWithGoogleToken(
+                context = context,
+                email = email,
+                postConsentAction = PendingPostConsentAction.ListMonthlyReports(email)
+            ) { token -> cloudBackupRepo.listMonthlyReportReferences(token, email) }
+            result?.onSuccess { _monthlyReportCloudReferences.value = it }
+                ?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر جلب تقارير الجرد من Google Drive" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun uploadMonthlyReportReference(
+        context: Context,
+        reportName: String,
+        category: String,
+        categoryKey: String,
+        month: Int,
+        year: Int,
+        reportJson: String
+    ) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim()
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            val action = PendingPostConsentAction.UploadMonthlyReport(
+                email, reportName, category, categoryKey, month, year, reportJson
+            )
+            val result = executeWithGoogleToken(context, email, action) { token ->
+                cloudBackupRepo.upsertMonthlyReportReference(
+                    accessToken = token,
+                    accountEmail = email,
+                    reportName = reportName,
+                    category = category,
+                    categoryKey = categoryKey,
+                    month = month,
+                    year = year,
+                    reportJson = reportJson,
+                    revision = org.json.JSONObject(reportJson).optLong("revision", 0L)
+                )
+            }
+            result?.onSuccess { uploaded ->
+                _monthlyReportCloudReferences.value = (_monthlyReportCloudReferences.value.filterNot {
+                    it.categoryKey == categoryKey && it.month == month && it.year == year
+                } + uploaded).sortedByDescending { it.updatedAtMillis }
+            }?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر رفع مرجع الجرد الشهري" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun deleteMonthlyReportReference(context: Context, item: CloudMonthlyReportReference) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim().ifBlank { item.userEmail }
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            try {
+                val result = executeWithGoogleToken(
+                    context = context,
+                    email = email,
+                    postConsentAction = PendingPostConsentAction.DeleteMonthlyReport(email, item)
+                ) { token ->
+                    cloudBackupRepo.deleteCloudBackup(token, item.id)
+                }
+                result?.onSuccess {
+                    _monthlyReportCloudReferences.value =
+                        _monthlyReportCloudReferences.value.filterNot { it.id == item.id }
+                    _userMessage.emit("تم حذف مرجع الجرد «${item.name}» من Google Drive.")
+                }?.onFailure { error ->
+                    _monthlyReportCloudError.value =
+                        error.localizedMessage ?: "تعذر حذف مرجع الجرد من Google Drive."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _monthlyReportCloudError.value =
+                    error.localizedMessage ?: "تعذر حذف مرجع الجرد من Google Drive."
+            } finally {
+                _monthlyReportCloudBusy.value = false
+            }
+        }
+    }
+
+    fun downloadMonthlyReportReference(context: Context, item: CloudMonthlyReportReference) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val email = verifiedGoogleEmail.value.trim().ifBlank { item.userEmail }
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            _downloadedMonthlyReportJson.value = null
+            val result = executeWithGoogleToken(
+                context = context,
+                email = email,
+                postConsentAction = PendingPostConsentAction.DownloadMonthlyReport(email, item)
+            ) { token -> cloudBackupRepo.downloadMonthlyReportReference(token, item.id) }
+            result?.onSuccess { _downloadedMonthlyReportJson.value = it }
+                ?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر تنزيل تقرير الجرد من Google Drive" }
+            _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun clearDownloadedMonthlyReportJson() {
+        _downloadedMonthlyReportJson.value = null
     }
 
     fun createCloudBackup(context: Context, name: String) {
@@ -3931,6 +4582,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         data class RenameBackup(val email: String, val item: CloudBackupItem, val newName: String) : PendingPostConsentAction
         data class RestoreBackup(val email: String, val item: CloudBackupItem) : PendingPostConsentAction
         data class DeleteBackup(val email: String, val item: CloudBackupItem) : PendingPostConsentAction
+        data class ListMonthlyReports(val email: String) : PendingPostConsentAction
+        data class UploadMonthlyReport(val email: String, val reportName: String, val category: String, val categoryKey: String, val month: Int, val year: Int, val reportJson: String) : PendingPostConsentAction
+        data class DownloadMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
+        data class DeleteMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
     }
 
     fun runLocalDatabaseCheck() {
@@ -4022,6 +4677,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val coreChanged = existing == null ||
             existing.personNumber != safeRecord.personNumber ||
             existing.personName != safeRecord.personName ||
+            existing.classification != safeRecord.classification ||
             existing.mainUnit != safeRecord.mainUnit ||
             existing.subUnit != safeRecord.subUnit ||
             existing.personStatus != safeRecord.personStatus ||
@@ -4095,6 +4751,59 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     throw cancelled
                 } catch (error: Exception) {
                     _userMessage.emit(error.localizedMessage ?: "تعذر حذف سجل الفرد")
+                }
+            }
+        }
+    }
+
+    fun deletePersonnelRecords(
+        warehouseId: Long,
+        recordIds: Set<Long>,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val safeIds = recordIds.filter { it > 0L }.toSet()
+        if (safeIds.isEmpty()) {
+            onDone(false)
+            return
+        }
+        checkPermission(
+            action = DeviceAction.DELETE_PERSONNEL,
+            warehouseIds = setOf(warehouseId),
+            onDenied = {
+                viewModelScope.launch {
+                    _userMessage.emit("لا تملك صلاحية حذف بيانات الأفراد في هذا المخزن")
+                    onDone(false)
+                }
+            }
+        ) {
+            viewModelScope.launch {
+                try {
+                    val deletedCount = repository.deletePersonnelRecords(warehouseId, safeIds)
+                    if (deletedCount > 0) {
+                        onDone(true)
+                        runCatching {
+                            notifyAndPropagate(
+                                action = DeviceAction.DELETE_PERSONNEL,
+                                notificationTitle = "حذف عدة أفراد من مخزن البشرية",
+                                notificationDetails = "تم حذف $deletedCount سجل فرد بعد تحديدها يدوياً من بطاقات الأفراد",
+                                warehouseIds = setOf(warehouseId),
+                                deletedPersonnelIds = safeIds
+                            )
+                        }.onFailure { syncError ->
+                            _lastSyncError.value =
+                                "حُذفت السجلات محلياً، وتعذر إرسال إشعار الحذف للمزامنة: " +
+                                    (syncError.localizedMessage ?: "خطأ غير معروف")
+                        }
+                        _userMessage.emit("تم حذف $deletedCount سجل فرد بنجاح")
+                    } else {
+                        onDone(false)
+                        _userMessage.emit("لم يتم العثور على سجلات الأفراد المحددة للحذف")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    onDone(false)
+                    _userMessage.emit(error.localizedMessage ?: "تعذر حذف الأفراد المحددين")
                 }
             }
         }
@@ -4178,13 +4887,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onAllowed: () -> Unit
     ) {
         val action = if (armingOnly) DeviceAction.SAVE_PERSONNEL_ARMING_REPORT else DeviceAction.SAVE_PERSONNEL_REPORT
-        runAuthorizedAction(
+        val deniedMessage = if (armingOnly) {
+            "لا تملك صلاحية حفظ تقرير التسليح"
+        } else {
+            "لا تملك صلاحية حفظ تقارير البشرية"
+        }
+        // Reports are rendered entirely on-device. Check the cached device grant locally
+        // so preview, PDF and Excel export remain available without an Internet connection.
+        checkPermission(
             action = action,
             warehouseIds = setOf(warehouseId),
-            deniedMessage = if (armingOnly) "لا تملك صلاحية حفظ تقرير التسليح" else "لا تملك صلاحية حفظ تقارير البشرية"
-        ) {
-            onAllowed()
-        }
+            onDenied = { viewModelScope.launch { _userMessage.emit(deniedMessage) } },
+            onAllowed = onAllowed
+        )
     }
 
     fun savePersonnelLookupOption(
@@ -4303,6 +5018,144 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.getSerialsList(warehouseId, itemId)
     }
 
+    suspend fun getExcludedSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> {
+        return repository.getExcludedSerialsList(warehouseId, itemId)
+    }
+
+    suspend fun getAllExcludedSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> {
+        return repository.getAllExcludedSerialsForWarehouse(warehouseId)
+    }
+
+    fun excludeSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        serialRecordIds: Set<Long>,
+        exclusionDate: String,
+        exclusionReason: String,
+        attachmentsJson: String,
+        onDone: (List<ItemUnitSerialRecord>) -> Unit = {}
+    ) {
+        if (serialRecordIds.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+                val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+                val (excluded, adjustmentId) = app.supabaseSyncEngine.withLocalSerialMutation {
+                    val beforeRows = repository.getSerialsList(warehouseId, itemId)
+                    val selectedBefore = beforeRows.filter { it.id in serialRecordIds }.associateBy { it.id }
+                    val (changedRows, generatedAdjustmentId) = repository.excludeSerialUnits(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        serialRecordIds = serialRecordIds,
+                        exclusionDate = exclusionDate,
+                        exclusionReason = exclusionReason,
+                        attachmentsJson = attachmentsJson,
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    )
+                    val changes = changedRows.mapNotNull { after ->
+                        selectedBefore[after.id]?.let { before -> SerialRecordChange(before = before, after = after) }
+                    }
+                    if (changes.isNotEmpty()) {
+                        queueSerialChangesAndAudit(
+                            changes = changes,
+                            operationType = "EXCLUDE_SERIALS",
+                            titleOverride = "استبعاد وحدات: $itemName",
+                            detailsPrefix = "تم نقل ${changes.size} وحدة إلى المستبعدات"
+                        )
+                    }
+                    changedRows to generatedAdjustmentId
+                }
+                requestSerialCloudSync()
+                val details = "تم استبعاد ${excluded.size} وحدة من الصنف $itemName في $warehouseName بتاريخ $exclusionDate. السبب: $exclusionReason"
+                val voucherQueued = adjustmentId?.let {
+                    queueGeneratedStockVoucher(
+                        voucherId = it,
+                        operationType = "EXCLUDE_SERIALS",
+                        title = "استبعاد وحدات من $itemName",
+                        details = details
+                    )
+                } ?: false
+                notifyAndPropagate(
+                    action = DeviceAction.EXCLUDE_SERIAL_UNITS,
+                    cloudAuditViaVoucherEvent = voucherQueued,
+                    notificationTitle = "استبعاد وحدات: $itemName",
+                    notificationDetails = details,
+                    warehouseIds = setOf(warehouseId),
+                    targetItemIds = setOf(itemId)
+                )
+                _userMessage.emit("تم نقل ${excluded.size} وحدة إلى المستبعدات وتحديث رصيد المخزن")
+                onDone(excluded)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر استبعاد الوحدات المحددة")
+            }
+        }
+    }
+
+    fun restoreExcludedSerialUnits(
+        warehouseId: Long,
+        itemId: Long,
+        serialRecordIds: Set<Long>,
+        onDone: (List<ItemUnitSerialRecord>) -> Unit = {}
+    ) {
+        if (serialRecordIds.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+                val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+                val (restored, adjustmentId) = app.supabaseSyncEngine.withLocalSerialMutation {
+                    val beforeRows = repository.getExcludedSerialsList(warehouseId, itemId)
+                    val selectedBefore = beforeRows.filter { it.id in serialRecordIds }.associateBy { it.id }
+                    val (changedRows, generatedAdjustmentId) = repository.restoreExcludedSerialUnits(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        serialRecordIds = serialRecordIds,
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    )
+                    val changes = changedRows.mapNotNull { after ->
+                        selectedBefore[after.id]?.let { before -> SerialRecordChange(before = before, after = after) }
+                    }
+                    if (changes.isNotEmpty()) {
+                        queueSerialChangesAndAudit(
+                            changes = changes,
+                            operationType = "RESTORE_EXCLUDED_SERIALS",
+                            titleOverride = "إعادة وحدات إلى الفعلي: $itemName",
+                            detailsPrefix = "تمت إعادة ${changes.size} وحدة إلى المخزون الفعلي"
+                        )
+                    }
+                    changedRows to generatedAdjustmentId
+                }
+                requestSerialCloudSync()
+                val details = "تمت إعادة ${restored.size} وحدة من المستبعدات إلى الفعلي في الصنف $itemName داخل $warehouseName"
+                val voucherQueued = adjustmentId?.let {
+                    queueGeneratedStockVoucher(
+                        voucherId = it,
+                        operationType = "ADJUST_STOCK",
+                        title = "إعادة وحدات إلى الفعلي: $itemName",
+                        details = details
+                    )
+                } ?: false
+                notifyAndPropagate(
+                    action = DeviceAction.ADJUST_STOCK,
+                    cloudAuditViaVoucherEvent = voucherQueued,
+                    notificationTitle = "إعادة وحدات إلى الفعلي: $itemName",
+                    notificationDetails = details,
+                    warehouseIds = setOf(warehouseId),
+                    targetItemIds = setOf(itemId)
+                )
+                _userMessage.emit("تمت إعادة ${restored.size} وحدة إلى الفعلي وتحديث رصيد المخزن")
+                onDone(restored)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذرت إعادة الوحدات إلى الفعلي")
+            }
+        }
+    }
+
     suspend fun getNextStartUnitIndex(warehouseId: Long, itemId: Long): Int {
         return repository.getNextStartUnitIndex(warehouseId, itemId)
     }
@@ -4313,16 +5166,29 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         expectedCount: Int
     ): List<ItemUnitSerialRecord> {
         val result = repository.ensureSerialUnitsForStock(warehouseId, itemId, expectedCount)
+        // Entry-time reconciliation is an internal maintenance change, not a user
+        // operation. Sync the exact serial delta (including deletion tombstones) without
+        // adding an activity-log row or generating a notification.
         if (result.changed) {
-            val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
-            notifyAndPropagate(
-                action = DeviceAction.EDIT_SERIALS,
-                notificationTitle = "تسوية ترقيم الصنف: $itemName",
-                notificationDetails = "تم ترتيب أرقام وحدات $itemName ومطابقة سجلاتها مع الرصيد الحالي",
-                warehouseIds = setOf(warehouseId),
-                targetItemIds = setOf(itemId),
-                deletedSerialRecords = result.deletedRecords
-            )
+            try {
+                app.supabaseSyncEngine.enqueueEntitySnapshot(
+                    operationType = "SERIAL_RECONCILIATION",
+                    warehouseIds = setOf(warehouseId),
+                    targetItemIds = setOf(itemId),
+                    targetVoucherIds = emptySet(),
+                    deletedSerialRecords = result.deletedRecords,
+                    title = "",
+                    details = "",
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                )
+                requestSerialCloudSync()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _lastSyncError.value =
+                    "تمت مراجعة الوحدات وحفظها محلياً، وتعذر إدراج التغيير في المزامنة: ${error.localizedMessage ?: error.javaClass.simpleName}"
+            }
         }
         return result.records
     }
@@ -4331,6 +5197,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long,
         itemId: Long,
         serialRecordIds: Set<Long>,
+        operationContext: String = "",
         onDone: (SerialUnitDeletionResult) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
@@ -4342,19 +5209,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseId = warehouseId,
                     itemId = itemId,
                     serialRecordIds = serialRecordIds,
-                    reasonNote = "حذف الوحدات التسلسلية المحددة من $itemName",
+                    reasonNote = if (operationContext.isBlank()) "حذف الوحدات التسلسلية المحددة من $itemName" else "$operationContext للصنف $itemName",
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
                 )
                 val deletedCount = result.deletedRecords.size
                 val remainingCount = repository.getSerialsList(warehouseId, itemId).size
                 val balanceText = result.balanceReduced.toString().removeSuffix(".0")
-                val operationDetails = if (result.excessRecordsDeleted > 0) {
+                val operationDetails = (if (result.excessRecordsDeleted > 0) {
                     "تم حذف $deletedCount سجل ترقيم زائد للصنف $itemName داخل $warehouseName دون تغيير الرصيد. " +
                         "تم الإبقاء على $remainingCount سجل يطابق الرصيد الفعلي."
                 } else {
                     "تم حذف $deletedCount وحدة فعلية من الصنف $itemName داخل $warehouseName وتخفيض الرصيد بمقدار $balanceText."
-                }
+                }) + operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                 val voucherQueued = if (result.adjustmentVoucherId != null) {
                     queueGeneratedStockVoucher(
                         voucherId = result.adjustmentVoucherId,
@@ -4399,7 +5266,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun findChangedSerialRecords(serials: List<ItemUnitSerialRecord>): List<SerialRecordChange> {
         if (serials.isEmpty()) return emptyList()
         val existingByWarehouseItem = serials.map { it.warehouseId to it.itemId }.distinct().associateWith { key ->
-            repository.getSerialsList(key.first, key.second)
+            repository.getSerialsList(key.first, key.second) +
+                repository.getExcludedSerialsList(key.first, key.second)
         }
         return serials.mapNotNull { candidate ->
             val oldRows = existingByWarehouseItem[candidate.warehouseId to candidate.itemId].orEmpty()
@@ -4415,7 +5283,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 old.statusDate != candidate.statusDate ||
                 old.fuelTypeOverride != candidate.fuelTypeOverride ||
                 old.fuelTankCapacityOverride != candidate.fuelTankCapacityOverride ||
-                old.notes != candidate.notes
+                old.notes != candidate.notes ||
+                old.receiverNameOverride != candidate.receiverNameOverride ||
+                old.inwardVoucherId != candidate.inwardVoucherId ||
+                old.isExcluded != candidate.isExcluded ||
+                old.exclusionDate != candidate.exclusionDate ||
+                old.exclusionReason != candidate.exclusionReason ||
+                old.exclusionAttachmentsJson != candidate.exclusionAttachmentsJson
             if (changed) SerialRecordChange(before = old, after = candidate) else null
         }
     }
@@ -4455,7 +5329,77 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return saved
     }
 
-    private suspend fun queueSerialChangesAndAudit(changes: List<SerialRecordChange>) {
+    /** Main-device-only Excel import: increase stock, create stable unit rows, then fill their details. */
+    suspend fun importSerialUnitDetails(
+        warehouseId: Long,
+        itemId: Long,
+        details: List<ItemUnitSerialRecord>
+    ): List<ItemUnitSerialRecord> {
+        check(isMainDevice.value) { "استيراد الوحدات من Excel متاح للمستخدم الرئيسي فقط" }
+        require(details.isNotEmpty()) { "لا توجد وحدات صالحة للاستيراد" }
+        val item = items.value.firstOrNull { it.id == itemId }
+            ?: throw IllegalArgumentException("الصنف المحدد غير موجود")
+        require(item.hasSerialNumbers) { "الصنف «${item.name}» لا يدعم الأرقام التسلسلية" }
+        // The workbook row identifies a destination warehouse, not an existing membership.
+        // Ensure/reactivate the association before applying the stock adjustment and serial rows.
+        repository.ensureWarehouseItemAssociation(warehouseId, itemId)
+        val current = repository.getWarehouseItemStockQty(warehouseId, itemId)
+        require(kotlin.math.abs(current - current.toInt()) < 0.0001) { "رصيد الصنف يجب أن يكون عدداً صحيحاً قبل استيراد الوحدات" }
+        // Reconcile the existing stock before adding imported units. Never use takeLast()
+        // after increasing stock: when stale/extra records exist that could overwrite them.
+        val existingRecords = repository.ensureSerialUnitsForStock(
+            warehouseId = warehouseId, itemId = itemId, expectedCount = current.toInt()
+        ).records
+        val firstNewUnitIndex = (existingRecords.maxOfOrNull { it.unitIndex } ?: 0) + 1
+        val target = current + details.size
+        val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+        val adjustmentId = repository.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = target,
+            reasonNote = "استيراد تفاصيل الوحدات من ملف Excel",
+            actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+            actorDeviceName = "الجهاز الرئيسي"
+        )
+        // Always create new identities for imported units; existing unit IDs and metadata stay intact.
+        val completed = details.mapIndexed { index, detail ->
+            ItemUnitSerialRecord(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                unitIndex = firstNewUnitIndex + index,
+                serialNumber = detail.serialNumber.trim(),
+                subUnit = detail.subUnit.trim(),
+                status = detail.status.trim().ifBlank { "موجود" },
+                statusDate = detail.statusDate.trim(),
+                fuelTypeOverride = detail.fuelTypeOverride,
+                fuelTankCapacityOverride = detail.fuelTankCapacityOverride,
+                notes = detail.notes.trim()
+            )
+        }
+        val saved = saveSerialsAndGet(completed)
+        val voucherQueued = queueGeneratedStockVoucher(
+            voucherId = adjustmentId,
+            operationType = "ADJUST_STOCK",
+            title = "استيراد وحدات للصنف: ${item.name}",
+            details = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName) للصنف (${item.name}) من Excel"
+        )
+        notifyAndPropagate(
+            action = DeviceAction.ADJUST_STOCK,
+            cloudAuditViaVoucherEvent = voucherQueued,
+            notificationTitle = "استيراد وحدات للصنف: ${item.name}",
+            notificationDetails = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName)",
+            warehouseIds = setOf(warehouseId),
+            targetItemIds = setOf(itemId)
+        )
+        return saved
+    }
+
+    private suspend fun queueSerialChangesAndAudit(
+        changes: List<SerialRecordChange>,
+        operationType: String = DeviceAction.EDIT_SERIALS.name,
+        titleOverride: String? = null,
+        detailsPrefix: String? = null
+    ) {
         if (changes.isEmpty()) return
         val serials = changes.map { it.after }
         val warehouseIds = serials.map { it.warehouseId }.toSet()
@@ -4463,7 +5407,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val changedItemNames = itemIds.mapNotNull { itemId ->
             items.value.firstOrNull { it.id == itemId }?.name
         }.distinct()
-        val title = when {
+        val title = titleOverride ?: when {
             changedItemNames.size == 1 && changes.size == 1 ->
                 "تعديل بيانات وحدة للصنف: ${changedItemNames.first()}"
             changedItemNames.size == 1 ->
@@ -4471,14 +5415,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             changedItemNames.isEmpty() -> "تعديل بيانات وحدة"
             else -> "تعديل بيانات وحدات للأصناف: ${changedItemNames.joinToString("، ")}"
         }
-        val details = buildSerialAuditDetails(changes, "تم تعديل بيانات ${changes.size} وحدة")
+        val details = buildSerialAuditDetails(
+            changes,
+            detailsPrefix ?: "تم تعديل بيانات ${changes.size} وحدة"
+        )
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
 
         // Queue the inventory delta first. It is a durable local outbox write and does
         // not wait for network availability or for the currently-running sync mutex.
         app.supabaseSyncEngine.enqueueEntitySnapshot(
-            operationType = DeviceAction.EDIT_SERIALS.name,
+            operationType = operationType,
             warehouseIds = warehouseIds,
             targetItemIds = itemIds,
             targetVoucherIds = emptySet(),
@@ -4488,7 +5435,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deviceName = actorDevice
         )
         app.supabaseSyncEngine.enqueueAuditOperation(
-            operationType = DeviceAction.EDIT_SERIALS.name,
+            operationType = operationType,
             warehouseIds = warehouseIds,
             title = title,
             details = details,
@@ -4499,7 +5446,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             OperationAuditLog(
                 actorName = actorName,
                 deviceName = actorDevice,
-                operationType = DeviceAction.EDIT_SERIALS.name,
+                operationType = operationType,
                 title = title,
                 details = details
             )
@@ -4571,9 +5518,28 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         if (before.notes != after.notes) {
                             add("الملاحظة: ${before.notes.ifBlank { "فارغة" }} ← ${after.notes.ifBlank { "فارغة" }}")
                         }
+                        if (before.receiverNameOverride != after.receiverNameOverride) {
+                            add("مستلم العهدة: ${before.receiverNameOverride.orEmpty().ifBlank { "فارغ" }} ← ${after.receiverNameOverride.orEmpty().ifBlank { "فارغ" }}")
+                        }
+                        if (before.exclusionDate != after.exclusionDate) {
+                            add("تاريخ الاستبعاد: ${before.exclusionDate.ifBlank { "غير محدد" }} ← ${after.exclusionDate.ifBlank { "غير محدد" }}")
+                        }
+                        if (before.exclusionReason != after.exclusionReason) {
+                            add("سبب الاستبعاد: ${before.exclusionReason.ifBlank { "فارغ" }} ← ${after.exclusionReason.ifBlank { "فارغ" }}")
+                        }
+                        if (before.exclusionAttachmentsJson != after.exclusionAttachmentsJson) {
+                            add("مرفقات الاستبعاد: تم تحديث المرفقات")
+                        }
+                        if (before.isExcluded != after.isExcluded) {
+                            add(if (after.isExcluded) "نقل الوحدة إلى المستبعدات" else "إعادة الوحدة إلى الفعلي")
+                        }
                     }
                 }
+                val isExcludedUnit = after.isExcluded || before?.isExcluded == true
                 val unitLabel = when {
+                    isExcludedUnit && before != null && before.unitIndex != after.unitIndex ->
+                        "الوحدة المستبعدة رقم ${before.unitIndex} ← ${after.unitIndex}"
+                    isExcludedUnit -> "الوحدة المستبعدة رقم ${after.unitIndex}"
                     before == null -> "الوحدة رقم ${after.unitIndex}"
                     before.unitIndex != after.unitIndex -> "رقم الوحدة ${before.unitIndex} ← ${after.unitIndex}"
                     else -> "الوحدة رقم ${after.unitIndex}"
@@ -4641,6 +5607,7 @@ enum class DeviceAction {
     MANAGE_UNITS_AND_CATEGORIES,
     EDIT_INVENTORY,
     EDIT_SERIALS,
+    EXCLUDE_SERIAL_UNITS,
     ADD_ITEM_TO_WAREHOUSE,
     REMOVE_ITEM_FROM_WAREHOUSE,
     DELETE_ITEM,

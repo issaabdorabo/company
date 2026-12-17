@@ -481,6 +481,34 @@ class SupabaseOperationRepository {
             .decodeList<SupabaseWarehousePermissionRow>()
     }
 
+    /** Read the server-authoritative role for this exact registered device. */
+    suspend fun getMyWorkspaceRole(workspaceId: String, deviceId: String): String {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "هوية مساحة العمل أو الجهاز غير مكتملة"
+        }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device", JsonPrimitive(deviceId))
+        }
+        return client.postgrest.rpc("get_my_workspace_role", args)
+            .decodeAs<String>()
+            .trim()
+            .uppercase()
+    }
+
+    /** The database revalidates the transfer grant and changes ownership in one transaction. */
+    suspend fun transferWorkspaceOwnership(workspaceId: String, deviceId: String): JsonObject {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "هوية مساحة العمل أو الجهاز غير مكتملة"
+        }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device", JsonPrimitive(deviceId))
+        }
+        return client.postgrest.rpc("transfer_workspace_ownership", args)
+            .decodeAs<JsonObject>()
+    }
+
     /** Queue durable delivery receipts for all other active member devices touching this operation's warehouses. */
     suspend fun enqueueOperationReceipts(operationId: String): Int {
         require(operationId.isNotBlank()) { "معرّف العملية غير موجود" }

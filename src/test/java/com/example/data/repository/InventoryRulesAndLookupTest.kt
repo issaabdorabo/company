@@ -9,6 +9,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.PersonnelRecord
 import com.example.data.model.SmallerUnit
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
@@ -70,6 +71,175 @@ class InventoryRulesAndLookupTest {
         val query = normalizeWarehouseSmartSearch("وحده 2")
         assertTrue(note.contains(query))
         assertEquals("الرقم المميز 2", normalizeWarehouseSmartSearch("الرقم المميّز ٢"))
+    }
+
+    @Test
+    fun personnelRankOptions_areSavedAndCannotBeDeletedWhileInUse() = runBlocking {
+        val warehouseId = repo.ensurePersonnelWarehouse()
+        val rankId = repo.savePersonnelLookupOption(warehouseId, "RANK", "رقيب")
+        assertEquals(rankId, repo.savePersonnelLookupOption(warehouseId, "RANK", " رقيب "))
+
+        val rankOption = repo.allPersonnelLookupOptions.first().first { it.id == rankId }
+        assertEquals("رقيب", rankOption.name)
+
+        val person = repo.savePersonnelRecord(
+            PersonnelRecord(
+                warehouseId = warehouseId,
+                personNumber = "P-001",
+                personName = "فرد اختبار",
+                rank = "رقيب"
+            )
+        )
+        var deletionWasBlocked = false
+        try {
+            repo.deletePersonnelLookupOption(rankOption)
+        } catch (_: IllegalArgumentException) {
+            deletionWasBlocked = true
+        }
+        assertTrue(deletionWasBlocked)
+        assertTrue(repo.allPersonnelLookupOptions.first().any { it.id == rankId })
+
+        repo.deletePersonnelRecord(person.id)
+        repo.deletePersonnelLookupOption(rankOption)
+        assertFalse(repo.allPersonnelLookupOptions.first().any { it.id == rankId })
+    }
+
+
+    @Test
+    fun nonSerialStockRows_keepIndependentSerialNumberNotesAndReceiverValues() = runBlocking {
+        val warehouseId = repo.insertWarehouse(
+            Warehouse(name = "مخزن صفوف مستقلة", managerName = "أمين")
+        )
+        val itemId = repo.insertItem(
+            Item(name = "صنف متعدد الصفوف", unit = "حبة", hasSerialNumbers = false)
+        )
+        repo.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = 2.0,
+            reasonNote = ""
+        )
+        val generated = repo.ensureSerialUnitsForStock(warehouseId, itemId, 2).records
+        assertEquals(2, generated.size)
+
+        val saved = repo.saveSerialsAndReturn(
+            listOf(
+                generated[0].copy(
+                    serialNumber = "ROW-001",
+                    notes = "ملاحظة الصف الأول",
+                    receiverNameOverride = "مستلم أول"
+                ),
+                generated[1].copy(
+                    serialNumber = "ROW-002",
+                    notes = "ملاحظة الصف الثاني",
+                    receiverNameOverride = "مستلم ثان"
+                )
+            )
+        )
+        val reloaded = repo.getSerialsList(warehouseId, itemId).sortedBy { it.unitIndex }
+
+        assertEquals(saved.map { it.id }, reloaded.map { it.id })
+        assertEquals(listOf("ROW-001", "ROW-002"), reloaded.map { it.serialNumber })
+        assertEquals(listOf("ملاحظة الصف الأول", "ملاحظة الصف الثاني"), reloaded.map { it.notes })
+        assertEquals(listOf("مستلم أول", "مستلم ثان"), reloaded.map { it.receiverNameOverride })
+    }
+
+    @Test
+    fun aRowWithReceiverOverrideIsNotRemovedAsBlankSurplus() {
+        val row = ItemUnitSerialRecord(
+            warehouseId = 1L,
+            itemId = 2L,
+            unitIndex = 2,
+            receiverNameOverride = "مستلم محفوظ"
+        )
+        assertFalse(isSafeToAutoRemoveSurplusSerial(row))
+    }
+
+    @Test
+    fun hidingWarehouseItem_preservesActiveAndExcludedSerialUnitIdentityAndMetadata() = runBlocking {
+        val warehouseId = repo.insertWarehouse(
+            Warehouse(name = "مخزن اختبار المستبعدات", managerName = "أمين")
+        )
+        val itemId = repo.insertItem(
+            Item(
+                name = "صنف تسلسلي للاختبار",
+                unit = "وحدة",
+                hasSerialNumbers = true,
+                openingStock = 0.0
+            )
+        )
+        val saved = repo.saveSerialsAndReturn(
+            listOf(
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 1,
+                    serialNumber = "ACTIVE-UNIT"
+                ),
+                ItemUnitSerialRecord(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = 2,
+                    serialNumber = "EXCLUDED-UNIT",
+                    isExcluded = true,
+                    exclusionDate = "2026-12-13",
+                    exclusionReason = "استبعاد للاختبار"
+                )
+            )
+        )
+        val activeId = saved.first { !it.isExcluded }.id
+        val excludedId = saved.first { it.isExcluded }.id
+
+        val removed = repo.removeItemFromWarehouse(warehouseId, itemId)
+        val excludedAfterRemoval = repo.getExcludedSerialsList(warehouseId, itemId)
+
+        // Hiding an item removes only its warehouse-table membership.
+        // It must not delete active or excluded serial records.
+        assertTrue(removed.first == null)
+        assertTrue(removed.second.isEmpty())
+        val activeAfterRemoval = repo.getSerialsList(warehouseId, itemId)
+        assertEquals(listOf(activeId), activeAfterRemoval.map { it.id })
+        assertEquals("ACTIVE-UNIT", activeAfterRemoval.single().serialNumber)
+        assertEquals(listOf(excludedId), excludedAfterRemoval.map { it.id })
+        assertEquals("EXCLUDED-UNIT", excludedAfterRemoval.single().serialNumber)
+        assertEquals("استبعاد للاختبار", excludedAfterRemoval.single().exclusionReason)
+        assertEquals("2026-12-13", excludedAfterRemoval.single().exclusionDate)
+    }
+
+    @Test
+    fun serialStockIncrease_canCreateBlankSerialUnitsLocallyWithoutCloud() = runBlocking {
+        val warehouseId = repo.insertWarehouse(Warehouse(name = "مخزن الوحدات التسلسلية", managerName = "أمين"))
+        val itemId = repo.insertItem(
+            Item(
+                name = "جهاز تسلسلي",
+                unit = "وحدة",
+                hasSerialNumbers = true,
+                openingStock = 0.0
+            )
+        )
+
+        val adjustmentId = repo.adjustWarehouseStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            newQuantity = 3.0,
+            reasonNote = "إضافة وحدات أثناء عدم توفر الإنترنت",
+            actorName = "اختبار محلي",
+            actorDeviceName = "جهاز الاختبار"
+        )
+        assertTrue(adjustmentId != null)
+
+        val reconciliation = repo.ensureSerialUnitsForStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            expectedCount = 3
+        )
+        val savedUnits = repo.getSerialsList(warehouseId, itemId)
+
+        assertTrue(reconciliation.changed)
+        assertEquals(3, reconciliation.records.size)
+        assertEquals(3, savedUnits.size)
+        assertTrue(savedUnits.all { it.serialNumber.isBlank() && it.status == "موجود" })
+        assertEquals(listOf(1, 2, 3), savedUnits.map { it.unitIndex })
     }
 
     @Test
