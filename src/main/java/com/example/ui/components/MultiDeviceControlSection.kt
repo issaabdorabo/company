@@ -1091,9 +1091,6 @@ private fun WarehousePermissionsEditor(
                     }
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("نقل الوحدات إلى المستبعدات", current.canExcludeSerialUnits) { enabled ->
-                            update { it.copy(canExcludeSerialUnits = enabled) }
-                        }
                         PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
                         PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح وملاحظة السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
                         PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
@@ -1110,12 +1107,10 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("إظهار حالة السلاح في بطاقات البشرية", current.showPersonnelArmedStatusInCards) { enabled -> update { it.copy(showPersonnelArmedStatusInCards = enabled) } }
                         PermissionSwitchRow("إظهار رقم السلاح في بطاقات البشرية", current.showPersonnelWeaponNumberInCards) { enabled -> update { it.copy(showPersonnelWeaponNumberInCards = enabled) } }
                         PermissionSwitchRow("إظهار ملاحظة السلاح في بطاقات البشرية", current.showPersonnelWeaponNoteInCards) { enabled -> update { it.copy(showPersonnelWeaponNoteInCards = enabled) } }
-                        PermissionSwitchRow("إظهار حالة السلاح في نموذج إضافة/تعديل الفرد", current.showPersonnelArmedStatusInEditor) { enabled -> update { it.copy(showPersonnelArmedStatusInEditor = enabled) } }
-                        PermissionSwitchRow("إظهار رقم السلاح في نموذج إضافة/تعديل الفرد", current.showPersonnelWeaponNumberInEditor) { enabled -> update { it.copy(showPersonnelWeaponNumberInEditor = enabled) } }
-                        PermissionSwitchRow("إظهار ملاحظة السلاح في نموذج إضافة/تعديل الفرد", current.showPersonnelWeaponNoteInEditor) { enabled -> update { it.copy(showPersonnelWeaponNoteInEditor = enabled) } }
                         PermissionSwitchRow("إظهار حالة السلاح في تقارير البشرية", current.showPersonnelArmedStatusInReports) { enabled -> update { it.copy(showPersonnelArmedStatusInReports = enabled) } }
                         PermissionSwitchRow("إظهار رقم السلاح في تقارير البشرية", current.showPersonnelWeaponNumberInReports) { enabled -> update { it.copy(showPersonnelWeaponNumberInReports = enabled) } }
-                        PermissionSwitchRow("إظهار مؤشر نسبة الخارج البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
+                        PermissionSwitchRow("إظهار ملاحظة السلاح في تقارير البشرية", current.showPersonnelWeaponNoteInReports) { enabled -> update { it.copy(showPersonnelWeaponNoteInReports = enabled) } }
+                        PermissionSwitchRow("إظهار مؤشر نسبة الجاهزية البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
                     PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
                             update { it.copy(restrictPersonnelMainUnits = enabled) }
                         }
