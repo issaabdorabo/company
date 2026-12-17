@@ -282,6 +282,7 @@ fun ReportsScreen(
             ReportGenerator.ReportColumn.ITEM_STATUS,
             ReportGenerator.ReportColumn.ITEM_UNIT,
             ReportGenerator.ReportColumn.WAREHOUSE,
+            ReportGenerator.ReportColumn.RECEIVER,
             ReportGenerator.ReportColumn.TOTAL_QUANTITY,
             ReportGenerator.ReportColumn.PURCHASE_PRICE,
             ReportGenerator.ReportColumn.TOTAL_VALUE
@@ -465,6 +466,31 @@ fun ReportsScreen(
         (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in reportWarehouseIds) &&
             (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in reportWarehouseIds)
     }
+    fun itemCustodianName(
+        warehouseId: Long,
+        itemId: Long,
+        serialId: Long? = null,
+        unitIndex: Int? = null,
+        serialNumber: String = ""
+    ): String = allVouchers.asSequence()
+        .filter { wrapper ->
+            wrapper.voucher.sourceWarehouseId == warehouseId ||
+                wrapper.voucher.destinationWarehouseId == warehouseId
+        }
+        .flatMap { wrapper ->
+            wrapper.items.asSequence()
+                .filter { line ->
+                    line.itemId == itemId &&
+                        (serialId == null ||
+                            line.sourceSerialRecordId == serialId ||
+                            (line.sourceUnitIndex == unitIndex && line.serialNumber == serialNumber))
+                }
+                .map { wrapper.voucher.date to it.itemReceiverName.trim() }
+        }
+        .filter { it.second.isNotBlank() && !it.second.equals("null", ignoreCase = true) }
+        .maxByOrNull { it.first }
+        ?.second
+        .orEmpty()
 
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
 
@@ -805,7 +831,7 @@ fun ReportsScreen(
                                     itemStatus = serial.status,
                                     subUnit = serial.subUnit,
                                     beneficiaryName = "-",
-                                    receiverName = "-",
+                                    receiverName = itemCustodianName(stock.warehouseId, stock.itemId, serial.id, serial.unitIndex, serial.serialNumber),
                                     disburserName = "-",
                                     voucherDate = "-",
                                     quantity = 1.0,
@@ -828,7 +854,7 @@ fun ReportsScreen(
                                     itemName = stock.itemName,
                                     itemUnit = stock.itemUnit,
                                     beneficiaryName = "-",
-                                    receiverName = "-",
+                                    receiverName = itemCustodianName(stock.warehouseId, stock.itemId),
                                     disburserName = "-",
                                     voucherDate = "-",
                                     quantity = stock.currentStock,
@@ -848,7 +874,7 @@ fun ReportsScreen(
                                 itemName = stock.itemName,
                                 itemUnit = stock.itemUnit,
                                 beneficiaryName = "-",
-                                receiverName = "-",
+                                receiverName = itemCustodianName(stock.warehouseId, stock.itemId),
                                 disburserName = "-",
                                 voucherDate = "-",
                                 quantity = stock.currentStock,
