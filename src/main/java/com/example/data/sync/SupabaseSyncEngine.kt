@@ -1401,6 +1401,15 @@ class SupabaseSyncEngine(
                     .put("showPersonnelNotesInCards", grant.showPersonnelNotesInCards)
                     .put("showPersonnelStatusInReports", grant.showPersonnelStatusInReports)
                     .put("showPersonnelNotesInReports", grant.showPersonnelNotesInReports)
+                    .put("showPersonnelArmedStatusInCards", grant.showPersonnelArmedStatusInCards)
+                    .put("showPersonnelWeaponNumberInCards", grant.showPersonnelWeaponNumberInCards)
+                    .put("showPersonnelWeaponNoteInCards", grant.showPersonnelWeaponNoteInCards)
+                    .put("showPersonnelArmedStatusInEditor", grant.showPersonnelArmedStatusInEditor)
+                    .put("showPersonnelWeaponNumberInEditor", grant.showPersonnelWeaponNumberInEditor)
+                    .put("showPersonnelWeaponNoteInEditor", grant.showPersonnelWeaponNoteInEditor)
+                    .put("showPersonnelArmedStatusInReports", grant.showPersonnelArmedStatusInReports)
+                    .put("showPersonnelWeaponNumberInReports", grant.showPersonnelWeaponNumberInReports)
+                    .put("showPersonnelOutsideRateOnDashboard", grant.showPersonnelOutsideRateOnDashboard)
                     .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     .put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                     .put("canTransferMainOwnership", grant.canTransferMainOwnership)
@@ -1596,6 +1605,15 @@ class SupabaseSyncEngine(
                 showPersonnelNotesInCards = flag(row, "showPersonnelNotesInCards", true),
                 showPersonnelStatusInReports = flag(row, "showPersonnelStatusInReports", true),
                 showPersonnelNotesInReports = flag(row, "showPersonnelNotesInReports", true),
+                showPersonnelArmedStatusInCards = flag(row, "showPersonnelArmedStatusInCards", true),
+                showPersonnelWeaponNumberInCards = flag(row, "showPersonnelWeaponNumberInCards", true),
+                showPersonnelWeaponNoteInCards = flag(row, "showPersonnelWeaponNoteInCards", true),
+                showPersonnelArmedStatusInEditor = flag(row, "showPersonnelArmedStatusInEditor", true),
+                showPersonnelWeaponNumberInEditor = flag(row, "showPersonnelWeaponNumberInEditor", true),
+                showPersonnelWeaponNoteInEditor = flag(row, "showPersonnelWeaponNoteInEditor", true),
+                showPersonnelArmedStatusInReports = flag(row, "showPersonnelArmedStatusInReports", true),
+                showPersonnelWeaponNumberInReports = flag(row, "showPersonnelWeaponNumberInReports", true),
+                showPersonnelOutsideRateOnDashboard = flag(row, "showPersonnelOutsideRateOnDashboard", true),
                 canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
                 canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
                 canTransferMainOwnership = flag(row, "canTransferMainOwnership")
