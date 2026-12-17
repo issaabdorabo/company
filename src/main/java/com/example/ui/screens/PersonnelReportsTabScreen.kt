@@ -1045,7 +1045,8 @@ fun PersonnelReportsTabScreen(
                             (key == "personStatus" || key == "statusDate") && !showPersonnelStatusColumn ||
                                 key == "notes" && !showPersonnelNotesColumn ||
                                 key == "armedStatus" && !showPersonnelArmedStatusColumn ||
-                                key == "weaponNumber" && !showPersonnelWeaponNumberColumn
+                                key == "weaponNumber" && !showPersonnelWeaponNumberColumn ||
+                                key == "weaponNote" && !showPersonnelWeaponNoteColumn
                         }
                         .chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
