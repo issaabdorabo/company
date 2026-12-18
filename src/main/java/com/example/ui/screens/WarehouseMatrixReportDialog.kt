@@ -2090,6 +2090,8 @@ private object MatrixReportFiles {
         val signatureTop = pageHeight - 112f
         val bodyHeight = (signatureTop - 12f - dataTop).coerceAtLeast(24f)
         val totalRowHeight = 22f
+        // Reuse the selected identity fill for identity headers, item cells, and totals.
+        val totalFill = identityFillArgb
         val rowsPerPage = ((bodyHeight - totalRowHeight - 16f) / 22f)
             .toInt().coerceIn(1, 18)
         val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
