@@ -178,35 +178,38 @@ object PersonnelReportGenerator {
                 headerLine++
             }
 
+            // The institution name is printed only on the first page.
+            // The repeat option controls the report title above the table, not the table's column headers.
             drawHeaderLine(
-                showOrganization,
+                showOrganization && isFirstPage,
                 effectiveOrganization.ifBlank { "مخزن البشرية" }.take(75),
                 Color.rgb(15, 23, 42),
                 15f,
                 headerSettings.organizationAlignment
             )
             drawHeaderLine(
-                showTitle,
+                showTitle && (isFirstPage || repeatColumnHeaders),
                 effectiveTitle.take(85),
                 Color.rgb(37, 99, 235),
                 13f,
                 headerSettings.reportTitleAlignment
             )
             drawHeaderLine(
-                showDateTime,
+                showDateTime && isFirstPage,
                 "تاريخ التقرير: $timestamp",
                 Color.DKGRAY,
                 8f,
                 headerSettings.reportDateTimeAlignment
             )
 
-            // Hidden header lines consume no vertical space, so the table moves upward.
+            // Hidden header lines consume no vertical space. The table column headers
+            // remain visible at the top of every page regardless of the repeat-title option.
             y = if (headerLine == 0) 22f else 14f + headerLine * 18f + 7f
             if (headerLine > 0) {
                 paint.color = Color.rgb(226, 232, 240)
                 c.drawLine(margin, y - 4f, pageWidth - margin, y - 4f, paint)
             }
-            if (isFirstPage || repeatColumnHeaders) drawTableHeader(c)
+            drawTableHeader(c)
         }
 
         fun finishPage(totalPages: Int) {
