@@ -1187,38 +1187,39 @@ fun PersonnelReportsTabScreen(
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)
                     ) { Text("الطرق المحفوظة (${templates.size})", fontSize = 11.sp) }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterChip(
                         modifier = Modifier.weight(1f).height(34.dp),
                         selected = landscape,
                         onClick = { landscape = true },
-                        label = { Text("ورقة عرضية", fontSize = 11.sp) }
+                        label = { Text("عرضية", fontSize = 10.sp) }
                     )
                     FilterChip(
                         modifier = Modifier.weight(1f).height(34.dp),
                         selected = !landscape,
                         onClick = { landscape = false },
-                        label = { Text("ورقة طولية", fontSize = 11.sp) }
+                        label = { Text("طولية", fontSize = 10.sp) }
+                    )
+                    FilterChip(
+                        modifier = Modifier.weight(1.15f).height(34.dp),
+                        selected = repeatColumnHeaders,
+                        onClick = { repeatColumnHeaders = !repeatColumnHeaders },
+                        label = {
+                            Text(
+                                if (repeatColumnHeaders) "تكرار اسم التقرير"
+                                else "عدم تكرار الاسم",
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
+                        }
                     )
                     FilterChip(
                         modifier = Modifier.weight(1f).height(34.dp),
                         selected = totalsEnabled,
                         onClick = { totalsEnabled = !totalsEnabled },
-                        label = { Text("سطر الإجمالي", fontSize = 11.sp) }
+                        label = { Text("الإجمالي", fontSize = 10.sp) }
                     )
                 }
-                FilterChip(
-                    modifier = Modifier.fillMaxWidth().height(34.dp),
-                    selected = repeatColumnHeaders,
-                    onClick = { repeatColumnHeaders = !repeatColumnHeaders },
-                    label = {
-                        Text(
-                            if (repeatColumnHeaders) "تكرار عناوين الأعمدة في جميع الصفحات"
-                            else "عدم تكرار عناوين الأعمدة بعد الصفحة الأولى",
-                            fontSize = 11.sp
-                        )
-                    }
-                )
                 if (totalsEnabled && reportData.first.isNotEmpty()) {
                     Text("اختر إعداد الإجمالي لكل عمود", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
