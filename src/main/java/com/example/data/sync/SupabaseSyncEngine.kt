@@ -864,7 +864,7 @@ class SupabaseSyncEngine(
                     val type = record.optString("entity_type")
                     val id = record.optLong("local_id", 0L)
                     if (record.optBoolean("is_deleted", false) &&
-                        type in setOf("category", "unit", "smaller_unit") && id > 0L
+                        type in setOf("category", "unit", "smaller_unit", "item_status") && id > 0L
                     ) {
                         alreadyQueued += type to id
                     }
@@ -877,7 +877,9 @@ class SupabaseSyncEngine(
                     val prefix = when (type) {
                         "category" -> "category"
                         "unit" -> "unit"
-                        else -> "smaller_unit"
+                        "smaller_unit" -> "smaller_unit"
+                        "item_status" -> "item_status"
+                        else -> continue
                     }
                     tombstoneRecords.put(
                         JSONObject()
@@ -906,7 +908,7 @@ class SupabaseSyncEngine(
                                 .put("deviceName", "الجهاز الرئيسي")
                         )
                         .put("title", "حذف القوائم الافتراضية")
-                        .put("details", "تم حذف التصنيفات ووحدات القياس الافتراضية نهائياً من مساحة العمل")
+                        .put("details", "تم حذف حالة أو تصنيف أو وحدة قياس نهائياً من مساحة العمل")
                         .put("createdAt", System.currentTimeMillis())
                 )
             }
@@ -1092,7 +1094,7 @@ class SupabaseSyncEngine(
                         val type = record.optString("entity_type")
                         val id = record.optLong("local_id", 0L)
                         if (record.optBoolean("is_deleted", false) &&
-                            type in setOf("category", "unit", "smaller_unit") && id > 0L
+                            type in setOf("category", "unit", "smaller_unit", "item_status") && id > 0L
                         ) {
                             acknowledgedLookupTombstones += type to id
                         }
