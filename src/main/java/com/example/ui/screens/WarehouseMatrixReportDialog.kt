@@ -105,6 +105,15 @@ import java.util.Locale
 
 private data class MatrixRow(val item: Item, val counts: Map<Long, Map<String, Double>>)
 private data class MatrixHeaderGroup(val label: String, val startIndex: Int, val endIndex: Int)
+
+private const val MATRIX_RECEIVED_STATUS = "المستلم"
+private const val MATRIX_OUTSIDE_READINESS_STATUS = "خارج الجاهزية"
+private const val MATRIX_READY_STATUS = "جاهز"
+private const val MATRIX_REMOVED_DEFAULT_STATUS = "موجود"
+private val MATRIX_DERIVED_STATUSES = listOf(
+    MATRIX_RECEIVED_STATUS,
+    MATRIX_OUTSIDE_READINESS_STATUS
+)
 private data class LocalMonthlyMatrixReport(
     val file: File,
     val json: JSONObject,
@@ -472,19 +481,27 @@ internal fun WarehouseMatrixReportDialog(
         context.getSharedPreferences("monthly_inventory_matrix_category_designs", Context.MODE_PRIVATE)
     }
     val categoryDesignKey = remember(category) { "design_" + matrixCategoryKey(category) }
-    val savedStatusOrder = remember(statuses, category) {
-        statusOrderPrefs.getString("order_" + matrixCategoryKey(category), "").orEmpty().split("|").filter { it in statuses }
+    // "موجود" is a legacy default option. Keep it available in historical serial
+    // data, but do not offer it as a selectable report state.
+    val selectableStatuses = remember(statuses) {
+        (statuses.filterNot {
+            it == MATRIX_REMOVED_DEFAULT_STATUS || it in MATRIX_DERIVED_STATUSES
+        } + MATRIX_DERIVED_STATUSES).distinct()
+    }
+    val savedStatusOrder = remember(selectableStatuses, category) {
+        statusOrderPrefs.getString("order_" + matrixCategoryKey(category), "").orEmpty()
+            .split("|").filter { it in selectableStatuses }
     }
     // Selection and display order are separate states. Reordering one status must
     // never change which status a checkbox refers to.
-    val statusOrder = remember(statuses, savedStatusOrder) {
+    val statusOrder = remember(selectableStatuses, savedStatusOrder) {
         mutableStateListOf<String>().apply {
             addAll(savedStatusOrder.distinct())
-            addAll(statuses.filterNot { it in this })
+            addAll(selectableStatuses.filterNot { it in this })
         }
     }
-    val selectedStatuses = remember(statuses) {
-        mutableStateListOf<String>().apply { addAll(statuses) }
+    val selectedStatuses = remember(selectableStatuses) {
+        mutableStateListOf<String>().apply { addAll(selectableStatuses) }
     }
     LaunchedEffect(category, statusOrder.toList()) {
         statusOrderPrefs.edit().putString("order_" + matrixCategoryKey(category), statusOrder.joinToString("|")).apply()
@@ -543,17 +560,19 @@ internal fun WarehouseMatrixReportDialog(
             }
         }
         saved.optJSONArray("statuses")?.let { array ->
-            val restored = (0 until array.length()).map { array.optString(it) }.filter { it in statuses }
+            val restored = (0 until array.length()).map { array.optString(it) }
+                .filter { it in selectableStatuses }
             if (restored.isNotEmpty()) {
                 selectedStatuses.clear()
                 selectedStatuses.addAll(restored)
             }
         }
         saved.optJSONArray("statusOrder")?.let { array ->
-            val restored = (0 until array.length()).map { array.optString(it) }.filter { it in statuses }
+            val restored = (0 until array.length()).map { array.optString(it) }
+                .filter { it in selectableStatuses }
             if (restored.isNotEmpty()) {
                 statusOrder.clear()
-                statusOrder.addAll((restored + statuses).distinct())
+                statusOrder.addAll((restored + selectableStatuses).distinct())
             }
         }
         if (saved.has("identityFill")) identityFill = Color(saved.optInt("identityFill", MATRIX_TOTAL_FILL.toInt()))
@@ -585,7 +604,7 @@ internal fun WarehouseMatrixReportDialog(
     val chosenWarehouses = warehouses.filter {
         it.id in selectedWarehouses && it.name.trim() != "البشرية"
     }
-    val chosenStatuses = statusOrder.filter { it in statuses && it in selectedStatuses }
+    val chosenStatuses = statusOrder.filter { it in selectableStatuses && it in selectedStatuses }
     val chosenItems = items.filter { it.category.ifBlank { "عام" } == category }
     val stockByPair = stocks.associateBy { it.warehouseId to it.itemId }
     val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks, onlyItemsWithStock) {
@@ -595,12 +614,30 @@ internal fun WarehouseMatrixReportDialog(
                 val activeSerials = serials.filter {
                     it.warehouseId == warehouse.id && it.itemId == item.id && !it.isExcluded && it.disbursedVoucherId == null
                 }
+                // "المستلم" is every current unit/quantity. "خارج الجاهزية" is
+                // the received amount less the units explicitly marked "جاهز".
+                // The result is calculated per warehouse, then used by the total columns.
+                val receivedCount = if (item.hasSerialNumbers) {
+                    activeSerials.size.toDouble()
+                } else {
+                    (stock?.currentStock ?: 0.0).coerceAtLeast(0.0)
+                }
+                val readyCount = if (item.hasSerialNumbers) {
+                    activeSerials.count { it.status == MATRIX_READY_STATUS }.toDouble()
+                } else {
+                    0.0
+                }
                 val counts = chosenStatuses.associateWith { status ->
-                    if (item.hasSerialNumbers) {
-                        activeSerials.count { it.status == status }.toDouble()
-                    } else if (status == "موجود") {
-                        stock?.currentStock ?: 0.0
-                    } else 0.0
+                    when (status) {
+                        MATRIX_RECEIVED_STATUS -> receivedCount
+                        MATRIX_OUTSIDE_READINESS_STATUS ->
+                            (receivedCount - readyCount).coerceAtLeast(0.0)
+                        else -> if (item.hasSerialNumbers) {
+                            activeSerials.count { it.status == status }.toDouble()
+                        } else {
+                            0.0
+                        }
+                    }
                 }
                 warehouse.id to counts
             }
@@ -1025,7 +1062,7 @@ internal fun WarehouseMatrixReportDialog(
                                 Text(if (showStatusChoices) "إخفاء الحالات" else "اختيار الحالات")
                             }
                             if (showStatusChoices) {
-                                statusOrder.filter { it in statuses }.forEach { status ->
+                                statusOrder.filter { it in selectableStatuses }.forEach { status ->
                                     key(status) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
