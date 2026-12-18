@@ -1057,7 +1057,21 @@ class InventoryRepository(
         if (checkItemStatusHasOperations(status.name)) {
             false
         } else {
-            itemStatusDao.deleteStatus(status)
+            // Keep a durable tombstone until Supabase acknowledges the deletion.
+            // Without it, an older cloud snapshot can re-import the removed status.
+            val db = database.openHelper.writableDatabase
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `pending_lookup_deletions` " +
+                    "(`entityType` TEXT NOT NULL, `localId` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`entityType`, `localId`))"
+            )
+            database.withTransaction {
+                itemStatusDao.deleteStatus(status)
+                db.execSQL(
+                    "INSERT OR REPLACE INTO pending_lookup_deletions (entityType, localId) VALUES (?, ?)",
+                    arrayOf<Any?>("item_status", status.id)
+                )
+            }
             true
         }
     }
