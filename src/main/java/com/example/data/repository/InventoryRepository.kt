@@ -5576,7 +5576,7 @@ class InventoryRepository(
             }
         }
         if (itemStatusDao.getAllStatusesList().isEmpty()) {
-            val defaultStatuses = listOf("موجود", "مفقود", "مدمر", "عاطل")
+            val defaultStatuses = listOf("مفقود", "مدمر", "عاطل")
             defaultStatuses.forEach { itemStatusDao.insertStatus(ItemStatus(name = it)) }
         }
     }
@@ -5584,7 +5584,7 @@ class InventoryRepository(
     suspend fun seedInitialDataIfEmpty() = withContext(Dispatchers.IO) {
         if (warehouseDao.getCount() == 0 && itemDao.getCount() == 0) {
             // Seed Item Statuses
-            listOf("موجود", "مفقود", "مدمر", "عاطل").forEach {
+            listOf("مفقود", "مدمر", "عاطل").forEach {
                 itemStatusDao.insertStatus(ItemStatus(name = it))
             }
 
