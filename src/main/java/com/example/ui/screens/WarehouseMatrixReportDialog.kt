@@ -1716,7 +1716,7 @@ private fun MatrixColorPreviewCell(
 
 @Composable
 private fun MatrixTablePreview(
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.heightIn(max = 450.dp),
     landscape: Boolean = true,
     reportTitle: String,
     reportSubtitle: String,
