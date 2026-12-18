@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -2993,7 +2994,7 @@ fun ReportsScreen(
                     ReportGenerator.ReportColumn.SUB_UNIT -> 95
                     else -> 110
                 }
-                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
+                Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -3055,18 +3056,16 @@ fun ReportsScreen(
                     val activeDisburserCols = if (disburserDisplayMode == "VERTICAL" && selectedDisbursers.size > 1) selectedDisbursers.toList() else emptyList()
                     val activeSubUnitCols = if (subUnitDisplayMode == "VERTICAL" && selectedSerialSubUnits.size > 1) selectedSerialSubUnits.toList() else emptyList()
 
-                    // Horizontal scrolling RTL preview with soft text wrapping
+                    // Lazy vertical rows keep large report previews responsive.
                     val horizontalScrollState = rememberScrollState()
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(horizontalScrollState)
-                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        Column {
-                            // Header Row
+                        item(key = "inventory-preview-table-header") {
                             Row(
                                 modifier = Modifier
+                                    .horizontalScroll(horizontalScrollState)
                                     .background(MaterialTheme.colorScheme.primaryContainer)
                                     .padding(vertical = 8.dp, horizontal = 4.dp)
                             ) {
@@ -3081,7 +3080,7 @@ fun ReportsScreen(
                                         else -> emptyList()
                                     }
                                     val headerNames = expandedNames.ifEmpty { listOf(col.titleAr) }
-                                    headerNames.forEachIndexed { headerIndex, headerName ->
+                                    headerNames.forEach { headerName ->
                                         Column(
                                             modifier = Modifier.width(colWidth),
                                             horizontalAlignment = Alignment.CenterHorizontally
@@ -3099,10 +3098,14 @@ fun ReportsScreen(
                                     }
                                 }
 
-                                if (activeEntityCols.isNotEmpty() && activeCols.none { it == ReportGenerator.ReportColumn.BENEFICIARY }) {
-                                    activeEntityCols.forEachIndexed { index, entName ->
+                                if (activeEntityCols.isNotEmpty() &&
+                                    activeCols.none { it == ReportGenerator.ReportColumn.BENEFICIARY }
+                                ) {
+                                    activeEntityCols.forEach { entName ->
                                         Column(
-                                            modifier = Modifier.width((columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp),
+                                            modifier = Modifier.width(
+                                                (columnWidths[ReportGenerator.ReportColumn.BENEFICIARY] ?: 130).dp
+                                            ),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Text(
@@ -3118,79 +3121,92 @@ fun ReportsScreen(
                                     }
                                 }
                             }
-
-                            // Data Rows with text wrapping enabled
-                            reportRowsForOutput.forEachIndexed { index, rowItem ->
-                                val rowBg = if (rowItem.isTotalRow) MaterialTheme.colorScheme.secondaryContainer
+                        }
+                        itemsIndexed(
+                            items = reportRowsForOutput,
+                            key = { index, rowItem ->
+                                "inventory-preview-row-$index-${rowItem.voucherNumber}-${rowItem.itemName}"
+                            }
+                        ) { index, rowItem ->
+                            val rowBg = if (rowItem.isTotalRow) MaterialTheme.colorScheme.secondaryContainer
                                 else if (index % 2 == 1) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                 else MaterialTheme.colorScheme.surface
 
-                                Row(
-                                    modifier = Modifier
-                                        .background(rowBg)
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val totalLabelCellIndex = if (rowItem.isTotalRow) {
-                                        previewCells.indexOfFirst { (column, entity) ->
-                                            column.id == rowItem.totalLabelColumnId &&
-                                                (rowItem.totalLabelEntityName == null || entity == rowItem.totalLabelEntityName)
-                                        }.takeIf { it >= 0 }
-                                    } else null
-                                    val mergedCellCount = if (totalLabelCellIndex != null) {
-                                        rowItem.totalLabelSpan.coerceIn(1, previewCells.size - totalLabelCellIndex)
-                                    } else 1
-                                    previewCells.forEachIndexed { cellIndex, (column, entityName) ->
-                                        if (totalLabelCellIndex != null && cellIndex > totalLabelCellIndex && cellIndex < totalLabelCellIndex + mergedCellCount) {
-                                            return@forEachIndexed
-                                        }
-                                        val cellWidth = if (cellIndex == totalLabelCellIndex) {
-                                            previewCells.drop(cellIndex).take(mergedCellCount).sumOf { previewCellWidth(it.first) }
-                                        } else previewCellWidth(column)
-                                        val displayText = when {
-                                            cellIndex == totalLabelCellIndex -> "الإجمالي"
-                                            entityName != null -> ReportGenerator.reportDimensionCellText(rowItem, column, entityName)
-                                            column == ReportGenerator.ReportColumn.SUB_UNIT &&
-                                                subUnitDisplayMode == "VERTICAL" && !rowItem.isTotalRow ->
-                                                rowItem.subUnit.split("،", ",", " | ", "\n").map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
-                                            else -> ReportGenerator.reportCellText(rowItem, column, index)
-                                        }
-                                        Text(
-                                            text = displayText.ifBlank { "—" },
-                                            modifier = Modifier.width(cellWidth.dp).padding(horizontal = 4.dp),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = if (rowItem.isTotalRow || column == ReportGenerator.ReportColumn.ITEM_NAME) FontWeight.ExtraBold else FontWeight.Normal,
-                                            softWrap = true,
-                                            maxLines = Int.MAX_VALUE
-                                        )
+                            Row(
+                                modifier = Modifier
+                                    .horizontalScroll(horizontalScrollState)
+                                    .background(rowBg)
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val totalLabelCellIndex = if (rowItem.isTotalRow) {
+                                    previewCells.indexOfFirst { (column, entity) ->
+                                        column.id == rowItem.totalLabelColumnId &&
+                                            (rowItem.totalLabelEntityName == null || entity == rowItem.totalLabelEntityName)
+                                    }.takeIf { it >= 0 }
+                                } else null
+                                val mergedCellCount = if (totalLabelCellIndex != null) {
+                                    rowItem.totalLabelSpan.coerceIn(1, previewCells.size - totalLabelCellIndex)
+                                } else 1
+                                previewCells.forEachIndexed { cellIndex, (column, entityName) ->
+                                    if (totalLabelCellIndex != null &&
+                                        cellIndex > totalLabelCellIndex &&
+                                        cellIndex < totalLabelCellIndex + mergedCellCount
+                                    ) return@forEachIndexed
+                                    val cellWidth = if (cellIndex == totalLabelCellIndex) {
+                                        previewCells.drop(cellIndex).take(mergedCellCount)
+                                            .sumOf { previewCellWidth(it.first) }
+                                    } else previewCellWidth(column)
+                                    val displayText = when {
+                                        cellIndex == totalLabelCellIndex -> "الإجمالي"
+                                        entityName != null -> ReportGenerator.reportDimensionCellText(rowItem, column, entityName)
+                                        column == ReportGenerator.ReportColumn.SUB_UNIT &&
+                                            subUnitDisplayMode == "VERTICAL" && !rowItem.isTotalRow ->
+                                            rowItem.subUnit.split("،", ",", " | ", "\n")
+                                                .map { it.trim() }.filter { it.isNotBlank() }.joinToString("\n")
+                                        else -> ReportGenerator.reportCellText(rowItem, column, index)
                                     }
+                                    Text(
+                                        text = displayText.ifBlank { "—" },
+                                        modifier = Modifier.width(cellWidth.dp).padding(horizontal = 4.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (rowItem.isTotalRow ||
+                                            column == ReportGenerator.ReportColumn.ITEM_NAME
+                                        ) FontWeight.ExtraBold else FontWeight.Normal,
+                                        softWrap = true,
+                                        maxLines = Int.MAX_VALUE
+                                    )
                                 }
                             }
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Bottom Footer: Developer Credit on bottom-left & User Name on right
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                            .padding(8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "المستخدم: $appUserName",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "طور بواسطة عيسى عبدربه 771438740",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        item(key = "inventory-preview-footer") {
+                            Column {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .padding(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "المستخدم: $appUserName",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "طور بواسطة عيسى عبدربه 771438740",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
