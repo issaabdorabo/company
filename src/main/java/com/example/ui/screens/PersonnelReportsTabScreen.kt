@@ -343,6 +343,7 @@ fun PersonnelReportsTabScreen(
         if (armingOnly) summaryMode = false
     }
     var landscape by remember { mutableStateOf(true) }
+    var repeatColumnHeaders by remember { mutableStateOf(true) }
     var totalsEnabled by remember { mutableStateOf(true) }
     val selectedTotalColumnIndices = remember { mutableStateListOf<Int>() }
     val selectedTotalColumnModes = remember { mutableStateMapOf<Int, String>() }
@@ -418,6 +419,7 @@ fun PersonnelReportsTabScreen(
         put("title", title)
         put("summaryMode", summaryMode)
         put("landscape", landscape)
+        put("repeatColumnHeaders", repeatColumnHeaders)
         put("totalsEnabled", totalsEnabled)
         put("totalColumnIndices", JSONArray(selectedTotalColumnIndices.toList()))
         put("totalColumnModes", JSONObject().apply {
@@ -461,6 +463,7 @@ fun PersonnelReportsTabScreen(
         title = json.optString("title", title)
         summaryMode = json.optBoolean("summaryMode", false)
         landscape = json.optBoolean("landscape", true)
+        repeatColumnHeaders = json.optBoolean("repeatColumnHeaders", true)
         totalsEnabled = json.optBoolean("totalsEnabled", true)
         // Older templates stored only the set of columns that displayed a sum.
         selectedTotalColumnIndices.clear()
@@ -710,11 +713,8 @@ fun PersonnelReportsTabScreen(
             sourceRows + listOf(totalRow)
         }
     }
-    val reportRowsForPreview: List<List<String>> = remember(reportRowsWithTotals, totalsEnabled) {
-        if (totalsEnabled && reportRowsWithTotals.size > 20) {
-            reportRowsWithTotals.take(20) + listOf(reportRowsWithTotals.last())
-        } else reportRowsWithTotals.take(20)
-    }
+    // The live preview always shows every row. PDF pagination is handled by the generator.
+    val reportRowsForPreview: List<List<String>> = reportRowsWithTotals
 
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val source = pendingFile
@@ -823,7 +823,8 @@ fun PersonnelReportsTabScreen(
                             totalPeopleCount = filtered.size,
                             columnWidths = reportPreviewColumnKeys.map { previewColumnWidth(it).toFloat() },
                             totalLabelSpan = totalLabelSpan,
-                            headerSettings = reportHeaderSettings
+                            headerSettings = reportHeaderSettings,
+                            repeatColumnHeaders = repeatColumnHeaders
                         )
                     }
                 }.onSuccess { file ->
@@ -939,7 +940,8 @@ fun PersonnelReportsTabScreen(
                                 totalPeopleCount = filtered.size,
                                 columnWidths = reportPreviewColumnKeys.map { previewColumnWidth(it).toFloat() },
                                 totalLabelSpan = totalLabelSpan,
-                                headerSettings = reportHeaderSettings
+                                headerSettings = reportHeaderSettings,
+                                repeatColumnHeaders = repeatColumnHeaders
                             )
                         } else {
                             PersonnelReportGenerator.generateXlsx(
@@ -1205,6 +1207,18 @@ fun PersonnelReportsTabScreen(
                         label = { Text("سطر الإجمالي", fontSize = 11.sp) }
                     )
                 }
+                FilterChip(
+                    modifier = Modifier.fillMaxWidth().height(34.dp),
+                    selected = repeatColumnHeaders,
+                    onClick = { repeatColumnHeaders = !repeatColumnHeaders },
+                    label = {
+                        Text(
+                            if (repeatColumnHeaders) "تكرار عناوين الأعمدة في جميع الصفحات"
+                            else "عدم تكرار عناوين الأعمدة بعد الصفحة الأولى",
+                            fontSize = 11.sp
+                        )
+                    }
+                )
                 if (totalsEnabled && reportData.first.isNotEmpty()) {
                     Text("اختر إعداد الإجمالي لكل عمود", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1417,9 +1431,6 @@ fun PersonnelReportsTabScreen(
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
-                    }
-                    if (reportRowsWithTotals.size > 21) {
-                        Text("تظهر أول 20 صفاً في المعاينة؛ سيُحفظ التقرير كاملاً.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
