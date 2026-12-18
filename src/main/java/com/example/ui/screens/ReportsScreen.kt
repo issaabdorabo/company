@@ -3530,7 +3530,7 @@ fun ReportsScreen(
             items = modelOneItems,
             stocks = snapshot?.warehouseItemStocks.orEmpty().filter { it.warehouseId in reportWarehouseIds },
             serials = reportSerialRecords,
-            categories = allItemCategories,
+            categories = reportVisibleCategories,
             statuses = serialStatusOptions,
             ownerKey = templateOwnerKey,
             onDismiss = { showMatrixReportDialog = false }
