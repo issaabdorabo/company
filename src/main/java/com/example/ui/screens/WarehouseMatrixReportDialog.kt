@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -1748,7 +1750,8 @@ private fun MatrixTablePreview(
         add(148f)
         repeat((headers.size - 2).coerceAtLeast(0)) { add(52f) }
     }
-    val tableWidthScale = minOf(1f, (pageWidth - margin * 2f) / baseWidths.sum().coerceAtLeast(1f))
+    // Stretch the table to the printable page width (or compress it if it is wider).
+    val tableWidthScale = (pageWidth - margin * 2f) / baseWidths.sum().coerceAtLeast(1f)
     val columnWidths = baseWidths.map { it * tableWidthScale }
     val tableWidth = columnWidths.sum()
     val serialWidth = columnWidths.getOrElse(0) { 38f }.dp
@@ -1775,8 +1778,8 @@ private fun MatrixTablePreview(
                 itemsIndexed(pages, key = { index, _ -> index }) { pageIndex, pageRows ->
                     val isLastPage = pageIndex == pages.lastIndex
                     val totalHeight = if (isLastPage && totals.size >= 2) 22f else 0f
-                    val rowHeight = ((bodyHeight - totalHeight) / maximumRowsPerPage)
-                        .coerceAtLeast(22f)
+                    val rowHeight = ((bodyHeight - totalHeight) / pageRows.size.coerceAtLeast(1))
+                        .coerceIn(22f, 40f)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1792,8 +1795,8 @@ private fun MatrixTablePreview(
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .width(pageWidth.dp)
-                                    .height(pageHeight.dp)
+                                    .requiredWidth(pageWidth.dp)
+                                    .requiredHeight(pageHeight.dp)
                                     .graphicsLayer {
                                         scaleX = pageScale
                                         scaleY = pageScale
@@ -1917,7 +1920,7 @@ private fun MatrixTablePreview(
                                         Column(
                                             modifier = Modifier
                                                 .width(tableWidth.dp)
-                                                .align(Alignment.Center)
+                                                .align(Alignment.TopCenter)
                                         ) {
                                             pageRows.forEach { row ->
                                                 Row(modifier = Modifier.height(rowHeight.dp)) {
@@ -2079,7 +2082,8 @@ private object MatrixReportFiles {
         // center it; if it is wider, scale its columns down to fit the printable width.
         val pageWidth = if (landscape) 1190 else 842
         val pageHeight = if (landscape) 842 else 1190
-        val widthScale = minOf(1f, (pageWidth - margin * 2) / baseWidths.sum().coerceAtLeast(1f))
+        // Use the full printable width for the table; the scale compresses only when necessary.
+        val widthScale = (pageWidth - margin * 2) / baseWidths.sum().coerceAtLeast(1f)
         val widths = baseWidths.map { it * widthScale }
         val tableRight = (pageWidth + widths.sum()) / 2f
         val tableTop = 46f
@@ -2125,11 +2129,11 @@ private object MatrixReportFiles {
             val canvas = page.canvas
             val hasTotals = pageIndex == pages.lastIndex && totals.size >= 2
             val reservedTotalHeight = if (hasTotals) totalRowHeight else 0f
-            val rowHeight = ((bodyHeight - reservedTotalHeight) / rowsPerPage).coerceAtLeast(22f)
-            val contentHeight = pageRows.size * rowHeight + reservedTotalHeight
-            // Full pages reach the signature block. A shorter final page is centered
-            // in the remaining body area instead of leaving all blank space at the bottom.
-            val verticalOffset = ((bodyHeight - contentHeight) / 2f).coerceAtLeast(0f)
+            // Start rows immediately after the column headers. Expand rows on a shorter
+            // final page (up to 40 points) instead of vertically centering the table and
+            // leaving a large blank gap between the headers and the first data row.
+            val rowHeight = ((bodyHeight - reservedTotalHeight) / pageRows.size.coerceAtLeast(1))
+                .coerceIn(22f, 40f)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.BLACK
                 textSize = 9f
@@ -2181,7 +2185,7 @@ private object MatrixReportFiles {
 
             // Body rows follow the same right-to-left physical order as the source report.
             pageRows.forEachIndexed { rowIndex, row ->
-                val y = dataTop + verticalOffset + rowIndex * rowHeight
+                val y = dataTop + rowIndex * rowHeight
                 row.forEachIndexed { column, value ->
                     val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
                     val fill = if (column < 2) totalFill
@@ -2195,17 +2199,19 @@ private object MatrixReportFiles {
             }
 
             if (hasTotals) {
-                val y = dataTop + verticalOffset + pageRows.size * rowHeight
+                val y = dataTop + pageRows.size * rowHeight
                 if (totals.size >= 2) {
+                    val totalBottom = y + totalRowHeight
+                    val totalBaseline = y + totalRowHeight / 2f + 3.5f
                     val mergedLeft = leftOf(1)
                     val mergedRight = rightOf(0)
-                    drawCell(canvas, mergedLeft, y, mergedRight, y + rowHeight,
+                    drawCell(canvas, mergedLeft, y, mergedRight, totalBottom,
                         totalFill, paint)
-                    drawCentered(canvas, "الإجمالي", (mergedLeft + mergedRight) / 2f, y + 14.5f, totalPaint, 20)
+                    drawCentered(canvas, "الإجمالي", (mergedLeft + mergedRight) / 2f, totalBaseline, totalPaint, 20)
                     for (column in 2 until totals.size) {
                         val tint = totalFill
-                        drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, tint, paint)
-                        drawCentered(canvas, totals[column], (leftOf(column) + rightOf(column)) / 2f, y + 14.5f, totalPaint, 18)
+                        drawCell(canvas, leftOf(column), y, rightOf(column), totalBottom, tint, paint)
+                        drawCentered(canvas, totals[column], (leftOf(column) + rightOf(column)) / 2f, totalBaseline, totalPaint, 18)
                     }
                 }
             }
