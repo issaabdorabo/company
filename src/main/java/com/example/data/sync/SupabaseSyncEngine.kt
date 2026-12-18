@@ -879,7 +879,7 @@ class SupabaseSyncEngine(
                         "unit" -> "unit"
                         "smaller_unit" -> "smaller_unit"
                         "item_status" -> "item_status"
-                        else -> continue
+                        else -> return@forEach
                     }
                     tombstoneRecords.put(
                         JSONObject()
