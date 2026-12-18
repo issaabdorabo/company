@@ -90,7 +90,8 @@ object PersonnelReportGenerator {
         columnWidths: List<Float> = emptyList(),
         totalLabelSpan: Int = 1,
         headerSettings: ReportHeaderSettings = ReportHeaderSettings(),
-        totalCountLabel: String = "إجمالي الأفراد"
+        totalCountLabel: String = "إجمالي الأفراد",
+        repeatColumnHeaders: Boolean = true
     ): File {
         require(headers.isNotEmpty()) { "اختر عموداً واحداً على الأقل للتقرير" }
         val pageWidth = if (landscape) 842f else 595f
@@ -109,19 +110,21 @@ object PersonnelReportGenerator {
             ?: SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date())
         val effectiveOrganization = if (headerSettings.customizationEnabled) headerSettings.organizationName.ifBlank { organizationName } else organizationName
         val effectiveTitle = if (headerSettings.customizationEnabled) headerSettings.reportTitle.ifBlank { title } else title
-        val headerHeight = 102f
         val footerHeight = 28f
         val tableBottom = pageHeight - footerHeight
         val bodyTextSize = if (headers.size > 8) 7.2f else 8.5f
-        val rowPadding = 7f
+        val rowPadding = 4f
         paint.textSize = bodyTextSize
         val bodyFontMetrics = paint.fontMetrics
         val lineSpacing = maxOf(bodyTextSize * 1.5f, bodyFontMetrics.descent - bodyFontMetrics.ascent + 2f)
         val firstLineBaselineOffset = rowPadding - bodyFontMetrics.ascent
+        val showOrganization = !headerSettings.customizationEnabled || headerSettings.showOrganizationName
+        val showTitle = !headerSettings.customizationEnabled || headerSettings.showReportTitle
+        val showDateTime = !headerSettings.customizationEnabled || headerSettings.showReportDateTime
         var pageNumber = 0
         var page: PdfDocument.Page? = null
         var canvas: Canvas? = null
-        var y = headerHeight
+        var y = 16f
 
         fun drawTableHeader(c: Canvas) {
             val top = y
@@ -140,69 +143,73 @@ object PersonnelReportGenerator {
             y = top + 22f
         }
 
-        fun startPage() {
+        fun startPage(isFirstPage: Boolean) {
             pageNumber++
             val info = PdfDocument.PageInfo.Builder(pageWidth.toInt(), pageHeight.toInt(), pageNumber).create()
             page = document.startPage(info)
             canvas = page!!.canvas
             val c = canvas!!
-            paint.color = Color.rgb(15, 23, 42)
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textSize = 15f
-            paint.textAlign = Paint.Align.RIGHT
-            paint.textAlign = when (headerSettings.organizationAlignment) {
-                "CENTER" -> Paint.Align.CENTER
-                "LEFT" -> Paint.Align.LEFT
-                else -> Paint.Align.RIGHT
+            var headerLine = 0
+            fun drawHeaderLine(
+                visible: Boolean,
+                value: String,
+                color: Int,
+                size: Float,
+                alignment: String
+            ) {
+                if (!visible) return
+                paint.color = color
+                paint.typeface = if (headerLine == 0 || value == effectiveTitle) {
+                    Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                } else Typeface.DEFAULT
+                paint.textSize = size
+                paint.textAlign = when (alignment) {
+                    "CENTER" -> Paint.Align.CENTER
+                    "LEFT" -> Paint.Align.LEFT
+                    else -> Paint.Align.RIGHT
+                }
+                val x = when (paint.textAlign) {
+                    Paint.Align.CENTER -> pageWidth / 2f
+                    Paint.Align.LEFT -> margin
+                    else -> pageWidth - margin
+                }
+                val baseline = 24f + headerLine * 18f
+                c.drawText(value, x, baseline, paint)
+                headerLine++
             }
-            val headerX = when (paint.textAlign) {
-                Paint.Align.CENTER -> pageWidth / 2f
-                Paint.Align.LEFT -> margin
-                else -> pageWidth - margin
+
+            drawHeaderLine(
+                showOrganization,
+                effectiveOrganization.ifBlank { "مخزن البشرية" }.take(75),
+                Color.rgb(15, 23, 42),
+                15f,
+                headerSettings.organizationAlignment
+            )
+            drawHeaderLine(
+                showTitle,
+                effectiveTitle.take(85),
+                Color.rgb(37, 99, 235),
+                13f,
+                headerSettings.reportTitleAlignment
+            )
+            drawHeaderLine(
+                showDateTime,
+                "تاريخ التقرير: $timestamp",
+                Color.DKGRAY,
+                8f,
+                headerSettings.reportDateTimeAlignment
+            )
+
+            // Hidden header lines consume no vertical space, so the table moves upward.
+            y = if (headerLine == 0) 22f else 14f + headerLine * 18f + 7f
+            if (headerLine > 0) {
+                paint.color = Color.rgb(226, 232, 240)
+                c.drawLine(margin, y - 4f, pageWidth - margin, y - 4f, paint)
             }
-            if (!headerSettings.customizationEnabled || headerSettings.showOrganizationName) {
-                c.drawText(effectiveOrganization.ifBlank { "مخزن البشرية" }.take(75), headerX, 28f, paint)
-            }
-            paint.color = Color.rgb(37, 99, 235)
-            paint.textSize = 13f
-            paint.textAlign = when (headerSettings.reportTitleAlignment) {
-                "CENTER" -> Paint.Align.CENTER
-                "LEFT" -> Paint.Align.LEFT
-                else -> Paint.Align.RIGHT
-            }
-            val titleX = when (paint.textAlign) {
-                Paint.Align.CENTER -> pageWidth / 2f
-                Paint.Align.LEFT -> margin
-                else -> pageWidth - margin
-            }
-            if (!headerSettings.customizationEnabled || headerSettings.showReportTitle) {
-                c.drawText(effectiveTitle.take(85), titleX, 50f, paint)
-            }
-            paint.color = Color.DKGRAY
-            paint.typeface = Typeface.DEFAULT
-            paint.textSize = 8f
-            paint.textAlign = when (headerSettings.reportDateTimeAlignment) {
-                "CENTER" -> Paint.Align.CENTER
-                "LEFT" -> Paint.Align.LEFT
-                else -> Paint.Align.RIGHT
-            }
-            val dateX = when (paint.textAlign) {
-                Paint.Align.CENTER -> pageWidth / 2f
-                Paint.Align.LEFT -> margin
-                else -> pageWidth - margin
-            }
-            if (!headerSettings.customizationEnabled || headerSettings.showReportDateTime) {
-                c.drawText("تاريخ التقرير: $timestamp", dateX, 67f, paint)
-            }
-            paint.textAlign = Paint.Align.RIGHT
-            c.drawText("المستخدم: $userName", pageWidth - margin, 81f, paint)
-            paint.color = Color.rgb(226, 232, 240)
-            c.drawLine(margin, 89f, pageWidth - margin, 89f, paint)
-            y = headerHeight
-            drawTableHeader(c)
+            if (isFirstPage || repeatColumnHeaders) drawTableHeader(c)
         }
 
-        fun finishPage() {
+        fun finishPage(totalPages: Int) {
             val c = canvas ?: return
             paint.color = Color.rgb(226, 232, 240)
             c.drawLine(margin, pageHeight - footerHeight, pageWidth - margin, pageHeight - footerHeight, paint)
@@ -210,11 +217,11 @@ object PersonnelReportGenerator {
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = 8f
             paint.typeface = Typeface.DEFAULT
-            c.drawText("ورقة $pageNumber", pageWidth / 2f, pageHeight - 11f, paint)
+            c.drawText("ورقة $pageNumber من $totalPages", pageWidth / 2f, pageHeight - 11f, paint)
             paint.textAlign = Paint.Align.RIGHT
             paint.textSize = 7.5f
             paint.color = Color.GRAY
-            c.drawText("تطوير البرنامج: عيسى عبدربه", pageWidth - margin, pageHeight - 11f, paint)
+            c.drawText("المستخدم: $userName", pageWidth - margin, pageHeight - 11f, paint)
             document.finishPage(page!!)
             page = null
             canvas = null
@@ -250,72 +257,91 @@ object PersonnelReportGenerator {
             return output.ifEmpty { listOf("") }
         }
 
-        startPage()
-        rows.forEachIndexed { rowIndex, row ->
-            val totalLabelIndex = if (row.any { it.startsWith("الإجمالي") }) row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 } else null
-            val mergedTotalSpan = if (totalLabelIndex != null) totalLabelSpan.coerceIn(1, headers.size - totalLabelIndex) else 1
-            val cells = headers.indices.map { index ->
+        val pages = rows.chunked(20).ifEmpty { listOf(emptyList()) }
+        pages.forEachIndexed { pageIndex, pageRows ->
+            startPage(isFirstPage = pageIndex == 0)
+            val c = canvas ?: error("تعذر بدء صفحة التقرير")
+            val reserveSummary = totalsEnabled && pageIndex == pages.lastIndex && rows.isNotEmpty()
+            val availableBodyHeight = (tableBottom - y - 8f - if (reserveSummary) 26f else 0f)
+                .coerceAtLeast(20f)
+            val rowHeight = (availableBodyHeight / 20f).coerceAtLeast(12f)
+            val maxLinesPerCell = ((rowHeight - rowPadding * 2f - 3f) / lineSpacing)
+                .toInt().coerceAtLeast(1)
+
+            pageRows.forEachIndexed { rowIndex, row ->
+                val totalLabelIndex = if (row.any { it.startsWith("الإجمالي") }) {
+                    row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 }
+                } else null
+                val mergedTotalSpan = if (totalLabelIndex != null) {
+                    totalLabelSpan.coerceIn(1, headers.size - totalLabelIndex)
+                } else 1
+                val cells = headers.indices.map { index ->
+                    paint.textSize = bodyTextSize
+                    when {
+                        totalLabelIndex != null && index > totalLabelIndex &&
+                            index < totalLabelIndex + mergedTotalSpan -> emptyList()
+                        else -> {
+                            val width = if (index == totalLabelIndex) {
+                                pageColumnWidths.drop(index).take(mergedTotalSpan).sum()
+                            } else pageColumnWidths[index]
+                            wrapText(row.getOrNull(index).orEmpty(), (width - 8f).coerceAtLeast(18f))
+                                .take(maxLinesPerCell)
+                        }
+                    }
+                }
+                val isTotalRow = totalLabelIndex != null
+                if (isTotalRow) {
+                    paint.color = Color.rgb(219, 234, 254)
+                    c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
+                } else if ((pageIndex * 20 + rowIndex) % 2 == 1) {
+                    paint.color = Color.rgb(248, 250, 252)
+                    c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
+                }
+                paint.color = Color.rgb(30, 41, 59)
+                paint.typeface = if (isTotalRow) {
+                    Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                } else Typeface.DEFAULT
                 paint.textSize = bodyTextSize
-                when {
-                    totalLabelIndex != null && index > totalLabelIndex && index < totalLabelIndex + mergedTotalSpan -> emptyList()
-                    else -> {
-                        val width = if (index == totalLabelIndex) pageColumnWidths.drop(index).take(mergedTotalSpan).sum() else pageColumnWidths[index]
-                        wrapText(row.getOrNull(index).orEmpty(), (width - 8f).coerceAtLeast(18f))
+                paint.textAlign = Paint.Align.RIGHT
+                cells.forEachIndexed { columnIndex, lines ->
+                    if (totalLabelIndex == null || columnIndex <= totalLabelIndex ||
+                        columnIndex >= totalLabelIndex + mergedTotalSpan
+                    ) {
+                        val columnRight = columnRight(columnIndex)
+                        val width = if (columnIndex == totalLabelIndex) {
+                            pageColumnWidths.drop(columnIndex).take(mergedTotalSpan).sum()
+                        } else pageColumnWidths[columnIndex]
+                        val textRight = columnRight - 4f
+                        val columnLeft = columnRight - width + 4f
+                        c.save()
+                        c.clipRect(columnLeft, y, columnRight - 1f, y + rowHeight)
+                        lines.forEachIndexed { lineIndex, line ->
+                            c.drawText(
+                                line,
+                                textRight,
+                                y + firstLineBaselineOffset + lineIndex * lineSpacing,
+                                paint
+                            )
+                        }
+                        c.restore()
                     }
                 }
+                paint.color = Color.rgb(226, 232, 240)
+                c.drawLine(margin, y + rowHeight, pageWidth - margin, y + rowHeight, paint)
+                y += rowHeight
             }
-            val maxLines = cells.maxOfOrNull { it.size } ?: 1
-            val rowHeight = maxLines * lineSpacing + rowPadding * 2f + 8f
-            if (y + rowHeight > tableBottom) {
-                finishPage()
-                startPage()
+
+            if (reserveSummary) {
+                paint.color = Color.rgb(226, 232, 240)
+                c.drawRect(margin, y, pageWidth - margin, y + 26f, paint)
+                paint.color = Color.rgb(15, 23, 42)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                paint.textSize = bodyTextSize
+                paint.textAlign = Paint.Align.RIGHT
+                c.drawText("$totalCountLabel: $totalPeopleCount", pageWidth - margin - 4f, y + 11f, paint)
             }
-            val c = canvas!!
-            val isTotalRow = row.any { it.startsWith("الإجمالي") }
-            if (isTotalRow) {
-                paint.color = Color.rgb(219, 234, 254)
-                c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
-            } else if (rowIndex % 2 == 1) {
-                paint.color = Color.rgb(248, 250, 252)
-                c.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
-            }
-            paint.color = Color.rgb(30, 41, 59)
-            paint.typeface = if (isTotalRow) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
-            paint.textSize = bodyTextSize
-            paint.textAlign = Paint.Align.RIGHT
-            cells.forEachIndexed { columnIndex, lines ->
-                if (totalLabelIndex == null || columnIndex <= totalLabelIndex || columnIndex >= totalLabelIndex + mergedTotalSpan) {
-                    val columnRight = columnRight(columnIndex)
-                    val width = if (columnIndex == totalLabelIndex) pageColumnWidths.drop(columnIndex).take(mergedTotalSpan).sum() else pageColumnWidths[columnIndex]
-                    val textRight = columnRight - 4f
-                    val columnLeft = columnRight - width + 4f
-                    c.save()
-                    c.clipRect(columnLeft, y, columnRight - 1f, y + rowHeight)
-                    lines.forEachIndexed { lineIndex, line ->
-                        c.drawText(line, textRight, y + firstLineBaselineOffset + lineIndex * lineSpacing, paint)
-                    }
-                    c.restore()
-                }
-            }
-            paint.color = Color.rgb(226, 232, 240)
-            c.drawLine(margin, y + rowHeight, pageWidth - margin, y + rowHeight, paint)
-            y += rowHeight
+            finishPage(pages.size)
         }
-        if (totalsEnabled && rows.isNotEmpty()) {
-            if (y + 26f > tableBottom) {
-                finishPage()
-                startPage()
-            }
-            paint.color = Color.rgb(226, 232, 240)
-            canvas!!.drawRect(margin, y, pageWidth - margin, y + 26f, paint)
-            paint.color = Color.rgb(15, 23, 42)
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textSize = bodyTextSize
-            paint.textAlign = Paint.Align.RIGHT
-            canvas!!.drawText("$totalCountLabel: $totalPeopleCount", pageWidth - margin - 4f, y + 11f, paint)
-            y += 26f
-        }
-        finishPage()
         val directory = File(context.cacheDir, "reports").apply { mkdirs() }
         val file = File(directory, "personnel_${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { document.writeTo(it) }
