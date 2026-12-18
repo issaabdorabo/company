@@ -158,6 +158,15 @@ dependencies {
 }
 
 tasks.withType<Test> {
+  // Robolectric downloads Android SDK runtime jars inside the test JVM,
+  // independently from Gradle dependency repositories. Route those downloads
+  // through the same Google-hosted Maven Central mirror configured in settings.gradle.kts.
+  systemProperty(
+    "robolectric.dependency.repo.url",
+    "https://maven-central.storage-download.googleapis.com/maven2/"
+  )
+  systemProperty("robolectric.dependency.repo.id", "GoogleHostedMavenCentralMirror")
+
   failFast = true
   timeout.set(Duration.ofMinutes(2))
   testLogging {
