@@ -1208,8 +1208,8 @@ fun PersonnelReportsTabScreen(
                         onClick = { repeatColumnHeaders = !repeatColumnHeaders },
                         label = {
                             Text(
-                                if (repeatColumnHeaders) "تكرار اسم التقرير"
-                                else "عدم تكرار الاسم",
+                                if (repeatColumnHeaders) "تكرار العنوان"
+                                else "إخفاء العنوان",
                                 fontSize = 10.sp,
                                 maxLines = 1
                             )
