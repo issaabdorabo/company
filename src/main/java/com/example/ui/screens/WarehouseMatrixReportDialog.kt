@@ -1764,7 +1764,9 @@ private fun MatrixTablePreview(
     val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
     val signatureTop = pageHeight - 112f
     val bodyHeight = (signatureTop - 12f - dataTop).coerceAtLeast(24f)
-    val maximumRowsPerPage = ((bodyHeight - 22f - 16f) / 22f).toInt().coerceIn(1, 18)
+    // The portrait layout can fit significantly more than 18 rows; calculate the
+    // actual page capacity from the printable body area and split only when necessary.
+    val maximumRowsPerPage = ((bodyHeight - 22f - 16f) / 22f).toInt().coerceIn(1, 40)
     val pages = rows.chunked(maximumRowsPerPage).ifEmpty { listOf(emptyList()) }
     val pageAspectRatio = pageWidth / pageHeight
 
@@ -2096,8 +2098,10 @@ private object MatrixReportFiles {
         val totalRowHeight = 22f
         // Reuse the selected identity fill for identity headers, item cells, and totals.
         val totalFill = identityFillArgb
+        // Keep PDF pagination consistent with the paper preview and use the
+        // full portrait-page capacity instead of imposing an 18-row limit.
         val rowsPerPage = ((bodyHeight - totalRowHeight - 16f) / 22f)
-            .toInt().coerceIn(1, 18)
+            .toInt().coerceIn(1, 40)
         val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val pdf = PdfDocument()
 
