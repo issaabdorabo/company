@@ -14,7 +14,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,10 +26,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
@@ -63,6 +68,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -1159,10 +1166,12 @@ internal fun WarehouseMatrixReportDialog(
 
                     "preview" -> {
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             MatrixTablePreview(
+                                modifier = Modifier.weight(1f),
+                                landscape = landscape,
                                 reportTitle = reportTitle,
                                 reportSubtitle = category + " — " + chosenWarehouses.size + " مخزن — " +
                                     chosenStatuses.size + " حالة — " +
@@ -1707,6 +1716,8 @@ private fun MatrixColorPreviewCell(
 
 @Composable
 private fun MatrixTablePreview(
+    modifier: Modifier = Modifier,
+    landscape: Boolean,
     reportTitle: String,
     reportSubtitle: String,
     headers: List<String>,
@@ -1729,185 +1740,277 @@ private fun MatrixTablePreview(
 ) {
     var pendingStatusColor by remember { mutableStateOf<Pair<String, Color>?>(null) }
     val borderColor = MaterialTheme.colorScheme.outline
-    val serialWidth = 38.dp
-    val itemWidth = 142.dp
-    val statusWidth = 54.dp
-    val maxStatusLines = statuses.maxOfOrNull { ((it.length + 8) / 9).coerceIn(1, 6) } ?: 1
-    val statusCellHeight = maxOf(78, maxStatusLines * 18 + 8).coerceAtMost(150).dp
+    val pageWidth = if (landscape) 1190f else 842f
+    val pageHeight = if (landscape) 842f else 1190f
+    val margin = 22f
+    val baseWidths = buildList {
+        add(38f)
+        add(148f)
+        repeat((headers.size - 2).coerceAtLeast(0)) { add(52f) }
+    }
+    val tableWidthScale = minOf(1f, (pageWidth - margin * 2f) / baseWidths.sum().coerceAtLeast(1f))
+    val columnWidths = baseWidths.map { it * tableWidthScale }
+    val tableWidth = columnWidths.sum()
+    val serialWidth = columnWidths.getOrElse(0) { 38f }.dp
+    val itemWidth = columnWidths.getOrElse(1) { 148f }.dp
+    val statusWidth = (columnWidths.getOrElse(2) { 52f }).dp
     val maxStatusLength = statuses.maxOfOrNull { it.length } ?: 0
-    val pdfStatusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(220f))
-    val rowsPerPage = ((842f - 112f - (46f + 38f + pdfStatusHeaderHeight) - 22f - 16f) / 22f)
-        .toInt().coerceIn(1, 18)
-    val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
+    val statusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(220f))
+    val groupHeaderHeight = 38f
+    val tableTop = 46f
+    val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
+    val signatureTop = pageHeight - 112f
+    val bodyHeight = (signatureTop - 12f - dataTop).coerceAtLeast(24f)
+    val maximumRowsPerPage = ((bodyHeight - 22f - 16f) / 22f).toInt().coerceIn(1, 18)
+    val pages = rows.chunked(maximumRowsPerPage).ifEmpty { listOf(emptyList()) }
+    val pageAspectRatio = pageWidth / pageHeight
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            pages.forEachIndexed { pageIndex, pageRows ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.White,
-                    contentColor = Color(0xFF17212B),
-                    shadowElevation = 2.dp
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Repeat report heading and table headers at the top of each preview page.
-                        Text(
-                            reportTitle,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            reportSubtitle,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF526273),
-                            textAlign = TextAlign.Center
-                        )
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            val pageScale = maxWidth.value / pageWidth
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                itemsIndexed(pages, key = { index, _ -> index }) { pageIndex, pageRows ->
+                    val isLastPage = pageIndex == pages.lastIndex
+                    val totalHeight = if (isLastPage && totals.size >= 2) 22f else 0f
+                    val rowHeight = ((bodyHeight - totalHeight) / maximumRowsPerPage)
+                        .coerceAtLeast(22f)
+                    val contentHeight = pageRows.size * rowHeight + totalHeight
+                    val verticalOffset = ((bodyHeight - contentHeight) / 2f).coerceAtLeast(0f)
 
-                        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                            Row {
-                                MatrixColorPreviewCell(
-                                    modifier = Modifier.width(serialWidth).height(112.dp),
-                                    fill = identityFill,
-                                    borderColor = borderColor,
-                                    longPressOnly = true,
-                                    onColorSelected = onIdentityColor
-                                ) { Text("م", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
-                                MatrixColorPreviewCell(
-                                    modifier = Modifier.width(itemWidth).height(112.dp),
-                                    fill = identityFill,
-                                    borderColor = borderColor,
-                                    longPressOnly = true,
-                                    onColorSelected = onIdentityColor
-                                ) { Text("اسم الصنف", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall) }
-                                groups.forEach { group ->
-                                    val groupStatusCount = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
-                                    Column {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(pageAspectRatio)
+                            .border(1.dp, borderColor, RoundedCornerShape(5.dp)),
+                        shape = RoundedCornerShape(5.dp),
+                        color = Color.White,
+                        contentColor = Color(0xFF17212B),
+                        shadowElevation = 2.dp
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(5.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .width(pageWidth.dp)
+                                    .height(pageHeight.dp)
+                                    .graphicsLayer {
+                                        scaleX = pageScale
+                                        scaleY = pageScale
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().height(tableTop.dp)
+                                        .padding(top = 7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        reportTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        reportSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF526273),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .height((signatureTop - tableTop).dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .width(tableWidth.dp)
+                                            .height((groupHeaderHeight + statusHeaderHeight).dp)
+                                            .align(Alignment.CenterHorizontally)
+                                    ) {
                                         MatrixColorPreviewCell(
-                                            modifier = Modifier.width(statusWidth * groupStatusCount.toFloat()).height(34.dp),
+                                            modifier = Modifier.width(serialWidth)
+                                                .height((groupHeaderHeight + statusHeaderHeight).dp),
                                             fill = identityFill,
                                             borderColor = borderColor,
                                             longPressOnly = true,
                                             onColorSelected = onIdentityColor
                                         ) {
-                                            Text(group.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text("م", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                         }
-                                        Row {
-                                            repeat(groupStatusCount) { statusOffset ->
-                                                val columnIndex = group.startIndex + statusOffset
-                                                val status = headers.getOrNull(columnIndex)?.substringAfter("— ")?.trim()
-                                                    ?.takeIf { candidate -> statuses.any { it == candidate } }
-                                                    ?: statuses.getOrNull(statusOffset).orEmpty()
+                                        MatrixColorPreviewCell(
+                                            modifier = Modifier.width(itemWidth)
+                                                .height((groupHeaderHeight + statusHeaderHeight).dp),
+                                            fill = identityFill,
+                                            borderColor = borderColor,
+                                            longPressOnly = true,
+                                            onColorSelected = onIdentityColor
+                                        ) {
+                                            Text(
+                                                "اسم الصنف",
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                        groups.forEach { group ->
+                                            val count = (group.endIndex - group.startIndex + 1).coerceAtLeast(0)
+                                            Column {
                                                 MatrixColorPreviewCell(
-                                                    modifier = Modifier.width(statusWidth).height(statusCellHeight),
-                                                    fill = statusLabelColorFills[status]
-                                                        ?: statusHeaderFills[columnIndex]
-                                                        ?: Color(0xFFF8FAFC),
+                                                    modifier = Modifier.width(statusWidth * count.toFloat())
+                                                        .height(groupHeaderHeight.dp),
+                                                    fill = identityFill,
                                                     borderColor = borderColor,
                                                     longPressOnly = true,
-                                                    onColorSelected = { pendingStatusColor = status to it }
+                                                    onColorSelected = onIdentityColor
                                                 ) {
                                                     Text(
-                                                        status,
-                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp),
-                                                        fontSize = 10.sp,
-                                                        lineHeight = 12.sp,
+                                                        group.label,
                                                         fontWeight = FontWeight.Bold,
-                                                        textAlign = TextAlign.Center,
-                                                        softWrap = true,
-                                                        maxLines = 6
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        textAlign = TextAlign.Center
                                                     )
+                                                }
+                                                Row(modifier = Modifier.height(statusHeaderHeight.dp)) {
+                                                    repeat(count) { statusOffset ->
+                                                        val columnIndex = group.startIndex + statusOffset
+                                                        val status = headers.getOrNull(columnIndex)
+                                                            ?.substringAfter("— ")?.trim()
+                                                            ?.takeIf { candidate -> statuses.any { it == candidate } }
+                                                            ?: statuses.getOrNull(statusOffset).orEmpty()
+                                                        MatrixColorPreviewCell(
+                                                            modifier = Modifier.width(statusWidth)
+                                                                .height(statusHeaderHeight.dp),
+                                                            fill = statusLabelColorFills[status]
+                                                                ?: statusHeaderFills[columnIndex]
+                                                                ?: Color(0xFFF8FAFC),
+                                                            borderColor = borderColor,
+                                                            longPressOnly = true,
+                                                            onColorSelected = { pendingStatusColor = status to it }
+                                                        ) {
+                                                            Text(
+                                                                status,
+                                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp),
+                                                                fontSize = 10.sp,
+                                                                lineHeight = 12.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                textAlign = TextAlign.Center,
+                                                                softWrap = true,
+                                                                maxLines = 8
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().weight(1f)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .width(tableWidth.dp)
+                                                .align(Alignment.Center)
+                                                .padding(top = verticalOffset.dp)
+                                        ) {
+                                            pageRows.forEach { row ->
+                                                Row(modifier = Modifier.height(rowHeight.dp)) {
+                                                    row.forEachIndexed { index, value ->
+                                                        val width = columnWidths.getOrElse(index) { 52f }.dp
+                                                        val status = headers.getOrNull(index)
+                                                            ?.substringAfter("— ")?.trim().orEmpty()
+                                                        val fill = if (index < 2) identityFill
+                                                            else statusDataColorFills[status]
+                                                                ?: columnFills[index] ?: Color.White
+                                                        MatrixColorPreviewCell(
+                                                            modifier = Modifier.width(width).height(rowHeight.dp),
+                                                            fill = fill,
+                                                            borderColor = borderColor,
+                                                            longPressOnly = true,
+                                                            onColorSelected = {
+                                                                if (index < 2) onIdentityColor(it) else onColumnColor(index, it)
+                                                            }
+                                                        ) {
+                                                            Text(
+                                                                value,
+                                                                modifier = Modifier.padding(horizontal = 2.dp),
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (isLastPage && totals.size >= 2) {
+                                                Row(modifier = Modifier.height(22.dp)) {
+                                                    MatrixColorPreviewCell(
+                                                        modifier = Modifier.width(serialWidth + itemWidth).height(22.dp),
+                                                        fill = identityFill,
+                                                        borderColor = borderColor,
+                                                        longPressOnly = true,
+                                                        onColorSelected = onIdentityColor
+                                                    ) {
+                                                        Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
+                                                    }
+                                                    totals.drop(2).forEach { value ->
+                                                        MatrixColorPreviewCell(
+                                                            modifier = Modifier.width(statusWidth).height(22.dp),
+                                                            fill = identityFill,
+                                                            borderColor = borderColor,
+                                                            longPressOnly = true,
+                                                            onColorSelected = onIdentityColor
+                                                        ) {
+                                                            Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            pageRows.forEach { row ->
-                                Row {
-                                    row.forEachIndexed { index, value ->
-                                        val width = when (index) { 0 -> serialWidth; 1 -> itemWidth; else -> statusWidth }
-                                        val status = headers.getOrNull(index)?.substringAfter("— ")?.trim().orEmpty()
-                                        val fill = if (index < 2) identityFill
-                                            else statusDataColorFills[status] ?: columnFills[index] ?: Color.White
-                                        MatrixColorPreviewCell(
-                                            modifier = Modifier.width(width).height(26.dp),
-                                            fill = fill,
-                                            borderColor = borderColor,
-                                            longPressOnly = true,
-                                            onColorSelected = { if (index < 2) onIdentityColor(it) else onColumnColor(index, it) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height(72.dp).padding(horizontal = margin.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    repeat(5) { index ->
+                                        Column(
+                                            modifier = Modifier.width(112.dp).padding(vertical = 4.dp),
+                                            horizontalAlignment = Alignment.End,
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
                                             Text(
-                                                value,
-                                                modifier = Modifier.padding(horizontal = 2.dp),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = if (index == 1) FontWeight.Bold else FontWeight.Normal,
-                                                maxLines = 1
+                                                ranks.getOrNull(index).orEmpty().ifBlank { "الرتبة/" },
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.labelSmall
                                             )
+                                            Text(names.getOrNull(index).orEmpty().ifBlank { "الاسم" }, style = MaterialTheme.typography.labelSmall)
+                                            Text(roles.getOrNull(index).orEmpty().ifBlank { "الصفة" }, style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 }
-                            }
-
-                            if (pageIndex == pages.lastIndex) {
-                                Row {
-                                    MatrixColorPreviewCell(
-                                        modifier = Modifier.width(serialWidth + itemWidth).height(28.dp),
-                                        fill = identityFill,
-                                        borderColor = borderColor,
-                                        longPressOnly = true,
-                                        onColorSelected = onIdentityColor
-                                    ) {
-                                        Text("الإجمالي", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    totals.drop(2).forEach { value ->
-                                        MatrixColorPreviewCell(
-                                            modifier = Modifier.width(statusWidth).height(28.dp),
-                                            fill = identityFill,
-                                            borderColor = borderColor,
-                                            longPressOnly = true,
-                                            onColorSelected = onIdentityColor
-                                        ) {
-                                            Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                                        }
-                                    }
+                                Box(modifier = Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        "صفحة ${pageIndex + 1} من ${pages.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        textAlign = TextAlign.Center,
+                                        color = Color(0xFF526273)
+                                    )
                                 }
                             }
                         }
-
-                        // The five signature blocks are visible at the bottom of every page.
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            repeat(5) { index ->
-                                Column(
-                                    modifier = Modifier.width(112.dp).padding(vertical = 4.dp),
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(ranks.getOrNull(index).orEmpty().ifBlank { "الرتبة/" }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
-                                    Text(names.getOrNull(index).orEmpty().ifBlank { "الاسم" }, style = MaterialTheme.typography.labelSmall)
-                                    Text(roles.getOrNull(index).orEmpty().ifBlank { "الصفة" }, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                        Text(
-                            "صفحة ${pageIndex + 1} من ${pages.size}",
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center,
-                            color = Color(0xFF526273)
-                        )
                     }
                 }
             }
