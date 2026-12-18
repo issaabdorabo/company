@@ -1470,7 +1470,7 @@ fun PersonnelReportsTabScreen(
                         }
                     }
                 }
-            }            }
+            }
         }
 
 
