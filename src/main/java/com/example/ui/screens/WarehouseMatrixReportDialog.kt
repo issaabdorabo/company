@@ -565,6 +565,11 @@ internal fun WarehouseMatrixReportDialog(
             if (restored.isNotEmpty()) {
                 selectedStatuses.clear()
                 selectedStatuses.addAll(restored)
+                // Upgrade older saved category designs so both calculated columns
+                // are enabled once; subsequent saves preserve the user's choices.
+                if (saved.optInt("computedStatusVersion", 0) < 1) {
+                    selectedStatuses.addAll(MATRIX_DERIVED_STATUSES.filterNot { it in selectedStatuses })
+                }
             }
         }
         saved.optJSONArray("statusOrder")?.let { array ->
@@ -757,6 +762,7 @@ internal fun WarehouseMatrixReportDialog(
             put("onlyItemsWithStock", onlyItemsWithStock)
             put("warehouses", JSONArray(selectedWarehouses.toList()))
             put("statuses", JSONArray(chosenStatuses))
+            put("computedStatusVersion", 1)
             put("statusOrder", JSONArray(statusOrder.toList()))
             put("identityFill", identityFill.toArgb())
             put("statusHeaderFills", JSONObject().apply { statusHeaderFills.forEach { (key, value) -> put(key.toString(), value.toArgb()) } })
