@@ -820,7 +820,9 @@ fun ItemsScreen(
                                 HorizontalDivider()
                             }
                         } else {
-                            configuredItemStatuses.forEach { status ->
+                            // Hide the legacy built-in "موجود" option from management.
+                            // Historical serial/voucher records keep their stored text unchanged.
+                            configuredItemStatuses.filterNot { it.name.trim() == "موجود" }.forEach { status ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
