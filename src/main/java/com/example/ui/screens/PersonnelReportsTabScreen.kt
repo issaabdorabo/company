@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1323,23 +1325,37 @@ fun PersonnelReportsTabScreen(
             shape = RoundedCornerShape(12.dp),
             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
         ) {
-            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(9.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("معاينة التقرير", fontWeight = FontWeight.Bold)
-                    Text("${reportRowsWithTotals.size} صف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "${reportRowsWithTotals.size} صف",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 if (reportData.first.isEmpty()) {
                     Text("اختر عموداً واحداً على الأقل لعرض المعاينة.", style = MaterialTheme.typography.bodySmall)
                 } else if (reportData.second.isEmpty()) {
                     Text("لا توجد سجلات مطابقة للفلاتر.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                    val previewHorizontalScroll = rememberScrollState()
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        Column {
+                        item(key = "personnel-preview-header") {
                             Row(
-                                modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                                modifier = Modifier
+                                    .horizontalScroll(previewHorizontalScroll)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                     .padding(vertical = 4.dp, horizontal = 4.dp)
                             ) {
                                 reportData.first.forEachIndexed { headerIndex, header ->
@@ -1350,8 +1366,6 @@ fun PersonnelReportsTabScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         if (selectedHeaderKey == key) {
-                                            // Keep every control visible even at the minimum column width.
-                                            // Only the long-pressed column owns this compact two-row toolbar.
                                             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                                     Box(
@@ -1403,38 +1417,60 @@ fun PersonnelReportsTabScreen(
                                     }
                                 }
                             }
-                            reportRowsForPreview.forEachIndexed { index, row ->
-                                val isTotalRow = totalsEnabled && index == reportRowsForPreview.lastIndex && row == reportRowsWithTotals.lastOrNull()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .combinedClickable(onClick = {}, onLongClick = { selectedHeaderKey = null })
-                                        .background(if (isTotalRow) MaterialTheme.colorScheme.secondaryContainer else if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                                        .padding(vertical = 7.dp, horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val mergedLabelIndex = if (isTotalRow) row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 } else null
-                                    val mergedSpan = if (mergedLabelIndex != null) totalLabelSpan.coerceIn(1, row.size - mergedLabelIndex) else 1
-                                    row.forEachIndexed { cellIndex, value ->
-                                        if (mergedLabelIndex != null && cellIndex > mergedLabelIndex && cellIndex < mergedLabelIndex + mergedSpan) return@forEachIndexed
-                                        val key = reportPreviewColumnKeys.getOrElse(cellIndex) { activeColumns.lastOrNull() ?: "notes" }
-                                        val cellWidth = if (cellIndex == mergedLabelIndex) reportPreviewColumnKeys.drop(cellIndex).take(mergedSpan).sumOf { previewColumnWidth(it) } else previewColumnWidth(key)
-                                        Text(
-                                            value.ifBlank { "—" },
-                                            modifier = Modifier.width(cellWidth.dp).padding(horizontal = 4.dp),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = if (isTotalRow) FontWeight.Bold else FontWeight.Normal,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                        }
+                        itemsIndexed(
+                            items = reportRowsForPreview,
+                            key = { index, row -> "personnel-preview-row-$index-${row.getOrNull(1).orEmpty()}" }
+                        ) { index, row ->
+                            val isTotalRow = totalsEnabled &&
+                                index == reportRowsForPreview.lastIndex &&
+                                row == reportRowsWithTotals.lastOrNull()
+                            Row(
+                                modifier = Modifier
+                                    .horizontalScroll(previewHorizontalScroll)
+                                    .combinedClickable(onClick = {}, onLongClick = { selectedHeaderKey = null })
+                                    .background(
+                                        if (isTotalRow) MaterialTheme.colorScheme.secondaryContainer
+                                        else if (index % 2 == 0) MaterialTheme.colorScheme.surface
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    )
+                                    .padding(vertical = 7.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val mergedLabelIndex = if (isTotalRow) {
+                                    row.indexOfFirst { it.startsWith("الإجمالي") }.takeIf { it >= 0 }
+                                } else null
+                                val mergedSpan = if (mergedLabelIndex != null) {
+                                    totalLabelSpan.coerceIn(1, row.size - mergedLabelIndex)
+                                } else 1
+                                row.forEachIndexed { cellIndex, value ->
+                                    if (mergedLabelIndex != null &&
+                                        cellIndex > mergedLabelIndex &&
+                                        cellIndex < mergedLabelIndex + mergedSpan
+                                    ) return@forEachIndexed
+                                    val key = reportPreviewColumnKeys.getOrElse(cellIndex) {
+                                        activeColumns.lastOrNull() ?: "notes"
                                     }
+                                    val cellWidth = if (cellIndex == mergedLabelIndex) {
+                                        reportPreviewColumnKeys.drop(cellIndex).take(mergedSpan)
+                                            .sumOf { previewColumnWidth(it) }
+                                    } else previewColumnWidth(key)
+                                    Text(
+                                        value.ifBlank { "—" },
+                                        modifier = Modifier.width(cellWidth.dp).padding(horizontal = 4.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isTotalRow) FontWeight.Bold else FontWeight.Normal,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
                 }
-            }
+            }            }
         }
 
 
