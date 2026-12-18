@@ -436,6 +436,7 @@ internal fun WarehouseMatrixReportDialog(
     val downloadedReportJson by viewModel.downloadedMonthlyReportJson.collectAsState()
 
     var reportTitle by remember { mutableStateOf("تقرير جرد المخازن") }
+    var landscape by remember { mutableStateOf(true) }
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
     var onlyItemsWithStock by remember(category) { mutableStateOf(false) }
     var categoryMenu by remember { mutableStateOf(false) }
@@ -512,12 +513,17 @@ internal fun WarehouseMatrixReportDialog(
         viewModel.clearDownloadedMonthlyReportJson()
     }
 
+    LaunchedEffect(categories) {
+        if (category !in categories) category = categories.firstOrNull().orEmpty()
+    }
+
     LaunchedEffect(category, statuses, warehouses) {
         if (category.isBlank()) return@LaunchedEffect
         val saved = runCatching { JSONObject(categoryDesignPrefs.getString(categoryDesignKey, "{}").orEmpty()) }
             .getOrElse { JSONObject() }
         if (saved.length() == 0) return@LaunchedEffect
         saved.optString("reportTitle").takeIf { it.isNotBlank() }?.let { reportTitle = it }
+        if (saved.has("landscape")) landscape = saved.optBoolean("landscape", true)
         if (saved.has("onlyItemsWithStock")) onlyItemsWithStock = saved.optBoolean("onlyItemsWithStock", false)
         saved.optJSONArray("warehouses")?.let { array ->
             val validIds = warehouses.filterNot { it.name.trim() == "البشرية" }.map { it.id }.toSet()
@@ -701,6 +707,7 @@ internal fun WarehouseMatrixReportDialog(
         val design = JSONObject().apply {
             put("category", category)
             put("reportTitle", reportTitle)
+            put("landscape", landscape)
             put("onlyItemsWithStock", onlyItemsWithStock)
             put("warehouses", JSONArray(selectedWarehouses.toList()))
             put("statuses", JSONArray(chosenStatuses))
@@ -731,6 +738,7 @@ internal fun WarehouseMatrixReportDialog(
         return JSONObject().apply {
             put("reportType", "inventory_matrix_monthly")
             put("reportTitle", reportTitle.trim())
+            put("landscape", landscape)
             put("onlyItemsWithStock", onlyItemsWithStock)
             put("reportName", reportName)
             put("category", category)
@@ -789,7 +797,8 @@ internal fun WarehouseMatrixReportDialog(
             statusHeaderColorArgb = jsonNamedColorInts(json, "statusColorArgb") +
                 jsonNamedColorInts(json, "statusHeaderColorArgb"),
             statusDataColorArgb = jsonNamedColorInts(json, "statusColorArgb") +
-                jsonNamedColorInts(json, "statusDataColorArgb")
+                jsonNamedColorInts(json, "statusDataColorArgb"),
+            landscape = json.optBoolean("landscape", true)
         )
     }
 
@@ -905,6 +914,24 @@ internal fun WarehouseMatrixReportDialog(
                                 label = { Text("اسم التقرير الذي يظهر في أعلى الصفحة") },
                                 singleLine = true
                             )
+                            Text("اتجاه الورقة", fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    modifier = Modifier.weight(1f),
+                                    selected = landscape,
+                                    onClick = { landscape = true },
+                                    label = { Text("أفقي") }
+                                )
+                                FilterChip(
+                                    modifier = Modifier.weight(1f),
+                                    selected = !landscape,
+                                    onClick = { landscape = false },
+                                    label = { Text("عمودي") }
+                                )
+                            }
                             Text("الفئة", fontWeight = FontWeight.Bold)
                             Box {
                                 OutlinedButton(onClick = { categoryMenu = true }) {
@@ -1184,7 +1211,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
                                                     columnFillArgb = columnFills.mapValues { it.value.toArgb() },
                                                      statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
-                                                     statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() }
+                                                     statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
+                                                     landscape = landscape
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1205,7 +1233,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     statusHeaderFillArgb = statusHeaderFills.mapValues { it.value.toArgb() },
                                                     columnFillArgb = columnFills.mapValues { it.value.toArgb() },
                                                      statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
-                                                     statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() }
+                                                     statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
+                                                     landscape = landscape
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
@@ -1457,7 +1486,8 @@ internal fun WarehouseMatrixReportDialog(
                                             MatrixReportFiles.createPdf(
                                                 context, r.title, r.headers, r.headerRows, r.groups,
                                                 r.rows, r.totals, r.ranks, r.names, r.roles,
-                                                identityFillArgb = Color(MATRIX_TOTAL_FILL).toArgb()
+                                                identityFillArgb = Color(MATRIX_TOTAL_FILL).toArgb(),
+                                                landscape = landscape
                                             )
                                         }
                                     }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ فروقات الجرد PDF") }
@@ -1935,17 +1965,20 @@ private object MatrixReportFiles {
         statusHeaderFillArgb: Map<Int, Int> = emptyMap(),
         columnFillArgb: Map<Int, Int> = emptyMap(),
         statusHeaderColorArgb: Map<String, Int> = emptyMap(),
-        statusDataColorArgb: Map<String, Int> = emptyMap()
+        statusDataColorArgb: Map<String, Int> = emptyMap(),
+        landscape: Boolean = true
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
-        val widths = buildList {
+        val baseWidths = buildList {
             add(38f)
             add(148f)
             repeat((headers.size - 2).coerceAtLeast(0)) { add(52f) }
         }
-        val pageWidth = maxOf(1190f, widths.sum() + margin * 2).toInt()
-        val pageHeight = 842
+        val pageWidth = if (landscape) maxOf(1190f, baseWidths.sum() + margin * 2).toInt() else 842
+        val pageHeight = if (landscape) 842 else 1190
+        val widthScale = minOf(1f, (pageWidth - margin * 2) / baseWidths.sum().coerceAtLeast(1f))
+        val widths = baseWidths.map { it * widthScale }
         val tableTop = 46f
         val groupHeaderHeight = 38f
         val maxStatusLength = headerRows.getOrNull(1)?.maxOfOrNull { it.length } ?: 0
