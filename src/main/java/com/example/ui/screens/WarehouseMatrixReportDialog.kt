@@ -65,10 +65,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1717,7 +1717,7 @@ private fun MatrixColorPreviewCell(
 @Composable
 private fun MatrixTablePreview(
     modifier: Modifier = Modifier,
-    landscape: Boolean,
+    landscape: Boolean = true,
     reportTitle: String,
     reportSubtitle: String,
     headers: List<String>,
@@ -1777,9 +1777,6 @@ private fun MatrixTablePreview(
                     val totalHeight = if (isLastPage && totals.size >= 2) 22f else 0f
                     val rowHeight = ((bodyHeight - totalHeight) / maximumRowsPerPage)
                         .coerceAtLeast(22f)
-                    val contentHeight = pageRows.size * rowHeight + totalHeight
-                    val verticalOffset = ((bodyHeight - contentHeight) / 2f).coerceAtLeast(0f)
-
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1913,6 +1910,7 @@ private fun MatrixTablePreview(
                                         }
                                     }
 
+                                    Spacer(modifier = Modifier.height(12.dp))
                                     Box(
                                         modifier = Modifier.fillMaxWidth().weight(1f)
                                     ) {
@@ -1920,7 +1918,6 @@ private fun MatrixTablePreview(
                                             modifier = Modifier
                                                 .width(tableWidth.dp)
                                                 .align(Alignment.Center)
-                                                .padding(top = verticalOffset.dp)
                                         ) {
                                             pageRows.forEach { row ->
                                                 Row(modifier = Modifier.height(rowHeight.dp)) {
