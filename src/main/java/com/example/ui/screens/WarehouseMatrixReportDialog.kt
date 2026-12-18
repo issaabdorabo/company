@@ -2078,24 +2078,28 @@ private object MatrixReportFiles {
             add(148f)
             repeat((headers.size - 2).coerceAtLeast(0)) { add(52f) }
         }
-        val pageWidth = if (landscape) maxOf(1190f, baseWidths.sum() + margin * 2).toInt() else 842
+        // Keep the selected paper size fixed. If the table is narrower than the page,
+        // center it; if it is wider, scale its columns down to fit the printable width.
+        val pageWidth = if (landscape) 1190 else 842
         val pageHeight = if (landscape) 842 else 1190
         val widthScale = minOf(1f, (pageWidth - margin * 2) / baseWidths.sum().coerceAtLeast(1f))
         val widths = baseWidths.map { it * widthScale }
+        val tableRight = (pageWidth + widths.sum()) / 2f
         val tableTop = 46f
         val groupHeaderHeight = 38f
         val maxStatusLength = headerRows.getOrNull(1)?.maxOfOrNull { it.length } ?: 0
         val statusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(220f))
         val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
-        val rowHeight = 22f
-        val totalFill = identityFillArgb
-        val rowsPerPage = ((pageHeight - 112f - dataTop - rowHeight - 16f) / rowHeight)
+        val signatureTop = pageHeight - 112f
+        val bodyHeight = (signatureTop - 12f - dataTop).coerceAtLeast(24f)
+        val totalRowHeight = 22f
+        val rowsPerPage = ((bodyHeight - totalRowHeight - 16f) / 22f)
             .toInt().coerceIn(1, 18)
         val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val pdf = PdfDocument()
 
-        fun leftOf(column: Int): Float = pageWidth - margin - widths.take(column + 1).sum()
-        fun rightOf(column: Int): Float = pageWidth - margin - widths.take(column).sum()
+        fun leftOf(column: Int): Float = tableRight - widths.take(column + 1).sum()
+        fun rightOf(column: Int): Float = tableRight - widths.take(column).sum()
 
         fun drawCell(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, fillColor: Int, paint: Paint) {
             paint.style = Paint.Style.FILL
@@ -2120,6 +2124,13 @@ private object MatrixReportFiles {
             val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
             val page = pdf.startPage(info)
             val canvas = page.canvas
+            val hasTotals = pageIndex == pages.lastIndex && totals.size >= 2
+            val reservedTotalHeight = if (hasTotals) totalRowHeight else 0f
+            val rowHeight = ((bodyHeight - reservedTotalHeight) / rowsPerPage).coerceAtLeast(22f)
+            val contentHeight = pageRows.size * rowHeight + reservedTotalHeight
+            // Full pages reach the signature block. A shorter final page is centered
+            // in the remaining body area instead of leaving all blank space at the bottom.
+            val verticalOffset = ((bodyHeight - contentHeight) / 2f).coerceAtLeast(0f)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.BLACK
                 textSize = 9f
@@ -2171,7 +2182,7 @@ private object MatrixReportFiles {
 
             // Body rows follow the same right-to-left physical order as the source report.
             pageRows.forEachIndexed { rowIndex, row ->
-                val y = dataTop + rowIndex * rowHeight
+                val y = dataTop + verticalOffset + rowIndex * rowHeight
                 row.forEachIndexed { column, value ->
                     val statusText = headerRows.getOrNull(1)?.getOrNull(column).orEmpty()
                     val fill = if (column < 2) totalFill
@@ -2180,12 +2191,12 @@ private object MatrixReportFiles {
                             ?: android.graphics.Color.WHITE
                     drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
                     val cx = (leftOf(column) + rightOf(column)) / 2f
-                    drawCentered(canvas, value, cx, y + 14.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
+                    drawCentered(canvas, value, cx, y + rowHeight / 2f + 3.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
                 }
             }
 
-            if (pageIndex == pages.lastIndex) {
-                val y = dataTop + pageRows.size * rowHeight
+            if (hasTotals) {
+                val y = dataTop + verticalOffset + pageRows.size * rowHeight
                 if (totals.size >= 2) {
                     val mergedLeft = leftOf(1)
                     val mergedRight = rightOf(0)
@@ -2201,7 +2212,6 @@ private object MatrixReportFiles {
             }
 
             // Signature blocks repeat on each page; no underline is drawn beneath them.
-            val signatureTop = pageHeight - 112f
             val signatureWidth = (pageWidth - margin * 2) / 5f
             for (i in 0 until 5) {
                 val rightX = pageWidth - margin - signatureWidth * i
