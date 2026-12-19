@@ -386,13 +386,30 @@ fun TransactionsScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (selectedSpecialTab != null) {
+                val canViewAllSpecialWarehouses = devicePermissions.canViewAllWarehouses &&
+                    devicePermissions.warehousePermissions.isEmpty()
+                val specialVisibleWarehouses = warehouses.filter { warehouse ->
+                    isMainDevice || devicePermissions.isMainDevice || canViewAllSpecialWarehouses ||
+                        devicePermissions.warehousePermissions.any { it.warehouseId == warehouse.id && it.canView }
+                }
+                val specialVisibleWarehouseIds = specialVisibleWarehouses.map { it.id }.toSet()
+                val specialVisibleWarehouseNames = specialVisibleWarehouses.map { it.name }
                 val excludedRows = serialRecords
+                    .filter { it.warehouseId in specialVisibleWarehouseIds }
                     .filter { it.isExcluded && it.disbursedVoucherId == null }
                     .filter { selectedWarehouseFilterId == null || it.warehouseId == selectedWarehouseFilterId }
                     .filter { searchQuery.isBlank() || it.serialNumber.contains(searchQuery, true) ||
                         (items.firstOrNull { item -> item.id == it.itemId }?.name.orEmpty().contains(searchQuery, true)) }
                     .sortedWith(compareBy({ it.warehouseId }, { it.itemId }, { it.unitIndex }))
                 val deletedLogs = operationAuditLogs.filter { log ->
+                    val belongsToVisibleWarehouse = isMainDevice || devicePermissions.isMainDevice ||
+                        canViewAllSpecialWarehouses || specialVisibleWarehouseNames.any { name ->
+                            log.details.contains(name, true) || log.title.contains(name, true)
+                        }
+                    val matchesSelectedWarehouse = selectedWarehouseFilterId == null ||
+                        specialVisibleWarehouses.firstOrNull { it.id == selectedWarehouseFilterId }?.let { warehouse ->
+                            log.details.contains(warehouse.name, true) || log.title.contains(warehouse.name, true)
+                        } == true
                     when (selectedSpecialTab) {
                         "DELETED_EXCLUDED" -> log.operationType.equals("DELETE_EXCLUDED_ITEMS", true) ||
                             log.title.contains("حذف", true) && log.title.contains("مستبعد", true)
@@ -402,7 +419,8 @@ fun TransactionsScreen(
                             log.title.contains("إخفاء صنف من جدول مخزن", true) ||
                             log.title.contains("حذف الصنف:", true)
                         else -> false
-                    } && (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
+                    } && belongsToVisibleWarehouse && matchesSelectedWarehouse &&
+                        (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
                         (searchQuery.isBlank() || log.title.contains(searchQuery, true) || log.details.contains(searchQuery, true))
                 }.sortedByDescending { it.timestamp }
                 LazyColumn(
