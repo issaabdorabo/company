@@ -2116,16 +2116,14 @@ class InventoryRepository(
                 }
             if (restored.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(restored)
 
-            if (!targetExcluded) {
-                val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
-                    .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
-                warehouseItemAssociationDao.insertAssociation(
-                    (existingAssociation ?: WarehouseItemAssociation(
-                        warehouseId = warehouseId,
-                        itemId = itemId
-                    )).copy(isRemoved = false)
-                )
-            }
+            val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+            warehouseItemAssociationDao.insertAssociation(
+                (existingAssociation ?: WarehouseItemAssociation(
+                    warehouseId = warehouseId,
+                    itemId = itemId
+                )).copy(isRemoved = false)
+            )
             val adjustmentId = if (!targetExcluded && restoreQuantity > 0.0001) {
                 val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
                 adjustWarehouseStock(
