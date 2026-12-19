@@ -5827,10 +5827,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long,
         itemId: Long,
         details: List<ItemUnitSerialRecord>,
-        notifyCompletion: Boolean = true
+        notifyCompletion: Boolean = true,
+        onProgress: (Int) -> Unit = {}
     ): List<ItemUnitSerialRecord> {
         check(isMainDevice.value) { "استيراد الوحدات من Excel متاح للمستخدم الرئيسي فقط" }
         require(details.isNotEmpty()) { "لا توجد وحدات صالحة للاستيراد" }
+        onProgress(0)
         val item = items.value.firstOrNull { it.id == itemId }
             ?: throw IllegalArgumentException("الصنف المحدد غير موجود")
         // The warehouse table stores one durable row per imported unit for every
@@ -5848,6 +5850,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val existingRecords = repository.ensureSerialUnitsForStock(
             warehouseId = warehouseId, itemId = itemId, expectedCount = current.toInt()
         ).records
+        onProgress(15)
         val firstNewUnitIndex = (existingRecords.maxOfOrNull { it.unitIndex } ?: 0) + 1
         val target = current + details.size
         val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
@@ -5859,6 +5862,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             actorName = userName.value.ifBlank { "مستخدم التطبيق" },
             actorDeviceName = "الجهاز الرئيسي"
         )
+        onProgress(40)
         // Always create new identities for imported units; existing unit IDs and metadata stay intact.
         val completed = details.mapIndexed { index, detail ->
             ItemUnitSerialRecord(
@@ -5874,13 +5878,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notes = detail.notes.trim()
             )
         }
+        onProgress(65)
         val saved = saveSerialsAndGet(completed)
+        onProgress(95)
         val voucherQueued = queueGeneratedStockVoucher(
             voucherId = adjustmentId,
             operationType = "ADJUST_STOCK",
             title = "استيراد وحدات للصنف: ${item.name}",
             details = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName) للصنف (${item.name}) من Excel"
         )
+        onProgress(100)
         if (notifyCompletion) {
             notifyAndPropagate(
                 action = DeviceAction.ADJUST_STOCK,
