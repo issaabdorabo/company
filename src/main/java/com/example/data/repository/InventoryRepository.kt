@@ -2129,11 +2129,11 @@ class InventoryRepository(
                 )
             } else null
             if (!targetExcluded) reindexActiveSerialUnits(warehouseId, itemId, now)
-            val finalRows = if (targetExcluded) {
+            val finalRows = (if (targetExcluded) {
                 itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId)
             } else {
                 itemUnitSerialDao.getSerialsList(warehouseId, itemId)
-            }.filter { row -> restored.any { it.id == row.id } }
+            }).filter { row -> restored.any { it.id == row.id } }
             finalRows to adjustmentId
         }
     }
