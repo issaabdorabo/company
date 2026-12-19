@@ -1432,12 +1432,13 @@ fun ReportsScreen(
                 item.category.ifBlank { "عام" } !in selectedItemCategories
             ) return@forEach
             val warehouseName = warehouseById[stock.warehouseId]?.name ?: "مخزن رقم ${stock.warehouseId}"
-            if (item.hasSerialNumbers) {
-                var serialRows = reportSerialRecords.filter {
-                    it.warehouseId == stock.warehouseId &&
-                        it.itemId == stock.itemId &&
-                        it.disbursedVoucherId == null
-                }
+            val currentUnitRows = reportSerialRecords.filter {
+                it.warehouseId == stock.warehouseId &&
+                    it.itemId == stock.itemId &&
+                    it.disbursedVoucherId == null
+            }
+            if (item.hasSerialNumbers || currentUnitRows.isNotEmpty()) {
+                var serialRows = currentUnitRows
                 if (selectedSerialStatuses.isNotEmpty()) {
                     serialRows = serialRows.filter { serial -> selectedSerialStatuses.any { selected -> reportStatusMatches(serial.status, selected) } }
                 }
