@@ -195,7 +195,7 @@ fun ItemsScreen(
     val configuredSerialSubUnits by viewModel.serialSubUnits.collectAsState()
     val serialExcelItems = remember(allItemsList, catalogueItems) {
         (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
-            .filter { it.hasSerialNumbers }
+            .filterNot { it.category.trim().contains("ذخائر") }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
     }
     val isMainDevice by viewModel.isMainDevice.collectAsState()
@@ -268,8 +268,11 @@ fun ItemsScreen(
                     issues += rowLabel + ": الحالة «" + row.status + "» غير مطابقة لقائمة الحالات في التطبيق."
                     return@forEach
                 }
-                if (!item.hasSerialNumbers) {
-                    issues += rowLabel + ": الصنف «" + item.name + "» لا يدعم الوحدات ذات الأرقام التسلسلية."
+                // The standard table-row import uses unit rows for every non-ammunition
+                // category, including catalogue items whose serial-number flag is disabled.
+                // Ammunition has a separate column-matching import path.
+                if (item.category.trim().contains("ذخائر")) {
+                    issues += rowLabel + ": صنف الذخائر يُستورد من أعمدة جدول الذخائر المخصصة، وليس من نموذج بيانات الوحدات."
                     return@forEach
                 }
 
@@ -1004,8 +1007,8 @@ fun ItemsScreen(
     if (showSerialExcelModeDialog) {
         AlertDialog(
             onDismissRequest = { showSerialExcelModeDialog = false },
-            title = { Text("نوع استيراد وحدات الأصناف") },
-            text = { Text("حدد نطاق البيانات التي تريد استيرادها من ملف Excel.") },
+            title = { Text("استيراد بيانات جداول الأصناف من Excel") },
+            text = { Text("حدد نطاق الأصناف التي تريد استيراد صفوفها من ملف Excel. تُستورد جميع الفئات غير الذخائر، وللذخائر نموذج أعمدة مستقل.") },
             confirmButton = {
                 Column {
                     Button(
@@ -1015,19 +1018,19 @@ fun ItemsScreen(
                             showSerialExcelColumnsDialog = true
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("استيراد بيانات جميع الأصناف") }
+                    ) { Text("استيراد صفوف جميع الأصناف") }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
                             showSerialExcelModeDialog = false
                             if (serialExcelItems.isEmpty()) {
-                                serialExcelError = "لا توجد أصناف مفعّل لها الترقيم التسلسلي."
+                                serialExcelError = "لا توجد أصناف متاحة للاستيراد."
                             } else {
                                 showSerialExcelItemPicker = true
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("استيراد صنف محدد") }
+                    ) { Text("استيراد صفوف صنف محدد") }
                 }
             },
             dismissButton = {
