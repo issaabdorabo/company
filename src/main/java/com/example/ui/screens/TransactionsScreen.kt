@@ -423,7 +423,7 @@ fun TransactionsScreen(
                         "DELETED_EXCLUDED" -> log.operationType in setOf("DELETED_EXCLUDED_SERIAL_ROWS", "DELETE_EXCLUDED_ITEMS") ||
                             log.title.contains("حذف", true) && log.title.contains("مستبعد", true)
                         "DELETED" -> log.operationType in setOf(
-                            "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE"
+                            "DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE"
                         ) || log.title.contains("حذف نهائي لصنف", true) ||
                             log.title.contains("إخفاء صنف من جدول مخزن", true) ||
                             log.title.contains("حذف الصنف:", true)
@@ -459,7 +459,8 @@ fun TransactionsScreen(
                 if (selectedSpecialTab != "EXCLUDED" && deletedLogs.isNotEmpty()) {
                     val selectedLogs = deletedLogs.filter { it.id in selectedArchiveIds }
                     val selectedRestorableLogs = selectedLogs.filter {
-                        it.operationType == "DELETED_WAREHOUSE_SERIAL_ROWS" ||
+                        it.operationType == "DELETED_WAREHOUSE_ITEM_ROW" ||
+                            it.operationType == "DELETED_WAREHOUSE_SERIAL_ROWS" ||
                             it.operationType == "DELETED_EXCLUDED_SERIAL_ROWS"
                     }
                     Row(
@@ -532,7 +533,8 @@ fun TransactionsScreen(
                             } else items(deletedLogs, key = { "deleted-log-${it.id}" }) { log ->
                                 val archive = runCatching { JSONObject(log.details) }.getOrNull()
                                 val archiveType = archive?.optString("archiveType").orEmpty()
-                                val isRecoverable = archiveType == "DELETED_WAREHOUSE_SERIAL_ROWS" ||
+                                val isRecoverable = archiveType == "DELETED_WAREHOUSE_ITEM_ROW" ||
+                                    archiveType == "DELETED_WAREHOUSE_SERIAL_ROWS" ||
                                     archiveType == "DELETED_EXCLUDED_SERIAL_ROWS"
                                 val rowArray = archive?.optJSONArray("rows")
                                 Card(modifier = Modifier.fillMaxWidth()) {
