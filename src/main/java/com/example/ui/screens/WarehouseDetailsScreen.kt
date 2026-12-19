@@ -2729,19 +2729,6 @@ private fun WarehouseItemCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Button to open item serial / unit breakdown only for serialized items
-                    if (itemStock.hasSerialNumbers) {
-                        IconButton(
-                            onClick = onSerialTracking,
-                            modifier = Modifier.testTag("warehouse_serial_tracking_btn_${itemStock.itemId}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FormatListNumbered,
-                                contentDescription = "تفصيل وترقيم الوحدات",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
                     if (!isExcluded) {
                         IconButton(onClick = onEdit) {
                             Icon(Icons.Default.Edit, contentDescription = "تعديل بيانات الصنف ورصيد المخزن", tint = MaterialTheme.colorScheme.primary)
