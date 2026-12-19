@@ -391,8 +391,29 @@ object ReportGenerator {
             }
         }
 
-        val totalWeight = if (pdfCols.isNotEmpty()) pdfCols.sumOf { it.weight.toDouble() }.toFloat() else 1f
-        val colWidths = pdfCols.map { (it.weight / totalWeight) * contentWidth }
+        // Auto-fit each PDF column to its header and longest value, while respecting
+        // configured widths and limiting very long cells so the full table still fits.
+        val autoFitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 9f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
+        val fittedWeights = pdfCols.mapIndexed { index, column ->
+            val longestContentWidth = rows.maxOfOrNull { row ->
+                autoFitPaint.measureText(column.getValue(row, index))
+            } ?: 0f
+            val headerWidth = autoFitPaint.measureText(column.title)
+            val automaticWidth = maxOf(headerWidth, longestContentWidth)
+                .plus(14f)
+                .coerceIn(44f, 210f)
+            val configuredWidth = if (column.weight > 20f) {
+                column.weight.coerceIn(44f, 210f)
+            } else {
+                (column.weight * 70f).coerceIn(44f, 210f)
+            }
+            maxOf(automaticWidth, configuredWidth)
+        }
+        val totalWeight = fittedWeights.sum().takeIf { it > 0f } ?: 1f
+        val colWidths = fittedWeights.map { (it / totalWeight) * contentWidth }
 
         fun wrapToColumn(text: String, maxWidth: Float): List<String> {
             val result = mutableListOf<String>()
