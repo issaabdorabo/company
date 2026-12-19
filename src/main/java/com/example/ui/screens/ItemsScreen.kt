@@ -234,6 +234,7 @@ fun ItemsScreen(
             val knownAmmunitionColumns = (
                 configuredSerialSubUnits.map { it.name } + existingForAmmunition.map { it.subUnit }
                 ).map(normalize).filter { it.isNotBlank() }.toSet()
+                .ifEmpty { setOf(normalize("بدون وحدة")) }
             val reservedSerialHeaders = SerialUnitXlsxImporter.requiredHeaders.map(normalize).toSet()
             val matrixColumns = sheet.headers.filter { header ->
                 header != itemHeader && header != warehouseHeader && header.isNotBlank()
@@ -300,9 +301,10 @@ fun ItemsScreen(
                     val warehouse = warehouseMatches.single()
                     matrixColumns.forEach columnLoop@ { header ->
                         val normalizedColumn = normalize(header)
-                        val subUnit = (configuredSerialSubUnits.map { it.name } + existingForAmmunition.map { it.subUnit })
+                        val matchedSubUnit = (configuredSerialSubUnits.map { it.name } + existingForAmmunition.map { it.subUnit })
                             .firstOrNull { normalize(it) == normalizedColumn }
-                        if (subUnit.isNullOrBlank()) {
+                        val subUnit = matchedSubUnit ?: if (normalizedColumn == normalize("بدون وحدة")) "" else null
+                        if (subUnit == null) {
                             if (row[header].orEmpty().isNotBlank()) {
                                 issues += "$rowLabel: العمود «$header» غير موجود ضمن أعمدة جدول الذخائر."
                             }
