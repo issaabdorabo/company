@@ -107,6 +107,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun normalizeReportStatusKey(value: String): String =
+    value.trim()
+        .replace("ـ", "")
+        .filterNot { it in '\u064B'..'\u065F' || it == '\u0670' || it == '\u200E' || it == '\u200F' }
+        .replace(Regex("\\s+"), " ")
+
+internal fun reportStatusMatches(actual: String, selected: String): Boolean =
+    normalizeReportStatusKey(actual).equals(normalizeReportStatusKey(selected), ignoreCase = true)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ReportsScreen(
@@ -479,7 +488,10 @@ fun ReportsScreen(
     val reportSerialRecords = allSerialRecords.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
     val serialStatusOptions = remember(itemStatuses, reportSerialRecords) {
         (itemStatuses.map { it.name } + reportSerialRecords.map { it.status })
-            .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy(::normalizeReportStatusKey)
+            .sorted()
     }
     val serialSubUnitOptions = remember(reportSerialRecords) {
         reportSerialRecords.map { it.subUnit }.map { it.trim() }
@@ -765,14 +777,12 @@ fun ReportsScreen(
         val itemAllowedInWarehouse: (Long?, Long) -> Boolean = { warehouseId, itemId ->
             warehouseId != null && (globalReportAccess || (warehouseId to itemId) in reportWarehouseItemPairs)
         }
-        val matchesSerialFilter: (Long, String, String, String) -> Boolean = { itemId, serialNumber, itemStatus, unitSub ->
-            if (!serialFiltersActive) true
-            else {
-                val serialized = itemId in serialEnabledItemIds || serialNumber.isNotBlank()
-                serialized &&
-                    (selectedSerialStatuses.isEmpty() || itemStatus in selectedSerialStatuses) &&
-                    (selectedSerialSubUnits.isEmpty() || unitSub in selectedSerialSubUnits)
-            }
+        val matchesSerialFilter: (Long, String, String, String) -> Boolean = { _, _, itemStatus, unitSub ->
+            !serialFiltersActive ||
+                ((selectedSerialStatuses.isEmpty() ||
+                    selectedSerialStatuses.any { reportStatusMatches(itemStatus, it) }) &&
+                 (selectedSerialSubUnits.isEmpty() ||
+                    selectedSerialSubUnits.any { it.trim() == unitSub.trim() }))
         }
 
         val matchesDateRange: (Long) -> Boolean = { date ->
@@ -845,7 +855,7 @@ fun ReportsScreen(
                     .filter { selectedWarehouseIds.isEmpty() || it.warehouseId in selectedWarehouseIds }
                     .filter { selectedItemIds.isEmpty() || it.itemId in selectedItemIds }
                     .filter { matchesItemCategory(it.itemId) }
-                    .filter { selectedSerialStatuses.isEmpty() || it.status in selectedSerialStatuses }
+                    .filter { selectedSerialStatuses.isEmpty() || selectedSerialStatuses.any { selected -> reportStatusMatches(it.status, selected) } }
                     .filter { selectedSerialSubUnits.isEmpty() || it.subUnit in selectedSerialSubUnits }
                     .filter { searchVoucherNumber.isBlank() ||
                         it.serialNumber.contains(searchVoucherNumber, ignoreCase = true) ||
@@ -904,14 +914,17 @@ fun ReportsScreen(
 
                 for (stock in filteredStocks) {
                     val itemHasSerialNumbers = stock.itemId in serialEnabledItemIds
-                    if (serialFiltersActive || itemHasSerialNumbers) {
-                        val matchingSerials = reportSerialRecords
-                            .filter {
-                                it.warehouseId == stock.warehouseId &&
-                                    it.itemId == stock.itemId &&
-                                    it.disbursedVoucherId == null &&
-                                    !it.isExcluded
-                            }
+                    val activeUnitRows = reportSerialRecords.filter {
+                        it.warehouseId == stock.warehouseId &&
+                            it.itemId == stock.itemId &&
+                            it.disbursedVoucherId == null &&
+                            !it.isExcluded
+                    }
+                    // Row-managed warehouse items carry per-row status even when the
+                    // catalogue's serial-number option is disabled. Prefer those rows
+                    // whenever they exist so status values are not replaced by the balance.
+                    if (serialFiltersActive || itemHasSerialNumbers || activeUnitRows.isNotEmpty()) {
+                        val matchingSerials = activeUnitRows
                             .filter { matchesSerialFilter(stock.itemId, it.serialNumber, it.status, it.subUnit) }
                             .sortedBy { it.unitIndex }
                         matchingSerials.forEach { serial ->
@@ -938,8 +951,8 @@ fun ReportsScreen(
                                 )
                             )
                         }
-                        // Preserve the warehouse balance if a legacy serialized item has
-                        // no serial rows yet and the user did not activate serial filters.
+                        // Preserve the warehouse balance if a legacy item has no active
+                        // unit rows and the user did not activate serial filters.
                         if (matchingSerials.isEmpty() && !serialFiltersActive) {
                             rows.add(
                                 ReportGenerator.ReportRowData(
@@ -1409,7 +1422,7 @@ fun ReportsScreen(
                         it.disbursedVoucherId == null
                 }
                 if (selectedSerialStatuses.isNotEmpty()) {
-                    serialRows = serialRows.filter { it.status in selectedSerialStatuses }
+                    serialRows = serialRows.filter { serial -> selectedSerialStatuses.any { selected -> reportStatusMatches(serial.status, selected) } }
                 }
                 if (selectedSerialSubUnits.isNotEmpty()) {
                     serialRows = serialRows.filter { it.subUnit in selectedSerialSubUnits }
@@ -1592,7 +1605,7 @@ fun ReportsScreen(
         reportSerialRecords.filter { serial ->
             serial.itemId in ammunitionItemIds &&
                 (selectedWarehouseIds.isEmpty() || serial.warehouseId in selectedWarehouseIds) &&
-                (selectedSerialStatuses.isEmpty() || serial.status in selectedSerialStatuses) &&
+                (selectedSerialStatuses.isEmpty() || selectedSerialStatuses.any { selected -> reportStatusMatches(serial.status, selected) }) &&
                 (selectedSerialSubUnits.isEmpty() || serial.subUnit in selectedSerialSubUnits) &&
                 !serial.isExcluded && serial.disbursedVoucherId == null
         }
@@ -2031,9 +2044,9 @@ fun ReportsScreen(
                         )
                     }
 
-                    if (serialEnabledItemIds.isNotEmpty()) {
+                    if (reportSerialRecords.isNotEmpty()) {
                         Text(
-                            "فلاتر الأصناف ذات الأرقام التسلسلية",
+                            "فلاتر حالات صفوف الأصناف",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -3426,7 +3439,7 @@ fun ReportsScreen(
     // Serial status multi-selection dialog
     if (showSerialStatusFilterDialog) {
         MultiSelectDialog(
-            title = "اختيار حالة واحدة أو أكثر للأصناف التسلسلية",
+            title = "اختيار حالة واحدة أو أكثر للأصناف",
             allItems = serialStatusOptions,
             selectedItems = selectedSerialStatuses,
             onDismiss = {
