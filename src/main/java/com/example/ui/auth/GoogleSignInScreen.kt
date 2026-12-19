@@ -133,7 +133,7 @@ fun GoogleSignInScreen(onSignedIn: (FirebaseUser) -> Unit) {
                                         else -> throw IllegalStateException("لم يتم اختيار حساب Google صالح.")
                                     }
                                     // Supabase owns cloud collaboration auth; Firebase remains for legacy app/Drive integration.
-                                    failedStage = "التحقق من حساب Google وإنشاء جلسة Supabase"
+                                    failedStage = "التحقق من حساب Google وإنشاء جلسة سحابية"
                                     SupabaseAuthClient.signInWithGoogleIdToken(googleIdCredential.idToken, rawNonce)
 
                                     // The first account creates the owner workspace. If this is a
