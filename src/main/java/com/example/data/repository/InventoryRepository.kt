@@ -214,6 +214,8 @@ class InventoryRepository(
         val number = record.personNumber.trim()
         val name = record.personName.trim()
         require(number.isNotBlank()) { "رقم الفرد إلزامي" }
+        require(record.classification.trim().isNotBlank()) { "التصنيف إلزامي" }
+        require(record.rank.trim().isNotBlank()) { "الرتبة إلزامية" }
         require(name.isNotBlank()) { "اسم الفرد إلزامي" }
         val existing = personnelRecordDao.getByPersonNumber(record.warehouseId, number)
         require(existing == null || existing.id == record.id) {
@@ -222,6 +224,8 @@ class InventoryRepository(
         val safeRecord = record.copy(
             personNumber = number,
             personName = name,
+            classification = record.classification.trim(),
+            rank = if (record.classification.trim().equals("فرد", true)) "جندي" else record.rank.trim(),
             armedStatus = record.armedStatus.ifBlank { "غير مسلح" },
             weaponNumber = if (record.armedStatus == "مسلح") record.weaponNumber.trim() else "",
             weaponNote = record.weaponNote.trim(),
