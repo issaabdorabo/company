@@ -1236,7 +1236,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         _accountJoinStatus.value = "APPROVED"
                         _isCloudConnected.value = true
                         _pairingError.value = null
-                        _userMessage.emit("وافق المستخدم الرئيسي. تم ربط الجهاز بهوية مساحة العمل في Supabase.")
+                        _userMessage.emit("وافق المستخدم الرئيسي. تم ربط الجهاز بهوية مساحة العمل السحابية.")
                     }
                     "REJECTED" -> {
                         _accountJoinStatus.value = "REJECTED"
@@ -1475,7 +1475,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 val approvedDeviceId = approval["device_id"]?.toString()?.trim('"').orEmpty()
                 val approvedWorkspaceId = approval["workspace_id"]?.toString()?.trim('"').orEmpty()
-                check(approvedDeviceId.isNotBlank()) { "لم يُرجع Supabase هوية الجهاز بعد الموافقة" }
+                check(approvedDeviceId.isNotBlank()) { "لم تُرجع الخدمة السحابية هوية الجهاز بعد الموافقة" }
                 check(approvedWorkspaceId == workspaceId) {
                     "تمت الموافقة في مساحة عمل مختلفة عن المساحة الحالية"
                 }
@@ -2545,7 +2545,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 )
             }
-            _userMessage.emit("تم حذف المخزن محلياً، وسيُحذف نهائياً من Supabase وتُزال صلاحياته عند اكتمال المزامنة")
+            _userMessage.emit("تم حذف المخزن محلياً، وسيُحذف نهائياً من الخدمة السحابية وتُزال صلاحياته عند اكتمال المزامنة")
             notifyAndPropagate(
                 action = DeviceAction.DELETE_WAREHOUSE,
                 notificationTitle = "حذف مخزن",
