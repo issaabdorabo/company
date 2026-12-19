@@ -245,6 +245,8 @@ fun ItemsScreen(
                 matrixColumns.any { normalize(it) in knownAmmunitionColumns }
 
             if (isAmmunitionMatrix) {
+                val itemMatrixHeader = itemHeader ?: return@onSuccess
+                val warehouseMatrixHeader = warehouseHeader ?: return@onSuccess
                 val issues = mutableListOf<String>()
                 val importableRows = mutableListOf<SerialExcelImportMatch>()
                 var previewSequence = 2
@@ -253,8 +255,8 @@ fun ItemsScreen(
                 sheet.rows.forEachIndexed { rowIndex, row ->
                     val rowNumber = rowIndex + 2
                     val rowLabel = "الصف $rowNumber"
-                    val itemName = row[itemHeader].orEmpty().trim()
-                    val warehouseName = row[warehouseHeader].orEmpty().trim()
+                    val itemName = row[itemMatrixHeader].orEmpty().trim()
+                    val warehouseName = row[warehouseMatrixHeader].orEmpty().trim()
                     if (itemName.isBlank() && warehouseName.isBlank() && matrixColumns.all { row[it].isNullOrBlank() }) {
                         ignoredRows++
                         return@forEachIndexed
