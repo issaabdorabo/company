@@ -67,6 +67,7 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     }
     val linkedDevices by viewModel.linkedSubDevices.collectAsState()
     var search by remember { mutableStateOf("") }
+    var selectedSection by remember { mutableStateOf("WAREHOUSES") }
     var typeFilter by remember { mutableStateOf("ALL") }
     var deviceFilter by remember { mutableStateOf<String?>(null) }
     val selectedIds = remember { mutableStateListOf<Long>() }
@@ -77,7 +78,17 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     var showToPicker by remember { mutableStateOf(false) }
     val dateTimeFormat = remember { SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
-    val types = remember(logs) { logs.map { it.operationType }.filter { it.isNotBlank() }.distinct().sorted() }
+    fun belongsToPersonnelSection(log: OperationAuditLog): Boolean {
+        val type = log.operationType.uppercase(Locale.ROOT)
+        return type.contains("PERSONNEL") ||
+            log.title.contains("البشرية", true) ||
+            log.title.contains("الفرد", true) ||
+            log.details.contains("مخزن البشرية", true)
+    }
+    val personnelLogs = remember(logs) { logs.filter(::belongsToPersonnelSection) }
+    val warehouseLogs = remember(logs) { logs.filterNot(::belongsToPersonnelSection) }
+    val sectionLogs = if (selectedSection == "PERSONNEL") personnelLogs else warehouseLogs
+    val types = remember(sectionLogs) { sectionLogs.map { it.operationType }.filter { it.isNotBlank() }.distinct().sorted() }
     // Use only the stable label saved in the linked-device slot when the account
     // was paired. actorName is the app user's profile name and is never a device label.
     val assignedDeviceNames = remember(linkedDevices) {
@@ -97,8 +108,8 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
         (listOf("الجهاز الرئيسي") + assignedDeviceNames).distinct()
     }
 
-    val filteredLogs = remember(logs, search, typeFilter, deviceFilter, fromDate, toDate, assignedDeviceNames) {
-        logs.filter { log ->
+    val filteredLogs = remember(sectionLogs, search, typeFilter, deviceFilter, fromDate, toDate, assignedDeviceNames) {
+        sectionLogs.filter { log ->
             val queryMatch = search.isBlank() || listOf(log.title, log.details, log.actorName, log.deviceName, log.operationType).any { it.contains(search.trim(), true) }
             val typeMatch = typeFilter == "ALL" || log.operationType == typeFilter
             val deviceMatch = deviceFilter == null || displayDeviceName(log.deviceName) == deviceFilter
@@ -118,7 +129,24 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                         Text("بحث وتصفية سجل العمليات", fontWeight = FontWeight.Bold)
                     }
                     OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("بحث في تفاصيل العملية") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) })
-                    Text("نوع العملية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text("القسم", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedSection == "PERSONNEL",
+                                onClick = { selectedSection = "PERSONNEL"; typeFilter = "ALL"; selectedIds.clear() },
+                                label = { Text("البشرية (\${personnelLogs.size})") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedSection == "WAREHOUSES",
+                                onClick = { selectedSection = "WAREHOUSES"; typeFilter = "ALL"; selectedIds.clear() },
+                                label = { Text("المخازن (\${warehouseLogs.size})") }
+                            )
+                        }
+                    }
+                    Text(if (selectedSection == "PERSONNEL") "تبويبات البشرية" else "تبويبات المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item { FilterChip(selected = typeFilter == "ALL", onClick = { typeFilter = "ALL" }, label = { Text("الكل") }) }
                         items(types) { type -> FilterChip(selected = typeFilter == type, onClick = { typeFilter = type }, label = { Text(operationTypeLabel(type)) }) }
