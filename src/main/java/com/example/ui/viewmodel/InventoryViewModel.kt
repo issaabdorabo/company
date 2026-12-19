@@ -76,6 +76,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.Mutex
@@ -2787,6 +2789,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
                 operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+            repository.recordOperation(
+                OperationAuditLog(
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                    operationType = "DELETED_EXCLUDED_SERIAL_ROWS",
+                    title = "حذف صفوف مستبعدة: $itemName",
+                    details = buildDeletedSerialArchiveDetails(
+                        archiveType = "DELETED_EXCLUDED_SERIAL_ROWS",
+                        targetSection = "EXCLUDED",
+                        restoreQuantity = 0.0,
+                        message = details,
+                        records = deleted
+                    )
+                )
+            )
             notifyAndPropagate(
                 action = DeviceAction.DELETE_EXCLUDED_ITEMS,
                 notificationTitle = "حذف الصنف من المستبعدات: $itemName",
@@ -5390,6 +5407,155 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return result.records
     }
 
+    private fun buildDeletedSerialArchiveDetails(
+        archiveType: String,
+        targetSection: String,
+        restoreQuantity: Double,
+        message: String,
+        records: List<ItemUnitSerialRecord>
+    ): String = JSONObject().apply {
+        put("archiveType", archiveType)
+        put("targetSection", targetSection)
+        put("warehouseId", records.firstOrNull()?.warehouseId ?: -1L)
+        put("itemId", records.firstOrNull()?.itemId ?: -1L)
+        put("restoreQuantity", restoreQuantity)
+        put("message", message)
+        put("rows", JSONArray().apply {
+            records.forEach { row ->
+                put(JSONObject().apply {
+                    put("id", row.id)
+                    put("warehouseId", row.warehouseId)
+                    put("itemId", row.itemId)
+                    put("unitIndex", row.unitIndex)
+                    put("serialNumber", row.serialNumber)
+                    put("subUnit", row.subUnit)
+                    put("status", row.status)
+                    put("statusDate", row.statusDate)
+                    put("fuelTypeOverride", row.fuelTypeOverride)
+                    put("fuelTankCapacityOverride", row.fuelTankCapacityOverride ?: JSONObject.NULL)
+                    put("notes", row.notes)
+                    put("disbursedVoucherId", row.disbursedVoucherId ?: JSONObject.NULL)
+                    put("updatedAt", row.updatedAt)
+                    put("isExcluded", row.isExcluded)
+                    put("exclusionDate", row.exclusionDate)
+                    put("exclusionReason", row.exclusionReason)
+                    put("exclusionAttachmentsJson", row.exclusionAttachmentsJson)
+                    put("receiverNameOverride", row.receiverNameOverride ?: JSONObject.NULL)
+                    put("inwardVoucherId", row.inwardVoucherId ?: JSONObject.NULL)
+                })
+            }
+        })
+    }.toString()
+
+    private fun parseDeletedSerialArchive(payload: JSONObject): List<ItemUnitSerialRecord> {
+        val rows = payload.optJSONArray("rows")
+            ?: throw IllegalArgumentException("سجل الحذف لا يحتوي على نسخة من بيانات الصفوف")
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            fun nullableLong(key: String): Long? = if (row.isNull(key)) null else row.optLong(key)
+            fun nullableDouble(key: String): Double? = if (row.isNull(key)) null else row.optDouble(key)
+            fun nullableString(key: String): String? = if (row.isNull(key)) null else row.optString(key)
+            ItemUnitSerialRecord(
+                id = row.optLong("id"),
+                warehouseId = row.optLong("warehouseId"),
+                itemId = row.optLong("itemId"),
+                unitIndex = row.optInt("unitIndex"),
+                serialNumber = row.optString("serialNumber"),
+                subUnit = row.optString("subUnit"),
+                status = row.optString("status", "موجود"),
+                statusDate = row.optString("statusDate"),
+                fuelTypeOverride = row.optString("fuelTypeOverride"),
+                fuelTankCapacityOverride = nullableDouble("fuelTankCapacityOverride"),
+                notes = row.optString("notes"),
+                disbursedVoucherId = nullableLong("disbursedVoucherId"),
+                updatedAt = row.optLong("updatedAt"),
+                isExcluded = row.optBoolean("isExcluded"),
+                exclusionDate = row.optString("exclusionDate"),
+                exclusionReason = row.optString("exclusionReason"),
+                exclusionAttachmentsJson = row.optString("exclusionAttachmentsJson", "[]"),
+                receiverNameOverride = nullableString("receiverNameOverride"),
+                inwardVoucherId = nullableLong("inwardVoucherId")
+            )
+        }.also { parsed ->
+            require(parsed.isNotEmpty()) { "لا توجد بيانات صفوف صالحة للاستعادة" }
+        }
+    }
+
+    fun restoreDeletedSerialArchive(log: OperationAuditLog, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                val payload = JSONObject(log.details)
+                val archiveType = payload.optString("archiveType")
+                val targetSection = payload.optString("targetSection")
+                require(archiveType in setOf("DELETED_WAREHOUSE_SERIAL_ROWS", "DELETED_EXCLUDED_SERIAL_ROWS")) {
+                    "هذه العملية لا تحتوي على نسخة صفوف قابلة للاستعادة"
+                }
+                val warehouseId = payload.optLong("warehouseId", -1L)
+                val itemId = payload.optLong("itemId", -1L)
+                require(warehouseId > 0L && itemId > 0L) { "بيانات المخزن أو الصنف في سجل الحذف غير صحيحة" }
+                val records = parseDeletedSerialArchive(payload)
+                val restoreQuantity = payload.optDouble("restoreQuantity", 0.0)
+                val targetAction = if (targetSection == "ACTIVE") DeviceAction.ADJUST_STOCK
+                    else DeviceAction.DELETE_EXCLUDED_ITEMS
+                runAuthorizedAction(
+                    action = targetAction,
+                    warehouseIds = setOf(warehouseId),
+                    deniedMessage = "لا تملك صلاحية استعادة الصفوف المحذوفة في هذا المخزن"
+                ) {
+                    viewModelScope.launch {
+                        try {
+                            val actor = userName.value.ifBlank { "مستخدم التطبيق" }
+                            val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي"
+                                else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                            val (restored, adjustmentId) = repository.restoreDeletedSerialRows(
+                                deletedRecords = records,
+                                targetSection = targetSection,
+                                restoreQuantity = restoreQuantity,
+                                actorName = actor,
+                                actorDeviceName = actorDevice
+                            )
+                            val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+                            val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+                            val details = if (targetSection == "ACTIVE") {
+                                "تمت استعادة ${restored.size} صفاً للصنف ($itemName) إلى المخزون الفعلي في ($warehouseName)، وأضيف إلى الرصيد مقدار $restoreQuantity."
+                            } else {
+                                "تمت استعادة ${restored.size} صفاً للصنف ($itemName) إلى قائمة المستبعدات في ($warehouseName) دون تغيير الرصيد الفعلي."
+                            }
+                            val voucherQueued = adjustmentId?.let {
+                                queueGeneratedStockVoucher(
+                                    voucherId = it,
+                                    operationType = "ADJUST_STOCK",
+                                    title = "استعادة صفوف محذوفة: $itemName",
+                                    details = details
+                                )
+                            } ?: false
+                            repository.deleteOperationLogs(listOf(log.id))
+                            notifyAndPropagate(
+                                action = targetAction,
+                                cloudAuditViaVoucherEvent = voucherQueued,
+                                notificationTitle = "استعادة صفوف محذوفة: $itemName",
+                                notificationDetails = details,
+                                warehouseIds = setOf(warehouseId),
+                                targetItemIds = setOf(itemId)
+                            )
+                            requestSerialCloudSync()
+                            _userMessage.emit("تمت استعادة ${restored.size} صفاً بنجاح")
+                            onDone()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            _userMessage.emit(error.localizedMessage ?: "تعذرت استعادة الصفوف المحذوفة")
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر قراءة سجل الحذف")
+            }
+        }
+    }
+
     fun deleteSerialUnits(
         warehouseId: Long,
         itemId: Long,
@@ -5419,6 +5585,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     "تم حذف $deletedCount وحدة فعلية من الصنف $itemName داخل $warehouseName وتخفيض الرصيد بمقدار $balanceText."
                 }) + operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                repository.recordOperation(
+                    OperationAuditLog(
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                        operationType = "DELETED_WAREHOUSE_SERIAL_ROWS",
+                        title = "حذف صفوف من المخزون: $itemName",
+                        details = buildDeletedSerialArchiveDetails(
+                            archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
+                            targetSection = "ACTIVE",
+                            restoreQuantity = result.balanceReduced,
+                            message = operationDetails,
+                            records = result.deletedRecords
+                        )
+                    )
+                )
                 val voucherQueued = if (result.adjustmentVoucherId != null) {
                     queueGeneratedStockVoucher(
                         voucherId = result.adjustmentVoucherId,
