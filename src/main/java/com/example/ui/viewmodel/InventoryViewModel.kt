@@ -2369,7 +2369,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         deletedSmallerUnitIds: Set<Long> = emptySet(),
         deletedWarehouseIds: Set<Long> = emptySet(),
         deletedWarehouseNames: Map<Long, String> = emptyMap(),
-        deletedAdjustmentIds: Set<Long> = emptySet()
+        deletedAdjustmentIds: Set<Long> = emptySet(),
+        persistLocalAuditLog: Boolean = true,
+        auditOperationTypeOverride: String? = null,
+        auditDetailsOverride: String? = null
     ) {
         val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
         val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
@@ -2410,15 +2413,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // Persist the local audit record first, then queue a durable cloud event.
         viewModelScope.launch {
             try {
-            repository.recordOperation(
-                OperationAuditLog(
-                    actorName = actorName,
-                    deviceName = actorDevice,
-                    operationType = action?.name ?: "GENERAL",
-                    title = resolvedNotificationTitle,
-                    details = resolvedNotificationDetails
+            if (persistLocalAuditLog) {
+                repository.recordOperation(
+                    OperationAuditLog(
+                        actorName = actorName,
+                        deviceName = actorDevice,
+                        operationType = action?.name ?: "GENERAL",
+                        title = resolvedNotificationTitle,
+                        details = resolvedNotificationDetails
+                    )
                 )
-            )
+            }
             // Voucher data already travels in its own VOUCHER_UPSERT / VOUCHER_DELETE event.
             // All other mutations queue a scoped entity delta plus a shared audit event.
             if (!supabaseOnly) {
@@ -2451,10 +2456,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (scopedWarehouses.isNotEmpty() && deletedWarehouseIds.isEmpty() && !cloudAuditViaVoucherEvent) {
                     runCatchingCancellable {
                         app.supabaseSyncEngine.enqueueAuditOperation(
-                            operationType = propagationOperationType,
+                            operationType = auditOperationTypeOverride ?: propagationOperationType,
                             warehouseIds = scopedWarehouses,
                             title = resolvedNotificationTitle,
-                            details = resolvedNotificationDetails,
+                            details = auditDetailsOverride ?: resolvedNotificationDetails,
                             actorName = actorName,
                             deviceName = actorDevice
                         )
@@ -2789,19 +2794,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
                 operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+            val archiveDetails = buildDeletedSerialArchiveDetails(
+                archiveType = "DELETED_EXCLUDED_SERIAL_ROWS",
+                targetSection = "EXCLUDED",
+                restoreQuantity = 0.0,
+                message = details,
+                records = deleted
+            )
             repository.recordOperation(
                 OperationAuditLog(
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
                     operationType = "DELETED_EXCLUDED_SERIAL_ROWS",
                     title = "حذف صفوف مستبعدة: $itemName",
-                    details = buildDeletedSerialArchiveDetails(
-                        archiveType = "DELETED_EXCLUDED_SERIAL_ROWS",
-                        targetSection = "EXCLUDED",
-                        restoreQuantity = 0.0,
-                        message = details,
-                        records = deleted
-                    )
+                    details = archiveDetails
                 )
             )
             notifyAndPropagate(
@@ -2810,7 +2816,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notificationDetails = details,
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId),
-                deletedSerialRecords = deleted
+                deletedSerialRecords = deleted,
+                persistLocalAuditLog = false,
+                auditOperationTypeOverride = "DELETED_EXCLUDED_SERIAL_ROWS",
+                auditDetailsOverride = archiveDetails
             )
             _userMessage.emit("تم حذف الوحدات المستبعدة فقط، وبقي الصنف ورصيده الفعلي دون تغيير")
             onDone()
@@ -5585,19 +5594,20 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     "تم حذف $deletedCount وحدة فعلية من الصنف $itemName داخل $warehouseName وتخفيض الرصيد بمقدار $balanceText."
                 }) + operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                val archiveDetails = buildDeletedSerialArchiveDetails(
+                    archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
+                    targetSection = "ACTIVE",
+                    restoreQuantity = result.balanceReduced,
+                    message = operationDetails,
+                    records = result.deletedRecords
+                )
                 repository.recordOperation(
                     OperationAuditLog(
                         actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                         deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
                         operationType = "DELETED_WAREHOUSE_SERIAL_ROWS",
                         title = "حذف صفوف من المخزون: $itemName",
-                        details = buildDeletedSerialArchiveDetails(
-                            archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
-                            targetSection = "ACTIVE",
-                            restoreQuantity = result.balanceReduced,
-                            message = operationDetails,
-                            records = result.deletedRecords
-                        )
+                        details = archiveDetails
                     )
                 )
                 val voucherQueued = if (result.adjustmentVoucherId != null) {
@@ -5615,7 +5625,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationDetails = operationDetails,
                     warehouseIds = setOf(warehouseId),
                     targetItemIds = setOf(itemId),
-                    deletedSerialRecords = result.deletedRecords
+                    deletedSerialRecords = result.deletedRecords,
+                    persistLocalAuditLog = false,
+                    auditOperationTypeOverride = "DELETED_WAREHOUSE_SERIAL_ROWS",
+                    auditDetailsOverride = archiveDetails
                 )
                 _userMessage.emit(
                     if (result.excessRecordsDeleted > 0) {
