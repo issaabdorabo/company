@@ -5600,6 +5600,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 deletedRecords = records,
                                 targetSection = targetSection,
                                 restoreQuantity = restoreQuantity,
+                                requireRemovedMembership = archiveType == "DELETED_WAREHOUSE_ITEM_ROW",
                                 actorName = actor,
                                 actorDeviceName = actorDevice
                             )
