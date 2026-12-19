@@ -1657,8 +1657,6 @@ private fun ItemCard(
                     }
                 }
             }
-
-            }
         }
     }
 }
