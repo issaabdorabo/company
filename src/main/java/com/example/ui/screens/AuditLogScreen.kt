@@ -135,14 +135,14 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                             FilterChip(
                                 selected = selectedSection == "PERSONNEL",
                                 onClick = { selectedSection = "PERSONNEL"; typeFilter = "ALL"; selectedIds.clear() },
-                                label = { Text("البشرية (\${personnelLogs.size})") }
+                                label = { Text("البشرية (${personnelLogs.size})") }
                             )
                         }
                         item {
                             FilterChip(
                                 selected = selectedSection == "WAREHOUSES",
                                 onClick = { selectedSection = "WAREHOUSES"; typeFilter = "ALL"; selectedIds.clear() },
-                                label = { Text("المخازن (\${warehouseLogs.size})") }
+                                label = { Text("المخازن (${warehouseLogs.size})") }
                             )
                         }
                     }
