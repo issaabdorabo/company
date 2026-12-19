@@ -1904,9 +1904,9 @@ fun ReportsScreen(
 
         // 2. Search & Modern Date Pickers (من تاريخ - إلى تاريخ)
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("فلاتر البحث والتاريخ والمخازن:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("البحث والتاريخ والمخازن", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
 
                     // Voucher number search
                     OutlinedTextField(
@@ -1915,87 +1915,60 @@ fun ReportsScreen(
                         placeholder = { Text("البحث برقم السند (مثال: IN-1001، OUT-1001)...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         modifier = Modifier.fillMaxWidth().testTag("search_voucher_number_input"),
-                        shape = RoundedCornerShape(10.dp),
-                        singleLine = true
+                        shape = RoundedCornerShape(9.dp),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall
                     )
 
-                    // Modern Material 3 Date Picker Row (من تاريخ - إلى تاريخ)
+                    // Compact date controls: buttons use less vertical space than two outlined fields.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val fromDateStr = fromDateMillis?.let { dateFormat.format(Date(it)) } ?: "غير محدد"
-                        OutlinedTextField(
-                            value = fromDateStr,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("من تاريخ") },
-                            trailingIcon = {
-                                IconButton(onClick = { showFromDatePicker = true }) {
-                                    Icon(Icons.Default.CalendarMonth, contentDescription = "اختيار من تاريخ", tint = MaterialTheme.colorScheme.primary)
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { showFromDatePicker = true }
-                        )
-
-                        val toDateStr = toDateMillis?.let { dateFormat.format(Date(it)) } ?: "غير محدد"
-                        OutlinedTextField(
-                            value = toDateStr,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("إلى تاريخ") },
-                            trailingIcon = {
-                                IconButton(onClick = { showToDatePicker = true }) {
-                                    Icon(Icons.Default.CalendarMonth, contentDescription = "اختيار إلى تاريخ", tint = MaterialTheme.colorScheme.primary)
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { showToDatePicker = true }
-                        )
+                        OutlinedButton(
+                            onClick = { showFromDatePicker = true },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("من: " + (fromDateMillis?.let { dateFormat.format(Date(it)) } ?: "—"), fontSize = 10.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { showToDatePicker = true },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("إلى: " + (toDateMillis?.let { dateFormat.format(Date(it)) } ?: "—"), fontSize = 10.sp, maxLines = 1)
+                        }
                     }
-
-                    // Quick Date Chips
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("فترات سريعة:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         val curr = System.currentTimeMillis()
                         FilterChip(
                             selected = fromDateMillis == null && toDateMillis == null,
-                            onClick = {
-                                fromDateMillis = null
-                                toDateMillis = null
-                            },
-                            label = { Text("الكل", fontSize = 11.sp) }
+                            onClick = { fromDateMillis = null; toDateMillis = null },
+                            label = { Text("الكل", fontSize = 10.sp) }
                         )
                         FilterChip(
                             selected = false,
-                            onClick = {
-                                fromDateMillis = curr - 86400000L
-                                toDateMillis = curr
-                            },
-                            label = { Text("اليوم", fontSize = 11.sp) }
+                            onClick = { fromDateMillis = curr - 86_400_000L; toDateMillis = curr },
+                            label = { Text("اليوم", fontSize = 10.sp) }
                         )
                         FilterChip(
                             selected = false,
-                            onClick = {
-                                fromDateMillis = curr - (86400000L * 7)
-                                toDateMillis = curr
-                            },
-                            label = { Text("أسبوع", fontSize = 11.sp) }
+                            onClick = { fromDateMillis = curr - 7L * 86_400_000L; toDateMillis = curr },
+                            label = { Text("7 أيام", fontSize = 10.sp) }
                         )
                         FilterChip(
                             selected = false,
-                            onClick = {
-                                fromDateMillis = curr - (86400000L * 30)
-                                toDateMillis = curr
-                            },
-                            label = { Text("شهر", fontSize = 11.sp) }
+                            onClick = { fromDateMillis = curr - 30L * 86_400_000L; toDateMillis = curr },
+                            label = { Text("30 يوماً", fontSize = 10.sp) }
                         )
                     }
 
