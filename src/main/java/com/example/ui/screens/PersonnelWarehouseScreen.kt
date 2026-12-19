@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import android.widget.Toast
 import com.example.util.makeCenteredToast
 import androidx.activity.compose.BackHandler
@@ -389,6 +390,9 @@ fun PersonnelWarehouseScreen(
     var pendingCorrection by remember { mutableStateOf<PendingPersonnelExcelCorrection?>(null) }
     val selectedCorrectionFields = remember { mutableStateListOf<String>() }
     var excelError by remember { mutableStateOf<String?>(null) }
+    var pendingPersonnelExcelUri by remember { mutableStateOf<Uri?>(null) }
+    var personnelExcelSheetNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showPersonnelExcelSheetPicker by remember { mutableStateOf(false) }
     var showPersonnelReport by remember { mutableStateOf(false) }
     var showOutsideRatesDialog by remember { mutableStateOf(false) }
     var reportFileToSave by remember { mutableStateOf<File?>(null) }
@@ -456,83 +460,97 @@ fun PersonnelWarehouseScreen(
         } else reportFileToSave = null
     }
 
+    suspend fun importPersonnelExcelSheet(uri: Uri, sheetName: String?) {
+        try {
+            excelError = null
+            val sheet = withContext(Dispatchers.IO) { PersonnelXlsxImporter.read(context, uri, sheetName) }
+            val unknownHeaders = sheet.headers.filter { it.isNotBlank() && it !in personnelExcelColumns.keys }
+            if (unknownHeaders.isNotEmpty()) {
+                throw IllegalArgumentException(
+                    "أسماء أعمدة غير معتمدة: ${unknownHeaders.joinToString("، ")}. استخدم الأسماء العربية الظاهرة في شاشة البشرية."
+                )
+            }
+            val personNumberHeader = "رقم الفرد"
+            if (personNumberHeader !in sheet.headers) {
+                throw IllegalArgumentException("عمود «رقم الفرد» إلزامي، خصوصاً عند تصحيح البيانات.")
+            }
+            if (excelMode == "IMPORT") {
+                val armingHeaders = setOf("حالة التسليح", "رقم السلاح", "ملاحظة السلاح")
+                val optionalHeaders = armingHeaders + setOf("التصنيف", "الرتبة", "تاريخ الحالة", "ملاحظة")
+                val missing = personnelExcelColumns.keys.filter { header ->
+                    header !in sheet.headers && header !in optionalHeaders
+                }
+                if (missing.isNotEmpty()) {
+                    throw IllegalArgumentException(
+                        "لا يمكن الاستيراد لأن الأعمدة التالية غير موجودة أو لا تطابق الاسم المطلوب: ${missing.joinToString("، ")}"
+                    )
+                }
+            }
+            val canReadArmingFromSheet = if (excelMode == "IMPORT") canEditPersonnelArming else canCorrectPersonnelArmingExcel
+            val rows = sheet.rows.mapNotNull { row ->
+                val number = row[personNumberHeader].orEmpty().trim()
+                if (number.isBlank()) return@mapNotNull null
+                PersonnelRecord(
+                    warehouseId = warehouse.id,
+                    personNumber = normalizePersonnelInteger(number),
+                    personName = row["اسم الفرد"].orEmpty(),
+                    classification = row["التصنيف"].orEmpty().trim(),
+                    rank = row["الرتبة"].orEmpty().trim(),
+                    armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
+                    weaponNumber = if (canReadArmingFromSheet) normalizePersonnelInteger(row["رقم السلاح"].orEmpty()) else "",
+                    weaponNote = if (canReadArmingFromSheet) row["ملاحظة السلاح"].orEmpty() else "",
+                    mainUnit = row["الوحدة الرئيسية"].orEmpty(),
+                    subUnit = row["الوحدة الفرعية"].orEmpty(),
+                    personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
+                    statusDate = normalizePersonnelExcelDate(row["تاريخ الحالة"].orEmpty()),
+                    notes = row["ملاحظة"].orEmpty()
+                )
+            }
+            if (rows.isEmpty()) throw IllegalArgumentException("لم يتم العثور على صفوف تحتوي على أرقام أفراد")
+            if (excelMode == "IMPORT") {
+                viewModel.importPersonnelRows(warehouse.id, rows)
+                makeCenteredToast(
+                    context,
+                    "تم استيراد ${rows.size} سجل من ورقة «${sheet.sheetName.ifBlank { sheetName.orEmpty() }}»",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                val armingProperties = setOf("armedStatus", "weaponNumber", "weaponNote")
+                val available = personnelExcelColumns
+                    .filter { (header, property) ->
+                        header in sheet.headers && property != "personNumber" &&
+                            if (property in armingProperties) canCorrectPersonnelArmingExcel else canCorrectPersonnelExcel
+                    }
+                    .values.toList()
+                if (available.isEmpty()) {
+                    throw IllegalArgumentException("يجب أن يحتوي ملف التصحيح على عمود واحد على الأقل بجانب رقم الفرد")
+                }
+                selectedCorrectionFields.clear()
+                pendingCorrection = PendingPersonnelExcelCorrection(rows, available)
+            }
+        } catch (error: Exception) {
+            excelError = error.localizedMessage ?: "تعذر قراءة ملف Excel"
+        }
+    }
+
     val excelLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    excelError = null
-                    val sheet = withContext(Dispatchers.IO) {
-                        PersonnelXlsxImporter.read(context, uri)
-                    }
-                    val unknownHeaders = sheet.headers.filter { it.isNotBlank() && it !in personnelExcelColumns.keys }
-                    if (unknownHeaders.isNotEmpty()) {
-                        throw IllegalArgumentException(
-                            "أسماء أعمدة غير معتمدة: ${unknownHeaders.joinToString("، ")}. استخدم الأسماء العربية الظاهرة في شاشة البشرية."
-                        )
-                    }
-                    val personNumberHeader = "رقم الفرد"
-                    if (personNumberHeader !in sheet.headers) {
-                        throw IllegalArgumentException("عمود «رقم الفرد» إلزامي، خصوصاً عند تصحيح البيانات.")
-                    }
-                    if (excelMode == "IMPORT") {
-                        val armingHeaders = setOf("حالة التسليح", "رقم السلاح", "ملاحظة السلاح")
-                        val optionalHeaders = armingHeaders + setOf("التصنيف", "الرتبة", "تاريخ الحالة", "ملاحظة")
-                        val missing = personnelExcelColumns.keys.filter { header ->
-                            header !in sheet.headers && header !in optionalHeaders
-                        }
-                        if (missing.isNotEmpty()) {
-                            throw IllegalArgumentException(
-                                "لا يمكن الاستيراد لأن الأعمدة التالية غير موجودة أو لا تطابق الاسم المطلوب: ${missing.joinToString("، ")}"
-                            )
-                        }
-                    }
-                    val canReadArmingFromSheet = if (excelMode == "IMPORT") {
-                        canEditPersonnelArming
-                    } else {
-                        canCorrectPersonnelArmingExcel
-                    }
-                    val rows = sheet.rows.mapNotNull { row ->
-                        val number = row[personNumberHeader].orEmpty().trim()
-                        if (number.isBlank()) return@mapNotNull null
-                        PersonnelRecord(
-                            warehouseId = warehouse.id,
-                            personNumber = normalizePersonnelInteger(number),
-                            personName = row["اسم الفرد"].orEmpty(),
-                            classification = row["التصنيف"].orEmpty().trim(),
-                            rank = row["الرتبة"].orEmpty().trim(),
-                            armedStatus = if (canReadArmingFromSheet) row["حالة التسليح"].orEmpty().ifBlank { "غير مسلح" } else "غير مسلح",
-                            weaponNumber = if (canReadArmingFromSheet) normalizePersonnelInteger(row["رقم السلاح"].orEmpty()) else "",
-                            weaponNote = if (canReadArmingFromSheet) row["ملاحظة السلاح"].orEmpty() else "",
-                            mainUnit = row["الوحدة الرئيسية"].orEmpty(),
-                            subUnit = row["الوحدة الفرعية"].orEmpty(),
-                            personStatus = row["حالة الفرد"].orEmpty().ifBlank { "موجود" },
-                            statusDate = normalizePersonnelExcelDate(row["تاريخ الحالة"].orEmpty()),
-                            notes = row["ملاحظة"].orEmpty()
-                        )
-                    }
-                    if (rows.isEmpty()) throw IllegalArgumentException("لم يتم العثور على صفوف تحتوي على أرقام أفراد")
-                    if (excelMode == "IMPORT") {
-                        viewModel.importPersonnelRows(warehouse.id, rows)
-                        makeCenteredToast(context, "تم إرسال ${rows.size} سجل للاستيراد", Toast.LENGTH_LONG).show()
-                    } else {
-                        val armingProperties = setOf("armedStatus", "weaponNumber", "weaponNote")
-                        val available = personnelExcelColumns
-                            .filter { (header, property) ->
-                                header in sheet.headers && property != "personNumber" &&
-                                    if (property in armingProperties) canCorrectPersonnelArmingExcel else canCorrectPersonnelExcel
-                            }
-                            .values.toList()
-                        if (available.isEmpty()) {
-                            throw IllegalArgumentException("يجب أن يحتوي ملف التصحيح على عمود واحد على الأقل بجانب رقم الفرد")
-                        }
-                        selectedCorrectionFields.clear()
-                        pendingCorrection = PendingPersonnelExcelCorrection(rows, available)
-                    }
-                } catch (error: Exception) {
-                    excelError = error.localizedMessage ?: "تعذر قراءة ملف Excel"
+        if (uri != null) scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { PersonnelXlsxImporter.listSheetNames(context, uri) }
+            }.onSuccess { names ->
+                if (names.isEmpty()) {
+                    excelError = "لم يتم العثور على أوراق داخل ملف Excel."
+                } else if (names.size == 1) {
+                    importPersonnelExcelSheet(uri, names.first())
+                } else {
+                    pendingPersonnelExcelUri = uri
+                    personnelExcelSheetNames = names
+                    showPersonnelExcelSheetPicker = true
                 }
+            }.onFailure {
+                excelError = it.localizedMessage ?: "تعذر قراءة أسماء أوراق Excel"
             }
         }
     }
@@ -1151,6 +1169,47 @@ fun PersonnelWarehouseScreen(
                 ) { Text("تنفيذ التصحيح") }
             },
             dismissButton = { TextButton(onClick = { pendingCorrection = null }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showPersonnelExcelSheetPicker) {
+        AlertDialog(
+            onDismissRequest = {
+                showPersonnelExcelSheetPicker = false
+                pendingPersonnelExcelUri = null
+                personnelExcelSheetNames = emptyList()
+            },
+            title = { Text("اختر ورقة Excel") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        if (excelMode == "IMPORT") "اختر الورقة التي تحتوي على سجلات الأفراد المراد استيرادها."
+                        else "اختر الورقة التي تحتوي على سجلات الأفراد وبيانات التصحيح."
+                    )
+                    personnelExcelSheetNames.forEach { sheetName ->
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val uri = pendingPersonnelExcelUri
+                                showPersonnelExcelSheetPicker = false
+                                pendingPersonnelExcelUri = null
+                                personnelExcelSheetNames = emptyList()
+                                if (uri != null) scope.launch { importPersonnelExcelSheet(uri, sheetName) }
+                            }
+                        ) { Text(sheetName, modifier = Modifier.fillMaxWidth()) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPersonnelExcelSheetPicker = false
+                    pendingPersonnelExcelUri = null
+                    personnelExcelSheetNames = emptyList()
+                }) { Text("إلغاء") }
+            }
         )
     }
 
