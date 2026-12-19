@@ -5708,7 +5708,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } else false
                 notifyAndPropagate(
                     action = DeviceAction.ADJUST_STOCK,
-                    cloudAuditViaVoucherEvent = voucherQueued,
+                    cloudAuditViaVoucherEvent = false,
                     notificationTitle = "حذف ترقيم الصنف: $itemName",
                     notificationDetails = operationDetails,
                     warehouseIds = setOf(warehouseId),
