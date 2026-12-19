@@ -493,9 +493,10 @@ internal fun WarehouseMatrixReportDialog(
     // "موجود" is a legacy default option. Keep it available in historical serial
     // data, but do not offer it as a selectable report state.
     val selectableStatuses = remember(statuses) {
-        (statuses.filterNot {
+        val regularStatuses = statuses.filterNot {
             it == MATRIX_REMOVED_DEFAULT_STATUS || it in MATRIX_DERIVED_STATUSES
-        } + MATRIX_DERIVED_STATUSES).distinct()
+        }.distinct()
+        listOf(MATRIX_RECEIVED_STATUS) + regularStatuses + MATRIX_OUTSIDE_READINESS_STATUS
     }
     val savedStatusOrder = remember(selectableStatuses, category) {
         statusOrderPrefs.getString("order_" + matrixCategoryKey(category), "").orEmpty()
@@ -505,8 +506,11 @@ internal fun WarehouseMatrixReportDialog(
     // never change which status a checkbox refers to.
     val statusOrder = remember(selectableStatuses, savedStatusOrder) {
         mutableStateListOf<String>().apply {
-            addAll(savedStatusOrder.distinct())
-            addAll(selectableStatuses.filterNot { it in this })
+            val regularStatuses = selectableStatuses.filterNot { it in MATRIX_DERIVED_STATUSES }
+            val savedRegular = savedStatusOrder.filterNot { it in MATRIX_DERIVED_STATUSES }
+            add(MATRIX_RECEIVED_STATUS)
+            addAll((savedRegular + regularStatuses).distinct())
+            add(MATRIX_OUTSIDE_READINESS_STATUS)
         }
     }
     val selectedStatuses = remember(selectableStatuses) {
@@ -585,8 +589,12 @@ internal fun WarehouseMatrixReportDialog(
             val restored = (0 until array.length()).map { array.optString(it) }
                 .filter { it in selectableStatuses }
             if (restored.isNotEmpty()) {
+                val regularStatuses = selectableStatuses.filterNot { it in MATRIX_DERIVED_STATUSES }
+                val restoredRegular = restored.filterNot { it in MATRIX_DERIVED_STATUSES }
                 statusOrder.clear()
-                statusOrder.addAll((restored + selectableStatuses).distinct())
+                statusOrder.add(MATRIX_RECEIVED_STATUS)
+                statusOrder.addAll((restoredRegular + regularStatuses).distinct())
+                statusOrder.add(MATRIX_OUTSIDE_READINESS_STATUS)
             }
         }
         if (saved.has("identityFill")) identityFill = Color(saved.optInt("identityFill", MATRIX_TOTAL_FILL.toInt()))
@@ -1101,7 +1109,7 @@ internal fun WarehouseMatrixReportDialog(
                                                 ),
                                                 fontWeight = FontWeight.SemiBold
                                             )
-                                            if (statusToReorder == status) {
+                                            if (statusToReorder == status && status !in MATRIX_DERIVED_STATUSES) {
                                                 TextButton(onClick = {
                                                     val i = statusOrder.indexOf(status)
                                                     if (i > 0) {
