@@ -255,7 +255,8 @@ class InventoryRepository(
     suspend fun importPersonnelRecords(
         warehouseId: Long,
         importedRows: List<PersonnelRecord>,
-        fieldsToCorrect: Set<String>? = null
+        fieldsToCorrect: Set<String>? = null,
+        onProgress: (Int) -> Unit = {}
     ): PersonnelImportResult = withContext(Dispatchers.IO) {
         require(importedRows.isNotEmpty()) { "ملف Excel لا يحتوي على سجلات قابلة للاستيراد" }
         val normalizedNumbers = importedRows.map { it.personNumber.trim().uppercase(Locale.ROOT) }
@@ -280,13 +281,25 @@ class InventoryRepository(
         var inserted = 0
         var updated = 0
         var notFound = 0
+        var processedRows = 0
+        var lastReportedProgress = -1
+        fun reportProgress() {
+            processedRows++
+            val percentage = (processedRows * 100 / importedRows.size).coerceIn(0, 100)
+            if (percentage != lastReportedProgress) {
+                lastReportedProgress = percentage
+                onProgress(percentage)
+            }
+        }
+        onProgress(0)
         database.withTransaction {
             importedRows.forEach { incoming ->
-                val personNumber = incoming.personNumber.trim()
-                if (personNumber.isBlank()) {
-                    notFound++
-                    return@forEach
-                }
+                try {
+                    val personNumber = incoming.personNumber.trim()
+                    if (personNumber.isBlank()) {
+                        notFound++
+                        return@forEach
+                    }
                 val existing = personnelRecordDao.getByPersonNumber(warehouseId, personNumber)
                 if (fieldsToCorrect != null) {
                     if (existing == null) {
@@ -323,9 +336,13 @@ class InventoryRepository(
                     )
                     if (existing == null) inserted++ else updated++
                     personnelRecordDao.insert(newRow)
+                    }
+                } finally {
+                    reportProgress()
                 }
             }
         }
+        onProgress(100)
         PersonnelImportResult(inserted = inserted, updated = updated, notFound = notFound)
     }
 
