@@ -234,6 +234,7 @@ private fun operationTypeLabel(type: String): String = when (type.trim().upperca
     "EXCLUDE_SERIAL_UNITS" -> "نقل وحدات إلى المستبعدات"
     "RESTORE_EXCLUDED_ITEMS" -> "إعادة وحدات من المستبعدات"
     "DELETE_EXCLUDED_ITEMS" -> "حذف وحدات مستبعدة نهائياً"
+    "DELETE_OPERATION_LOGS" -> "حذف سجلات عمليات من جهاز فرعي"
     "EDIT_OR_DELETE" -> "تعديل / حذف بيانات عامة"
     "EDIT_SERIALS" -> "تعديل بيانات وحدة"
     "DELETE_ITEM" -> "حذف صنف"
