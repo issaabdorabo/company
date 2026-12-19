@@ -2052,17 +2052,16 @@ class InventoryRepository(
      * was actually removed when the row was deleted; excluded rows never change stock.
      */
     suspend fun restoreDeletedSerialRows(
+        warehouseId: Long,
+        itemId: Long,
         deletedRecords: List<ItemUnitSerialRecord>,
         targetSection: String,
         restoreQuantity: Double,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي"
     ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
-        require(deletedRecords.isNotEmpty()) { "لا توجد صفوف محفوظة لإعادتها" }
         require(targetSection == "ACTIVE" || targetSection == "EXCLUDED") { "قسم الاستعادة غير معروف" }
         require(restoreQuantity >= 0.0 && restoreQuantity.isFinite()) { "كمية الاستعادة غير صحيحة" }
-        val warehouseId = deletedRecords.first().warehouseId
-        val itemId = deletedRecords.first().itemId
         require(deletedRecords.all { it.warehouseId == warehouseId && it.itemId == itemId }) {
             "يجب أن تخص الصفوف المحذوفة مخزناً وصنفاً واحداً"
         }
@@ -2115,8 +2114,18 @@ class InventoryRepository(
                         updatedAt = now
                     )
                 }
-            itemUnitSerialDao.insertOrUpdateSerials(restored)
+            if (restored.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(restored)
 
+            if (!targetExcluded) {
+                val existingAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                    .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+                warehouseItemAssociationDao.insertAssociation(
+                    (existingAssociation ?: WarehouseItemAssociation(
+                        warehouseId = warehouseId,
+                        itemId = itemId
+                    )).copy(isRemoved = false)
+                )
+            }
             val adjustmentId = if (!targetExcluded && restoreQuantity > 0.0001) {
                 val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
                 adjustWarehouseStock(
