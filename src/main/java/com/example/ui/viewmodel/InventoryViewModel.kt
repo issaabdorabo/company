@@ -2702,26 +2702,42 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val itemName = items.value.find { it.id == itemId }?.name ?: "صنف رقم $itemId"
-            val removalResult = repository.removeItemFromWarehouse(
+            repository.removeItemFromWarehouse(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                 actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
             )
-            val voucherEventQueued = queueGeneratedStockVoucher(
-                voucherId = removalResult.first,
-                operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
-                title = "إخفاء صنف من جدول مخزن: $itemName",
-                details = "تم إخفاء ($itemName) من جدول ($warehouseName) فقط مع الاحتفاظ بالرصيد والوحدات التسلسلية وجميع البيانات"
+            val details = "تم حذف صف ($itemName) من جدول ($warehouseName) مع الاحتفاظ بالرصيد والوحدات التسلسلية وجميع البيانات؛ الاستعادة ستعيد إظهار الصف دون تغيير الرصيد."
+            val archiveDetails = buildDeletedSerialArchiveDetails(
+                archiveType = "DELETED_WAREHOUSE_ITEM_ROW",
+                targetSection = "ACTIVE",
+                restoreQuantity = 0.0,
+                message = details,
+                records = emptyList(),
+                warehouseIdOverride = warehouseId,
+                itemIdOverride = itemId
             )
-            _userMessage.emit("تم إخفاء الصنف من جدول هذا المخزن فقط؛ لم يُحذف الرصيد أو الترقيم أو السجل، ويمكن إعادته من زر إضافة صنف")
+            repository.recordOperation(
+                OperationAuditLog(
+                    actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                    deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                    operationType = "DELETED_WAREHOUSE_ITEM_ROW",
+                    title = "حذف صف من جدول المخزن: $itemName",
+                    details = archiveDetails
+                )
+            )
+            _userMessage.emit("تم حذف الصف من جدول هذا المخزن مع الاحتفاظ بالرصيد والبيانات")
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
-                cloudAuditViaVoucherEvent = voucherEventQueued,
-                notificationTitle = "إخفاء الصنف: $itemName من جدول المخزن",
-                notificationDetails = "تم إخفاء ($itemName) من جدول ($warehouseName) فقط، مع بقاء الرصيد والوحدات والملاحظات محفوظة لإعادته لاحقاً",
+                cloudAuditViaVoucherEvent = false,
+                notificationTitle = "حذف صف من جدول المخزن: $itemName",
+                notificationDetails = details,
                 warehouseIds = setOf(warehouseId),
-                targetItemIds = setOf(itemId)
+                targetItemIds = setOf(itemId),
+                persistLocalAuditLog = false,
+                auditOperationTypeOverride = "DELETED_WAREHOUSE_ITEM_ROW",
+                auditDetailsOverride = archiveDetails
             )
             onDone()
         }
@@ -2741,6 +2757,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
             val actor = userName.value.ifBlank { "مستخدم التطبيق" }
             val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            val quantityBeforeDelete = repository.getWarehouseItemStockQty(warehouseId, itemId)
             val (deletedSerials, adjustmentId) = app.supabaseSyncEngine.withLocalSerialMutation {
                 repository.permanentlyDeleteItemFromWarehouse(
                     warehouseId = warehouseId,
@@ -2749,24 +2766,82 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     actorDeviceName = actorDevice
                 )
             }
-            val details = "تم حذف بيانات صفوف ($itemName) ووحداته من ($warehouseName) نهائياً وتصفير رصيده. يمكن إضافة الصنف لاحقاً كصف جديد دون استعادة بياناته السابقة."
-            val voucherQueued = if (adjustmentId != null) {
+            val details = "تم حذف بيانات صفوف ($itemName) ووحداته من ($warehouseName) وتصفير رصيده. يمكن استعادة الصف من سجل المحذوفات إذا لم يوجد تعارض في الرقم المميز."
+            val activeSerials = deletedSerials.filter { !it.isExcluded && it.disbursedVoucherId == null }
+            val excludedSerials = deletedSerials.filter { it.isExcluded && it.disbursedVoucherId == null }
+            val activeArchiveDetails = buildDeletedSerialArchiveDetails(
+                archiveType = "DELETED_WAREHOUSE_ITEM_ROW",
+                targetSection = "ACTIVE",
+                restoreQuantity = quantityBeforeDelete,
+                message = details,
+                records = activeSerials,
+                warehouseIdOverride = warehouseId,
+                itemIdOverride = itemId
+            )
+            repository.recordOperation(
+                OperationAuditLog(
+                    actorName = actor,
+                    deviceName = actorDevice,
+                    operationType = "DELETED_WAREHOUSE_ITEM_ROW",
+                    title = "حذف صف من المخزون الفعلي: $itemName",
+                    details = activeArchiveDetails
+                )
+            )
+            val excludedArchiveDetails = if (excludedSerials.isNotEmpty()) {
+                buildDeletedSerialArchiveDetails(
+                    archiveType = "DELETED_EXCLUDED_SERIAL_ROWS",
+                    targetSection = "EXCLUDED",
+                    restoreQuantity = 0.0,
+                    message = "تم حذف ${excludedSerials.size} وحدة مستبعدة مع حذف صف الصنف ($itemName) من ($warehouseName).",
+                    records = excludedSerials,
+                    warehouseIdOverride = warehouseId,
+                    itemIdOverride = itemId
+                ).also { archive ->
+                    repository.recordOperation(
+                        OperationAuditLog(
+                            actorName = actor,
+                            deviceName = actorDevice,
+                            operationType = "DELETED_EXCLUDED_SERIAL_ROWS",
+                            title = "حذف صفوف مستبعدة: $itemName",
+                            details = archive
+                        )
+                    )
+                }
+            } else null
+            if (excludedArchiveDetails != null) {
+                runCatchingCancellable {
+                    app.supabaseSyncEngine.enqueueAuditOperation(
+                        operationType = "DELETED_EXCLUDED_SERIAL_ROWS",
+                        warehouseIds = setOf(warehouseId),
+                        title = "حذف صفوف مستبعدة: $itemName",
+                        details = excludedArchiveDetails,
+                        actorName = actor,
+                        deviceName = actorDevice
+                    )
+                }.onFailure { error ->
+                    _lastSyncError.value = "حُفظت نسخة الوحدات المستبعدة محلياً، وتعذرت مزامنة سجلها: ${error.localizedMessage}"
+                }
+            }
+            if (adjustmentId != null) {
                 queueGeneratedStockVoucher(
                     voucherId = adjustmentId,
                     operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
                     title = "حذف نهائي لصنف من مخزن: $itemName",
                     details = details
                 )
-            } else false
-            _userMessage.emit("تم حذف بيانات الصنف ووحداته من هذا المخزن وتصفير رصيده")
+            }
+            _userMessage.emit("تم حذف الصنف من المخزن مع حفظ نسخة قابلة للاستعادة في سجل المحذوفات")
             notifyAndPropagate(
                 action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
-                cloudAuditViaVoucherEvent = voucherQueued,
-                notificationTitle = "حذف نهائي للصنف: $itemName",
+                cloudAuditViaVoucherEvent = false,
+                notificationTitle = "حذف صف من المخزون الفعلي: $itemName",
                 notificationDetails = details,
                 warehouseIds = setOf(warehouseId),
                 targetItemIds = setOf(itemId),
-                deletedSerialRecords = deletedSerials
+                deletedSerialRecords = deletedSerials,
+                persistLocalAuditLog = false,
+                auditOperationTypeOverride = "DELETED_WAREHOUSE_ITEM_ROW",
+                auditDetailsOverride = activeArchiveDetails
             )
             onDone()
         }
