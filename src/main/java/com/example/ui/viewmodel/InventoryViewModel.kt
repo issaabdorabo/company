@@ -5494,9 +5494,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // non-ammunition category, even when the catalogue serial-number flag is off.
         // The ammunition matrix import also uses these row identities to populate its
         // per-sub-unit count columns.
-        require(!item.category.trim().contains("ذخائر") || !details.any { it.subUnit.isBlank() }) {
-            "يجب تحديد اسم عمود الوحدة الفرعية لكل كمية مستوردة من جدول الذخائر."
-        }
+
         // The workbook row identifies a destination warehouse, not an existing membership.
         // Ensure/reactivate the association before applying the stock adjustment and serial rows.
         repository.ensureWarehouseItemAssociation(warehouseId, itemId)
