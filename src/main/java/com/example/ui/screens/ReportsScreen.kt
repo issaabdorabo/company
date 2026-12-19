@@ -116,6 +116,9 @@ internal fun normalizeReportStatusKey(value: String): String =
 internal fun reportStatusMatches(actual: String, selected: String): Boolean =
     normalizeReportStatusKey(actual).equals(normalizeReportStatusKey(selected), ignoreCase = true)
 
+internal fun countReportRowsForStatus(actualStatuses: Iterable<String>, selectedStatus: String): Int =
+    actualStatuses.count { reportStatusMatches(it, selectedStatus) }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ReportsScreen(
