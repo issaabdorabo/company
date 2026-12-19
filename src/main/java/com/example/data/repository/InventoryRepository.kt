@@ -5575,6 +5575,28 @@ class InventoryRepository(
                 }
             }
         }
+        // Remove the obsolete "موجود" lookup option from upgraded installations.
+        // Serial records keep their historical status string; only the selectable lookup row
+        // is removed. A durable tombstone prevents older cloud snapshots from restoring it.
+        val obsoleteExistingOptions = itemStatusDao.getAllStatusesList()
+            .filter { it.name.trim() == "موجود" }
+        if (obsoleteExistingOptions.isNotEmpty()) {
+            val db = database.openHelper.writableDatabase
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `pending_lookup_deletions` " +
+                    "(`entityType` TEXT NOT NULL, `localId` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`entityType`, `localId`))"
+            )
+            database.withTransaction {
+                obsoleteExistingOptions.forEach { status ->
+                    itemStatusDao.deleteStatus(status)
+                    db.execSQL(
+                        "INSERT OR REPLACE INTO pending_lookup_deletions (entityType, localId) VALUES (?, ?)",
+                        arrayOf<Any?>("item_status", status.id)
+                    )
+                }
+            }
+        }
         if (itemStatusDao.getAllStatusesList().isEmpty()) {
             val defaultStatuses = listOf("مفقود", "مدمر", "عاطل")
             defaultStatuses.forEach { itemStatusDao.insertStatus(ItemStatus(name = it)) }
