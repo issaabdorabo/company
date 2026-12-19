@@ -1700,13 +1700,6 @@ private fun ItemCard(
                                 ) {
                                     Icon(Icons.Default.ArrowUpward, contentDescription = "صرف من " + whStock.warehouseName, tint = WarningOrange, modifier = Modifier.size(17.dp))
                                 }
-                                IconButton(
-                                    onClick = { onTransferFromWarehouse(whStock) },
-                                    modifier = Modifier.size(30.dp),
-                                    enabled = whStock.currentStock > 0.0001
-                                ) {
-                                    Icon(Icons.Default.SwapHoriz, contentDescription = "تحويل من " + whStock.warehouseName, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
-                                }
                             }
                         }
                     }
