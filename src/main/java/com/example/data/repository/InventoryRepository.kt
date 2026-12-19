@@ -2046,6 +2046,99 @@ class InventoryRepository(
     }
 
     /**
+     * Restore a previously deleted warehouse-table row from its audit snapshot.
+     * Serial identity and distinguished number are checked before any row or balance
+     * is written. Restoring an active row increases stock only by the amount that
+     * was actually removed when the row was deleted; excluded rows never change stock.
+     */
+    suspend fun restoreDeletedSerialRows(
+        deletedRecords: List<ItemUnitSerialRecord>,
+        targetSection: String,
+        restoreQuantity: Double,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
+        require(deletedRecords.isNotEmpty()) { "لا توجد صفوف محفوظة لإعادتها" }
+        require(targetSection == "ACTIVE" || targetSection == "EXCLUDED") { "قسم الاستعادة غير معروف" }
+        require(restoreQuantity >= 0.0 && restoreQuantity.isFinite()) { "كمية الاستعادة غير صحيحة" }
+        val warehouseId = deletedRecords.first().warehouseId
+        val itemId = deletedRecords.first().itemId
+        require(deletedRecords.all { it.warehouseId == warehouseId && it.itemId == itemId }) {
+            "يجب أن تخص الصفوف المحذوفة مخزناً وصنفاً واحداً"
+        }
+        require(deletedRecords.all { it.disbursedVoucherId == null }) {
+            "لا يمكن استعادة صف مرتبط بسند صرف"
+        }
+        database.withTransaction {
+            val existingRows = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
+                .distinctBy { it.id }
+            val allExistingIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
+            require(deletedRecords.map { it.id }.distinct().size == deletedRecords.size) {
+                "نسخة الصفوف المحذوفة تحتوي على معرفات مكررة"
+            }
+            require(deletedRecords.none { it.id in allExistingIds }) {
+                "تعذر الاستعادة لأن أحد الصفوف المحذوفة موجود بالفعل؛ حدّث القائمة أولاً"
+            }
+            val selectedNumbers = deletedRecords.map { it.serialNumber.trim() }
+                .filter { it.isNotBlank() }
+                .map { it.lowercase(Locale.ROOT) }
+            require(selectedNumbers.distinct().size == selectedNumbers.size) {
+                "لا يمكن الاستعادة لأن الصفوف المحددة تحتوي على أرقام مميزة مكررة للصنف نفسه"
+            }
+            val existingNumbers = existingRows.map { it.serialNumber.trim() }
+                .filter { it.isNotBlank() }
+                .map { it.lowercase(Locale.ROOT) }
+                .toSet()
+            val conflicting = deletedRecords.firstOrNull { row ->
+                row.serialNumber.trim().isNotBlank() &&
+                    row.serialNumber.trim().lowercase(Locale.ROOT) in existingNumbers
+            }?.serialNumber?.trim()
+            require(conflicting == null) {
+                "لا يمكن إعادة الرقم المميز ($conflicting) لأن الصنف نفسه يحمل هذا الرقم بالفعل في المخزن"
+            }
+
+            val now = System.currentTimeMillis()
+            val targetExcluded = targetSection == "EXCLUDED"
+            val targetRows = if (targetExcluded) existingRows.filter { it.isExcluded }
+                else existingRows.filter { !it.isExcluded && it.disbursedVoucherId == null }
+            val nextIndex = (targetRows.maxOfOrNull { it.unitIndex } ?: 0) + 1
+            val restored = deletedRecords
+                .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
+                .mapIndexed { offset, row ->
+                    row.copy(
+                        unitIndex = nextIndex + offset,
+                        disbursedVoucherId = null,
+                        isExcluded = targetExcluded,
+                        exclusionDate = if (targetExcluded) row.exclusionDate else "",
+                        exclusionReason = if (targetExcluded) row.exclusionReason else "",
+                        exclusionAttachmentsJson = if (targetExcluded) row.exclusionAttachmentsJson else "[]",
+                        updatedAt = now
+                    )
+                }
+            itemUnitSerialDao.insertOrUpdateSerials(restored)
+
+            val adjustmentId = if (!targetExcluded && restoreQuantity > 0.0001) {
+                val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
+                adjustWarehouseStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    newQuantity = currentQuantity + restoreQuantity,
+                    reasonNote = "إعادة صفوف محذوفة من سجل العمليات إلى المخزون الفعلي",
+                    actorName = actorName,
+                    actorDeviceName = actorDeviceName
+                )
+            } else null
+            if (!targetExcluded) reindexActiveSerialUnits(warehouseId, itemId, now)
+            val finalRows = if (targetExcluded) {
+                itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId)
+            } else {
+                itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+            }.filter { row -> restored.any { it.id == row.id } }
+            finalRows to adjustmentId
+        }
+    }
+
+    /**
      * Move selected serial identities into the excluded section without changing
      * their IDs or unit metadata. The active stock balance is reduced atomically.
      */
