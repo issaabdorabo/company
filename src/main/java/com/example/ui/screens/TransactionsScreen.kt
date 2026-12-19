@@ -114,6 +114,7 @@ fun TransactionsScreen(
     val transactionListState = rememberLazyListState()
 
     var selectedTypeFilter by remember { mutableStateOf<VoucherType?>(initialTypeFilter) }
+    var selectedSpecialTab by remember { mutableStateOf<String?>(null) }
     var selectedWarehouseFilterId by remember { mutableStateOf<Long?>(null) }
     var selectedDeviceFilter by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -136,6 +137,7 @@ fun TransactionsScreen(
     // owner and linked devices render the same shared transaction stream.
     val vouchers by viewModel.vouchers.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
+    val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val configuredSubUnits by viewModel.serialSubUnits.collectAsState()
     val warehouses = snapshot?.warehouses ?: emptyList()
     val items = snapshot?.items ?: emptyList()
@@ -191,8 +193,9 @@ fun TransactionsScreen(
     val filteredVouchers = remember(
         vouchers, selectedTypeFilter, selectedWarehouseFilterId, selectedDeviceFilter,
         searchQuery, isMainDevice, currentDeviceName, devicePermissions,
-        allowedCategoriesByWarehouse, categoryByItemId
+        allowedCategoriesByWarehouse, categoryByItemId, selectedSpecialTab
     ) {
+        if (selectedSpecialTab != null) return@remember emptyList()
         vouchers.mapNotNull { original ->
             val voucher = original.voucher
             val involvedWarehouseIds = if (selectedWarehouseFilterId != null) {
@@ -320,30 +323,49 @@ fun TransactionsScreen(
             ) {
                 item {
                     FilterChip(
-                        selected = selectedTypeFilter == null,
-                        onClick = { selectedTypeFilter = null },
+                        selected = selectedTypeFilter == null && selectedSpecialTab == null,
+                        onClick = { selectedTypeFilter = null; selectedSpecialTab = null },
                         label = { Text("الكل (${vouchers.size})") }
                     )
                 }
                 item {
                     FilterChip(
-                        selected = selectedTypeFilter == VoucherType.INWARD,
-                        onClick = { selectedTypeFilter = VoucherType.INWARD },
+                        selected = selectedTypeFilter == VoucherType.INWARD && selectedSpecialTab == null,
+                        onClick = { selectedSpecialTab = null; selectedTypeFilter = VoucherType.INWARD },
                         label = { Text("أوامر الوارد") }
                     )
                 }
                 item {
                     FilterChip(
-                        selected = selectedTypeFilter == VoucherType.DISBURSEMENT,
-                        onClick = { selectedTypeFilter = VoucherType.DISBURSEMENT },
+                        selected = selectedTypeFilter == VoucherType.DISBURSEMENT && selectedSpecialTab == null,
+                        onClick = { selectedSpecialTab = null; selectedTypeFilter = VoucherType.DISBURSEMENT },
                         label = { Text("صرف الجهات المستفيدة") }
+                    )
+                }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedSpecialTab == "DELETED",
+                        onClick = { selectedSpecialTab = "DELETED"; selectedTypeFilter = null },
+                        label = { Text("المحذوفات") }
                     )
                 }
                 item {
                     FilterChip(
-                        selected = selectedTypeFilter == VoucherType.TRANSFER,
-                        onClick = { selectedTypeFilter = VoucherType.TRANSFER },
-                        label = { Text("التحويلات بين المخازن") }
+                        selected = selectedSpecialTab == "EXCLUDED",
+                        onClick = { selectedSpecialTab = "EXCLUDED"; selectedTypeFilter = null },
+                        label = { Text("المستبعدات") }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedSpecialTab == "DELETED_EXCLUDED",
+                        onClick = { selectedSpecialTab = "DELETED_EXCLUDED"; selectedTypeFilter = null },
+                        label = { Text("المحذوف من المستبعدات") }
                     )
                 }
             }
@@ -363,7 +385,73 @@ fun TransactionsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (filteredVouchers.isEmpty()) {
+            if (selectedSpecialTab != null) {
+                val excludedRows = serialRecords
+                    .filter { it.isExcluded && it.disbursedVoucherId == null }
+                    .filter { selectedWarehouseFilterId == null || it.warehouseId == selectedWarehouseFilterId }
+                    .filter { searchQuery.isBlank() || it.serialNumber.contains(searchQuery, true) ||
+                        (items.firstOrNull { item -> item.id == it.itemId }?.name.orEmpty().contains(searchQuery, true)) }
+                    .sortedWith(compareBy({ it.warehouseId }, { it.itemId }, { it.unitIndex }))
+                val deletedLogs = operationAuditLogs.filter { log ->
+                    when (selectedSpecialTab) {
+                        "DELETED_EXCLUDED" -> log.operationType.equals("DELETE_EXCLUDED_ITEMS", true) ||
+                            log.title.contains("حذف", true) && log.title.contains("مستبعد", true)
+                        "DELETED" -> log.operationType in setOf(
+                            "DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE"
+                        ) || log.title.contains("حذف نهائي لصنف", true) ||
+                            log.title.contains("إخفاء صنف من جدول مخزن", true) ||
+                            log.title.contains("حذف الصنف:", true)
+                        else -> false
+                    } && (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
+                        (searchQuery.isBlank() || log.title.contains(searchQuery, true) || log.details.contains(searchQuery, true))
+                }.sortedByDescending { it.timestamp }
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    when (selectedSpecialTab) {
+                        "EXCLUDED" -> {
+                            if (excludedRows.isEmpty()) {
+                                item { Text("لا توجد وحدات مستبعدة مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
+                            } else items(excludedRows, key = { "excluded-${it.id}" }) { serial ->
+                                val itemName = items.firstOrNull { it.id == serial.itemId }?.name ?: "صنف محذوف"
+                                val warehouseName = warehouses.firstOrNull { it.id == serial.warehouseId }?.name ?: "مخزن غير معروف"
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Delete, contentDescription = null, tint = WarningOrange)
+                                            Text(itemName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        }
+                                        Text("المخزن: $warehouseName • الوحدة: ${serial.unitIndex}")
+                                        Text("الرقم المميز: ${serial.serialNumber.ifBlank { "غير محدد" }}")
+                                        Text("سبب الاستبعاد: ${serial.exclusionReason.ifBlank { "غير محدد" }}")
+                                        Text("التاريخ: ${serial.exclusionDate.ifBlank { "غير محدد" }}", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            if (deletedLogs.isEmpty()) {
+                                item { Text("لا توجد سجلات حذف مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
+                            } else items(deletedLogs, key = { "deleted-log-${it.id}" }) { log ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                            Text(log.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        }
+                                        Text("معرّف السجل: ${log.id}", style = MaterialTheme.typography.labelSmall)
+                                        Text("الجهاز: ${resolveTransactionDeviceName(log.deviceName)}")
+                                        Text(log.details, style = MaterialTheme.typography.bodySmall)
+                                        Text(SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(log.timestamp)), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (filteredVouchers.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize().weight(1f),
                     contentAlignment = Alignment.Center
