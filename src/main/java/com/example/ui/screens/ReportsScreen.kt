@@ -1037,13 +1037,20 @@ fun ReportsScreen(
                     val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                     val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                     for (itm in vWithItems.items) {
+                        val statusWarehouseId = when (targetType) {
+                            VoucherType.INWARD -> v.destinationWarehouseId
+                            VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> v.sourceWarehouseId
+                        }
                         val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                            ?: reportSerialRecords.firstOrNull {
-                                it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
-                                    it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
+                            ?: reportSerialRecords.firstOrNull { record ->
+                                record.itemId == itm.itemId &&
+                                    record.warehouseId == statusWarehouseId &&
+                                    ((itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
+                                        (itm.serialNumber.isNotBlank() &&
+                                            record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true)))
                             }
-                        val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
-                        val lineSubUnit = serialRecord?.subUnit.orEmpty()
+                        val lineStatus = itm.itemStatus.trim().ifBlank { serialRecord?.status.orEmpty().trim() }
+                        val lineSubUnit = itm.serialSubUnit.trim().ifBlank { serialRecord?.subUnit.orEmpty().trim() }
                         val itemAllowedForMovement = when (targetType) {
                             VoucherType.INWARD -> itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
                             VoucherType.DISBURSEMENT -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId)
@@ -1104,13 +1111,20 @@ fun ReportsScreen(
                             val sourceName = warehouses.find { it.id == v.sourceWarehouseId }?.name.orEmpty()
                             val destinationName = warehouses.find { it.id == v.destinationWarehouseId }?.name.orEmpty()
                             for (itm in vWithItems.items) {
+                                val statusWarehouseId = when (v.voucherType) {
+                                    VoucherType.INWARD -> v.destinationWarehouseId
+                                    VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> v.sourceWarehouseId
+                                }
                                 val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                                    ?: reportSerialRecords.firstOrNull {
-                                        it.itemId == itm.itemId && it.serialNumber.isNotBlank() &&
-                                            it.serialNumber.equals(itm.serialNumber, ignoreCase = true)
+                                    ?: reportSerialRecords.firstOrNull { record ->
+                                        record.itemId == itm.itemId &&
+                                            record.warehouseId == statusWarehouseId &&
+                                            ((itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
+                                                (itm.serialNumber.isNotBlank() &&
+                                                    record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true)))
                                     }
-                                val lineStatus = itm.itemStatus.ifBlank { serialRecord?.status.orEmpty() }
-                                val lineSubUnit = serialRecord?.subUnit.orEmpty()
+                                val lineStatus = itm.itemStatus.trim().ifBlank { serialRecord?.status.orEmpty().trim() }
+                                val lineSubUnit = itm.serialSubUnit.trim().ifBlank { serialRecord?.subUnit.orEmpty().trim() }
                                 val itemAllowedForMovement = when (v.voucherType) {
                                     VoucherType.INWARD -> itemAllowedInWarehouse(v.destinationWarehouseId, itm.itemId)
                                     VoucherType.DISBURSEMENT -> itemAllowedInWarehouse(v.sourceWarehouseId, itm.itemId)
@@ -2044,7 +2058,7 @@ fun ReportsScreen(
                         )
                     }
 
-                    if (reportSerialRecords.isNotEmpty()) {
+                    if (serialEnabledItemIds.isNotEmpty() || reportSerialRecords.isNotEmpty()) {
                         Text(
                             "فلاتر حالات صفوف الأصناف",
                             style = MaterialTheme.typography.labelSmall,
