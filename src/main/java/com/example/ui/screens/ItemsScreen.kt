@@ -116,6 +116,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.util.SerialUnitExcelRow
 import com.example.util.SerialUnitXlsxImporter
+import com.example.util.PersonnelXlsxImporter
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -195,7 +196,6 @@ fun ItemsScreen(
     val configuredSerialSubUnits by viewModel.serialSubUnits.collectAsState()
     val serialExcelItems = remember(allItemsList, catalogueItems) {
         (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
-            .filterNot { it.category.trim().contains("ذخائر") }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
     }
     val isMainDevice by viewModel.isMainDevice.collectAsState()
@@ -214,12 +214,142 @@ fun ItemsScreen(
 
     suspend fun prepareSerialExcelImport(uri: Uri, sheetName: String?) {
         runCatching {
-            withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri, sheetName) }
-        }.onSuccess { rows ->
+            withContext(Dispatchers.IO) { PersonnelXlsxImporter.read(context, uri, sheetName) }
+        }.onSuccess { sheet ->
             val selectedItem = serialExcelSelectedItem
             val itemCatalog = (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
             val importWarehouses = (availableWarehouses + warehouses).distinctBy { it.id }
             val selectedItemId = selectedItem?.id
+            val normalize: (String) -> String = { SerialUnitXlsxImporter.normalizeNameForMatching(it) }
+            val itemHeader = sheet.headers.firstOrNull {
+                normalize(it) in setOf(normalize("الصنف"), normalize("اسم الصنف"))
+            }
+            val warehouseHeader = sheet.headers.firstOrNull {
+                normalize(it) in setOf(normalize("الوحدة الرئيسية"), normalize("المخزن"), normalize("اسم المخزن"))
+            }
+            val existingForAmmunition = mutableListOf<ItemUnitSerialRecord>()
+            importWarehouses.distinctBy { it.id }.forEach { warehouse ->
+                existingForAmmunition += viewModel.getAllSerialsForWarehouse(warehouse.id)
+            }
+            val knownAmmunitionColumns = (
+                configuredSerialSubUnits.map { it.name } + existingForAmmunition.map { it.subUnit }
+                ).map(normalize).filter { it.isNotBlank() }.toSet()
+            val reservedSerialHeaders = SerialUnitXlsxImporter.requiredHeaders.map(normalize).toSet()
+            val matrixColumns = sheet.headers.filter { header ->
+                header != itemHeader && header != warehouseHeader && header.isNotBlank()
+            }
+            val isAmmunitionMatrix = itemHeader != null &&
+                warehouseHeader != null &&
+                matrixColumns.isNotEmpty() &&
+                matrixColumns.none { normalize(it) in reservedSerialHeaders } &&
+                matrixColumns.any { normalize(it) in knownAmmunitionColumns }
+
+            if (isAmmunitionMatrix) {
+                val issues = mutableListOf<String>()
+                val importableRows = mutableListOf<SerialExcelImportMatch>()
+                var previewSequence = 2
+                var ignoredRows = 0
+                var createdUnits = 0
+                sheet.rows.forEachIndexed { rowIndex, row ->
+                    val rowNumber = rowIndex + 2
+                    val rowLabel = "الصف $rowNumber"
+                    val itemName = row[itemHeader].orEmpty().trim()
+                    val warehouseName = row[warehouseHeader].orEmpty().trim()
+                    if (itemName.isBlank() && warehouseName.isBlank() && matrixColumns.all { row[it].isNullOrBlank() }) {
+                        ignoredRows++
+                        return@forEachIndexed
+                    }
+                    if (itemName.isBlank()) {
+                        issues += "$rowLabel: اسم الصنف فارغ."
+                        return@forEachIndexed
+                    }
+                    val normalizedItemName = normalize(itemName)
+                    val itemMatches = itemCatalog.filter {
+                        normalize(it.name) == normalizedItemName && it.category.trim().contains("ذخائر")
+                    }
+                    if (itemMatches.isEmpty()) {
+                        val nonAmmoMatch = itemCatalog.any { normalize(it.name) == normalizedItemName }
+                        issues += if (nonAmmoMatch) {
+                            "$rowLabel: الصنف «$itemName» ليس ضمن فئة الذخائر."
+                        } else {
+                            "$rowLabel: اسم الصنف «$itemName» غير مطابق لأي صنف ذخائر."
+                        }
+                        return@forEachIndexed
+                    }
+                    if (itemMatches.size > 1) {
+                        issues += "$rowLabel: اسم الصنف «$itemName» يطابق أكثر من صنف ذخائر."
+                        return@forEachIndexed
+                    }
+                    val item = itemMatches.single()
+                    if (selectedItemId != null && item.id != selectedItemId) {
+                        ignoredRows++
+                        return@forEachIndexed
+                    }
+                    val normalizedWarehouse = normalize(warehouseName)
+                    val warehouseMatches = importWarehouses.filter { normalize(it.name) == normalizedWarehouse }
+                    if (warehouseMatches.size != 1) {
+                        issues += if (warehouseMatches.isEmpty()) {
+                            "$rowLabel: اسم المخزن «$warehouseName» غير مطابق لأي مخزن."
+                        } else {
+                            "$rowLabel: اسم المخزن «$warehouseName» يطابق أكثر من مخزن."
+                        }
+                        return@forEachIndexed
+                    }
+                    val warehouse = warehouseMatches.single()
+                    matrixColumns.forEach columnLoop@ { header ->
+                        val normalizedColumn = normalize(header)
+                        val subUnit = (configuredSerialSubUnits.map { it.name } + existingForAmmunition.map { it.subUnit })
+                            .firstOrNull { normalize(it) == normalizedColumn }
+                        if (subUnit.isNullOrBlank()) {
+                            if (row[header].orEmpty().isNotBlank()) {
+                                issues += "$rowLabel: العمود «$header» غير موجود ضمن أعمدة جدول الذخائر."
+                            }
+                            return@columnLoop
+                        }
+                        val rawCount = row[header].orEmpty().trim()
+                        if (rawCount.isBlank()) return@columnLoop
+                        val count = runCatching {
+                            SerialUnitXlsxImporter.normalizeWholeNumberSerial(rawCount, rowNumber).toInt()
+                        }.getOrElse {
+                            issues += "$rowLabel: قيمة العمود «$header» يجب أن تكون عدداً صحيحاً غير سالب."
+                            return@columnLoop
+                        }
+                        if (count > 5000 || createdUnits + count > 20000) {
+                            issues += "$rowLabel: العدد في العمود «$header» أكبر من الحد المسموح للاستيراد."
+                            return@columnLoop
+                        }
+                        repeat(count) {
+                            importableRows += SerialExcelImportMatch(
+                                row = SerialUnitExcelRow(
+                                    itemName = item.name,
+                                    serialNumber = "",
+                                    subUnit = subUnit,
+                                    status = "موجود",
+                                    mainUnit = warehouse.name,
+                                    statusDate = "",
+                                    notes = "",
+                                    rowNumber = previewSequence++
+                                ),
+                                item = item,
+                                warehouse = warehouse
+                            )
+                        }
+                        createdUnits += count
+                    }
+                }
+                if (importableRows.isEmpty() && issues.isEmpty()) {
+                    issues += "لم توجد كميات صحيحة في أعمدة جدول الذخائر المطابقة."
+                }
+                pendingSerialExcelPreview = SerialExcelImportPreview(
+                    totalRows = sheet.rows.size,
+                    ignoredRows = ignoredRows,
+                    importableRows = importableRows,
+                    issues = issues
+                )
+                return@onSuccess
+            }
+
+            val rows = SerialUnitXlsxImporter.parse(sheet)
             val scopedRows = if (selectedItemId == null) rows else rows.filter { row ->
                 if (row.itemName.isBlank()) {
                     true
