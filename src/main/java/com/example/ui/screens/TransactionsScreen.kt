@@ -767,15 +767,25 @@ private fun ExpandableVoucherCard(
     val v = vWithItems.voucher
     var isExpanded by remember { mutableStateOf(false) }
 
-    val badgeColor = if (v.isStockAdjustment) InfoBlue else when (v.voucherType) {
-        VoucherType.INWARD -> SuccessGreen
-        VoucherType.TRANSFER -> InfoBlue
-        VoucherType.DISBURSEMENT -> WarningOrange
+    val isWarehouseItemDeletion = v.isStockAdjustment &&
+        v.notes.contains("حذف نهائي لبيانات الصنف من جدول المخزن", ignoreCase = true)
+    val badgeColor = when {
+        isWarehouseItemDeletion -> MaterialTheme.colorScheme.error
+        v.isStockAdjustment -> InfoBlue
+        else -> when (v.voucherType) {
+            VoucherType.INWARD -> SuccessGreen
+            VoucherType.TRANSFER -> InfoBlue
+            VoucherType.DISBURSEMENT -> WarningOrange
+        }
     }
-    val typeIcon = if (v.isStockAdjustment) Icons.Default.Edit else when (v.voucherType) {
-        VoucherType.INWARD -> Icons.Default.ArrowDownward
-        VoucherType.TRANSFER -> Icons.Default.SwapHoriz
-        VoucherType.DISBURSEMENT -> Icons.Default.ArrowUpward
+    val typeIcon = when {
+        isWarehouseItemDeletion -> Icons.Default.Delete
+        v.isStockAdjustment -> Icons.Default.Edit
+        else -> when (v.voucherType) {
+            VoucherType.INWARD -> Icons.Default.ArrowDownward
+            VoucherType.TRANSFER -> Icons.Default.SwapHoriz
+            VoucherType.DISBURSEMENT -> Icons.Default.ArrowUpward
+        }
     }
 
     val srcWarehouse = warehouses.find { it.id == v.sourceWarehouseId }?.name ?: "مخزن غير محدد"
