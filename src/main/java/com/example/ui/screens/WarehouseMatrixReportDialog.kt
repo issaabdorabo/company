@@ -2266,7 +2266,7 @@ private object MatrixReportFiles {
             val verticalPaint = Paint(boldPaint).apply { textSize = 10f }
             val cellPaint = Paint(paint).apply { textSize = 8.5f }
             val totalPaint = Paint(boldPaint).apply { textSize = 9f }
-            val signaturePaint = Paint(boldPaint).apply { textAlign = Paint.Align.RIGHT }
+            val signaturePaint = Paint(boldPaint).apply { textAlign = Paint.Align.CENTER }
 
             drawCentered(canvas, title, pageWidth / 2f, 28f, titlePaint, 90)
 
@@ -2352,12 +2352,14 @@ private object MatrixReportFiles {
                     if (rank.isBlank() && name.isBlank() && role.isBlank()) null
                     else Triple(rank, name, role)
                 }
-                val signatureWidth = (pageWidth - margin * 2) / activeSignatures.size.coerceAtLeast(1)
+                // Reserve N+1 equal spaces for N signatures. The first and last
+                // spaces stay empty, so every signature is centered between equal gaps.
+                val signatureInterval = (pageWidth - margin * 2) / (activeSignatures.size + 1)
                 activeSignatures.forEachIndexed { index, (rank, name, role) ->
-                    val rightX = pageWidth - margin - signatureWidth * index
-                    if (rank.isNotBlank()) drawRightAligned(canvas, rank, rightX, signatureTop + 12f, signaturePaint, 22)
-                    if (name.isNotBlank()) drawRightAligned(canvas, name, rightX, signatureTop + 31f, signaturePaint, 24)
-                    if (role.isNotBlank()) drawRightAligned(canvas, role, rightX, signatureTop + 50f, signaturePaint, 24)
+                    val centerX = pageWidth - margin - signatureInterval * (index + 1)
+                    if (rank.isNotBlank()) drawCentered(canvas, rank, centerX, signatureTop + 12f, signaturePaint, 22)
+                    if (name.isNotBlank()) drawCentered(canvas, name, centerX, signatureTop + 31f, signaturePaint, 24)
+                    if (role.isNotBlank()) drawCentered(canvas, role, centerX, signatureTop + 50f, signaturePaint, 24)
                 }
             }
 
