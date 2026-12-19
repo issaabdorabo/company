@@ -398,9 +398,9 @@ object ReportGenerator {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
         val fittedWeights = pdfCols.mapIndexed { index, column ->
-            val longestContentWidth = rows.maxOfOrNull { row ->
-                autoFitPaint.measureText(column.getValue(row, index))
-            } ?: 0f
+            val longestContentWidth = rows.mapIndexed { rowIndex, row ->
+                autoFitPaint.measureText(column.getValue(row, rowIndex))
+            }.maxOrNull() ?: 0f
             val headerWidth = autoFitPaint.measureText(column.title)
             val automaticWidth = maxOf(headerWidth, longestContentWidth)
                 .plus(14f)
