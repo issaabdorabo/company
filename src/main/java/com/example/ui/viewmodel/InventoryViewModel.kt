@@ -354,7 +354,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     "بقي $pendingCount حدث محلي ينتظر الإرسال بسبب مشكلة اتصال أو صلاحية."
                 }
                 _userMessage.emit(
-                    "اكتملت محاولة الإصلاح الآمن. مزامنة Supabase: رفع ${syncResult.uploaded} واستلام ${syncResult.downloaded}. $pendingMessage لم يتم حذف أي رصيد أو عملية."
+                    "اكتملت محاولة الإصلاح الآمن. مزامنة الخدمة السحابية: رفع ${syncResult.uploaded} واستلام ${syncResult.downloaded}. $pendingMessage لم يتم حذف أي رصيد أو عملية."
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -870,7 +870,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         if (warehouseIds.isEmpty()) return
         SupabaseAuthClient.awaitInitialization()
         check(!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
-            "جلسة Supabase غير موجودة. سجّل الدخول بحساب Google."
+            "جلسة الخدمة السحابية غير موجودة. سجّل الدخول بحساب Google."
         }
         var workspaceId = preferences.getSupabaseWorkspaceId()
         var deviceId = preferences.getSupabaseDeviceId()
@@ -882,7 +882,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             deviceId = identity.deviceId
         }
         check(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
-            "هوية جهاز Supabase غير مكتملة. أعد اعتماد ربط الجهاز."
+            "هوية الجهاز السحابية غير مكتملة. أعد اعتماد ربط الجهاز."
         }
         val remoteMap = cloudOperationRepository.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
         val remoteIds = linkedSetOf<String>()
@@ -1066,13 +1066,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 _lastSyncError.value = null
                 _isCloudConnected.value = true
-                _userMessage.emit("اتصال Supabase يعمل. تم تحديث طلبات انضمام الأجهزة.")
+                _userMessage.emit("اتصال الخدمة السحابية يعمل. تم تحديث طلبات انضمام الأجهزة.")
             } catch (cancelled: CancellationException) {
                 _isCloudConnected.value = false
                 _lastSyncError.value = "تم إيقاف تحديث طلبات الانضمام. حاول مرة أخرى."
             } catch (error: Exception) {
                 _isCloudConnected.value = false
-                _lastSyncError.value = "فشل تحديث طلبات Supabase: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                _lastSyncError.value = "فشل تحديث طلبات الخدمة السحابية: ${error.localizedMessage ?: error.javaClass.simpleName}"
                 _userMessage.emit(_lastSyncError.value ?: "تعذر تحديث طلبات الانضمام")
             } finally {
                 mainFirebaseRefreshMutex.unlock()
@@ -1131,7 +1131,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     "APPROVED" -> {
                         val userId = SupabaseAuthClient.currentUserIdOrNull()
-                            ?: throw IllegalStateException("انتهت جلسة Supabase. سجّل الدخول مجدداً.")
+                            ?: throw IllegalStateException("انتهت جلسة الخدمة السحابية. سجّل الدخول مجدداً.")
                         val deviceId = status.deviceId
                             ?: throw IllegalStateException("تمت الموافقة لكن هوية الجهاز لم تُنشأ")
                         preferences.saveSupabaseIdentity(userId, status.workspaceId, deviceId)
@@ -1528,7 +1528,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     if (!alreadyReviewed) throw rejectError
 
                     check(workspaceId.isNotBlank()) {
-                        "هوية مساحة العمل في Supabase غير موجودة لإلغاء الاعتماد السابق"
+                        "هوية مساحة العمل السحابية غير موجودة لإلغاء الاعتماد السابق"
                     }
                     // The request list also returns APPROVED accounts whose permission
                     // save was interrupted. For those, cancel the existing approval rather
@@ -1687,7 +1687,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         permissions: DevicePermissions
     ) {
         val workspaceId = preferences.getSupabaseWorkspaceId()
-        check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل Supabase لهذا الجهاز" }
+        check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل سحابية لهذا الجهاز" }
         val allWarehouses = repository.allWarehouses.first()
         val selected = if (permissions.canViewAllWarehouses) {
             allWarehouses.map { warehouse ->
@@ -1868,7 +1868,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         cloudSyncEngine.updatePermissions(slotId, updated.toPermissions())
                     }
                 }.onFailure {
-                    _lastSyncError.value = it.localizedMessage ?: "تعذر إرسال الصلاحيات إلى Supabase"
+                    _lastSyncError.value = it.localizedMessage ?: "تعذر إرسال الصلاحيات إلى الخدمة السحابية"
                 }
                 preferences.incrementSyncRevision()
                 _userMessage.emit("تم تحديث صلاحيات ${updated.deviceName} سحابياً")
@@ -1885,7 +1885,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val target = current[idx]
             val workspaceId = preferences.getSupabaseWorkspaceId()
             if (workspaceId.isBlank()) {
-                _lastSyncError.value = "هوية مساحة العمل في Supabase غير موجودة"
+                _lastSyncError.value = "هوية مساحة العمل السحابية غير موجودة"
                 _userMessage.emit("لم يتم إلغاء موافقة ${target.deviceName}: ${_lastSyncError.value}")
                 return@launch
             }
@@ -1895,7 +1895,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 cloudOperationRepository.revokeWorkspaceMember(workspaceId, slotId)
             } catch (error: Exception) {
-                _lastSyncError.value = error.localizedMessage ?: "تعذر إلغاء عضوية الجهاز في Supabase"
+                _lastSyncError.value = error.localizedMessage ?: "تعذر إلغاء عضوية الجهاز في الخدمة السحابية"
                 _userMessage.emit("لم يتم تأكيد إلغاء الموافقة على (${target.deviceName}): ${_lastSyncError.value}")
                 return@launch
             }
@@ -1912,7 +1912,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 deviceName = "الجهاز الرئيسي",
                 operationType = "KICK_DEVICE",
                 title = "إلغاء موافقة جهاز فرعي",
-                details = "تم إلغاء اعتماد ${target.deviceName} وإبطال جميع أجهزته في Supabase مع الاحتفاظ بسجلاته لإعادة الربط"
+                details = "تم إلغاء اعتماد ${target.deviceName} وإبطال جميع أجهزته في الخدمة السحابية مع الاحتفاظ بسجلاته لإعادة الربط"
             ))
             notificationManager.notifyOperation(
                 "إلغاء موافقة جهاز فرعي",
@@ -1971,14 +1971,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (!target.isKicked) {
                 val workspaceId = preferences.getSupabaseWorkspaceId()
                 if (workspaceId.isBlank()) {
-                    _lastSyncError.value = "هوية مساحة العمل في Supabase غير موجودة"
+                    _lastSyncError.value = "هوية مساحة العمل السحابية غير موجودة"
                     _userMessage.emit("تعذر حذف ${target.deviceName}: ${_lastSyncError.value}")
                     return@launch
                 }
                 try {
                     cloudOperationRepository.revokeWorkspaceMember(workspaceId, slotId)
                 } catch (error: Exception) {
-                    _lastSyncError.value = error.localizedMessage ?: "تعذر إيقاف الجهاز في Supabase"
+                    _lastSyncError.value = error.localizedMessage ?: "تعذر إيقاف الجهاز في الخدمة السحابية"
                     _userMessage.emit("لم يتم حذف ${target.deviceName}: ${_lastSyncError.value}")
                     return@launch
                 }
@@ -2111,7 +2111,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _lastSyncError.value = null
                 _isCloudConnected.value = true
                 preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
-                _userMessage.emit("اكتملت مزامنة العمليات عبر Supabase: رفع ${result.uploaded} واستلام ${result.downloaded} عملية")
+                _userMessage.emit("اكتملت مزامنة العمليات عبر الخدمة السحابية: رفع ${result.uploaded} واستلام ${result.downloaded} عملية")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -2212,12 +2212,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             _lastSyncError.value = null
             _isCloudConnected.value = true
             preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
-            if (!silent) _userMessage.emit("تمت مزامنة العمليات والصلاحيات عبر Supabase")
+            if (!silent) _userMessage.emit("تمت مزامنة العمليات والصلاحيات عبر الخدمة السحابية")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             _isCloudConnected.value = false
-            val message = error.localizedMessage ?: "تعذر الوصول إلى Supabase"
+            val message = error.localizedMessage ?: "تعذر الوصول إلى الخدمة السحابية"
             if (message.contains("DEVICE_REVOKED") || message.contains("إيقاف ارتباط") || message.contains("غير معتمد")) {
                 handleSubDeviceKicked(message)
             } else {
@@ -2411,7 +2411,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             deviceName = actorDevice
                         )
                     }.onFailure { error ->
-                        _lastSyncError.value = "تم حفظ سجل العملية محلياً، وتعذر وضع إشعارها في طابور Supabase: ${error.localizedMessage}"
+                        _lastSyncError.value = "تم حفظ سجل العملية محلياً، وتعذر وضع إشعارها في طابور المزامنة السحابية: ${error.localizedMessage}"
                     }
                 }
             }
@@ -2426,7 +2426,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                     .onSuccess { _lastSyncError.value = null }
                     .onFailure { error ->
-                        _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر Supabase عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
+                        _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر الخدمة السحابية عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
                     }
             }
         }
@@ -2446,7 +2446,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                 .onSuccess { _lastSyncError.value = null }
                 .onFailure { error ->
-                    _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر Supabase عند عودة الإنترنت: ${formatCloudSyncFailure(error)}"
+                    _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر الخدمة السحابية عند عودة الإنترنت: ${formatCloudSyncFailure(error)}"
                 }
         }
     }
@@ -3857,7 +3857,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                     SupabaseSyncWorker.requestImmediate(getApplication())
                 }.onFailure { syncError ->
-                    _lastSyncError.value = "حُفظت العملية محلياً، وتعذر إدراج بياناتها وترتيب مزامنتها في Supabase: ${syncError.localizedMessage}"
+                    _lastSyncError.value = "حُفظت العملية محلياً، وتعذر إدراج بياناتها وترتيب مزامنتها في الخدمة السحابية: ${syncError.localizedMessage}"
                 }
                 _userMessage.emit("تم حفظ $actionName بنجاح")
                 notifyAndPropagate(
@@ -4005,7 +4005,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     SupabaseSyncWorker.requestImmediate(getApplication())
                 }.onFailure { syncError ->
                     _lastSyncError.value =
-                        "حُذفت العملية محلياً، وتعذر إدراج حذفها في طابور Supabase: " +
+                        "حُذفت العملية محلياً، وتعذر إدراج حذفها في طابور المزامنة السحابية: " +
                             (syncError.localizedMessage ?: "خطأ غير معروف")
                 }
                 _userMessage.emit(
