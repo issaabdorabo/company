@@ -1124,14 +1124,16 @@ internal fun WarehouseMatrixReportDialog(
                                             if (statusToReorder == status && status !in MATRIX_DERIVED_STATUSES) {
                                                 TextButton(onClick = {
                                                     val i = statusOrder.indexOf(status)
-                                                    if (i > 0) {
+                                                    // Never allow regular states to move above "المستلم".
+                                                    if (i > 1) {
                                                         val moved = statusOrder.removeAt(i)
                                                         statusOrder.add(i - 1, moved)
                                                     }
                                                 }) { Text("↑") }
                                                 TextButton(onClick = {
                                                     val i = statusOrder.indexOf(status)
-                                                    if (i in 0 until statusOrder.lastIndex) {
+                                                    // Never allow regular states to move below "خارج الجاهزية".
+                                                    if (i in 1 until (statusOrder.lastIndex - 1).coerceAtLeast(1)) {
                                                         val moved = statusOrder.removeAt(i)
                                                         statusOrder.add(i + 1, moved)
                                                     }
