@@ -396,7 +396,8 @@ fun ItemsScreen(
                     return@forEach
                 }
                 val normalizedStatus = SerialUnitXlsxImporter.normalizeNameForMatching(row.status)
-                if (normalizedStatus.isNotBlank() && configuredItemStatuses.isNotEmpty() &&
+                if (normalizedStatus.isNotBlank() && normalizedStatus != SerialUnitXlsxImporter.normalizeNameForMatching("موجود") &&
+                    configuredItemStatuses.isNotEmpty() &&
                     configuredItemStatuses.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedStatus }
                 ) {
                     issues += rowLabel + ": الحالة «" + row.status + "» غير مطابقة لقائمة الحالات في التطبيق."
