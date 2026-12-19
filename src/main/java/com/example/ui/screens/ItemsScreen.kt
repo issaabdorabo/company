@@ -1358,7 +1358,11 @@ fun ItemsScreen(
                                             first.warehouse.id,
                                             first.item.id,
                                             details,
-                                            notifyCompletion = false
+                                            notifyCompletion = false,
+                                            onProgress = { groupProgress ->
+                                                val estimatedProcessed = processedRows + group.size * groupProgress / 100
+                                                serialExcelImportProgress = (estimatedProcessed * 100 / totalRows).coerceIn(0, 100)
+                                            }
                                         ).size
                                     } catch (error: Exception) {
                                         resultIssues += first.item.name + " / " + first.warehouse.name + ": " + (error.localizedMessage ?: "تعذر استيراد هذه المجموعة")
