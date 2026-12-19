@@ -2074,12 +2074,15 @@ class InventoryRepository(
                 .distinctBy { it.id }
             val currentAssociation = warehouseItemAssociationDao.getAllAssociationsList()
                 .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
-            if (requireRemovedMembership) {
-                require(currentAssociation == null || currentAssociation.isRemoved) {
+            val allExistingRecords = itemUnitSerialDao.getAllSerialsList()
+            if (requireRemovedMembership && currentAssociation?.isRemoved == false) {
+                val onlyExcludedRowsRemain = existingRows.all { it.isExcluded }
+                val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
+                require(onlyExcludedRowsRemain && currentQuantity <= 0.0001) {
                     "لا يمكن استعادة الصف لأن الصنف نفسه أُضيف بالفعل إلى هذا المخزن"
                 }
             }
-            val allExistingIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
+            val allExistingIds = allExistingRecords.mapTo(mutableSetOf()) { it.id }
             require(deletedRecords.map { it.id }.distinct().size == deletedRecords.size) {
                 "نسخة الصفوف المحذوفة تحتوي على معرفات مكررة"
             }
@@ -2092,7 +2095,9 @@ class InventoryRepository(
             require(selectedNumbers.distinct().size == selectedNumbers.size) {
                 "لا يمكن الاستعادة لأن الصفوف المحددة تحتوي على أرقام مميزة مكررة للصنف نفسه"
             }
-            val existingNumbers = existingRows.map { it.serialNumber.trim() }
+            val existingNumbers = allExistingRecords.asSequence()
+                .filter { it.itemId == itemId }
+                .map { it.serialNumber.trim() }
                 .filter { it.isNotBlank() }
                 .map { it.lowercase(Locale.ROOT) }
                 .toSet()
