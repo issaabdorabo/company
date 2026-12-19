@@ -626,7 +626,19 @@ internal fun WarehouseMatrixReportDialog(
     val chosenWarehouses = warehouses.filter {
         it.id in selectedWarehouses && it.name.trim() != "البشرية"
     }
-    val chosenStatuses = statusOrder.filter { it in selectableStatuses && it in selectedStatuses }
+    // Keep the calculated summary states pinned: "المستلم" is always first
+    // and "خارج الجاهزية" is always last, regardless of saved/custom ordering.
+    val chosenStatuses = buildList {
+        if (MATRIX_RECEIVED_STATUS in selectedStatuses) add(MATRIX_RECEIVED_STATUS)
+        addAll(
+            statusOrder.filter {
+                it in selectableStatuses &&
+                    it in selectedStatuses &&
+                    it !in MATRIX_DERIVED_STATUSES
+            }
+        )
+        if (MATRIX_OUTSIDE_READINESS_STATUS in selectedStatuses) add(MATRIX_OUTSIDE_READINESS_STATUS)
+    }.distinct()
     val chosenItems = items.filter { it.category.ifBlank { "عام" } == category }
     val stockByPair = stocks.associateBy { it.warehouseId to it.itemId }
     val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks, onlyItemsWithStock) {
