@@ -53,13 +53,19 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      // Obfuscate and shrink the distributed debug APK as well; CI still runs
+      // the unit tests against the unshrunk test classes before packaging.
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Use the permanent CI keystore installed at ~/.android/debug.keystore.
       // Keep the same signing identity for every debug APK build.
       signingConfig = signingConfigs.getByName("stableDebug")
