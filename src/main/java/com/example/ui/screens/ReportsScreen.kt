@@ -131,6 +131,7 @@ fun ReportsScreen(
     val itemStatuses by viewModel.itemStatuses.collectAsState()
     val serialSubUnits by viewModel.serialSubUnits.collectAsState()
     val allSerialRecords by viewModel.serialRecords.collectAsState()
+    val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
 
     if (initialPersonnelTab) {
         PersonnelReportsTabScreen(
@@ -301,10 +302,26 @@ fun ReportsScreen(
             ReportGenerator.ReportColumn.EXCLUSION_DATE,
             ReportGenerator.ReportColumn.EXCLUSION_REASON
         )
-        if (selectedReportCategory == "EXCLUDED_STOCK") {
-            exclusionColumns.forEach { column -> if (column !in selectedColumns) selectedColumns.add(column) }
-        } else {
-            selectedColumns.removeAll(exclusionColumns.toSet())
+        val deletionColumns = listOf(
+            ReportGenerator.ReportColumn.VOUCHER_NUMBER,
+            ReportGenerator.ReportColumn.ITEM_NAME,
+            ReportGenerator.ReportColumn.WAREHOUSE,
+            ReportGenerator.ReportColumn.RECEIVER,
+            ReportGenerator.ReportColumn.DISBURSER,
+            ReportGenerator.ReportColumn.VOUCHER_DATE,
+            ReportGenerator.ReportColumn.EXCLUSION_REASON
+        )
+        when (selectedReportCategory) {
+            "EXCLUDED_STOCK" -> {
+                exclusionColumns.forEach { column -> if (column !in selectedColumns) selectedColumns.add(column) }
+            }
+            "DELETED_ITEMS", "DELETED_EXCLUDED" -> {
+                deletionColumns.forEach { column -> if (column !in selectedColumns) selectedColumns.add(column) }
+                exclusionColumns.forEach { column ->
+                    if (column != ReportGenerator.ReportColumn.EXCLUSION_REASON) selectedColumns.remove(column)
+                }
+            }
+            else -> selectedColumns.removeAll(exclusionColumns.toSet())
         }
     }
     val columnWidths = remember {
@@ -730,6 +747,7 @@ fun ReportsScreen(
         selectedSerialStatuses.toList(),
         selectedSerialSubUnits.toList(),
         reportSerialRecords,
+        operationAuditLogs,
         reportWarehouseIds,
         reportWarehouseItemPairs,
         globalReportAccess,
@@ -765,6 +783,45 @@ fun ReportsScreen(
         }
 
         when (selectedReportCategory) {
+            "DELETED_ITEMS", "DELETED_EXCLUDED" -> {
+                val deletedOperationTypes = if (selectedReportCategory == "DELETED_EXCLUDED") {
+                    setOf("DELETE_EXCLUDED_ITEMS")
+                } else {
+                    setOf("DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE")
+                }
+                val selectedWarehouseNames = warehouses
+                    .filter { it.id in selectedWarehouseIds }
+                    .map { it.name }
+                operationAuditLogs.asSequence()
+                    .filter { it.operationType.uppercase(Locale.ROOT) in deletedOperationTypes }
+                    .filter { matchesDateRange(it.timestamp) }
+                    .filter { searchVoucherNumber.isBlank() ||
+                        it.title.contains(searchVoucherNumber, true) ||
+                        it.details.contains(searchVoucherNumber, true) ||
+                        it.actorName.contains(searchVoucherNumber, true) }
+                    .filter { selectedWarehouseNames.isEmpty() ||
+                        selectedWarehouseNames.any { name -> it.details.contains(name, true) || it.title.contains(name, true) } }
+                    .sortedBy { it.timestamp }
+                    .forEach { log ->
+                        val date = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
+                            .format(Date(log.timestamp))
+                        rows.add(
+                            ReportGenerator.ReportRowData(
+                                voucherNumber = "#${log.id}",
+                                warehouseName = selectedWarehouseNames.firstOrNull { name ->
+                                    log.details.contains(name, true) || log.title.contains(name, true)
+                                }.orEmpty(),
+                                itemName = log.title,
+                                receiverName = log.actorName,
+                                disburserName = log.deviceName,
+                                voucherDate = date,
+                                exclusionReason = log.details,
+                                quantity = 1.0,
+                                totalQuantity = 1.0
+                            )
+                        )
+                    }
+            }
             "EXCLUDED_STOCK" -> {
                 val itemById = allItems.associateBy { it.id }
                 val warehouseById = warehouses.associateBy { it.id }
@@ -1500,6 +1557,8 @@ fun ReportsScreen(
             "FUEL_REQUIRED" -> "تقرير احتياج وقود الآليات"
             "AMMUNITION" -> "كشف الذخائر حسب الوحدات الفرعية"
             "EXCLUDED_STOCK" -> "تقرير الوحدات المستبعدة"
+            "DELETED_ITEMS" -> "تقرير الأصناف والصفوف المحذوفة"
+            "DELETED_EXCLUDED" -> "تقرير الوحدات المحذوفة من المستبعدات"
             else -> "تقرير المخزون"
         }
     }
@@ -1787,6 +1846,20 @@ fun ReportsScreen(
                                 selected = selectedReportCategory == "EXCLUDED_STOCK",
                                 onClick = { selectedReportCategory = "EXCLUDED_STOCK" },
                                 label = { Text("المستبعدات") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedReportCategory == "DELETED_ITEMS",
+                                onClick = { selectedReportCategory = "DELETED_ITEMS" },
+                                label = { Text("المحذوفات") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedReportCategory == "DELETED_EXCLUDED",
+                                onClick = { selectedReportCategory = "DELETED_EXCLUDED" },
+                                label = { Text("المحذوف من المستبعدات") }
                             )
                         }
                         item {
