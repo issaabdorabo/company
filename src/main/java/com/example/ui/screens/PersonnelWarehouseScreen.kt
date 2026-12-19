@@ -941,7 +941,7 @@ fun PersonnelWarehouseScreen(
             onDismissRequest = { showBulkDeleteConfirm = false },
             title = { Text("حذف الأفراد المحددين") },
             text = {
-                Text("هل تريد حذف $selectedCount سجل فرد من مخزن البشرية؟ لا يمكن التراجع عن هذا الإجراء.")
+                Text("هل تريد حذف $selectedCount سجل فرد من البشرية؟ لا يمكن التراجع عن هذا الإجراء.")
             },
             confirmButton = {
                 Button(
@@ -1468,7 +1468,7 @@ private fun PersonnelEditorDialog(
                         rankChoices,
                         Icons.Default.MilitaryTech,
                         enabled = canManagePersonnel && isOfficerClassification && rankChoices.isNotEmpty()
-                    ) { rank = it }
+                    ) { rank = it; validationError = "" }
                     if (isSoldierClassification) {
                         Text(
                             "تم تعيين رتبة جندي تلقائياً حسب التصنيف.",
@@ -1752,7 +1752,7 @@ private fun PersonnelLookupDialog(
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إدارة قوائم مخزن البشرية") },
+        title = { Text("إدارة قوائم البشرية") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 PersonnelChoiceField("نوع القائمة", typeOptions.first { it.first == selectedType }.second, typeOptions.map { it.second }) { label ->
@@ -1873,7 +1873,7 @@ private fun PersonnelReportDialog(
     val selectedArmed = remember { mutableStateListOf<String>() }
     val pivotColumns = remember { mutableStateListOf<String>() }
     val sortOrders = remember { mutableStateListOf<Pair<String, Boolean>>() }
-    var title by remember { mutableStateOf("تقرير أفراد مخزن البشرية") }
+    var title by remember { mutableStateOf("تقرير أفراد البشرية") }
     var summary by remember { mutableStateOf(false) }
     var landscape by remember { mutableStateOf(true) }
     var totals by remember { mutableStateOf(true) }
@@ -1953,7 +1953,7 @@ private fun PersonnelReportDialog(
         onDismissRequest = onDismiss,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("تقارير مخزن البشرية", fontWeight = FontWeight.Bold)
+                Text("تقارير البشرية", fontWeight = FontWeight.Bold)
                 Text(
                     if (armedOnly) "صلاحية التسليح: يعرض التقرير م، رقم الفرد، الرتبة، الاسم، حالة التسليح، ورقم السلاح فقط"
                     else "معاينة مباشرة وإعداد الأعمدة والفلاتر",
