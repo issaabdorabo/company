@@ -1995,7 +1995,6 @@ private fun MatrixTablePreview(
                     ranks = ranks,
                     names = names,
                     roles = roles,
-                    signaturePagePlacement = signaturePagePlacement,
                     identityFillArgb = identityArgb,
                     statusHeaderFillArgb = previewStatusHeaderFills,
                     columnFillArgb = previewColumnFills,
