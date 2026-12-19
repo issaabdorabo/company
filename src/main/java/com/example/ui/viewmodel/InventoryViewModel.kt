@@ -5602,10 +5602,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             )
                             val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                             val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
-                            val details = if (targetSection == "ACTIVE") {
-                                "تمت استعادة ${restored.size} صفاً للصنف ($itemName) إلى المخزون الفعلي في ($warehouseName)، وأضيف إلى الرصيد مقدار $restoreQuantity."
-                            } else {
-                                "تمت استعادة ${restored.size} صفاً للصنف ($itemName) إلى قائمة المستبعدات في ($warehouseName) دون تغيير الرصيد الفعلي."
+                            val details = when {
+                                archiveType == "DELETED_WAREHOUSE_ITEM_ROW" && restoreQuantity > 0.0001 ->
+                                    "تمت استعادة الصنف ($itemName) إلى جدول ($warehouseName) وإعادة رصيده السابق بمقدار $restoreQuantity."
+                                archiveType == "DELETED_WAREHOUSE_ITEM_ROW" ->
+                                    "تمت إعادة إظهار الصنف ($itemName) في جدول ($warehouseName) مع الاحتفاظ بالرصيد والبيانات دون تغيير."
+                                targetSection == "ACTIVE" ->
+                                    "تمت استعادة ${restored.size} صفاً للصنف ($itemName) إلى المخزون الفعلي في ($warehouseName)، وأضيف إلى الرصيد مقدار $restoreQuantity."
+                                else ->
+                                    "تمت استعادة ${restored.size} صفاً للصنف ($itemName) إلى قائمة المستبعدات في ($warehouseName) دون تغيير الرصيد الفعلي."
                             }
                             val voucherQueued = adjustmentId?.let {
                                 queueGeneratedStockVoucher(
@@ -5625,7 +5630,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 targetItemIds = setOf(itemId)
                             )
                             requestSerialCloudSync()
-                            _userMessage.emit("تمت استعادة ${restored.size} صفاً بنجاح")
+                            _userMessage.emit(
+                                if (archiveType == "DELETED_WAREHOUSE_ITEM_ROW") "تمت إعادة الصنف إلى جدول المخزن بنجاح"
+                                else "تمت استعادة ${restored.size} صفاً بنجاح"
+                            )
                             onDone()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
