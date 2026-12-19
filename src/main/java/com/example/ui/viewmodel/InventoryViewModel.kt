@@ -2081,15 +2081,61 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     append(". لم يتم حذف هذه السجلات من جهاز المستخدم الرئيسي.")
                 }
+                val actor = userName.value.ifBlank { "مستخدم فرعي" }
+                val actorDevice = deviceName.value.ifBlank { "جهاز فرعي" }
+                val matchingWarehouseIds = warehouses.value
+                    .filter { warehouse ->
+                        selectedLogs.any { log ->
+                            log.details.contains(warehouse.name, true) ||
+                                log.title.contains(warehouse.name, true)
+                        }
+                    }
+                    .map { it.id }
+                    .toSet()
+                val visibleWarehouseIds = if (
+                    devicePermissions.value.canViewAllWarehouses &&
+                    devicePermissions.value.warehousePermissions.isEmpty()
+                ) {
+                    warehouses.value.map { it.id }.toSet()
+                } else {
+                    devicePermissions.value.warehousePermissions
+                        .filter { it.canView }
+                        .map { it.warehouseId }
+                        .toSet()
+                }
+                val eventWarehouseIds = (matchingWarehouseIds.ifEmpty { visibleWarehouseIds })
+                    .intersect(visibleWarehouseIds)
+
                 repository.recordOperation(
                     OperationAuditLog(
-                        actorName = userName.value.ifBlank { "مستخدم فرعي" },
-                        deviceName = deviceName.value.ifBlank { "جهاز فرعي" },
+                        actorName = actor,
+                        deviceName = actorDevice,
                         operationType = "DELETE_OPERATION_LOGS",
                         title = "حذف سجلات عمليات من الجهاز الفرعي",
                         details = details
                     )
                 )
+                runCatchingCancellable {
+                    app.supabaseSyncEngine.enqueueAuditOperation(
+                        operationType = "DELETE_OPERATION_LOGS",
+                        warehouseIds = eventWarehouseIds,
+                        title = "حذف سجلات عمليات من الجهاز الفرعي",
+                        details = details,
+                        actorName = actor,
+                        deviceName = actorDevice
+                    )
+                }.onFailure { error ->
+                    _lastSyncError.value =
+                        "تم حذف النسخ المحلية وتسجيل معرفاتها، لكن تعذر إرسال إشعار المستخدم الرئيسي: ${formatCloudSyncFailure(error)}"
+                }
+                SupabaseSyncWorker.requestImmediate(getApplication())
+                viewModelScope.launch {
+                    runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                        .onFailure { error ->
+                            _lastSyncError.value =
+                                "تم حفظ سجل حذف العمليات محلياً، وستتم مزامنته عند عودة الاتصال: ${formatCloudSyncFailure(error)}"
+                        }
+                }
             }
             // Audit logs are stored in separate databases on linked devices. Deleting
             // here removes only this device's local copies; the owner database is untouched.
