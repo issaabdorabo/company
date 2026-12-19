@@ -98,6 +98,7 @@ import org.json.JSONObject
 private val personnelReportColumnTitles = linkedMapOf(
     "sequence" to "م",
     "personNumber" to "رقم الفرد",
+    "classification" to "التصنيف",
     "rank" to "الرتبة",
     "personName" to "اسم الفرد",
     "mainUnit" to "الوحدة الرئيسية",
@@ -116,12 +117,13 @@ private val personnelReportSortKeys = listOf(
     "mainUnit" to "الوحدة الرئيسية",
     "subUnit" to "الوحدة الفرعية",
     "personStatus" to "حالة الفرد",
-    "classification" to "التصنيف",
+    "rank" to "الرتبة",
     "armedStatus" to "حالة التسليح"
 )
 
 private fun personnelReportField(person: PersonnelRecord, key: String): String = when (key) {
     "personNumber" -> person.personNumber
+    "classification" -> person.classification
     "rank" -> person.rank
     "personName" -> person.personName
     "mainUnit" -> person.mainUnit
@@ -264,15 +266,15 @@ fun PersonnelReportsTabScreen(
         (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canSavePersonnelArmingReports == true)
     val armingOnly = !canSaveAllColumns && canSaveArmingOnly
     val columnOrder = remember {
-        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
+        mutableStateListOf("sequence", "personNumber", "classification", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
     }
     val selectedColumns = remember {
-        mutableStateListOf("sequence", "personNumber", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
+        mutableStateListOf("sequence", "personNumber", "classification", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
     }
     var selectedHeaderKey by remember { mutableStateOf<String?>(null) }
     val columnWidths = remember {
         mutableStateMapOf<String, Int>().apply {
-            put("sequence", 64); put("personNumber", 88); put("rank", 82); put("personName", 124)
+            put("sequence", 64); put("personNumber", 88); put("classification", 90); put("rank", 82); put("personName", 124)
             put("mainUnit", 124); put("subUnit", 124); put("personStatus", 112); put("statusDate", 112)
             put("armedStatus", 112); put("weaponNumber", 96); put("weaponNote", 140); put("notes", 150)
         }
@@ -1052,12 +1054,12 @@ fun PersonnelReportsTabScreen(
                                 key == "weaponNumber" && !showPersonnelWeaponNumberColumn ||
                                 key == "weaponNote" && !showPersonnelWeaponNoteColumn
                         }
-                        .chunked(2).forEach { pair ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            pair.forEach { (key, label) ->
+                        .forEachIndexed { index, (key, label) ->
+                            Column {
                                 Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Checkbox(
                                         checked = key in selectedColumns,
@@ -1070,12 +1072,30 @@ fun PersonnelReportsTabScreen(
                                             }
                                         }
                                     )
-                                    Text(label, style = MaterialTheme.typography.bodySmall)
+                                    Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    TextButton(
+                                        enabled = index > 0,
+                                        onClick = { moveColumn(key, -1) },
+                                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
+                                    ) { Text("↑", fontWeight = FontWeight.Bold) }
+                                    TextButton(
+                                        enabled = index < columnOrder.lastIndex,
+                                        onClick = { moveColumn(key, 1) },
+                                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
+                                    ) { Text("↓", fontWeight = FontWeight.Bold) }
+                                    IconButton(
+                                        onClick = { columnWidths[key] = (previewColumnWidth(key) - 8).coerceAtLeast(56) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) { Icon(Icons.Default.Remove, contentDescription = "تقليل عرض عمود $label", modifier = Modifier.size(17.dp)) }
+                                    Text(previewColumnWidth(key).toString(), modifier = Modifier.width(32.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                                    IconButton(
+                                        onClick = { columnWidths[key] = (previewColumnWidth(key) + 8).coerceAtMost(280) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) { Icon(Icons.Default.Add, contentDescription = "زيادة عرض عمود $label", modifier = Modifier.size(17.dp)) }
                                 }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
-                    }
                     if (summaryMode) {
                         HorizontalDivider()
                         Text("الأعمدة الإجمالية الإضافية", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
@@ -1461,7 +1481,8 @@ fun PersonnelReportsTabScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = if (isTotalRow) FontWeight.Bold else FontWeight.Normal,
                                         textAlign = TextAlign.Center,
-                                        maxLines = 3,
+                                        maxLines = if (key == "personName") 1 else 3,
+                                        softWrap = key != "personName",
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
