@@ -2331,7 +2331,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         voucherId: Long?,
         operationType: String,
         title: String,
-        details: String
+        details: String,
+        notifyOnRemote: Boolean = true
     ): Boolean {
         if (voucherId == null) return false
         return try {
@@ -2341,7 +2342,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 title = title,
                 details = details,
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                notifyOnRemote = notifyOnRemote
             )
             true
         } catch (cancelled: CancellationException) {
@@ -5885,7 +5887,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             voucherId = adjustmentId,
             operationType = "ADJUST_STOCK",
             title = "استيراد وحدات للصنف: ${item.name}",
-            details = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName) للصنف (${item.name}) من Excel"
+            details = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName) للصنف (${item.name}) من Excel",
+            notifyOnRemote = notifyCompletion
         )
         onProgress(100)
         if (notifyCompletion) {
