@@ -5579,8 +5579,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 require(warehouseId > 0L && itemId > 0L) { "بيانات المخزن أو الصنف في سجل الحذف غير صحيحة" }
                 val records = parseDeletedSerialArchive(payload)
                 val restoreQuantity = payload.optDouble("restoreQuantity", 0.0)
-                val targetAction = if (targetSection == "ACTIVE") DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE
-                    else DeviceAction.DELETE_EXCLUDED_ITEMS
+                val targetAction = when {
+                    archiveType == "DELETED_WAREHOUSE_ITEM_ROW" -> DeviceAction.ADD_ITEM_TO_WAREHOUSE
+                    targetSection == "EXCLUDED" -> DeviceAction.RESTORE_EXCLUDED_ITEMS
+                    else -> DeviceAction.ADJUST_STOCK
+                }
                 runAuthorizedAction(
                     action = targetAction,
                     warehouseIds = setOf(warehouseId),
@@ -5620,7 +5623,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                     details = details
                                 )
                             } ?: false
-                            repository.deleteOperationLogs(listOf(log.id))
+                            deleteOperationLogs(listOf(log.id))
                             notifyAndPropagate(
                                 action = targetAction,
                                 cloudAuditViaVoucherEvent = voucherQueued,
