@@ -665,7 +665,7 @@ internal fun WarehouseMatrixReportDialog(
                 // The warehouse table stores one row per unit for non-serialised
                 // categories too. Use those rows whenever present; fall back to the
                 // aggregate balance only for legacy items without unit-row details.
-                val hasUnitRows = activeSerials.isNotEmpty() || item.hasSerialNumbers
+                val hasUnitRows = activeSerials.isNotEmpty()
                 val receivedCount = if (hasUnitRows) {
                     activeSerials.size.toDouble()
                 } else {
