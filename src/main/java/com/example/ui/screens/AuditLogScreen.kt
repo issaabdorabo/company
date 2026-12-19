@@ -149,8 +149,14 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                             Text("تم تحديد ${selectedIds.size}", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             OutlinedButton(onClick = { selectedIds.clear() }) { Text("إلغاء التحديد") }
                             Button(onClick = { selectedIds.clear(); selectedIds.addAll(filteredLogs.map { it.id }) }) { Text("تحديد الكل") }
-                            if (isMainDevice) {
-                                Button(onClick = { viewModel.deleteOperationLogs(selectedIds.toList()); selectedIds.clear() }) { Icon(Icons.Default.Delete, contentDescription = null); Text("حذف") }
+                            Button(
+                                onClick = { viewModel.deleteOperationLogs(selectedIds.toList()); selectedIds.clear() },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null)
+                                Text(if (isMainDevice) "حذف" else "حذف من هذا الجهاز")
                             }
                         }
                     } else {
