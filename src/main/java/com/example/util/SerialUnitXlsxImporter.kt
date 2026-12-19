@@ -31,8 +31,11 @@ object SerialUnitXlsxImporter {
         return normalized.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
     }
 
-    fun read(context: Context, uri: Uri): List<SerialUnitExcelRow> =
-        parse(PersonnelXlsxImporter.read(context, uri))
+    fun listSheetNames(context: Context, uri: Uri): List<String> =
+        PersonnelXlsxImporter.listSheetNames(context, uri)
+
+    fun read(context: Context, uri: Uri, sheetName: String? = null): List<SerialUnitExcelRow> =
+        parse(PersonnelXlsxImporter.read(context, uri, sheetName))
 
     /** Kept separate from file I/O so row parsing and blank identifier behavior can be tested. */
     fun parse(sheet: PersonnelExcelSheet): List<SerialUnitExcelRow> {
