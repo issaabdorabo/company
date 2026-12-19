@@ -522,6 +522,8 @@ internal fun WarehouseMatrixReportDialog(
     val signatureRanks = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("rank_$index", "").orEmpty()) } } }
     val signatureNames = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("name_$index", "").orEmpty()) } } }
     val signatureRoles = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("role_$index", "").orEmpty()) } } }
+    var signaturePagePlacement by remember { mutableStateOf(signaturePrefs.getString("pagePlacement", "ALL") ?: "ALL") }
+    var addingSignatureIndex by remember { mutableStateOf<Int?>(null) }
     var showSignatureFields by remember { mutableStateOf(false) }
     var showWarehouseChoices by remember { mutableStateOf(false) }
     var showStatusChoices by remember { mutableStateOf(false) }
@@ -612,6 +614,8 @@ internal fun WarehouseMatrixReportDialog(
         }
         statusLabelColorFills.clear(); statusLabelColorFills.putAll(restoreNamedColorMap("statusLabelColorFills"))
         statusDataColorFills.clear(); statusDataColorFills.putAll(restoreNamedColorMap("statusDataColorFills"))
+        signaturePagePlacement = saved.optString("signaturePagePlacement", "ALL").ifBlank { "ALL" }
+        signaturePrefs.edit().putString("pagePlacement", signaturePagePlacement).apply()
         val signatures = saved.optJSONArray("signatures")
         if (signatures != null) {
             repeat(5) { index ->
@@ -798,6 +802,7 @@ internal fun WarehouseMatrixReportDialog(
             put("columnFills", JSONObject().apply { columnFills.forEach { (key, value) -> put(key.toString(), value.toArgb()) } })
             put("statusLabelColorFills", JSONObject().apply { statusLabelColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
             put("statusDataColorFills", JSONObject().apply { statusDataColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
+            put("signaturePagePlacement", signaturePagePlacement)
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -849,6 +854,7 @@ internal fun WarehouseMatrixReportDialog(
             put("columnFillArgb", JSONObject().apply { columnFillArgb.forEach { (column, color) -> put(column.toString(), color) } })
             put("rows", JSONArray(tableRows.map { JSONArray(it) }))
             put("totals", JSONArray(totals))
+            put("signaturePagePlacement", signaturePagePlacement)
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -879,7 +885,8 @@ internal fun WarehouseMatrixReportDialog(
                 jsonNamedColorInts(json, "statusHeaderColorArgb"),
             statusDataColorArgb = jsonNamedColorInts(json, "statusColorArgb") +
                 jsonNamedColorInts(json, "statusDataColorArgb"),
-            landscape = json.optBoolean("landscape", true)
+            landscape = json.optBoolean("landscape", true),
+            signaturePagePlacement = json.optString("signaturePagePlacement", "ALL")
         )
     }
 
@@ -1149,11 +1156,35 @@ internal fun WarehouseMatrixReportDialog(
                                 Text(if (showSignatureFields) "إخفاء بيانات مسميات التوقيع" else "بيانات مسميات التوقيع")
                             }
                             if (showSignatureFields) {
+                                val populatedSignatureIndexes = (0 until 5).filter { index ->
+                                    signatureRanks[index].isNotBlank() ||
+                                        signatureNames[index].isNotBlank() ||
+                                        signatureRoles[index].isNotBlank()
+                                }
+                                val visibleSignatureIndexes = (populatedSignatureIndexes + listOfNotNull(addingSignatureIndex))
+                                    .distinct().sorted()
+                                Text("موضع التوقيعات في التقرير", fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf(
+                                        "FIRST" to "الورقة الأولى",
+                                        "ALL" to "جميع الأوراق",
+                                        "LAST" to "الورقة الأخيرة"
+                                    ).forEach { (value, label) ->
+                                        FilterChip(
+                                            selected = signaturePagePlacement == value,
+                                            onClick = {
+                                                signaturePagePlacement = value
+                                                signaturePrefs.edit().putString("pagePlacement", value).apply()
+                                            },
+                                            label = { Text(label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    repeat(5) { index ->
+                                    visibleSignatureIndexes.forEach { index ->
                                         Card(modifier = Modifier.width(190.dp)) {
                                             Column(
                                                 modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -1165,6 +1196,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     onValueChange = {
                                                         signatureRanks[index] = it
                                                         signaturePrefs.edit().putString("rank_$index", it).apply()
+                                                        if (it.isNotBlank()) addingSignatureIndex = null
+                                                        else if (signatureNames[index].isBlank() && signatureRoles[index].isBlank()) addingSignatureIndex = null
                                                     },
                                                     modifier = Modifier.fillMaxWidth(),
                                                     label = { Text("الرتبة") },
@@ -1175,6 +1208,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     onValueChange = {
                                                         signatureNames[index] = it
                                                         signaturePrefs.edit().putString("name_$index", it).apply()
+                                                        if (it.isNotBlank()) addingSignatureIndex = null
+                                                        else if (signatureRanks[index].isBlank() && signatureRoles[index].isBlank()) addingSignatureIndex = null
                                                     },
                                                     modifier = Modifier.fillMaxWidth(),
                                                     label = { Text("الاسم") },
@@ -1185,6 +1220,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     onValueChange = {
                                                         signatureRoles[index] = it
                                                         signaturePrefs.edit().putString("role_$index", it).apply()
+                                                        if (it.isNotBlank()) addingSignatureIndex = null
+                                                        else if (signatureRanks[index].isBlank() && signatureNames[index].isBlank()) addingSignatureIndex = null
                                                     },
                                                     modifier = Modifier.fillMaxWidth(),
                                                     label = { Text("الصفة") },
@@ -1193,6 +1230,14 @@ internal fun WarehouseMatrixReportDialog(
                                             }
                                         }
                                     }
+                                }
+                                if (populatedSignatureIndexes.size < 5) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            addingSignatureIndex = (0 until 5).firstOrNull { it !in populatedSignatureIndexes }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("إضافة مسمى توقيع") }
                                 }
                             }
                             Text(
@@ -1260,6 +1305,7 @@ internal fun WarehouseMatrixReportDialog(
                                 ranks = signatureRanks.toList(),
                                 names = signatureNames.toList(),
                                 roles = signatureRoles.toList(),
+                                signaturePagePlacement = signaturePagePlacement,
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
                                 statusLabelColorFills = statusLabelColorFills.toMap(),
@@ -1297,7 +1343,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     columnFillArgb = columnFills.mapValues { it.value.toArgb() },
                                                      statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
                                                      statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
-                                                     landscape = landscape
+                                                     landscape = landscape,
+                                                     signaturePagePlacement = signaturePagePlacement
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1319,7 +1366,8 @@ internal fun WarehouseMatrixReportDialog(
                                                     columnFillArgb = columnFills.mapValues { it.value.toArgb() },
                                                      statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
                                                      statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
-                                                     landscape = landscape
+                                                     landscape = landscape,
+                                                     signaturePagePlacement = signaturePagePlacement
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
@@ -1845,6 +1893,7 @@ private fun MatrixTablePreview(
     ranks: List<String>,
     names: List<String>,
     roles: List<String>,
+    signaturePagePlacement: String = "ALL",
     identityFill: Color = Color(0xFFEAF2F8),
     statusHeaderFills: Map<Int, Color> = emptyMap(),
     statusLabelColorFills: Map<String, Color> = emptyMap(),
@@ -1910,6 +1959,7 @@ private fun MatrixTablePreview(
         ranks,
         names,
         roles,
+        signaturePagePlacement,
         identityArgb,
         previewStatusHeaderFills,
         previewColumnFills,
@@ -1945,12 +1995,14 @@ private fun MatrixTablePreview(
                     ranks = ranks,
                     names = names,
                     roles = roles,
+                    signaturePagePlacement = signaturePagePlacement,
                     identityFillArgb = identityArgb,
                     statusHeaderFillArgb = previewStatusHeaderFills,
                     columnFillArgb = previewColumnFills,
                     statusHeaderColorArgb = previewStatusLabelColors,
                     statusDataColorArgb = previewStatusDataColors,
-                    landscape = landscape
+                    landscape = landscape,
+                    signaturePagePlacement = signaturePagePlacement
                 )
                 try {
                     renderMatrixPdfPages(pdfFile)
@@ -2140,7 +2192,8 @@ private object MatrixReportFiles {
         columnFillArgb: Map<Int, Int> = emptyMap(),
         statusHeaderColorArgb: Map<String, Int> = emptyMap(),
         statusDataColorArgb: Map<String, Int> = emptyMap(),
-        landscape: Boolean = true
+        landscape: Boolean = true,
+        signaturePagePlacement: String = "ALL"
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -2201,12 +2254,8 @@ private object MatrixReportFiles {
             val page = pdf.startPage(info)
             val canvas = page.canvas
             val hasTotals = pageIndex == pages.lastIndex && totals.size >= 2
-            val reservedTotalHeight = if (hasTotals) totalRowHeight else 0f
-            // Start rows immediately after the column headers. Expand rows on a shorter
-            // final page (up to 40 points) instead of vertically centering the table and
-            // leaving a large blank gap between the headers and the first data row.
-            val rowHeight = ((bodyHeight - reservedTotalHeight) / pageRows.size.coerceAtLeast(1))
-                .coerceIn(22f, 40f)
+            // Keep every item row exactly the same height on every report page.
+            val rowHeight = 22f
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.BLACK
                 textSize = 9f
@@ -2289,16 +2338,28 @@ private object MatrixReportFiles {
                 }
             }
 
-            // Signature blocks repeat on each page; no underline is drawn beneath them.
-            val signatureWidth = (pageWidth - margin * 2) / 5f
-            for (i in 0 until 5) {
-                val rightX = pageWidth - margin - signatureWidth * i
-                val rank = ranks.getOrNull(i).orEmpty().ifBlank { "الرتبة/" }
-                val name = names.getOrNull(i).orEmpty().ifBlank { "الاسم" }
-                val role = roles.getOrNull(i).orEmpty().ifBlank { "الصفة" }
-                drawRightAligned(canvas, rank, rightX, signatureTop + 12f, signaturePaint, 22)
-                drawRightAligned(canvas, name, rightX, signatureTop + 31f, signaturePaint, 24)
-                drawRightAligned(canvas, role, rightX, signatureTop + 50f, signaturePaint, 24)
+            // Draw only configured signatures, divide the printable width equally,
+            // and respect the selected page placement.
+            val shouldDrawSignatures = when (signaturePagePlacement.uppercase()) {
+                "FIRST" -> pageIndex == 0
+                "LAST" -> pageIndex == pages.lastIndex
+                else -> true
+            }
+            if (shouldDrawSignatures) {
+                val activeSignatures = (0 until 5).mapNotNull { index ->
+                    val rank = ranks.getOrNull(index).orEmpty().trim()
+                    val name = names.getOrNull(index).orEmpty().trim()
+                    val role = roles.getOrNull(index).orEmpty().trim()
+                    if (rank.isBlank() && name.isBlank() && role.isBlank()) null
+                    else Triple(rank, name, role)
+                }
+                val signatureWidth = (pageWidth - margin * 2) / activeSignatures.size.coerceAtLeast(1)
+                activeSignatures.forEachIndexed { index, (rank, name, role) ->
+                    val rightX = pageWidth - margin - signatureWidth * index
+                    if (rank.isNotBlank()) drawRightAligned(canvas, rank, rightX, signatureTop + 12f, signaturePaint, 22)
+                    if (name.isNotBlank()) drawRightAligned(canvas, name, rightX, signatureTop + 31f, signaturePaint, 24)
+                    if (role.isNotBlank()) drawRightAligned(canvas, role, rightX, signatureTop + 50f, signaturePaint, 24)
+                }
             }
 
             // Footer: centered page number only.
