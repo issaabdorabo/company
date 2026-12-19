@@ -58,6 +58,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -112,6 +113,7 @@ import com.example.ui.viewmodel.DeviceAction
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.util.SerialUnitExcelRow
@@ -176,6 +178,7 @@ fun ItemsScreen(
     var showSerialExcelColumnsDialog by remember { mutableStateOf(false) }
     var serialExcelSelectedItem by remember { mutableStateOf<Item?>(null) }
     var isImportingSerialExcel by remember { mutableStateOf(false) }
+    var serialExcelImportProgress by remember { mutableStateOf<Int?>(null) }
     var serialExcelImportResult by remember { mutableStateOf<SerialExcelImportResult?>(null) }
     var pendingSerialExcelUri by remember { mutableStateOf<Uri?>(null) }
     var serialExcelSheetNames by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1324,11 +1327,18 @@ fun ItemsScreen(
                     enabled = preview.importableRows.isNotEmpty() && !isImportingSerialExcel,
                     onClick = {
                         isImportingSerialExcel = true
+                        serialExcelImportProgress = 0
+                        pendingSerialExcelPreview = null
                         coroutineScope.launch {
                             var imported = 0
                             val resultIssues = preview.issues.toMutableList()
+                            val groups = preview.importableRows.groupBy { it.warehouse.id to it.item.id }.values.toList()
+                            val totalRows = preview.importableRows.size.coerceAtLeast(1)
+                            var processedRows = 0
+                            val importedWarehouseIds = groups.map { it.first().warehouse.id }.toSet()
+                            val importedItemIds = groups.map { it.first().item.id }.toSet()
                             try {
-                                preview.importableRows.groupBy { it.warehouse.id to it.item.id }.values.forEach { group ->
+                                groups.forEach { group ->
                                     val first = group.first()
                                     val details = group.map { entry ->
                                         ItemUnitSerialRecord(
@@ -1343,12 +1353,29 @@ fun ItemsScreen(
                                         )
                                     }
                                     try {
-                                        imported += viewModel.importSerialUnitDetails(first.warehouse.id, first.item.id, details).size
+                                        imported += viewModel.importSerialUnitDetails(
+                                            first.warehouse.id,
+                                            first.item.id,
+                                            details,
+                                            notifyCompletion = false
+                                        ).size
                                     } catch (error: Exception) {
                                         resultIssues += first.item.name + " / " + first.warehouse.name + ": " + (error.localizedMessage ?: "تعذر استيراد هذه المجموعة")
+                                    } finally {
+                                        processedRows += group.size
+                                        serialExcelImportProgress = (processedRows * 100 / totalRows).coerceIn(0, 100)
                                     }
                                 }
+                                serialExcelImportProgress = 100
+                                delay(250L)
+                                viewModel.notifyExcelImportCompleted(
+                                    notificationTitle = "انتهاء استيراد ملف Excel",
+                                    notificationDetails = "انتهى استيراد ملف Excel: تم استيراد $imported وحدة بنجاح، وتعذر استيراد ${resultIssues.size} صف أو مجموعة.",
+                                    warehouseIds = importedWarehouseIds,
+                                    targetItemIds = importedItemIds
+                                )
                             } finally {
+                                serialExcelImportProgress = null
                                 isImportingSerialExcel = false
                                 pendingSerialExcelPreview = null
                                 serialExcelImportResult = SerialExcelImportResult(importedUnits = imported, ignoredRows = preview.ignoredRows, issues = resultIssues)
@@ -1358,6 +1385,29 @@ fun ItemsScreen(
                 ) { Text(if (isImportingSerialExcel) "جارٍ الاستيراد..." else "بدء الاستيراد") }
             },
             dismissButton = { TextButton(enabled = !isImportingSerialExcel, onClick = { pendingSerialExcelPreview = null }) { Text("إلغاء") } }
+        )
+    }
+
+    serialExcelImportProgress?.let { progress ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("استيراد بيانات Excel") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (progress >= 100) "اكتمل استيراد البيانات" else "جارٍ استيراد وحدات الأصناف...")
+                    LinearProgressIndicator(
+                        progress = { (progress.coerceIn(0, 100) / 100f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "$progress%",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            confirmButton = {}
         )
     }
 
