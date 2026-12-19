@@ -1917,9 +1917,9 @@ fun ReportsScreen(
 
         // 2. Search & Modern Date Pickers (من تاريخ - إلى تاريخ)
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("البحث والتاريخ والمخازن", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("البحث والتاريخ والمخازن", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
 
                     // Voucher number search
                     OutlinedTextField(
@@ -1927,7 +1927,7 @@ fun ReportsScreen(
                         onValueChange = { searchVoucherNumber = it },
                         placeholder = { Text("البحث برقم السند (مثال: IN-1001، OUT-1001)...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth().testTag("search_voucher_number_input"),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("search_voucher_number_input"),
                         shape = RoundedCornerShape(9.dp),
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall
@@ -1940,8 +1940,8 @@ fun ReportsScreen(
                     ) {
                         OutlinedButton(
                             onClick = { showFromDatePicker = true },
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                         ) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
@@ -1949,8 +1949,8 @@ fun ReportsScreen(
                         }
                         OutlinedButton(
                             onClick = { showToDatePicker = true },
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                         ) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
