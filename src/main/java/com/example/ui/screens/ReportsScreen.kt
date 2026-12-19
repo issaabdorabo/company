@@ -789,18 +789,31 @@ fun ReportsScreen(
                 } else {
                     setOf("DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE")
                 }
-                val selectedWarehouseNames = warehouses
-                    .filter { it.id in selectedWarehouseIds }
+                val permittedWarehouseNames = warehouses
+                    .filter { it.id in reportWarehouseIds }
                     .map { it.name }
+                val selectedWarehouseNames = if (selectedWarehouseIds.isEmpty()) {
+                    permittedWarehouseNames
+                } else {
+                    permittedWarehouseNames.filter { name ->
+                        warehouses.any { it.id in selectedWarehouseIds && it.name == name }
+                    }
+                }
                 operationAuditLogs.asSequence()
                     .filter { it.operationType.uppercase(Locale.ROOT) in deletedOperationTypes }
                     .filter { matchesDateRange(it.timestamp) }
+                    // Keep sub-device deletion reports inside the warehouses granted for reports.
+                    .filter { log ->
+                        globalReportAccess || selectedWarehouseNames.any { name ->
+                            log.details.contains(name, true) || log.title.contains(name, true)
+                        }
+                    }
+                    .filter { selectedWarehouseIds.isEmpty() || globalReportAccess ||
+                        selectedWarehouseNames.any { name -> it.details.contains(name, true) || it.title.contains(name, true) } }
                     .filter { searchVoucherNumber.isBlank() ||
                         it.title.contains(searchVoucherNumber, true) ||
                         it.details.contains(searchVoucherNumber, true) ||
                         it.actorName.contains(searchVoucherNumber, true) }
-                    .filter { selectedWarehouseNames.isEmpty() ||
-                        selectedWarehouseNames.any { name -> it.details.contains(name, true) || it.title.contains(name, true) } }
                     .sortedBy { it.timestamp }
                     .forEach { log ->
                         val date = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
