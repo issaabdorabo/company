@@ -5421,12 +5421,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetSection: String,
         restoreQuantity: Double,
         message: String,
-        records: List<ItemUnitSerialRecord>
+        records: List<ItemUnitSerialRecord>,
+        warehouseIdOverride: Long? = null,
+        itemIdOverride: Long? = null
     ): String = JSONObject().apply {
         put("archiveType", archiveType)
         put("targetSection", targetSection)
-        put("warehouseId", records.firstOrNull()?.warehouseId ?: -1L)
-        put("itemId", records.firstOrNull()?.itemId ?: -1L)
+        put("warehouseId", warehouseIdOverride ?: records.firstOrNull()?.warehouseId ?: -1L)
+        put("itemId", itemIdOverride ?: records.firstOrNull()?.itemId ?: -1L)
         put("restoreQuantity", restoreQuantity)
         put("message", message)
         put("rows", JSONArray().apply {
@@ -5485,8 +5487,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 receiverNameOverride = nullableString("receiverNameOverride"),
                 inwardVoucherId = nullableLong("inwardVoucherId")
             )
-        }.also { parsed ->
-            require(parsed.isNotEmpty()) { "لا توجد بيانات صفوف صالحة للاستعادة" }
         }
     }
 
@@ -5496,7 +5496,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val payload = JSONObject(log.details)
                 val archiveType = payload.optString("archiveType")
                 val targetSection = payload.optString("targetSection")
-                require(archiveType in setOf("DELETED_WAREHOUSE_SERIAL_ROWS", "DELETED_EXCLUDED_SERIAL_ROWS")) {
+                require(archiveType in setOf("DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETED_EXCLUDED_SERIAL_ROWS")) {
                     "هذه العملية لا تحتوي على نسخة صفوف قابلة للاستعادة"
                 }
                 val warehouseId = payload.optLong("warehouseId", -1L)
@@ -5504,7 +5504,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 require(warehouseId > 0L && itemId > 0L) { "بيانات المخزن أو الصنف في سجل الحذف غير صحيحة" }
                 val records = parseDeletedSerialArchive(payload)
                 val restoreQuantity = payload.optDouble("restoreQuantity", 0.0)
-                val targetAction = if (targetSection == "ACTIVE") DeviceAction.ADJUST_STOCK
+                val targetAction = if (targetSection == "ACTIVE") DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE
                     else DeviceAction.DELETE_EXCLUDED_ITEMS
                 runAuthorizedAction(
                     action = targetAction,
@@ -5517,6 +5517,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي"
                                 else deviceName.value.ifBlank { "الجهاز الفرعي" }
                             val (restored, adjustmentId) = repository.restoreDeletedSerialRows(
+                                warehouseId = warehouseId,
+                                itemId = itemId,
                                 deletedRecords = records,
                                 targetSection = targetSection,
                                 restoreQuantity = restoreQuantity,
