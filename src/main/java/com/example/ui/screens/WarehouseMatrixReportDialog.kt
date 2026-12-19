@@ -671,17 +671,19 @@ internal fun WarehouseMatrixReportDialog(
                 } else {
                     (stock?.currentStock ?: 0.0).coerceAtLeast(0.0)
                 }
-                val readyCount = activeSerials.count {
-                    reportStatusMatches(it.status, MATRIX_READY_STATUS)
-                }.toDouble()
+                val readyCount = countReportRowsForStatus(
+                    activeSerials.map { it.status },
+                    MATRIX_READY_STATUS
+                ).toDouble()
                 val counts = chosenStatuses.associateWith { status ->
                     when {
                         reportStatusMatches(status, MATRIX_RECEIVED_STATUS) -> receivedCount
                         reportStatusMatches(status, MATRIX_OUTSIDE_READINESS_STATUS) ->
                             (receivedCount - readyCount).coerceAtLeast(0.0)
-                        else -> activeSerials.count {
-                            reportStatusMatches(it.status, status)
-                        }.toDouble()
+                        else -> countReportRowsForStatus(
+                            activeSerials.map { it.status },
+                            status
+                        ).toDouble()
                     }
                 }
                 warehouse.id to counts
