@@ -1047,8 +1047,9 @@ fun PersonnelReportsTabScreen(
                 if (armingOnly) {
                     Text("الأعمدة الثابتة: م • رقم الفرد • الرتبة • اسم الفرد • حالة التسليح • رقم السلاح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    personnelReportColumnTitles.entries
-                        .filterNot { (key, _) ->
+                    columnOrder.mapNotNull { key ->
+                        personnelReportColumnTitles[key]?.let { label -> key to label }
+                    }.filterNot { (key, _) ->
                             (key == "personStatus" || key == "statusDate") && !showPersonnelStatusColumn ||
                                 key == "notes" && !showPersonnelNotesColumn ||
                                 key == "armedStatus" && !showPersonnelArmedStatusColumn ||
