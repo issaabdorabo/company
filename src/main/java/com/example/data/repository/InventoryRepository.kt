@@ -2057,6 +2057,7 @@ class InventoryRepository(
         deletedRecords: List<ItemUnitSerialRecord>,
         targetSection: String,
         restoreQuantity: Double,
+        requireRemovedMembership: Boolean = false,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي"
     ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
@@ -2071,6 +2072,13 @@ class InventoryRepository(
         database.withTransaction {
             val existingRows = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
                 .distinctBy { it.id }
+            val currentAssociation = warehouseItemAssociationDao.getAllAssociationsList()
+                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+            if (requireRemovedMembership) {
+                require(currentAssociation == null || currentAssociation.isRemoved) {
+                    "لا يمكن استعادة الصف لأن الصنف نفسه أُضيف بالفعل إلى هذا المخزن"
+                }
+            }
             val allExistingIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
             require(deletedRecords.map { it.id }.distinct().size == deletedRecords.size) {
                 "نسخة الصفوف المحذوفة تحتوي على معرفات مكررة"
