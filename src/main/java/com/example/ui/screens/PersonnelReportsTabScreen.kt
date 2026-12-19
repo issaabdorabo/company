@@ -117,6 +117,7 @@ private val personnelReportSortKeys = listOf(
     "mainUnit" to "الوحدة الرئيسية",
     "subUnit" to "الوحدة الفرعية",
     "personStatus" to "حالة الفرد",
+    "classification" to "التصنيف",
     "rank" to "الرتبة",
     "armedStatus" to "حالة التسليح"
 )
