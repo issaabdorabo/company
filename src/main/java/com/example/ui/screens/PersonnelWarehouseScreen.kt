@@ -98,6 +98,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -333,7 +334,8 @@ fun PersonnelWarehouseScreen(
         .sorted()
     val ranks = (options.filter { it.optionType == "RANK" }.map { it.name } +
         records.map { it.rank })
-        .map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        .filterNot { it.equals("جندي", ignoreCase = true) }.sorted()
     val classifications = (options.filter { it.optionType == "CLASSIFICATION" }.map { it.name } +
         records.map { it.classification }).filter { it.isNotBlank() }.distinct().sorted()
         .ifEmpty { listOf("فرد", "ضابط") }
@@ -571,7 +573,7 @@ fun PersonnelWarehouseScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("مخزن البشرية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("البشرية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text("إدارة سجلات الأفراد وحالاتهم", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("${filtered.size} / ${recordsForDisplay.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -1353,7 +1355,7 @@ private fun PersonnelEditorDialog(
 ) {
     var number by remember(initial?.id) { mutableStateOf(initial?.personNumber.orEmpty()) }
     var classification by remember(initial?.id) { mutableStateOf(initial?.classification.orEmpty()) }
-    var rank by remember(initial?.id) { mutableStateOf(initial?.rank.orEmpty()) }
+    var rank by remember(initial?.id) { mutableStateOf(if (initial?.classification?.trim().equals("فرد", true)) "جندي" else initial?.rank.orEmpty()) }
     var name by remember(initial?.id) { mutableStateOf(initial?.personName.orEmpty()) }
     var armedStatus by remember(initial?.id) { mutableStateOf(initial?.armedStatus ?: "غير مسلح") }
     var weaponNumber by remember(initial?.id) { mutableStateOf(initial?.weaponNumber.orEmpty()) }
@@ -1384,6 +1386,8 @@ private fun PersonnelEditorDialog(
     fun savePersonnelRecord() {
         when {
             number.isBlank() -> validationError = "رقم الفرد إلزامي"
+            classification.isBlank() -> validationError = "التصنيف إلزامي"
+            rank.isBlank() -> validationError = "الرتبة إلزامية"
             name.isBlank() -> validationError = "اسم الفرد إلزامي"
             mainUnit.isBlank() -> validationError = "الوحدة الرئيسية إلزامية"
             subUnit.isBlank() -> validationError = "الوحدة الفرعية إلزامية"
@@ -1396,7 +1400,7 @@ private fun PersonnelEditorDialog(
                 )).copy(
                     personNumber = normalizePersonnelInteger(number),
                     classification = classification.trim(),
-                    rank = rank.trim(),
+                    rank = if (classification.trim().equals("فرد", true)) "جندي" else rank.trim(),
                     personName = name.trim(),
                     armedStatus = armedStatus,
                     weaponNumber = if (armedStatus == "مسلح") normalizePersonnelInteger(weaponNumber) else "",
@@ -1445,25 +1449,25 @@ private fun PersonnelEditorDialog(
                     ) { selectedClassification ->
                         classification = selectedClassification
                         when {
-                            selectedClassification.trim().equals("جندي", ignoreCase = true) -> {
-                                rank = "جندي"
-                            }
-                            selectedClassification.trim().equals("ضابط", ignoreCase = true) ||
-                                selectedClassification.trim().equals("ضباط", ignoreCase = true) -> {
+                            selectedClassification.trim().equals("فرد", ignoreCase = true) -> rank = "جندي"
+                            selectedClassification.trim().equals("ضابط", ignoreCase = true) -> {
                                 if (rank.trim().equals("جندي", ignoreCase = true)) rank = ""
                             }
+                            else -> rank = ""
                         }
+                        validationError = ""
                     }
                 }
                 item {
-                    val isSoldierClassification = classification.trim().equals("جندي", ignoreCase = true)
-                    val rankChoices = if (isSoldierClassification) listOf("جندي") else ranks
+                    val isSoldierClassification = classification.trim().equals("فرد", ignoreCase = true)
+                    val isOfficerClassification = classification.trim().equals("ضابط", ignoreCase = true)
+                    val rankChoices = ranks.filterNot { it.equals("جندي", ignoreCase = true) }
                     PersonnelChoiceField(
                         "الرتبة",
                         rank,
                         rankChoices,
                         Icons.Default.MilitaryTech,
-                        enabled = canManagePersonnel && !isSoldierClassification && rankChoices.isNotEmpty()
+                        enabled = canManagePersonnel && isOfficerClassification && rankChoices.isNotEmpty()
                     ) { rank = it }
                     if (isSoldierClassification) {
                         Text(
@@ -1471,7 +1475,7 @@ private fun PersonnelEditorDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else if (ranks.isEmpty()) {
+                    } else if (isOfficerClassification && rankChoices.isEmpty()) {
                         Text(
                             "لا توجد رتب محفوظة بعد. أضف الرتب من إدارة القوائم.",
                             style = MaterialTheme.typography.labelSmall,
@@ -1531,9 +1535,6 @@ private fun PersonnelEditorDialog(
                         leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) }
                     )
                 }
-                if (validationError.isNotBlank()) item {
-                    Text(validationError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                }
             }
         },
         confirmButton = {
@@ -1541,6 +1542,23 @@ private fun PersonnelEditorDialog(
         },
         dismissButton = { TextButton(onClick = { requestDismiss() }) { Text("رجوع") } }
     )
+    if (validationError.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = { validationError = "" },
+            title = { Text("بيانات إلزامية") },
+            text = {
+                Text(
+                    validationError,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.error
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { validationError = "" }) { Text("حسناً") }
+            }
+        )
+    }
     if (showUnsavedConfirm) {
         AlertDialog(
             onDismissRequest = { showUnsavedConfirm = false },
