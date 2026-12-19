@@ -107,6 +107,30 @@ class InventoryRulesAndLookupTest {
 
 
     @Test
+    fun personnelExcelImport_reportsProgressForEveryRowAndReaches100Percent() = runBlocking {
+        val warehouseId = repo.ensurePersonnelWarehouse()
+        val rows = (1..3).map { index ->
+            PersonnelRecord(
+                warehouseId = warehouseId,
+                personNumber = "IMPORT-$index",
+                personName = "فرد استيراد $index",
+                classification = "فرد",
+                rank = "جندي"
+            )
+        }
+        val progress = mutableListOf<Int>()
+
+        val result = repo.importPersonnelRecords(
+            warehouseId = warehouseId,
+            importedRows = rows,
+            onProgress = { progress += it }
+        )
+
+        assertEquals(3, result.inserted)
+        assertEquals(listOf(0, 33, 66, 100), progress)
+    }
+
+    @Test
     fun nonSerialStockRows_keepIndependentSerialNumberNotesAndReceiverValues() = runBlocking {
         val warehouseId = repo.insertWarehouse(
             Warehouse(name = "مخزن صفوف مستقلة", managerName = "أمين")
