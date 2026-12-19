@@ -2061,9 +2061,43 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun deleteOperationLogs(ids: List<Long>) {
+        if (ids.isEmpty()) return
         viewModelScope.launch {
+            val selectedLogs = operationAuditLogs.value.filter { it.id in ids }
+            val isOwnerDevice = isMainDevice.value || devicePermissions.value.isMainDevice
+            if (!isOwnerDevice) {
+                val deletedIds = selectedLogs.map { it.id }.ifEmpty { ids }.distinct().sorted()
+                val details = buildString {
+                    append("حذف المستخدم الفرعي سجلات العمليات من جهازه المحلي فقط. ")
+                    append("معرفات السجلات المحذوفة: ")
+                    append(deletedIds.joinToString("، ") { "#$it" })
+                    if (selectedLogs.isNotEmpty()) {
+                        append(". ملخص السجلات: ")
+                        append(
+                            selectedLogs.joinToString(" | ") { log ->
+                                "#${log.id} - ${log.operationType} - ${log.title}"
+                            }
+                        )
+                    }
+                    append(". لم يتم حذف هذه السجلات من جهاز المستخدم الرئيسي.")
+                }
+                repository.recordOperation(
+                    OperationAuditLog(
+                        actorName = userName.value.ifBlank { "مستخدم فرعي" },
+                        deviceName = deviceName.value.ifBlank { "جهاز فرعي" },
+                        operationType = "DELETE_OPERATION_LOGS",
+                        title = "حذف سجلات عمليات من الجهاز الفرعي",
+                        details = details
+                    )
+                )
+            }
+            // Audit logs are stored in separate databases on linked devices. Deleting
+            // here removes only this device's local copies; the owner database is untouched.
             repository.deleteOperationLogs(ids)
-            _userMessage.emit("تم حذف ${ids.size} عملية من سجل العمليات")
+            _userMessage.emit(
+                if (isOwnerDevice) "تم حذف ${ids.size} عملية من سجل العمليات"
+                else "تم حذف ${ids.size} سجل من هذا الجهاز وإبلاغ المستخدم الرئيسي بمعرفاتها"
+            )
         }
     }
 
