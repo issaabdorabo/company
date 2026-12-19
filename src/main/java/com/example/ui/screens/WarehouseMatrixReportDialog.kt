@@ -493,9 +493,16 @@ internal fun WarehouseMatrixReportDialog(
     // "موجود" is a legacy default option. Keep it available in historical serial
     // data, but do not offer it as a selectable report state.
     val selectableStatuses = remember(statuses) {
-        val regularStatuses = statuses.filterNot {
-            it == MATRIX_REMOVED_DEFAULT_STATUS || it in MATRIX_DERIVED_STATUSES
-        }.distinct()
+        val derivedKeys = MATRIX_DERIVED_STATUSES.map(::normalizeReportStatusKey).toSet()
+        val removedDefaultKey = normalizeReportStatusKey(MATRIX_REMOVED_DEFAULT_STATUS)
+        val regularStatuses = statuses.map { it.trim() }
+            .filter { it.isNotBlank() }
+            .filterNot {
+                val key = normalizeReportStatusKey(it)
+                key == removedDefaultKey || key in derivedKeys
+            }
+            .distinctBy(::normalizeReportStatusKey)
+            .sorted()
         listOf(MATRIX_RECEIVED_STATUS) + regularStatuses + MATRIX_OUTSIDE_READINESS_STATUS
     }
     val savedStatusOrder = remember(selectableStatuses, category) {
@@ -655,26 +662,26 @@ internal fun WarehouseMatrixReportDialog(
                 // "المستلم" is every current unit/quantity. "خارج الجاهزية" is
                 // the received amount less the units explicitly marked "جاهز".
                 // The result is calculated per warehouse, then used by the total columns.
-                val receivedCount = if (item.hasSerialNumbers) {
+                // The warehouse table stores one row per unit for non-serialised
+                // categories too. Use those rows whenever present; fall back to the
+                // aggregate balance only for legacy items without unit-row details.
+                val hasUnitRows = activeSerials.isNotEmpty() || item.hasSerialNumbers
+                val receivedCount = if (hasUnitRows) {
                     activeSerials.size.toDouble()
                 } else {
                     (stock?.currentStock ?: 0.0).coerceAtLeast(0.0)
                 }
-                val readyCount = if (item.hasSerialNumbers) {
-                    activeSerials.count { it.status == MATRIX_READY_STATUS }.toDouble()
-                } else {
-                    0.0
-                }
+                val readyCount = activeSerials.count {
+                    reportStatusMatches(it.status, MATRIX_READY_STATUS)
+                }.toDouble()
                 val counts = chosenStatuses.associateWith { status ->
-                    when (status) {
-                        MATRIX_RECEIVED_STATUS -> receivedCount
-                        MATRIX_OUTSIDE_READINESS_STATUS ->
+                    when {
+                        reportStatusMatches(status, MATRIX_RECEIVED_STATUS) -> receivedCount
+                        reportStatusMatches(status, MATRIX_OUTSIDE_READINESS_STATUS) ->
                             (receivedCount - readyCount).coerceAtLeast(0.0)
-                        else -> if (item.hasSerialNumbers) {
-                            activeSerials.count { it.status == status }.toDouble()
-                        } else {
-                            0.0
-                        }
+                        else -> activeSerials.count {
+                            reportStatusMatches(it.status, status)
+                        }.toDouble()
                     }
                 }
                 warehouse.id to counts
@@ -682,14 +689,12 @@ internal fun WarehouseMatrixReportDialog(
             MatrixRow(item, byWarehouse)
         }.filter { row ->
             !onlyItemsWithStock || chosenWarehouses.any { warehouse ->
-                if (row.item.hasSerialNumbers) {
-                    serials.any { record ->
-                        record.warehouseId == warehouse.id && record.itemId == row.item.id &&
-                            !record.isExcluded && record.disbursedVoucherId == null
-                    }
-                } else {
-                    (stockByPair[warehouse.id to row.item.id]?.currentStock ?: 0.0) > 0.0001
+                val hasActiveUnitRows = serials.any { record ->
+                    record.warehouseId == warehouse.id && record.itemId == row.item.id &&
+                        !record.isExcluded && record.disbursedVoucherId == null
                 }
+                hasActiveUnitRows ||
+                    (stockByPair[warehouse.id to row.item.id]?.currentStock ?: 0.0) > 0.0001
             }
         }
     }
