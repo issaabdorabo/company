@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
 import android.net.Uri
-import android.widget.Toast
-import com.example.util.makeCenteredToast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,6 +66,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Icon
@@ -237,6 +236,7 @@ fun PersonnelWarehouseScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val excelImportProgress by viewModel.excelImportProgress.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allRecords by viewModel.personnelRecords.collectAsState()
@@ -511,11 +511,6 @@ fun PersonnelWarehouseScreen(
             if (rows.isEmpty()) throw IllegalArgumentException("لم يتم العثور على صفوف تحتوي على أرقام أفراد")
             if (excelMode == "IMPORT") {
                 viewModel.importPersonnelRows(warehouse.id, rows)
-                makeCenteredToast(
-                    context,
-                    "تم استيراد ${rows.size} سجل من ورقة «${sheet.sheetName.ifBlank { sheetName.orEmpty() }}»",
-                    Toast.LENGTH_LONG
-                ).show()
             } else {
                 val armingProperties = setOf("armedStatus", "weaponNumber", "weaponNote")
                 val available = personnelExcelColumns
@@ -1212,6 +1207,29 @@ fun PersonnelWarehouseScreen(
                     personnelExcelSheetNames = emptyList()
                 }) { Text("إلغاء") }
             }
+        )
+    }
+
+    excelImportProgress?.let { progress ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("استيراد بيانات Excel") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (progress >= 100) "اكتمل الاستيراد" else "جارٍ استيراد سجلات البشرية...")
+                    LinearProgressIndicator(
+                        progress = { (progress.coerceIn(0, 100) / 100f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "$progress%",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            confirmButton = {}
         )
     }
 
