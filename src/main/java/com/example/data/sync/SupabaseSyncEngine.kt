@@ -334,7 +334,8 @@ class SupabaseSyncEngine(
         title: String,
         details: String,
         actorName: String,
-        deviceName: String
+        deviceName: String,
+        notifyOnRemote: Boolean = true
     ) {
         val snapshot = repository.getVoucherWithItemsById(voucherId)
             ?: throw IllegalStateException("تعذر تجهيز السند للمزامنة")
@@ -347,6 +348,7 @@ class SupabaseSyncEngine(
             .put("auditDetails", details)
             .put("actorName", actorName)
             .put("deviceName", deviceName)
+            .put("notifyOnRemote", notifyOnRemote)
             .put("timestamp", System.currentTimeMillis())
         enqueue(
             operationType = operationType,
@@ -1778,7 +1780,8 @@ class SupabaseSyncEngine(
             )
             // The sync worker may run while the UI/ViewModel is not alive, so post the
             // notification here after the incoming event is durably applied and logged.
-            if (event.receiptId != "historical-import") {
+            val notifyOnRemote = (payload["notifyOnRemote"] as? JsonPrimitive)?.booleanOrNull ?: true
+            if (event.receiptId != "historical-import" && notifyOnRemote) {
                 notificationManager.notifyOperation(
                     title = "$title • $actorDevice",
                     details = "بواسطة $actorName • $details",
