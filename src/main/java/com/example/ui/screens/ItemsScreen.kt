@@ -176,6 +176,9 @@ fun ItemsScreen(
     var serialExcelSelectedItem by remember { mutableStateOf<Item?>(null) }
     var isImportingSerialExcel by remember { mutableStateOf(false) }
     var serialExcelImportResult by remember { mutableStateOf<SerialExcelImportResult?>(null) }
+    var pendingSerialExcelUri by remember { mutableStateOf<Uri?>(null) }
+    var serialExcelSheetNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showSerialExcelSheetPicker by remember { mutableStateOf(false) }
 
     // Deletion states
     var itemToDelete by remember { mutableStateOf<Item?>(null) }
@@ -209,132 +212,154 @@ fun ItemsScreen(
             .flatMap { it.visibleItemCategories }.toSet()
     }
 
+    suspend fun prepareSerialExcelImport(uri: Uri, sheetName: String?) {
+        runCatching {
+            withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri, sheetName) }
+        }.onSuccess { rows ->
+            val selectedItem = serialExcelSelectedItem
+            val itemCatalog = (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
+            val importWarehouses = (availableWarehouses + warehouses).distinctBy { it.id }
+            val selectedItemId = selectedItem?.id
+            val scopedRows = if (selectedItemId == null) rows else rows.filter { row ->
+                if (row.itemName.isBlank()) {
+                    true
+                } else {
+                    val normalizedName = SerialUnitXlsxImporter.normalizeNameForMatching(row.itemName)
+                    val knownItems = itemCatalog.filter {
+                        SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedName
+                    }
+                    knownItems.isEmpty() || knownItems.any { it.id == selectedItemId }
+                }
+            }
+            val ignoredRows = rows.size - scopedRows.size
+            val issues = mutableListOf<String>()
+            val candidates = mutableListOf<SerialExcelImportMatch>()
+
+            scopedRows.forEach { row ->
+                val rowLabel = if (row.rowNumber > 0) "الصف " + row.rowNumber else "صف غير محدد"
+                val normalizedItemName = SerialUnitXlsxImporter.normalizeNameForMatching(row.itemName)
+                if (normalizedItemName.isBlank()) {
+                    issues += rowLabel + ": اسم الصنف فارغ."
+                    return@forEach
+                }
+                val itemMatches = itemCatalog.filter {
+                    SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedItemName
+                }
+                if (itemMatches.isEmpty()) {
+                    issues += rowLabel + ": اسم الصنف «" + row.itemName + "» غير مطابق لأي صنف في التطبيق."
+                    return@forEach
+                }
+                if (itemMatches.size > 1) {
+                    issues += rowLabel + ": اسم الصنف «" + row.itemName + "» يطابق أكثر من صنف؛ يلزم توحيد الأسماء."
+                    return@forEach
+                }
+                val item = itemMatches.single()
+                val normalizedSubUnit = SerialUnitXlsxImporter.normalizeNameForMatching(row.subUnit)
+                if (normalizedSubUnit.isNotBlank() && configuredSerialSubUnits.isNotEmpty() &&
+                    configuredSerialSubUnits.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedSubUnit }
+                ) {
+                    issues += rowLabel + ": الوحدة الفرعية «" + row.subUnit + "» غير مطابقة لقائمة الوحدات الفرعية في التطبيق."
+                    return@forEach
+                }
+                val normalizedStatus = SerialUnitXlsxImporter.normalizeNameForMatching(row.status)
+                if (normalizedStatus.isNotBlank() && configuredItemStatuses.isNotEmpty() &&
+                    configuredItemStatuses.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedStatus }
+                ) {
+                    issues += rowLabel + ": الحالة «" + row.status + "» غير مطابقة لقائمة الحالات في التطبيق."
+                    return@forEach
+                }
+                if (!item.hasSerialNumbers) {
+                    issues += rowLabel + ": الصنف «" + item.name + "» لا يدعم الوحدات ذات الأرقام التسلسلية."
+                    return@forEach
+                }
+
+                val normalizedWarehouseName = SerialUnitXlsxImporter.normalizeNameForMatching(row.mainUnit)
+                if (normalizedWarehouseName.isBlank()) {
+                    issues += rowLabel + ": اسم المخزن فارغ."
+                    return@forEach
+                }
+                val warehouseMatches = importWarehouses.filter {
+                    SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedWarehouseName
+                }
+                if (warehouseMatches.isEmpty()) {
+                    issues += rowLabel + ": اسم المخزن «" + row.mainUnit + "» غير مطابق لأي مخزن في التطبيق."
+                    return@forEach
+                }
+                if (warehouseMatches.size > 1) {
+                    issues += rowLabel + ": اسم المخزن «" + row.mainUnit + "» يطابق أكثر من مخزن؛ يلزم توحيد الأسماء."
+                    return@forEach
+                }
+                candidates += SerialExcelImportMatch(row, item, warehouseMatches.single())
+            }
+
+            val duplicateIncomingGroups = candidates
+                .filter { it.row.serialNumber.isNotBlank() }
+                .groupBy { it.item.id to it.row.serialNumber.trim().uppercase(Locale.ROOT) }
+                .filterValues { it.size > 1 }
+            val duplicateIncomingRows = duplicateIncomingGroups.values.flatten()
+            duplicateIncomingRows.forEach { duplicate ->
+                val rowLabel = if (duplicate.row.rowNumber > 0) "الصف " + duplicate.row.rowNumber else "صف غير محدد"
+                issues += rowLabel + ": الرقم المميز «" + duplicate.row.serialNumber + "» مكرر داخل الملف للصنف «" + duplicate.item.name + "»."
+            }
+            val duplicateRowNumbers = duplicateIncomingRows.map { it.row.rowNumber }.toSet()
+            val uniqueCandidates = candidates.filterNot {
+                it.row.serialNumber.isNotBlank() && it.row.rowNumber in duplicateRowNumbers
+            }
+
+            val existingSerials = mutableListOf<ItemUnitSerialRecord>()
+            importWarehouses.distinctBy { it.id }.forEach { warehouse ->
+                existingSerials += viewModel.getAllSerialsForWarehouse(warehouse.id)
+            }
+            val existingByItemAndNumber = existingSerials
+                .filter { it.serialNumber.isNotBlank() }
+                .associateBy { it.itemId to it.serialNumber.trim().uppercase(Locale.ROOT) }
+            val importableRows = mutableListOf<SerialExcelImportMatch>()
+            uniqueCandidates.forEach { candidate ->
+                val serial = candidate.row.serialNumber.trim()
+                if (serial.isBlank()) {
+                    importableRows += candidate
+                } else {
+                    val existing = existingByItemAndNumber[candidate.item.id to serial.uppercase(Locale.ROOT)]
+                    if (existing == null) {
+                        importableRows += candidate
+                    } else {
+                        val existingWarehouse = importWarehouses.firstOrNull { it.id == existing.warehouseId }?.name ?: "مخزن آخر"
+                        issues += "الرقم المميز «" + serial + "» للصنف «" + candidate.item.name + "» مستخدم مسبقاً في " +
+                            existingWarehouse + "، الوحدة رقم " + existing.unitIndex + "."
+                    }
+                }
+            }
+
+            pendingSerialExcelPreview = SerialExcelImportPreview(
+                totalRows = rows.size,
+                ignoredRows = ignoredRows,
+                importableRows = importableRows,
+                issues = issues
+            )
+        }.onFailure {
+            serialExcelError = it.localizedMessage ?: "تعذر قراءة ورقة Excel"
+        }
+    }
+
     val serialExcelLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) coroutineScope.launch {
-            runCatching { withContext(Dispatchers.IO) { SerialUnitXlsxImporter.read(context, uri) } }
-                .onSuccess { rows ->
-                    val selectedItem = serialExcelSelectedItem
-                    val itemCatalog = (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
-                    val importWarehouses = (availableWarehouses + warehouses).distinctBy { it.id }
-                    val selectedItemId = selectedItem?.id
-                    val scopedRows = if (selectedItemId == null) rows else rows.filter { row ->
-                        if (row.itemName.isBlank()) {
-                            true
-                        } else {
-                            val normalizedName = SerialUnitXlsxImporter.normalizeNameForMatching(row.itemName)
-                            val knownItems = itemCatalog.filter {
-                                SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedName
-                            }
-                            // Keep unknown names so they are reported as errors; ignore only rows
-                            // that clearly belong to another known catalogue item.
-                            knownItems.isEmpty() || knownItems.any { it.id == selectedItemId }
-                        }
-                    }
-                    val ignoredRows = rows.size - scopedRows.size
-                    val issues = mutableListOf<String>()
-                    val candidates = mutableListOf<SerialExcelImportMatch>()
-
-                    scopedRows.forEach { row ->
-                        val rowLabel = if (row.rowNumber > 0) "الصف " + row.rowNumber else "صف غير محدد"
-                        val normalizedItemName = SerialUnitXlsxImporter.normalizeNameForMatching(row.itemName)
-                        if (normalizedItemName.isBlank()) {
-                            issues += rowLabel + ": اسم الصنف فارغ."
-                            return@forEach
-                        }
-                        val itemMatches = itemCatalog.filter {
-                            SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedItemName
-                        }
-                        if (itemMatches.isEmpty()) {
-                            issues += rowLabel + ": اسم الصنف «" + row.itemName + "» غير مطابق لأي صنف في التطبيق."
-                            return@forEach
-                        }
-                        if (itemMatches.size > 1) {
-                            issues += rowLabel + ": اسم الصنف «" + row.itemName + "» يطابق أكثر من صنف؛ يلزم توحيد الأسماء."
-                            return@forEach
-                        }
-                        val item = itemMatches.single()
-                        val normalizedSubUnit = SerialUnitXlsxImporter.normalizeNameForMatching(row.subUnit)
-                        if (normalizedSubUnit.isNotBlank() && configuredSerialSubUnits.isNotEmpty() && configuredSerialSubUnits.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedSubUnit }) {
-                            issues += rowLabel + ": الوحدة الفرعية «" + row.subUnit + "» غير مطابقة لقائمة الوحدات الفرعية في التطبيق."
-                            return@forEach
-                        }
-                        val normalizedStatus = SerialUnitXlsxImporter.normalizeNameForMatching(row.status)
-                        if (normalizedStatus.isNotBlank() && configuredItemStatuses.isNotEmpty() && configuredItemStatuses.none { SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedStatus }) {
-                            issues += rowLabel + ": الحالة «" + row.status + "» غير مطابقة لقائمة الحالات في التطبيق."
-                            return@forEach
-                        }
-                        if (!item.hasSerialNumbers) {
-                            issues += rowLabel + ": الصنف «" + item.name + "» لا يدعم الوحدات ذات الأرقام التسلسلية."
-                            return@forEach
-                        }
-
-                        val normalizedWarehouseName = SerialUnitXlsxImporter.normalizeNameForMatching(row.mainUnit)
-                        if (normalizedWarehouseName.isBlank()) {
-                            issues += rowLabel + ": اسم المخزن فارغ."
-                            return@forEach
-                        }
-                        val warehouseMatches = importWarehouses.filter {
-                            SerialUnitXlsxImporter.normalizeNameForMatching(it.name) == normalizedWarehouseName
-                        }
-                        if (warehouseMatches.isEmpty()) {
-                            issues += rowLabel + ": اسم المخزن «" + row.mainUnit + "» غير مطابق لأي مخزن في التطبيق."
-                            return@forEach
-                        }
-                        if (warehouseMatches.size > 1) {
-                            issues += rowLabel + ": اسم المخزن «" + row.mainUnit + "» يطابق أكثر من مخزن؛ يلزم توحيد الأسماء."
-                            return@forEach
-                        }
-                        candidates += SerialExcelImportMatch(row, item, warehouseMatches.single())
-                    }
-
-                    val duplicateIncomingGroups = candidates
-                        .filter { it.row.serialNumber.isNotBlank() }
-                        .groupBy { it.item.id to it.row.serialNumber.trim().uppercase(Locale.ROOT) }
-                        .filterValues { it.size > 1 }
-                    val duplicateIncomingRows = duplicateIncomingGroups.values.flatten()
-                    duplicateIncomingRows.forEach { duplicate ->
-                        val rowLabel = if (duplicate.row.rowNumber > 0) "الصف " + duplicate.row.rowNumber else "صف غير محدد"
-                        issues += rowLabel + ": الرقم المميز «" + duplicate.row.serialNumber + "» مكرر داخل الملف للصنف «" + duplicate.item.name + "»."
-                    }
-                    val duplicateRowNumbers = duplicateIncomingRows.map { it.row.rowNumber }.toSet()
-                    val uniqueCandidates = candidates.filterNot {
-                        it.row.serialNumber.isNotBlank() && it.row.rowNumber in duplicateRowNumbers
-                    }
-
-                    val existingSerials = mutableListOf<ItemUnitSerialRecord>()
-                    importWarehouses.distinctBy { it.id }.forEach { warehouse ->
-                        existingSerials += viewModel.getAllSerialsForWarehouse(warehouse.id)
-                    }
-                    val existingByItemAndNumber = existingSerials
-                        .filter { it.serialNumber.isNotBlank() }
-                        .associateBy { it.itemId to it.serialNumber.trim().uppercase(Locale.ROOT) }
-                    val importableRows = mutableListOf<SerialExcelImportMatch>()
-                    uniqueCandidates.forEach { candidate ->
-                        val serial = candidate.row.serialNumber.trim()
-                        if (serial.isBlank()) {
-                            importableRows += candidate
-                        } else {
-                            val existing = existingByItemAndNumber[candidate.item.id to serial.uppercase(Locale.ROOT)]
-                            if (existing == null) {
-                                importableRows += candidate
-                            } else {
-                                val existingWarehouse = importWarehouses.firstOrNull { it.id == existing.warehouseId }?.name ?: "مخزن آخر"
-                                issues += "الرقم المميز «" + serial + "» للصنف «" + candidate.item.name + "» مستخدم مسبقاً في " +
-                                    existingWarehouse + "، الوحدة رقم " + existing.unitIndex + "."
-                            }
-                        }
-                    }
-
-                    pendingSerialExcelPreview = SerialExcelImportPreview(
-                        totalRows = rows.size,
-                        ignoredRows = ignoredRows,
-                        importableRows = importableRows,
-                        issues = issues
-                    )
+            runCatching {
+                withContext(Dispatchers.IO) { SerialUnitXlsxImporter.listSheetNames(context, uri) }
+            }.onSuccess { names ->
+                if (names.isEmpty()) {
+                    serialExcelError = "لم يتم العثور على أوراق داخل ملف Excel."
+                } else if (names.size == 1) {
+                    prepareSerialExcelImport(uri, names.first())
+                } else {
+                    pendingSerialExcelUri = uri
+                    serialExcelSheetNames = names
+                    showSerialExcelSheetPicker = true
                 }
-                .onFailure { serialExcelError = it.localizedMessage ?: "تعذر قراءة ملف Excel" }
+            }.onFailure {
+                serialExcelError = it.localizedMessage ?: "تعذر قراءة أسماء أوراق Excel"
+            }
         }
     }
     val itemsList = remember(allItemsList, hasCategoryRestrictions, canSeeUnrestrictedWarehouse, allowedItemCategories) {
@@ -1038,6 +1063,45 @@ fun ItemsScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showSerialExcelItemPicker = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showSerialExcelSheetPicker) {
+        AlertDialog(
+            onDismissRequest = {
+                showSerialExcelSheetPicker = false
+                pendingSerialExcelUri = null
+                serialExcelSheetNames = emptyList()
+            },
+            title = { Text("اختر ورقة Excel للاستيراد") },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(serialExcelSheetNames) { sheetName ->
+                        OutlinedButton(
+                            onClick = {
+                                val uri = pendingSerialExcelUri
+                                showSerialExcelSheetPicker = false
+                                pendingSerialExcelUri = null
+                                serialExcelSheetNames = emptyList()
+                                if (uri != null) coroutineScope.launch {
+                                    prepareSerialExcelImport(uri, sheetName)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(sheetName, modifier = Modifier.fillMaxWidth()) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSerialExcelSheetPicker = false
+                    pendingSerialExcelUri = null
+                    serialExcelSheetNames = emptyList()
+                }) { Text("إلغاء") }
+            }
         )
     }
 
