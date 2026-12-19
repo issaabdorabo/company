@@ -83,7 +83,7 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
         return type.contains("PERSONNEL") ||
             log.title.contains("البشرية", true) ||
             log.title.contains("الفرد", true) ||
-            log.details.contains("مخزن البشرية", true)
+            log.details.contains("البشرية", true)
     }
     val personnelLogs = remember(logs) { logs.filter(::belongsToPersonnelSection) }
     val warehouseLogs = remember(logs) { logs.filterNot(::belongsToPersonnelSection) }
@@ -169,7 +169,7 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                         Button(onClick = { showToPicker = true }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.CalendarMonth, contentDescription = null); Spacer(Modifier.width(4.dp)); Text(toDate?.let { "إلى ${dateFormat.format(Date(it))}" } ?: "إلى تاريخ") }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("النتائج: ${filteredLogs.size} من ${logs.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("النتائج: ${filteredLogs.size} من ${sectionLogs.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         TextButton(onClick = { search = ""; typeFilter = "ALL"; deviceFilter = null; fromDate = null; toDate = null }) { Text("مسح الفلاتر") }
                     }
                     if (selectedIds.isNotEmpty()) {
