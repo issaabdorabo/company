@@ -87,6 +87,7 @@ class InventoryRulesAndLookupTest {
                 warehouseId = warehouseId,
                 personNumber = "P-001",
                 personName = "فرد اختبار",
+                classification = "ضابط",
                 rank = "رقيب"
             )
         )
