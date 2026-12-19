@@ -544,6 +544,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _userMessage = MutableSharedFlow<String>()
     val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
 
+    private val _excelImportProgress = MutableStateFlow<Int?>(null)
+    val excelImportProgress: StateFlow<Int?> = _excelImportProgress.asStateFlow()
+
     private var subSyncJob: Job? = null
     private var supabaseSyncJob: Job? = null
     private var presenceHeartbeatJob: Job? = null
@@ -5153,7 +5156,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             viewModelScope.launch {
                 try {
-                    val result = repository.importPersonnelRecords(warehouseId, safeRows, fieldsToCorrect)
+                    _excelImportProgress.value = 0
+                    val result = repository.importPersonnelRecords(
+                        warehouseId = warehouseId,
+                        importedRows = safeRows,
+                        fieldsToCorrect = fieldsToCorrect,
+                        onProgress = { percentage -> _excelImportProgress.value = percentage }
+                    )
+                    _excelImportProgress.value = 100
+                    delay(250L)
                     notifyAndPropagate(
                         action = action,
                         notificationTitle = if (fieldsToCorrect == null) "استيراد بيانات الأفراد" else "تصحيح بيانات الأفراد",
@@ -5166,6 +5177,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     throw cancelled
                 } catch (error: Exception) {
                     _userMessage.emit(error.localizedMessage ?: "تعذر استيراد بيانات الأفراد")
+                } finally {
+                    _excelImportProgress.value = null
                 }
             }
         }
@@ -5813,7 +5826,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     suspend fun importSerialUnitDetails(
         warehouseId: Long,
         itemId: Long,
-        details: List<ItemUnitSerialRecord>
+        details: List<ItemUnitSerialRecord>,
+        notifyCompletion: Boolean = true
     ): List<ItemUnitSerialRecord> {
         check(isMainDevice.value) { "استيراد الوحدات من Excel متاح للمستخدم الرئيسي فقط" }
         require(details.isNotEmpty()) { "لا توجد وحدات صالحة للاستيراد" }
@@ -5867,15 +5881,32 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             title = "استيراد وحدات للصنف: ${item.name}",
             details = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName) للصنف (${item.name}) من Excel"
         )
+        if (notifyCompletion) {
+            notifyAndPropagate(
+                action = DeviceAction.ADJUST_STOCK,
+                cloudAuditViaVoucherEvent = voucherQueued,
+                notificationTitle = "استيراد وحدات للصنف: ${item.name}",
+                notificationDetails = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName)",
+                warehouseIds = setOf(warehouseId),
+                targetItemIds = setOf(itemId)
+            )
+        }
+        return saved
+    }
+
+    fun notifyExcelImportCompleted(
+        notificationTitle: String,
+        notificationDetails: String,
+        warehouseIds: Set<Long>,
+        targetItemIds: Set<Long>
+    ) {
         notifyAndPropagate(
             action = DeviceAction.ADJUST_STOCK,
-            cloudAuditViaVoucherEvent = voucherQueued,
-            notificationTitle = "استيراد وحدات للصنف: ${item.name}",
-            notificationDetails = "تم استيراد ${saved.size} وحدة إلى مخزن ($warehouseName)",
-            warehouseIds = setOf(warehouseId),
-            targetItemIds = setOf(itemId)
+            notificationTitle = notificationTitle,
+            notificationDetails = notificationDetails,
+            warehouseIds = warehouseIds,
+            targetItemIds = targetItemIds
         )
-        return saved
     }
 
     private suspend fun queueSerialChangesAndAudit(
