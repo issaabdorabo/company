@@ -342,7 +342,7 @@ class InventoryRepository(
                 }
             }
         }
-        onProgress(100)
+        if (lastReportedProgress != 100) onProgress(100)
         PersonnelImportResult(inserted = inserted, updated = updated, notFound = notFound)
     }
 
