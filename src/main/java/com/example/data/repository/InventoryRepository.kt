@@ -1337,7 +1337,8 @@ class InventoryRepository(
         newQuantity: Double,
         reasonNote: String,
         actorName: String = "",
-        actorDeviceName: String = "الجهاز الرئيسي"
+        actorDeviceName: String = "الجهاز الرئيسي",
+        voucherSupplierName: String = "تسوية جردية للمخزون"
     ): Long? = withContext(Dispatchers.IO) {
         database.withTransaction {
             require(newQuantity >= 0.0) { "كمية الرصيد لا يمكن أن تكون سالبة" }
@@ -1364,7 +1365,7 @@ class InventoryRepository(
                 voucherType = VoucherType.INWARD,
                 date = now,
                 destinationWarehouseId = warehouseId,
-                supplierName = "تسوية جردية للمخزون",
+                supplierName = voucherSupplierName,
                 receiverName = "أمين المخزن",
                 disburserName = "أمين المخزن",
                 beneficiaryName = "تسوية رصيد",
@@ -2218,9 +2219,10 @@ class InventoryRepository(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 newQuantity = (currentQuantity - selected.size).coerceAtLeast(0.0),
-                reasonNote = "استبعاد ${selected.size} وحدة: ${exclusionReason.trim()}",
+                reasonNote = "استبعاد ${selected.size} وحدة إلى المستبعدات: ${exclusionReason.trim()}",
                 actorName = actorName,
-                actorDeviceName = actorDeviceName
+                actorDeviceName = actorDeviceName,
+                voucherSupplierName = "استبعاد إلى المستبعدات"
             )
             excluded to adjustmentId
         }
@@ -2277,9 +2279,10 @@ class InventoryRepository(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 newQuantity = currentQuantity + restored.size,
-                reasonNote = "إعادة ${restored.size} وحدة من المستبعدات إلى الفعلي",
+                reasonNote = "توريد ${restored.size} وحدة من المستبعدات إلى المخزون الفعلي",
                 actorName = actorName,
-                actorDeviceName = actorDeviceName
+                actorDeviceName = actorDeviceName,
+                voucherSupplierName = "توريد من المستبعدات"
             )
             restored to adjustmentId
         }
