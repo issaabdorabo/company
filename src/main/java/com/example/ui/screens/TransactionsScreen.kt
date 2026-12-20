@@ -581,7 +581,9 @@ fun TransactionsScreen(
                                                         }
                                                     }
                                                 )
-                                                Icon(Icons.Default.Delete, contentDescription = null, tint = WarningOrange)
+                                                if (canDeleteExcludedWarehouse(warehouseId)) {
+                                                    Icon(Icons.Default.Delete, contentDescription = null, tint = WarningOrange)
+                                                }
                                                 Text(itemName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                                 Text(
                                                     "${unitRows.size} وحدة",
@@ -656,7 +658,9 @@ fun TransactionsScreen(
                                                     } else selectedArchiveIds.remove(log.id)
                                                 }
                                             )
-                                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                            if (canDeleteDeletedArchive(log)) {
+                                                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                            }
                                             Text(log.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                         }
                                         Text("معرّف السجل: ${log.id}", style = MaterialTheme.typography.labelSmall)
@@ -997,7 +1001,12 @@ fun TransactionsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                 ) { Text("تأكيد الحذف") }
             },
-            dismissButton = { TextButton(onClick = { pendingArchiveDeleteIds = emptyList() }) { Text("إلغاء") } }
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingArchiveDeleteIds = emptyList()
+                    pendingArchiveDeleteAction = null
+                }) { Text("إلغاء") }
+            }
         )
     }
     if (pendingArchiveRestoreLogs.isNotEmpty()) {
