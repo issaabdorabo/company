@@ -1390,7 +1390,17 @@ class SupabaseSyncEngine(
                         canDeleteDeletedExcludedItems = false
                     )
                 }
-            if (selected.isEmpty()) continue
+            if (selected.isEmpty()) {
+                // An empty selection is an explicit revocation of every prior warehouse grant.
+                // Do not skip it: save_warehouse_permissions replaces the member's previous set.
+                perUser[slot.id] = emptyMap()
+                grantsPayload.put(
+                    JSONObject()
+                        .put("user", slot.id)
+                        .put("warehouses", JSONArray())
+                )
+                continue
+            }
             val cloudGrants = linkedMapOf<String, JsonObject>()
             selected.forEach { grant ->
                 val cloudId = remoteWarehouseMap[grant.warehouseId]?.warehouseId
