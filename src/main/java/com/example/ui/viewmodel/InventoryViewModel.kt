@@ -2210,7 +2210,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         warehouseIds = eventWarehouseIds,
                         logs = selectedLogs,
                         title = "حذف سجلات العمليات",
-                        details = "تم حذف \${selectedLogs.size} سجل من سجل العمليات، ومزامنة الحذف مع الأجهزة المرتبطة",
+                        details = "تم حذف ${selectedLogs.size} سجل من سجل العمليات، ومزامنة الحذف مع الأجهزة المرتبطة",
                         actorName = actor,
                         deviceName = actorDevice
                     )
@@ -2218,7 +2218,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     deletionQueued = true
                 }.onFailure { error ->
                     _lastSyncError.value =
-                        "حُذفت السجلات محلياً، لكن تعذر وضع حذفها المشترك في طابور المزامنة: \${formatCloudSyncFailure(error)}"
+                        "حُذفت السجلات محلياً، لكن تعذر وضع حذفها المشترك في طابور المزامنة: ${formatCloudSyncFailure(error)}"
                 }
             } else if (selectedLogs.isNotEmpty()) {
                 _lastSyncError.value = "لم يمكن تحديد مخزن مصرح به لمزامنة حذف السجلات؛ بقي الحذف محلياً فقط."
@@ -2232,7 +2232,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         deviceName = actorDevice,
                         operationType = cloudOperationType ?: "DELETE_OPERATION_LOGS",
                         title = "حذف سجلات العمليات",
-                        details = "تم حذف \${selectedLogs.size} سجل من سجل العمليات ومزامنة الحذف مع الأجهزة المرتبطة"
+                        details = "تم حذف ${selectedLogs.size} سجل من سجل العمليات ومزامنة الحذف مع الأجهزة المرتبطة"
                     )
                 )
                 SupabaseSyncWorker.requestImmediate(getApplication())
@@ -2241,14 +2241,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         .onSuccess { _lastSyncError.value = null }
                         .onFailure { error ->
                             _lastSyncError.value =
-                                "حُفظ حذف السجلات في طابور المزامنة وسيصل إلى الأجهزة عند عودة الاتصال: \${formatCloudSyncFailure(error)}"
+                                "حُفظ حذف السجلات في طابور المزامنة وسيصل إلى الأجهزة عند عودة الاتصال: ${formatCloudSyncFailure(error)}"
                         }
                 }
             }
 
             _userMessage.emit(
-                if (deletionQueued) "تم حذف \${ids.size} سجل ومزامنة الحذف مع الجهاز الرئيسي والأجهزة المرتبطة"
-                else "تم حذف \${ids.size} سجل محلياً"
+                if (deletionQueued) "تم حذف ${ids.size} سجل ومزامنة الحذف مع الجهاز الرئيسي والأجهزة المرتبطة"
+                else "تم حذف ${ids.size} سجل محلياً"
             )
         }
     }
@@ -3009,7 +3009,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     if (batchStillHasRows) emptyList()
                     else {
-                        val expectedNote = "استبعاد \${batchRows.size} وحدة إلى المستبعدات: $reason"
+                        val expectedNote = "استبعاد ${batchRows.size} وحدة إلى المستبعدات: $reason"
                         exclusionVoucherCandidates.filter { row ->
                             kotlin.math.abs(row.voucher.createdAt - updatedAt) <= 120_000L &&
                                 row.voucher.notes.contains(expectedNote, ignoreCase = true)
@@ -3028,15 +3028,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         title = "حذف بطاقة الاستبعاد: $itemName",
                         details = "تم حذف بطاقة حركة الاستبعاد من شاشة العمليات دون تغيير الرصيد الفعلي للصنف ($itemName) في ($warehouseName)",
                         actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "مستخدم فرعي" },
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "جهاز فرعي" },
                         preserveStock = true
                     )
                 }.onFailure { error ->
-                    _lastSyncError.value = "حُذفت بطاقة الاستبعاد محلياً وتعذرت مزامنة حذفها: \${formatCloudSyncFailure(error)}"
+                    _lastSyncError.value = "حُذفت بطاقة الاستبعاد محلياً وتعذرت مزامنة حذفها: ${formatCloudSyncFailure(error)}"
                 }
             }
 
-            val details = "تم حذف \${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
+            val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
                 operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
             val archiveDetails = buildDeletedSerialArchiveDetails(
                 archiveType = "DELETED_EXCLUDED_SERIAL_ROWS",
