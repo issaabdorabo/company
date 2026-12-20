@@ -273,6 +273,7 @@ fun PersonnelReportsTabScreen(
         mutableStateListOf("sequence", "personNumber", "classification", "rank", "personName", "mainUnit", "subUnit", "personStatus", "statusDate", "armedStatus", "weaponNumber", "weaponNote", "notes")
     }
     var selectedHeaderKey by remember { mutableStateOf<String?>(null) }
+    var showColumnSettings by remember { mutableStateOf(false) }
     val columnWidths = remember {
         mutableStateMapOf<String, Int>().apply {
             put("sequence", 64); put("personNumber", 88); put("classification", 90); put("rank", 82); put("personName", 124)
@@ -1041,9 +1042,20 @@ fun PersonnelReportsTabScreen(
             )
         }
 
-        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("الأعمدة", fontWeight = FontWeight.Bold)
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { showColumnSettings = !showColumnSettings },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                if (showColumnSettings) "إخفاء إعدادات الأعمدة وترتيبها"
+                else "إظهار إعدادات الأعمدة وترتيبها"
+            )
+        }
+        if (showColumnSettings) {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("إعدادات الأعمدة وترتيبها", fontWeight = FontWeight.Bold)
                 if (armingOnly) {
                     Text("الأعمدة الثابتة: م • رقم الفرد • الرتبة • اسم الفرد • حالة التسليح • رقم السلاح.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
@@ -1169,6 +1181,7 @@ fun PersonnelReportsTabScreen(
                         }
                     }
                 }
+            }
             }
         }
 
