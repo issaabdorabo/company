@@ -74,6 +74,54 @@ class InventoryRulesAndLookupTest {
     }
 
     @Test
+    fun stockSnapshot_includesOnlyWarehousesWhereAnItemIsActuallyPresent() = runBlocking {
+        val firstWarehouseId = repo.insertWarehouse(
+            Warehouse(name = "مخزن بهوية الصنف", managerName = "أمين 1")
+        )
+        val secondWarehouseId = repo.insertWarehouse(
+            Warehouse(name = "مخزن بلا الصنف", managerName = "أمين 2")
+        )
+        val itemId = repo.insertItem(Item(name = "صنف موجود بمخزن واحد"))
+
+        repo.addItemDirectlyToWarehouse(
+            warehouseId = firstWarehouseId,
+            itemId = itemId,
+            quantity = 4.0
+        )
+
+        val snapshot = repo.getCombinedStockStream().first()
+        val itemWarehouseIds = snapshot.warehouseItemStocks
+            .filter { it.itemId == itemId }
+            .map { it.warehouseId }
+            .toSet()
+
+        assertEquals(setOf(firstWarehouseId), itemWarehouseIds)
+        assertEquals(
+            4.0,
+            snapshot.warehouseItemStocks.single { it.itemId == itemId }.currentStock,
+            0.001
+        )
+        assertFalse(snapshot.warehouseItemStocks.any {
+            it.itemId == itemId && it.warehouseId == secondWarehouseId
+        })
+
+        // An explicitly assigned zero-balance row remains a real warehouse row.
+        repo.addItemDirectlyToWarehouse(
+            warehouseId = secondWarehouseId,
+            itemId = itemId,
+            quantity = 0.0
+        )
+        val afterExplicitAssignment = repo.getCombinedStockStream().first()
+        assertEquals(
+            setOf(firstWarehouseId, secondWarehouseId),
+            afterExplicitAssignment.warehouseItemStocks
+                .filter { it.itemId == itemId }
+                .map { it.warehouseId }
+                .toSet()
+        )
+    }
+
+    @Test
     fun personnelRankOptions_areSavedAndCannotBeDeletedWhileInUse() = runBlocking {
         val warehouseId = repo.ensurePersonnelWarehouse()
         val rankId = repo.savePersonnelLookupOption(warehouseId, "RANK", "رقيب")
