@@ -866,8 +866,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
             DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems
             DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
-            DeviceAction.INWARD -> false
-            DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> false
+            DeviceAction.INWARD -> perms.warehousePermissions.any { it.canView && it.canInward }
+            DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER ->
+                perms.warehousePermissions.any { it.canView && it.canDisburse }
             DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS,
             DeviceAction.RESTORE_EXCLUDED_ITEMS, DeviceAction.DELETE_EXCLUDED_ITEMS,
             DeviceAction.RESTORE_DELETED_ROWS, DeviceAction.DELETE_DELETED_ROWS,
@@ -885,7 +886,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.DELETE_ISSUE_VOUCHER,
             DeviceAction.EDIT_SUPPLY_VOUCHER,
             DeviceAction.DELETE_SUPPLY_VOUCHER -> false
-            DeviceAction.VIEW_REPORTS -> legacyGlobalGrant || perms.warehousePermissions.any { it.canView && it.canReports }
+            DeviceAction.VIEW_REPORTS -> perms.warehousePermissions.any { it.canView && it.canReports }
             DeviceAction.BACKUP_RESTORE -> perms.canBackup
             DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL -> false
             DeviceAction.EDIT_PERSONNEL_WITH_ARMING -> false
