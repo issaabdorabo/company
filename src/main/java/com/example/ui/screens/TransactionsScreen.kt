@@ -497,9 +497,35 @@ fun TransactionsScreen(
                 ) {
                     when (selectedSpecialTab) {
                         "EXCLUDED" -> {
-                            if (excludedRows.isEmpty()) {
-                                item { Text("لا توجد أصناف مستبعدة مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
+                            val exclusionOperationLogs = operationAuditLogs.filter { log ->
+                                log.operationType == "EXCLUDE_SERIALS" &&
+                                    (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
+                                    (selectedWarehouseFilterId == null || warehouses.firstOrNull { warehouse ->
+                                        warehouse.id == selectedWarehouseFilterId
+                                    }?.let { warehouse ->
+                                        log.title.contains(warehouse.name, true) || log.details.contains(warehouse.name, true)
+                                    } == true) &&
+                                    (searchQuery.isBlank() || log.title.contains(searchQuery, true) || log.details.contains(searchQuery, true))
+                            }.sortedByDescending { it.timestamp }
+                            if (excludedRows.isEmpty() && exclusionOperationLogs.isEmpty()) {
+                                item { Text("لا توجد أصناف أو عمليات استبعاد مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
                             } else {
+                                items(exclusionOperationLogs, key = { "excluded-operation-${it.id}" }) { log ->
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(log.title.ifBlank { "عملية استبعاد صنف" }, fontWeight = FontWeight.Bold)
+                                            Text(log.details, style = MaterialTheme.typography.bodySmall)
+                                            Text(
+                                                SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(log.timestamp)),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                                 val excludedItemGroups = excludedRows
                                     .groupBy { it.warehouseId to it.itemId }
                                     .toList()
