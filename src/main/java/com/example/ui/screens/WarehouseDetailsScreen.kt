@@ -228,6 +228,12 @@ fun WarehouseDetailsScreen(
     val warehouseGrant = remember(devicePermissions, warehouse.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
     }
+    val canShowExcludedTab = isMainDevice || devicePermissions.isMainDevice ||
+        (warehouseGrant?.canView == true && warehouseGrant.canExcludeSerialUnits)
+    val canEditInventory = isMainDevice || devicePermissions.isMainDevice ||
+        (warehouseGrant?.canView == true && warehouseGrant.canEditInventory)
+    val canDeleteExcludedItems = isMainDevice || devicePermissions.isMainDevice ||
+        (warehouseGrant?.canView == true && warehouseGrant.canDeleteExcludedItems)
     val restrictCategories = !isMainDevice && !devicePermissions.isMainDevice &&
         warehouseGrant?.restrictItemCategories == true
     val visibleCategories = remember(warehouseGrant) {
@@ -238,6 +244,12 @@ fun WarehouseDetailsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showExcludedSection by remember { mutableStateOf(false) }
     var serialScreenShowsExcluded by remember { mutableStateOf(false) }
+    LaunchedEffect(canShowExcludedTab) {
+        if (!canShowExcludedTab) {
+            showExcludedSection = false
+            serialScreenShowsExcluded = false
+        }
+    }
     val warehouseItemsListState = rememberLazyListState()
     val warehouseTableScrollState = rememberScrollState()
     var showItemsReturnToTop by remember { mutableStateOf(false) }
@@ -763,17 +775,19 @@ fun WarehouseDetailsScreen(
                 }
             }
 
-            TabRow(selectedTabIndex = if (showExcludedSection) 1 else 0) {
+            TabRow(selectedTabIndex = if (showExcludedSection && canShowExcludedTab) 1 else 0) {
                 Tab(
                     selected = !showExcludedSection,
                     onClick = { showExcludedSection = false; serialScreenShowsExcluded = false },
                     text = { Text("الفعلي") }
                 )
-                Tab(
-                    selected = showExcludedSection,
-                    onClick = { showExcludedSection = true; serialScreenShowsExcluded = true },
-                    text = { Text("المستبعد") }
-                )
+                if (canShowExcludedTab) {
+                    Tab(
+                        selected = showExcludedSection,
+                        onClick = { showExcludedSection = true; serialScreenShowsExcluded = true },
+                        text = { Text("المستبعد") }
+                    )
+                }
             }
             LaunchedEffect(showExcludedSection) {
                 warehouseItemsListState.scrollToItem(0)
@@ -878,7 +892,16 @@ fun WarehouseDetailsScreen(
                             itemStatuses = viewModel.itemStatuses.collectAsState().value.map { it.name },
                             subUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                             draftSerialUpdates = draftSerialUpdates.toMap(),
-                            onDraftSerial = { record -> draftSerialUpdates[record.id] = record },
+                            canEditInventory = canEditInventory,
+                            onDraftSerial = { record ->
+                                viewModel.checkPermission(
+                                    action = DeviceAction.EDIT_SERIALS,
+                                    warehouseIds = setOf(warehouse.id),
+                                    onDenied = { restrictedActionName = "تعديل بيانات وحدات المخزون" }
+                                ) {
+                                    draftSerialUpdates[record.id] = record
+                                }
+                            },
                             onEditVoucherItemField = { voucherId, voucherItemId, field, value ->
                                 viewModel.updateVoucherItemField(voucherId, voucherItemId, field, value)
                             },
@@ -888,7 +911,7 @@ fun WarehouseDetailsScreen(
                                     isMachineryWarehouseCategory(categoryByItemId[it.itemId] ?: it.category)
                                 }),
                             showAddItemButton = false,
-                            canDeleteRows = !showExcludedSection || isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canDeleteExcludedItems == true,
+                            canDeleteRows = !showExcludedSection || canDeleteExcludedItems,
                             onAddItem = openWarehouseAddItem,
                             onDeleteSelection = { selectedRows ->
                                 val selectedTargets = selectedRows.mapNotNull { row ->
@@ -1497,6 +1520,7 @@ private fun WarehouseInventorySpreadsheet(
     itemStatuses: List<String>,
     subUnits: List<String>,
     draftSerialUpdates: Map<Long, ItemUnitSerialRecord>,
+    canEditInventory: Boolean = true,
     onDraftSerial: (ItemUnitSerialRecord) -> Unit,
     onEditVoucherItemField: (Long, Long, String, String) -> Unit,
     onEditItemName: (Long, String) -> Unit,
@@ -1891,7 +1915,7 @@ private fun WarehouseInventorySpreadsheet(
                             columns.forEach { key ->
                                 val rawCellText = if (key == "sequence") (visibleIndex + 1).toString() else value(row, key)
                                 val cellText = if (key == "receiver") rawCellText else rawCellText.ifBlank { "—" }
-                                val editable = when (key) {
+                                val editable = canEditInventory && when (key) {
                                     "item", "sequence" -> false
                                     "receiver" -> row.serial != null ||
                                         (row.receiverVoucherId != null && row.receiverVoucherItemId != null) ||
