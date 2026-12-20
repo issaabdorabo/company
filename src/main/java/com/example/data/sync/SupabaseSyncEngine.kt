@@ -797,7 +797,7 @@ class SupabaseSyncEngine(
         // Read deletion receipts before mapping or uploading local warehouses. A remote hard
         // delete may already have removed the cloud mapping while this device still has an old
         // Room copy; recreating every missing mapping here would resurrect that warehouse.
-        val pendingAtStart = cloud.listPendingOperations(deviceId)
+        val pendingAtStart = cloud.listPendingOperations(deviceId, limit = 500)
         val cloudDeletedWarehouseIds = pendingAtStart
             .filter { (it.payload["kind"] as? JsonPrimitive)?.contentOrNull == "ENTITY_DELETIONS" }
             .flatMap { event ->
@@ -1196,16 +1196,25 @@ class SupabaseSyncEngine(
             }
         }
 
-        // Apply the full batch to Room before acknowledging it. One RPC replaces
-        // one network round trip per event; a failure leaves the complete batch pending
-        // and safe to replay because every local application is idempotent.
+        // Apply each delivery independently. One incompatible old event must not
+        // block later valid warehouse, item, voucher and audit changes from syncing.
+        // Only events durably applied to Room are acknowledged; failed ones stay pending.
+        val successfullyAppliedOperationIds = mutableListOf<String>()
+        var firstIncomingFailure: Exception? = null
         for (event in pendingAtStart) {
-            applyIncomingEvent(event)
-            downloaded++
+            try {
+                applyIncomingEvent(event)
+                successfullyAppliedOperationIds += event.operationId
+                downloaded++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (firstIncomingFailure == null) firstIncomingFailure = error
+            }
         }
-        if (pendingAtStart.isNotEmpty()) {
+        if (successfullyAppliedOperationIds.isNotEmpty()) {
             cloud.acknowledgeOperationsReceived(
-                operationIds = pendingAtStart.map { it.operationId },
+                operationIds = successfullyAppliedOperationIds,
                 deviceId = deviceId
             )
         }
@@ -1231,6 +1240,13 @@ class SupabaseSyncEngine(
         // cached permission cards against the remaining local warehouses.
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
         if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
+
+        firstIncomingFailure?.let { error ->
+            throw IllegalStateException(
+                "تعذر تطبيق إحدى العمليات المستلمة محلياً؛ تم تأكيد العمليات الناجحة فقط والإبقاء على العملية المتعثرة لإعادة المحاولة: ${error.localizedMessage ?: error.javaClass.simpleName}",
+                error
+            )
+        }
 
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
     }

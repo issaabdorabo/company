@@ -196,19 +196,25 @@ fun TransactionsScreen(
                     log.details.contains(warehouse.name, ignoreCase = true))
         }?.id
     }
+    fun isPersonnelWarehouse(warehouseId: Long): Boolean =
+        warehouses.any { it.id == warehouseId && it.name.trim().equals("البشرية", ignoreCase = true) }
+
     fun canRestoreExcludedWarehouse(warehouseId: Long): Boolean {
         if (isMainDevice || devicePermissions.isMainDevice) return true
+        if (isPersonnelWarehouse(warehouseId)) return false
         val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
         return grant?.canView == true && grant.canRestoreExcludedItems
     }
     fun canDeleteExcludedWarehouse(warehouseId: Long): Boolean {
         if (isMainDevice || devicePermissions.isMainDevice) return true
+        if (isPersonnelWarehouse(warehouseId)) return false
         val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
         return grant?.canView == true && grant.canDeleteExcludedItems
     }
     fun canRestoreDeletedArchive(log: OperationAuditLog): Boolean {
         if (isMainDevice || devicePermissions.isMainDevice) return true
         val warehouseId = archiveWarehouseId(log) ?: return false
+        if (isPersonnelWarehouse(warehouseId)) return false
         val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
         return grant?.canView == true && if (selectedSpecialTab == "DELETED_EXCLUDED") {
             grant.canRestoreDeletedExcludedItems
@@ -220,8 +226,6 @@ fun TransactionsScreen(
         if (isMainDevice || devicePermissions.isMainDevice) return true
         val warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId)
         if (warehouseIds.isEmpty()) return false
-        val legacyGlobalGrant = devicePermissions.canViewAllWarehouses &&
-            devicePermissions.warehousePermissions.isEmpty()
         val action = when {
             voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
             voucher.voucherType == VoucherType.INWARD ->
@@ -231,31 +235,20 @@ fun TransactionsScreen(
         }
         return warehouseIds.all { warehouseId ->
             val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
-            if (grant == null) {
-                legacyGlobalGrant && when (action) {
-                    DeviceAction.EDIT_SUPPLY_VOUCHER -> devicePermissions.canEditSupplyVoucher
-                    DeviceAction.DELETE_SUPPLY_VOUCHER -> devicePermissions.canDeleteSupplyVoucher
-                    DeviceAction.EDIT_ISSUE_VOUCHER -> devicePermissions.canEditIssueVoucher
-                    DeviceAction.DELETE_ISSUE_VOUCHER -> devicePermissions.canDeleteIssueVoucher
-                    DeviceAction.EDIT_OR_DELETE -> devicePermissions.canEditDelete
-                    DeviceAction.ADJUST_STOCK -> devicePermissions.canEditInventory
-                    else -> false
-                }
-            } else {
-                grant.canView && when (action) {
-                    DeviceAction.EDIT_SUPPLY_VOUCHER -> grant.canEditSupplyVoucher
-                    DeviceAction.DELETE_SUPPLY_VOUCHER -> grant.canDeleteSupplyVoucher
-                    DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canEditIssueVoucher
-                    DeviceAction.DELETE_ISSUE_VOUCHER -> grant.canDeleteIssueVoucher
-                    DeviceAction.EDIT_OR_DELETE, DeviceAction.ADJUST_STOCK -> grant.canEditInventory
-                    else -> false
-                }
+            grant?.canView == true && when (action) {
+                DeviceAction.EDIT_SUPPLY_VOUCHER -> grant.canEditSupplyVoucher
+                DeviceAction.DELETE_SUPPLY_VOUCHER -> grant.canDeleteSupplyVoucher
+                DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canEditIssueVoucher
+                DeviceAction.DELETE_ISSUE_VOUCHER -> grant.canDeleteIssueVoucher
+                DeviceAction.EDIT_OR_DELETE, DeviceAction.ADJUST_STOCK -> grant.canEditInventory
+                else -> false
             }
         }
     }
     fun canDeleteDeletedArchive(log: OperationAuditLog): Boolean {
         if (isMainDevice || devicePermissions.isMainDevice) return true
         val warehouseId = archiveWarehouseId(log) ?: return false
+        if (isPersonnelWarehouse(warehouseId)) return false
         val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
         return grant?.canView == true && if (selectedSpecialTab == "DELETED_EXCLUDED") {
             grant.canDeleteDeletedExcludedItems

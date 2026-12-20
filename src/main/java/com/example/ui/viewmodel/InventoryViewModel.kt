@@ -770,8 +770,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val grant = perms.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
                 if (grant == null) {
                     legacyGlobalGrant && when (action) {
-                        DeviceAction.INWARD -> perms.canInward
-                        DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse
+                        DeviceAction.INWARD -> false
+                        DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> false
                         DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS,
                         DeviceAction.RESTORE_EXCLUDED_ITEMS, DeviceAction.DELETE_EXCLUDED_ITEMS,
                         DeviceAction.RESTORE_DELETED_ROWS, DeviceAction.DELETE_DELETED_ROWS,
@@ -780,13 +780,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.ADJUST_STOCK, DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> perms.canEditInventory
                         DeviceAction.ADD_ITEM_TO_WAREHOUSE -> perms.canAddItems
                         DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> perms.canDeleteItem
-                        DeviceAction.DELETE_WAREHOUSE -> perms.canEditDelete
+                        DeviceAction.DELETE_WAREHOUSE -> false
                         DeviceAction.DELETE_ITEM -> perms.canDeleteItem
                         DeviceAction.EDIT_ISSUE_VOUCHER -> perms.canEditIssueVoucher
                         DeviceAction.DELETE_ISSUE_VOUCHER -> perms.canDeleteIssueVoucher
                         DeviceAction.EDIT_SUPPLY_VOUCHER -> perms.canEditSupplyVoucher
                         DeviceAction.DELETE_SUPPLY_VOUCHER -> perms.canDeleteSupplyVoucher
-                        DeviceAction.VIEW_REPORTS -> true
+                        DeviceAction.VIEW_REPORTS -> false
                         DeviceAction.BACKUP_RESTORE -> perms.canBackup
                         DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
                         DeviceAction.EDIT_CATALOG_ITEMS -> false
@@ -850,8 +850,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
             DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems
             DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
-            DeviceAction.INWARD -> perms.canInward || perms.warehousePermissions.any { it.canView && it.canInward }
-            DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> perms.canDisburse || perms.warehousePermissions.any { it.canView && it.canDisburse }
+            DeviceAction.INWARD -> false
+            DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> false
             DeviceAction.TRANSFER, DeviceAction.EXCLUDE_SERIAL_UNITS,
             DeviceAction.RESTORE_EXCLUDED_ITEMS, DeviceAction.DELETE_EXCLUDED_ITEMS,
             DeviceAction.RESTORE_DELETED_ROWS, DeviceAction.DELETE_DELETED_ROWS,
@@ -862,7 +862,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS, DeviceAction.ADJUST_STOCK -> legacyGlobalGrant && perms.canEditInventory
             DeviceAction.ADD_ITEM_TO_WAREHOUSE -> legacyGlobalGrant && perms.canAddItems
             DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> legacyGlobalGrant && perms.canDeleteItem
-            DeviceAction.DELETE_WAREHOUSE -> legacyGlobalGrant && perms.canEditDelete
+            DeviceAction.DELETE_WAREHOUSE -> false
             DeviceAction.DELETE_ITEM -> perms.canDeleteItem
             // Voucher history permissions are granted per warehouse; never from global flags.
             DeviceAction.EDIT_ISSUE_VOUCHER,
@@ -1914,8 +1914,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (idx >= 0) {
                 val updated = current[idx].copy(
                     canAddItems = canAddItems,
-                    canInward = canInward,
-                    canDisburse = canDisburse,
+                    // Supply and disbursement are granted per warehouse only.
+                    canInward = false,
+                    canDisburse = false,
                     canEditDelete = canEditDelete,
                     canEditInventory = canEditInventory,
                     canDeleteItem = canDeleteItem,

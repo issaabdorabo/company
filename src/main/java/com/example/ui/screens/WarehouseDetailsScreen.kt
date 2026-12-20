@@ -229,18 +229,21 @@ fun WarehouseDetailsScreen(
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
     }
     val isWarehouseOwner = isMainDevice || devicePermissions.isMainDevice
+    val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
     val canExcludeSerialUnits = isWarehouseOwner ||
         (warehouseGrant?.canView == true && warehouseGrant.canExcludeSerialUnits)
     val canRestoreExcludedItems = isWarehouseOwner ||
-        (warehouseGrant?.canView == true && warehouseGrant.canRestoreExcludedItems)
+        (!isPersonnelWarehouse && warehouseGrant?.canView == true && warehouseGrant.canRestoreExcludedItems)
     val canShowExcludedTab = isWarehouseOwner || (warehouseGrant?.canView == true && (
         warehouseGrant.canExcludeSerialUnits ||
-            warehouseGrant.canRestoreExcludedItems ||
-            warehouseGrant.canDeleteExcludedItems ||
-            warehouseGrant.canRestoreDeletedItems ||
-            warehouseGrant.canDeleteDeletedItems ||
-            warehouseGrant.canRestoreDeletedExcludedItems ||
-            warehouseGrant.canDeleteDeletedExcludedItems
+            (!isPersonnelWarehouse && (
+                warehouseGrant.canRestoreExcludedItems ||
+                    warehouseGrant.canDeleteExcludedItems ||
+                    warehouseGrant.canRestoreDeletedItems ||
+                    warehouseGrant.canDeleteDeletedItems ||
+                    warehouseGrant.canRestoreDeletedExcludedItems ||
+                    warehouseGrant.canDeleteDeletedExcludedItems
+            ))
         ))
     val canEditInventory = isWarehouseOwner ||
         (warehouseGrant?.canView == true && warehouseGrant.canEditInventory)
@@ -251,7 +254,7 @@ fun WarehouseDetailsScreen(
     val canDisburseFromWarehouse = isWarehouseOwner ||
         (warehouseGrant?.canView == true && warehouseGrant.canDisburse)
     val canDeleteExcludedItems = isWarehouseOwner ||
-        (warehouseGrant?.canView == true && warehouseGrant.canDeleteExcludedItems)
+        (!isPersonnelWarehouse && warehouseGrant?.canView == true && warehouseGrant.canDeleteExcludedItems)
     val restrictCategories = !isMainDevice && !devicePermissions.isMainDevice &&
         warehouseGrant?.restrictItemCategories == true
     val visibleCategories = remember(warehouseGrant) {

@@ -925,9 +925,23 @@ private fun SubDeviceManagementCard(
     var canBackup by remember(slot.id) { mutableStateOf(slot.canBackup) }
     var canViewAll by remember(slot.id) { mutableStateOf(slot.canViewAllWarehouses) }
     var grants by remember(slot.id, slot.warehousePermissions, warehouses) {
-        mutableStateOf(slot.warehousePermissions.filter { grant ->
-            warehouses.any { it.id == grant.warehouseId && it.name.isNotBlank() }
-        })
+        mutableStateOf(
+            slot.warehousePermissions.filter { grant ->
+                warehouses.any { it.id == grant.warehouseId && it.name.isNotBlank() }
+            }.map { grant ->
+                val isPersonnelWarehouse = warehouses.firstOrNull { it.id == grant.warehouseId }
+                    ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+                grant.copy(
+                    canTransfer = false,
+                    canRestoreExcludedItems = grant.canRestoreExcludedItems && !isPersonnelWarehouse,
+                    canDeleteExcludedItems = grant.canDeleteExcludedItems && !isPersonnelWarehouse,
+                    canRestoreDeletedItems = grant.canRestoreDeletedItems && !isPersonnelWarehouse,
+                    canDeleteDeletedItems = grant.canDeleteDeletedItems && !isPersonnelWarehouse,
+                    canRestoreDeletedExcludedItems = grant.canRestoreDeletedExcludedItems && !isPersonnelWarehouse,
+                    canDeleteDeletedExcludedItems = grant.canDeleteDeletedExcludedItems && !isPersonnelWarehouse
+                )
+            }
+        )
     }
     var editCatalogItems by remember(slot.id) { mutableStateOf(slot.canEditCatalogItems) }
     var deleteItem by remember(slot.id) { mutableStateOf(slot.canDeleteItem) }
@@ -935,7 +949,7 @@ private fun SubDeviceManagementCard(
     var manageUnitsAndCategories by remember(slot.id) { mutableStateOf(slot.canManageUnitsAndCategories) }
     var expanded by remember(slot.id) { mutableStateOf(false) }
     val publish: () -> Unit = {
-        onUpdatePermissions(slot.canAddItems, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories)
+        onUpdatePermissions(slot.canAddItems, false, false, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories)
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -989,7 +1003,7 @@ private fun SubDeviceManagementCard(
                 }
             }
             if (expanded && !slot.isKicked) {
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories) }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, false, false, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { editCatalogItems = it; publish() }
                 PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories) { manageUnitsAndCategories = it; publish() }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral) { editGeneral = it; publish() }
@@ -1068,12 +1082,16 @@ private fun WarehousePermissionsEditor(
                         }
                     }
                     if (visible) {
+                        Text("الصلاحيات الأساسية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled ->
+                            update { it.copy(canDeleteWarehouse = enabled) }
+                        }
                         PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
                             update { it.copy(canTransferMainOwnership = enabled) }
                         }
                         HorizontalDivider()
                         if (!isPersonnelWarehouse) {
-                        Text("صلاحيات أوامر شاشة العمليات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text("صلاحيات شاشة العمليات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("تعديل أوامر الصرف والتحويل", current.canEditIssueVoucher) { enabled ->
                             update { it.copy(canEditIssueVoucher = enabled) }
                         }
@@ -1086,11 +1104,11 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("حذف أوامر التوريد", current.canDeleteSupplyVoucher) { enabled ->
                             update { it.copy(canDeleteSupplyVoucher = enabled) }
                         }
-                        Text("صلاحيات تبويب المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إعادة الوحدات من المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
+                        Text("صلاحيات شاشة المخزن – المخزون المستبعد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("إظهار أيقونة إعادة إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
                             update { it.copy(canRestoreExcludedItems = enabled) }
                         }
-                        PermissionSwitchRow("حذف الوحدات المستبعدة نهائياً", current.canDeleteExcludedItems) { enabled ->
+                        PermissionSwitchRow("إظهار أيقونة الحذف", current.canDeleteExcludedItems) { enabled ->
                             update { it.copy(canDeleteExcludedItems = enabled) }
                         }
                         Text("صلاحيات تبويب المحذوفات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -1159,15 +1177,17 @@ private fun WarehousePermissionsEditor(
                             }
                         }
                     } else {
-                        Text("صلاحيات عمليات المخزون", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("صلاحيات التوريد والصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
                         PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
-                        PermissionSwitchRow("النقل إلى المستبعدات", current.canExcludeSerialUnits) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
-                        PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
-                        PermissionSwitchRow("إضافة صنف موجود من الدليل إلى هذا المخزن فقط", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
-                        PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
-                        PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled -> update { it.copy(canDeleteWarehouse = enabled) } }
+                        Text("صلاحيات شاشة المخزن – المخزون الفعلي", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("إظهار أيقونة النقل إلى المستبعدات", current.canExcludeSerialUnits) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
+                        PermissionSwitchRow("تعديل بيانات الأصناف", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
+                        PermissionSwitchRow("إضافة صنف إلى الجدول", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
+                        PermissionSwitchRow("إظهار أيقونة حذف الصنف", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
+                        Text("صلاحيات تقارير المخزن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
+                        Text("صلاحيات تبويبات الأصناف والعمليات", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("تقييد تبويبات الأصناف والعمليات على فئات محددة", current.restrictItemCategories) { enabled ->
                             update { it.copy(restrictItemCategories = enabled) }
                         }
