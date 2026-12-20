@@ -1352,7 +1352,7 @@ class SupabaseSyncEngine(
                     audit.title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
             ) continue
             val marker = audit.operationId?.let { "[cloud-operation:$it]" }
-                ?: "[supabase-audit:\${audit.id}]"
+                ?: "[supabase-audit:${audit.id}]"
             val sourceOperation = audit.operationId?.let(operationById::get)
             val actorName = (sourceOperation?.payload?.get("actorName") as? JsonPrimitive)
                 ?.contentOrNull?.takeIf { it.isNotBlank() }
