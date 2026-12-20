@@ -23,6 +23,11 @@ data class WarehousePermission(
     val canEdit: Boolean = false,
     val canEditInventory: Boolean = canEdit,
     val canDeleteItem: Boolean = canEdit,
+    // Voucher history actions belong to the selected warehouse, never to global device permissions.
+    val canEditIssueVoucher: Boolean = false,
+    val canDeleteIssueVoucher: Boolean = false,
+    val canEditSupplyVoucher: Boolean = false,
+    val canDeleteSupplyVoucher: Boolean = false,
     val canAddItem: Boolean = false,
     val canDeleteWarehouse: Boolean = false,
     val canAddPersonnel: Boolean = false,
@@ -82,6 +87,8 @@ data class DevicePermissions(
                     it.canRestoreDeletedItems || it.canDeleteDeletedItems ||
                     it.canRestoreDeletedExcludedItems || it.canDeleteDeletedExcludedItems || it.canAdjust ||
                     it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
+                    it.canEditIssueVoucher || it.canDeleteIssueVoucher ||
+                    it.canEditSupplyVoucher || it.canDeleteSupplyVoucher ||
                     it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
                     it.canSavePersonnelReports || it.canSavePersonnelArmingReports ||

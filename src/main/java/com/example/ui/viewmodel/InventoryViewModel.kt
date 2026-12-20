@@ -729,6 +729,26 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onAllowed: () -> Unit
     ) {
         val perms = devicePermissions.value
+        val archiveActions = setOf(
+            DeviceAction.RESTORE_EXCLUDED_ITEMS,
+            DeviceAction.DELETE_EXCLUDED_ITEMS,
+            DeviceAction.RESTORE_DELETED_ROWS,
+            DeviceAction.DELETE_DELETED_ROWS,
+            DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS,
+            DeviceAction.DELETE_DELETED_EXCLUDED_ROWS
+        )
+        val touchesPersonnelWarehouse = warehouseIds.any { warehouseId ->
+            warehouses.value.any { warehouse ->
+                warehouse.id == warehouseId &&
+                    warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+            }
+        }
+        if (!isMainDevice.value && !perms.isMainDevice &&
+            action in archiveActions && touchesPersonnelWarehouse
+        ) {
+            onDenied()
+            return
+        }
         if (isMainDevice.value || perms.isMainDevice) {
             // The main user is the workspace owner and has unrestricted access
             // to every operation and every warehouse. Secondary-device grants
@@ -802,10 +822,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.DELETE_WAREHOUSE -> grant.canView && grant.canDeleteWarehouse
                     // Catalogue deletion is a separate global grant, not a warehouse delete grant.
                     DeviceAction.DELETE_ITEM -> perms.canDeleteItem && grant.canView
-                    DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canView && perms.canEditIssueVoucher
-                    DeviceAction.DELETE_ISSUE_VOUCHER -> grant.canView && perms.canDeleteIssueVoucher
-                    DeviceAction.EDIT_SUPPLY_VOUCHER -> grant.canView && perms.canEditSupplyVoucher
-                    DeviceAction.DELETE_SUPPLY_VOUCHER -> grant.canView && perms.canDeleteSupplyVoucher
+                    DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canView && grant.canEditIssueVoucher
+                    DeviceAction.DELETE_ISSUE_VOUCHER -> grant.canView && grant.canDeleteIssueVoucher
+                    DeviceAction.EDIT_SUPPLY_VOUCHER -> grant.canView && grant.canEditSupplyVoucher
+                    DeviceAction.DELETE_SUPPLY_VOUCHER -> grant.canView && grant.canDeleteSupplyVoucher
                     DeviceAction.VIEW_REPORTS -> grant.canView && grant.canReports
                     DeviceAction.BACKUP_RESTORE -> perms.canBackup
                     DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL ->
@@ -844,10 +864,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> legacyGlobalGrant && perms.canDeleteItem
             DeviceAction.DELETE_WAREHOUSE -> legacyGlobalGrant && perms.canEditDelete
             DeviceAction.DELETE_ITEM -> perms.canDeleteItem
-            DeviceAction.EDIT_ISSUE_VOUCHER -> perms.canEditIssueVoucher
-            DeviceAction.DELETE_ISSUE_VOUCHER -> perms.canDeleteIssueVoucher
-            DeviceAction.EDIT_SUPPLY_VOUCHER -> perms.canEditSupplyVoucher
-            DeviceAction.DELETE_SUPPLY_VOUCHER -> perms.canDeleteSupplyVoucher
+            // Voucher history permissions are granted per warehouse; never from global flags.
+            DeviceAction.EDIT_ISSUE_VOUCHER,
+            DeviceAction.DELETE_ISSUE_VOUCHER,
+            DeviceAction.EDIT_SUPPLY_VOUCHER,
+            DeviceAction.DELETE_SUPPLY_VOUCHER -> false
             DeviceAction.VIEW_REPORTS -> legacyGlobalGrant || perms.warehousePermissions.any { it.canView && it.canReports }
             DeviceAction.BACKUP_RESTORE -> perms.canBackup
             DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL -> false
@@ -1168,6 +1189,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canEdit = flag("canEdit"),
                                 canEditInventory = flag("canEditInventory"),
                                 canDeleteItem = flag("canDeleteItem"),
+                                canEditIssueVoucher = flag("canEditIssueVoucher"),
+                                canDeleteIssueVoucher = flag("canDeleteIssueVoucher"),
+                                canEditSupplyVoucher = flag("canEditSupplyVoucher"),
+                                canDeleteSupplyVoucher = flag("canDeleteSupplyVoucher"),
                                 canAddItem = flag("canAddItem"),
                                 canDeleteWarehouse = flag("canDeleteWarehouse"),
                                 canAddPersonnel = flag("canAddPersonnel"),
@@ -1214,10 +1239,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 val key = if (permissions.containsKey("canDeleteCatalogItem")) "canDeleteCatalogItem" else "canDeleteItem"
                                 permissions[key]?.toString()?.toBoolean() == true
                             },
-                            canEditIssueVoucher = remoteGrants.any { it.permissions["canEditIssueVoucher"]?.toString()?.toBoolean() == true },
-                            canDeleteIssueVoucher = remoteGrants.any { it.permissions["canDeleteIssueVoucher"]?.toString()?.toBoolean() == true },
-                            canEditSupplyVoucher = remoteGrants.any { it.permissions["canEditSupplyVoucher"]?.toString()?.toBoolean() == true },
-                            canDeleteSupplyVoucher = remoteGrants.any { it.permissions["canDeleteSupplyVoucher"]?.toString()?.toBoolean() == true },
+                            canEditIssueVoucher = false,
+                            canDeleteIssueVoucher = false,
+                            canEditSupplyVoucher = false,
+                            canDeleteSupplyVoucher = false,
                             canEditCatalogItems = remoteGrants.any { it.permissions["canEditCatalogItems"]?.toString()?.toBoolean() == true },
                             canBackup = remoteGrants.any { it.permissions["canBackup"]?.toString()?.toBoolean() == true },
                             canViewAllWarehouses = false,
@@ -1349,10 +1374,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canEditDelete = restoredCanEditDelete,
                     canEditInventory = restoredCanEditInventory,
                     canDeleteItem = restoredCanDeleteItem,
-                    canEditIssueVoucher = restoredCanEditIssue,
-                    canDeleteIssueVoucher = restoredCanDeleteIssue,
-                    canEditSupplyVoucher = restoredCanEditSupply,
-                    canDeleteSupplyVoucher = restoredCanDeleteSupply,
+                    canEditIssueVoucher = false,
+                    canDeleteIssueVoucher = false,
+                    canEditSupplyVoucher = false,
+                    canDeleteSupplyVoucher = false,
                     canEditCatalogItems = restoredCanEditCatalog,
                     canManageUnitsAndCategories = restoredCanManageUnitsAndCategories,
                     canBackup = restoredCanBackup,
@@ -1363,14 +1388,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
 
                 val allWarehouses = repository.allWarehouses.first()
-                val selectedGrants = if (restoredCanViewAll) {
+                val selectedGrants = (if (restoredCanViewAll) {
                     allWarehouses.map { warehouse ->
                         val configured = restoredWarehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
                         WarehousePermission(
                             warehouseId = warehouse.id,
                             canView = true,
-                            canInward = configured?.canInward ?: restoredCanInward,
-                            canDisburse = configured?.canDisburse ?: restoredCanDisburse,
+                            canInward = configured?.canInward ?: false,
+                            canDisburse = configured?.canDisburse ?: false,
                             canTransfer = false,
                             canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
                             canRestoreExcludedItems = configured?.canRestoreExcludedItems ?: false,
@@ -1379,12 +1404,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             canDeleteDeletedItems = configured?.canDeleteDeletedItems ?: false,
                             canRestoreDeletedExcludedItems = configured?.canRestoreDeletedExcludedItems ?: false,
                             canDeleteDeletedExcludedItems = configured?.canDeleteDeletedExcludedItems ?: false,
-                            canAdjust = configured?.canAdjust ?: restoredCanEditDelete,
-                            canReports = configured?.canReports ?: true,
-                            canEdit = configured?.canEdit ?: restoredCanEditDelete,
-                            canEditInventory = configured?.canEditInventory ?: restoredCanEditInventory,
-                            canDeleteItem = configured?.canDeleteItem ?: restoredCanDeleteItem,
-                            canAddItem = configured?.canAddItem ?: restoredCanAddItems,
+                            canAdjust = configured?.canAdjust ?: false,
+                            canReports = configured?.canReports ?: false,
+                            canEdit = configured?.canEdit ?: false,
+                            canEditInventory = configured?.canEditInventory ?: false,
+                            canDeleteItem = configured?.canDeleteItem ?: false,
+                            canEditIssueVoucher = configured?.canEditIssueVoucher ?: false,
+                            canDeleteIssueVoucher = configured?.canDeleteIssueVoucher ?: false,
+                            canEditSupplyVoucher = configured?.canEditSupplyVoucher ?: false,
+                            canDeleteSupplyVoucher = configured?.canDeleteSupplyVoucher ?: false,
+                            canAddItem = configured?.canAddItem ?: false,
                             canDeleteWarehouse = configured?.canDeleteWarehouse ?: false,
                             canAddPersonnel = configured?.canAddPersonnel ?: false,
                             canEditPersonnelArming = configured?.canEditPersonnelArming ?: false,
@@ -1416,6 +1445,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 } else restoredWarehousePermissions.filter { grant ->
                     allWarehouses.any { it.id == grant.warehouseId }
+                }).map { grant ->
+                    val isPersonnelWarehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
+                        ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+                    if (!isPersonnelWarehouse) grant else grant.copy(
+                        canRestoreExcludedItems = false,
+                        canDeleteExcludedItems = false,
+                        canRestoreDeletedItems = false,
+                        canDeleteDeletedItems = false,
+                        canRestoreDeletedExcludedItems = false,
+                        canDeleteDeletedExcludedItems = false
+                    )
                 }
 
                 val cloudGrants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
@@ -1442,6 +1482,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
                         put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
                         put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
+                        put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canEditIssueVoucher))
+                        put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteIssueVoucher))
+                        put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canEditSupplyVoucher))
+                        put("canDeleteSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteSupplyVoucher))
                         put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                         put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
                         put("restrictItemCategories", kotlinx.serialization.json.JsonPrimitive(grant.restrictItemCategories))
@@ -1696,13 +1740,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val workspaceId = preferences.getSupabaseWorkspaceId()
         check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل سحابية لهذا الجهاز" }
         val allWarehouses = repository.allWarehouses.first()
-        val selected = if (permissions.canViewAllWarehouses) {
+        val selected = (if (permissions.canViewAllWarehouses) {
             allWarehouses.map { warehouse ->
                 val configured = permissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
                 WarehousePermission(
                     warehouseId = warehouse.id, canView = true,
-                    canInward = configured?.canInward ?: permissions.canInward,
-                    canDisburse = configured?.canDisburse ?: permissions.canDisburse,
+                    canInward = configured?.canInward ?: false,
+                    canDisburse = configured?.canDisburse ?: false,
                     canTransfer = false,
                     canExcludeSerialUnits = configured?.canExcludeSerialUnits ?: false,
                             canRestoreExcludedItems = configured?.canRestoreExcludedItems ?: false,
@@ -1711,11 +1755,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canDeleteDeletedItems = configured?.canDeleteDeletedItems ?: false,
                     canRestoreDeletedExcludedItems = configured?.canRestoreDeletedExcludedItems ?: false,
                     canDeleteDeletedExcludedItems = configured?.canDeleteDeletedExcludedItems ?: false,
-                    canAdjust = configured?.canAdjust ?: permissions.canEditInventory,
-                    canReports = configured?.canReports ?: true,
-                    canEdit = configured?.canEdit ?: permissions.canEditDelete,
-                    canEditInventory = configured?.canEditInventory ?: permissions.canEditInventory,
+                    canAdjust = configured?.canAdjust ?: false,
+                    canReports = configured?.canReports ?: false,
+                    canEdit = configured?.canEdit ?: false,
+                    canEditInventory = configured?.canEditInventory ?: false,
                     canDeleteItem = configured?.canDeleteItem ?: false,
+                    canEditIssueVoucher = configured?.canEditIssueVoucher ?: false,
+                    canDeleteIssueVoucher = configured?.canDeleteIssueVoucher ?: false,
+                    canEditSupplyVoucher = configured?.canEditSupplyVoucher ?: false,
+                    canDeleteSupplyVoucher = configured?.canDeleteSupplyVoucher ?: false,
                     canAddItem = configured?.canAddItem ?: false,
                     canDeleteWarehouse = configured?.canDeleteWarehouse ?: false,
                     canAddPersonnel = configured?.canAddPersonnel ?: false,
@@ -1748,6 +1796,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         } else permissions.warehousePermissions.filter { grant ->
             allWarehouses.any { it.id == grant.warehouseId }
+        }).map { grant ->
+            val isPersonnelWarehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
+                ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+            if (!isPersonnelWarehouse) grant else grant.copy(
+                canRestoreExcludedItems = false,
+                canDeleteExcludedItems = false,
+                canRestoreDeletedItems = false,
+                canDeleteDeletedItems = false,
+                canRestoreDeletedExcludedItems = false,
+                canDeleteDeletedExcludedItems = false
+            )
         }
         val grants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
         selected.forEach { grant ->
@@ -1771,6 +1830,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canEdit", kotlinx.serialization.json.JsonPrimitive(grant.canEdit))
                 put("canEditInventory", kotlinx.serialization.json.JsonPrimitive(grant.canEditInventory))
                 put("canDeleteItem", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteItem))
+                put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canEditIssueVoucher))
+                put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteIssueVoucher))
+                put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canEditSupplyVoucher))
+                put("canDeleteSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteSupplyVoucher))
                 put("canAddItem", kotlinx.serialization.json.JsonPrimitive(grant.canAddItem))
                 put("canDeleteWarehouse", kotlinx.serialization.json.JsonPrimitive(grant.canDeleteWarehouse))
                 put("canAddPersonnel", kotlinx.serialization.json.JsonPrimitive(grant.canAddPersonnel))
@@ -1835,7 +1898,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
             val knownWarehouses = repository.allWarehouses.first()
             val safeWarehousePermissions = warehousePermissions.map { grant ->
-                grant.copy(canTransfer = false)
+                val isPersonnelWarehouse = knownWarehouses.firstOrNull { it.id == grant.warehouseId }
+                    ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
+                grant.copy(
+                    canTransfer = false,
+                    canRestoreExcludedItems = grant.canRestoreExcludedItems && !isPersonnelWarehouse,
+                    canDeleteExcludedItems = grant.canDeleteExcludedItems && !isPersonnelWarehouse,
+                    canRestoreDeletedItems = grant.canRestoreDeletedItems && !isPersonnelWarehouse,
+                    canDeleteDeletedItems = grant.canDeleteDeletedItems && !isPersonnelWarehouse,
+                    canRestoreDeletedExcludedItems = grant.canRestoreDeletedExcludedItems && !isPersonnelWarehouse,
+                    canDeleteDeletedExcludedItems = grant.canDeleteDeletedExcludedItems && !isPersonnelWarehouse
+                )
             }
             val idx = current.indexOfFirst { it.id == slotId }
             if (idx >= 0) {
@@ -1846,10 +1919,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canEditDelete = canEditDelete,
                     canEditInventory = canEditInventory,
                     canDeleteItem = canDeleteItem,
-                    canEditIssueVoucher = canEditIssueVoucher,
-                    canDeleteIssueVoucher = canDeleteIssueVoucher,
-                    canEditSupplyVoucher = canEditSupplyVoucher,
-                    canDeleteSupplyVoucher = canDeleteSupplyVoucher,
+                    // Legacy global voucher flags remain disabled; per-warehouse grants are authoritative.
+                    canEditIssueVoucher = false,
+                    canDeleteIssueVoucher = false,
+                    canEditSupplyVoucher = false,
+                    canDeleteSupplyVoucher = false,
                     canEditCatalogItems = canEditCatalogItems,
                     canManageUnitsAndCategories = canManageUnitsAndCategories,
                     canBackup = canBackup,

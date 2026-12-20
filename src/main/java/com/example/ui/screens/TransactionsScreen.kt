@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.VoucherType
+import com.example.data.model.Voucher
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.OperationAuditLog
 import org.json.JSONObject
@@ -213,6 +214,43 @@ fun TransactionsScreen(
             grant.canRestoreDeletedExcludedItems
         } else {
             grant.canRestoreDeletedItems
+        }
+    }
+    fun canManageVoucherAction(voucher: Voucher, editing: Boolean): Boolean {
+        if (isMainDevice || devicePermissions.isMainDevice) return true
+        val warehouseIds = setOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId)
+        if (warehouseIds.isEmpty()) return false
+        val legacyGlobalGrant = devicePermissions.canViewAllWarehouses &&
+            devicePermissions.warehousePermissions.isEmpty()
+        val action = when {
+            voucher.isStockAdjustment -> DeviceAction.ADJUST_STOCK
+            voucher.voucherType == VoucherType.INWARD ->
+                if (editing) DeviceAction.EDIT_SUPPLY_VOUCHER else DeviceAction.DELETE_SUPPLY_VOUCHER
+            voucher.voucherType == VoucherType.TRANSFER -> DeviceAction.EDIT_OR_DELETE
+            else -> if (editing) DeviceAction.EDIT_ISSUE_VOUCHER else DeviceAction.DELETE_ISSUE_VOUCHER
+        }
+        return warehouseIds.all { warehouseId ->
+            val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+            if (grant == null) {
+                legacyGlobalGrant && when (action) {
+                    DeviceAction.EDIT_SUPPLY_VOUCHER -> devicePermissions.canEditSupplyVoucher
+                    DeviceAction.DELETE_SUPPLY_VOUCHER -> devicePermissions.canDeleteSupplyVoucher
+                    DeviceAction.EDIT_ISSUE_VOUCHER -> devicePermissions.canEditIssueVoucher
+                    DeviceAction.DELETE_ISSUE_VOUCHER -> devicePermissions.canDeleteIssueVoucher
+                    DeviceAction.EDIT_OR_DELETE -> devicePermissions.canEditDelete
+                    DeviceAction.ADJUST_STOCK -> devicePermissions.canEditInventory
+                    else -> false
+                }
+            } else {
+                grant.canView && when (action) {
+                    DeviceAction.EDIT_SUPPLY_VOUCHER -> grant.canEditSupplyVoucher
+                    DeviceAction.DELETE_SUPPLY_VOUCHER -> grant.canDeleteSupplyVoucher
+                    DeviceAction.EDIT_ISSUE_VOUCHER -> grant.canEditIssueVoucher
+                    DeviceAction.DELETE_ISSUE_VOUCHER -> grant.canDeleteIssueVoucher
+                    DeviceAction.EDIT_OR_DELETE, DeviceAction.ADJUST_STOCK -> grant.canEditInventory
+                    else -> false
+                }
+            }
         }
     }
     fun canDeleteDeletedArchive(log: OperationAuditLog): Boolean {
@@ -757,7 +795,8 @@ fun TransactionsScreen(
                             deviceNameResolver = { rawName -> resolveTransactionDeviceName(rawName) },
                             // Buttons are available to both roles. The dedicated warehouse action
                             // matrix below decides whether this account may edit/delete this voucher.
-                            canManage = true,
+                            canEdit = canManageVoucherAction(vWithItems.voucher, editing = true),
+                            canDelete = canManageVoucherAction(vWithItems.voucher, editing = false),
                             isMainDevice = isMainDevice,
                             onEdit = {
                                 val voucher = vWithItems.voucher
@@ -1109,7 +1148,8 @@ private fun ExpandableVoucherCard(
     warehouses: List<Warehouse>,
     dateFormat: SimpleDateFormat,
     deviceNameResolver: (String) -> String,
-    canManage: Boolean,
+    canEdit: Boolean,
+    canDelete: Boolean,
     isMainDevice: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -1325,12 +1365,12 @@ private fun ExpandableVoucherCard(
     
             }
 
-            if (canManage && (!v.isStockAdjustment || isMainDevice)) {
+            if ((canEdit || canDelete) && (!v.isStockAdjustment || isMainDevice)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (!v.isStockAdjustment) OutlinedButton(
+                    if (canEdit && !v.isStockAdjustment) OutlinedButton(
                         onClick = onEdit,
                         modifier = Modifier.weight(1f).testTag("voucher_edit_button_${v.id}"),
                         shape = RoundedCornerShape(9.dp),
@@ -1343,7 +1383,7 @@ private fun ExpandableVoucherCard(
                         Spacer(Modifier.width(5.dp))
                         Text("تعديل العملية")
                     }
-                    OutlinedButton(
+                    if (canDelete) OutlinedButton(
                         onClick = onDelete,
                         modifier = Modifier.weight(1f).testTag("voucher_delete_button_${v.id}"),
                         shape = RoundedCornerShape(9.dp),

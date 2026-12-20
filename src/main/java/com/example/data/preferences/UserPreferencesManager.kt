@@ -804,6 +804,10 @@ class UserPreferencesManager(private val context: Context) {
                 put("canEdit", grant.canEdit)
                 put("canEditInventory", grant.canEditInventory)
                 put("canDeleteItem", grant.canDeleteItem)
+                put("canEditIssueVoucher", grant.canEditIssueVoucher)
+                put("canDeleteIssueVoucher", grant.canDeleteIssueVoucher)
+                put("canEditSupplyVoucher", grant.canEditSupplyVoucher)
+                put("canDeleteSupplyVoucher", grant.canDeleteSupplyVoucher)
                 put("canAddItem", grant.canAddItem)
                 put("canDeleteWarehouse", grant.canDeleteWarehouse)
                 put("canAddPersonnel", grant.canAddPersonnel)
@@ -862,6 +866,10 @@ class UserPreferencesManager(private val context: Context) {
                     canEdit = obj.optBoolean("canEdit", false),
                     canEditInventory = obj.optBoolean("canEditInventory", obj.optBoolean("canEdit", false)),
                     canDeleteItem = obj.optBoolean("canDeleteItem", obj.optBoolean("canEdit", false)),
+                    canEditIssueVoucher = obj.optBoolean("canEditIssueVoucher", false),
+                    canDeleteIssueVoucher = obj.optBoolean("canDeleteIssueVoucher", false),
+                    canEditSupplyVoucher = obj.optBoolean("canEditSupplyVoucher", false),
+                    canDeleteSupplyVoucher = obj.optBoolean("canDeleteSupplyVoucher", false),
                     canAddItem = obj.optBoolean("canAddItem", false),
                     canDeleteWarehouse = obj.optBoolean("canDeleteWarehouse", false),
                     canAddPersonnel = obj.optBoolean("canAddPersonnel", false),

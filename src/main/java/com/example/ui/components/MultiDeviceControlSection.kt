@@ -931,15 +931,11 @@ private fun SubDeviceManagementCard(
     }
     var editCatalogItems by remember(slot.id) { mutableStateOf(slot.canEditCatalogItems) }
     var deleteItem by remember(slot.id) { mutableStateOf(slot.canDeleteItem) }
-    var editIssue by remember(slot.id) { mutableStateOf(slot.canEditIssueVoucher) }
-    var deleteIssue by remember(slot.id) { mutableStateOf(slot.canDeleteIssueVoucher) }
-    var editSupply by remember(slot.id) { mutableStateOf(slot.canEditSupplyVoucher) }
-    var deleteSupply by remember(slot.id) { mutableStateOf(slot.canDeleteSupplyVoucher) }
     var editGeneral by remember(slot.id) { mutableStateOf(slot.canEditDelete) }
     var manageUnitsAndCategories by remember(slot.id) { mutableStateOf(slot.canManageUnitsAndCategories) }
     var expanded by remember(slot.id) { mutableStateOf(false) }
     val publish: () -> Unit = {
-        onUpdatePermissions(slot.canAddItems, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems, manageUnitsAndCategories)
+        onUpdatePermissions(slot.canAddItems, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories)
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -993,18 +989,12 @@ private fun SubDeviceManagementCard(
                 }
             }
             if (expanded && !slot.isKicked) {
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalogItems, manageUnitsAndCategories) }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, slot.canInward, slot.canDisburse, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { editCatalogItems = it; publish() }
                 PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories) { manageUnitsAndCategories = it; publish() }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral) { editGeneral = it; publish() }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem) { deleteItem = it; publish() }
-                Text("صلاحيات أوامر الصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("تعديل أمر الصرف / التحويل", editIssue) { editIssue = it; publish() }
-                PermissionSwitchRow("حذف أمر الصرف / التحويل", deleteIssue) { deleteIssue = it; publish() }
-                Text("صلاحيات أوامر التوريد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("تعديل أمر التوريد", editSupply) { editSupply = it; publish() }
-                PermissionSwitchRow("حذف أمر التوريد", deleteSupply) { deleteSupply = it; publish() }
                 PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup) { canBackup = it; publish() }
                 WarehousePermissionsEditor(
                     warehouses = warehouses,
@@ -1061,7 +1051,15 @@ private fun WarehousePermissionsEditor(
                     val visible = allWarehouses || current.canView
                     fun update(transform: (WarehousePermission) -> WarehousePermission) {
                         val transformed = transform(current)
-                        val updated = transformed.copy(canView = visible)
+                        val updated = transformed.copy(
+                            canView = visible,
+                            canRestoreExcludedItems = if (isPersonnelWarehouse) false else transformed.canRestoreExcludedItems,
+                            canDeleteExcludedItems = if (isPersonnelWarehouse) false else transformed.canDeleteExcludedItems,
+                            canRestoreDeletedItems = if (isPersonnelWarehouse) false else transformed.canRestoreDeletedItems,
+                            canDeleteDeletedItems = if (isPersonnelWarehouse) false else transformed.canDeleteDeletedItems,
+                            canRestoreDeletedExcludedItems = if (isPersonnelWarehouse) false else transformed.canRestoreDeletedExcludedItems,
+                            canDeleteDeletedExcludedItems = if (isPersonnelWarehouse) false else transformed.canDeleteDeletedExcludedItems
+                        )
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
                     if (!isPersonnelWarehouse) {
@@ -1074,6 +1072,20 @@ private fun WarehousePermissionsEditor(
                             update { it.copy(canTransferMainOwnership = enabled) }
                         }
                         HorizontalDivider()
+                        if (!isPersonnelWarehouse) {
+                        Text("صلاحيات أوامر شاشة العمليات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("تعديل أوامر الصرف والتحويل", current.canEditIssueVoucher) { enabled ->
+                            update { it.copy(canEditIssueVoucher = enabled) }
+                        }
+                        PermissionSwitchRow("حذف أوامر الصرف والتحويل", current.canDeleteIssueVoucher) { enabled ->
+                            update { it.copy(canDeleteIssueVoucher = enabled) }
+                        }
+                        PermissionSwitchRow("تعديل أوامر التوريد", current.canEditSupplyVoucher) { enabled ->
+                            update { it.copy(canEditSupplyVoucher = enabled) }
+                        }
+                        PermissionSwitchRow("حذف أوامر التوريد", current.canDeleteSupplyVoucher) { enabled ->
+                            update { it.copy(canDeleteSupplyVoucher = enabled) }
+                        }
                         Text("صلاحيات تبويب المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("إعادة الوحدات من المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
                             update { it.copy(canRestoreExcludedItems = enabled) }
@@ -1094,6 +1106,7 @@ private fun WarehousePermissionsEditor(
                         }
                         PermissionSwitchRow("حذف سجلات المحذوف من المستبعدات نهائياً", current.canDeleteDeletedExcludedItems) { enabled ->
                             update { it.copy(canDeleteDeletedExcludedItems = enabled) }
+                        }
                         }
                     }
                     if (isPersonnelWarehouse) {
@@ -1246,12 +1259,6 @@ private fun CreateSubDeviceDialog(
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", canEditGeneral) { canEditGeneral = it }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", canDeleteItem) { canDeleteItem = it }
-                Text("صلاحيات أوامر الصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("تعديل أمر الصرف / التحويل", canEditIssue) { canEditIssue = it }
-                PermissionSwitchRow("حذف أمر الصرف / التحويل", canDeleteIssue) { canDeleteIssue = it }
-                Text("صلاحيات أوامر التوريد", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("تعديل أمر التوريد", canEditSupply) { canEditSupply = it }
-                PermissionSwitchRow("حذف أمر التوريد", canDeleteSupply) { canDeleteSupply = it }
                 PermissionSwitchRow("النسخ الاحتياطي المحلي والسحابي وتصدير JSON", canBackup) { canBackup = it }
                 WarehousePermissionsEditor(
                     warehouses = warehouses,
@@ -1267,7 +1274,7 @@ private fun CreateSubDeviceDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, canEditIssue, canDeleteIssue, canEditSupply, canDeleteSupply, canEditCatalogItems, canManageUnitsAndCategories)
+                    onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, false, false, false, false, canEditCatalogItems, canManageUnitsAndCategories)
                 },
                 enabled = !isSaving && name.trim().isNotBlank() &&
                     !existingDeviceNames.any { it.trim().equals(name.trim(), ignoreCase = true) },

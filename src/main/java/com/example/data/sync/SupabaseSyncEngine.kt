@@ -1378,6 +1378,18 @@ class SupabaseSyncEngine(
                     )
                 }
             } else slot.warehousePermissions.filter { it.canView && remoteWarehouseMap.containsKey(it.warehouseId) }
+                .map { grant ->
+                    val isPersonnelWarehouse = warehouses.firstOrNull { it.id == grant.warehouseId }
+                        ?.name?.trim()?.equals("البشرية", ignoreCase = true) == true
+                    if (!isPersonnelWarehouse) grant else grant.copy(
+                        canRestoreExcludedItems = false,
+                        canDeleteExcludedItems = false,
+                        canRestoreDeletedItems = false,
+                        canDeleteDeletedItems = false,
+                        canRestoreDeletedExcludedItems = false,
+                        canDeleteDeletedExcludedItems = false
+                    )
+                }
             if (selected.isEmpty()) continue
             val cloudGrants = linkedMapOf<String, JsonObject>()
             selected.forEach { grant ->
@@ -1392,6 +1404,10 @@ class SupabaseSyncEngine(
                     .put("canAdjust", grant.canAdjust).put("canReports", grant.canReports)
                     .put("canEdit", grant.canEdit).put("canEditInventory", grant.canEditInventory)
                     .put("canDeleteItem", grant.canDeleteItem).put("canAddItem", grant.canAddItem)
+                    .put("canEditIssueVoucher", grant.canEditIssueVoucher)
+                    .put("canDeleteIssueVoucher", grant.canDeleteIssueVoucher)
+                    .put("canEditSupplyVoucher", grant.canEditSupplyVoucher)
+                    .put("canDeleteSupplyVoucher", grant.canDeleteSupplyVoucher)
                     .put("canDeleteWarehouse", grant.canDeleteWarehouse)
                     .put("canAddPersonnel", grant.canAddPersonnel)
                     .put("canEditPersonnelArming", grant.canEditPersonnelArming)
@@ -1421,10 +1437,6 @@ class SupabaseSyncEngine(
                     .put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                     .put("canTransferMainOwnership", grant.canTransferMainOwnership)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
-                    .put("canEditIssueVoucher", slot.canEditIssueVoucher)
-                    .put("canDeleteIssueVoucher", slot.canDeleteIssueVoucher)
-                    .put("canEditSupplyVoucher", slot.canEditSupplyVoucher)
-                    .put("canDeleteSupplyVoucher", slot.canDeleteSupplyVoucher)
                     .put("canEditCatalogItems", slot.canEditCatalogItems).put("canBackup", slot.canBackup)
                 cloudGrants[cloudId] = Json.parseToJsonElement(permissionJson.toString()).jsonObject
                 grantsPayload.put(JSONObject().put("user", slot.id).put("warehouse", cloudId).put("permissions", permissionJson))
@@ -1584,6 +1596,7 @@ class SupabaseSyncEngine(
                 ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { value -> value.isNotBlank() } }
                 .orEmpty()
         val grants = rows.map { row ->
+            val isPersonnelWarehouse = row.warehouseName.trim().equals("البشرية", ignoreCase = true)
             WarehousePermission(
                 warehouseId = row.localId,
                 canView = flag(row, "canView", true),
@@ -1591,13 +1604,21 @@ class SupabaseSyncEngine(
                 canDisburse = flag(row, "canDisburse"),
                 canTransfer = false,
                 canExcludeSerialUnits = flag(row, "canExcludeSerialUnits"),
-                canRestoreExcludedItems = flag(row, "canRestoreExcludedItems"),
-                canDeleteExcludedItems = flag(row, "canDeleteExcludedItems"),
+                canRestoreExcludedItems = !isPersonnelWarehouse && flag(row, "canRestoreExcludedItems"),
+                canDeleteExcludedItems = !isPersonnelWarehouse && flag(row, "canDeleteExcludedItems"),
+                canRestoreDeletedItems = !isPersonnelWarehouse && flag(row, "canRestoreDeletedItems"),
+                canDeleteDeletedItems = !isPersonnelWarehouse && flag(row, "canDeleteDeletedItems"),
+                canRestoreDeletedExcludedItems = !isPersonnelWarehouse && flag(row, "canRestoreDeletedExcludedItems"),
+                canDeleteDeletedExcludedItems = !isPersonnelWarehouse && flag(row, "canDeleteDeletedExcludedItems"),
                 canAdjust = flag(row, "canAdjust"),
                 canReports = flag(row, "canReports"),
                 canEdit = flag(row, "canEdit"),
                 canEditInventory = flag(row, "canEditInventory"),
                 canDeleteItem = flag(row, "canDeleteItem"),
+                canEditIssueVoucher = flag(row, "canEditIssueVoucher"),
+                canDeleteIssueVoucher = flag(row, "canDeleteIssueVoucher"),
+                canEditSupplyVoucher = flag(row, "canEditSupplyVoucher"),
+                canDeleteSupplyVoucher = flag(row, "canDeleteSupplyVoucher"),
                 canAddItem = flag(row, "canAddItem", flag(row, "canAddItems")),
                 canDeleteWarehouse = flag(row, "canDeleteWarehouse"),
                 canAddPersonnel = flag(row, "canAddPersonnel"),
@@ -1644,10 +1665,11 @@ class SupabaseSyncEngine(
                     val key = if (row.permissions.containsKey("canDeleteCatalogItem")) "canDeleteCatalogItem" else "canDeleteItem"
                     flag(row, key)
                 },
-                canEditIssueVoucher = rows.any { flag(it, "canEditIssueVoucher") },
-                canDeleteIssueVoucher = rows.any { flag(it, "canDeleteIssueVoucher") },
-                canEditSupplyVoucher = rows.any { flag(it, "canEditSupplyVoucher") },
-                canDeleteSupplyVoucher = rows.any { flag(it, "canDeleteSupplyVoucher") },
+                // Voucher history controls are warehouse-scoped and intentionally not global.
+                canEditIssueVoucher = false,
+                canDeleteIssueVoucher = false,
+                canEditSupplyVoucher = false,
+                canDeleteSupplyVoucher = false,
                 canEditCatalogItems = rows.any { flag(it, "canEditCatalogItems") },
                 canManageUnitsAndCategories = rows.any { flag(it, "canManageUnitsAndCategories") },
                 canBackup = rows.any { flag(it, "canBackup") },

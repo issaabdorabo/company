@@ -42,6 +42,10 @@ object LocalSyncJson {
                     put("canEdit", grant.canEdit)
                     put("canEditInventory", grant.canEditInventory)
                     put("canDeleteItem", grant.canDeleteItem)
+                    put("canEditIssueVoucher", grant.canEditIssueVoucher)
+                    put("canDeleteIssueVoucher", grant.canDeleteIssueVoucher)
+                    put("canEditSupplyVoucher", grant.canEditSupplyVoucher)
+                    put("canDeleteSupplyVoucher", grant.canDeleteSupplyVoucher)
                     put("restrictItemCategories", grant.restrictItemCategories)
                     put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
                     put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
@@ -105,6 +109,10 @@ object LocalSyncJson {
                         canEdit = g.optBoolean("canEdit", false),
                         canEditInventory = g.optBoolean("canEditInventory", g.optBoolean("canEdit", false)),
                         canDeleteItem = g.optBoolean("canDeleteItem", g.optBoolean("canEdit", false)),
+                        canEditIssueVoucher = g.optBoolean("canEditIssueVoucher", false),
+                        canDeleteIssueVoucher = g.optBoolean("canDeleteIssueVoucher", false),
+                        canEditSupplyVoucher = g.optBoolean("canEditSupplyVoucher", false),
+                        canDeleteSupplyVoucher = g.optBoolean("canDeleteSupplyVoucher", false),
                         restrictItemCategories = g.optBoolean("restrictItemCategories", false),
                         visibleItemCategories = g.optJSONArray("visibleItemCategories")?.let { arr ->
                             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }

@@ -693,6 +693,21 @@ class LocalNetworkSyncServer(
             }
 
             val legacyGlobalGrant = slot.canViewAllWarehouses && slot.warehousePermissions.isEmpty()
+            val archiveActions = setOf(
+                "RESTORE_EXCLUDED_ITEMS", "DELETE_EXCLUDED_ITEMS",
+                "RESTORE_DELETED_ROWS", "DELETE_DELETED_ROWS",
+                "RESTORE_DELETED_EXCLUDED_ROWS", "DELETE_DELETED_EXCLUDED_ROWS"
+            )
+            val personnelWarehouseIds = if (actionType in archiveActions) {
+                onExportEntities().asSequence()
+                    .filter { it.entityType == "warehouse" }
+                    .filter { (it.payload["name"] as? String).orEmpty().trim().equals("البشرية", ignoreCase = true) }
+                    .map { it.localId }
+                    .toSet()
+            } else emptySet()
+            if (actionType in archiveActions && requestedWarehouseIds.any { it in personnelWarehouseIds }) {
+                return@withLock jsonResponse(403, errorJson("PERMISSION_DENIED", "هذا الإجراء غير متاح في مخزن البشرية"))
+            }
             val allowed = if (actionType == "BACKUP_RESTORE") {
                 slot.canBackup
             } else if (actionType == "ADD_OR_MANAGE_CATALOG") {
@@ -729,10 +744,10 @@ class LocalNetworkSyncServer(
                         "EDIT_OR_DELETE" -> grant.canView && grant.canEdit
                         "EDIT_INVENTORY", "EDIT_SERIALS" -> grant.canView && grant.canEditInventory
                         "DELETE_ITEM" -> grant.canView && grant.canDeleteItem && slot.canDeleteItem
-                        "EDIT_ISSUE_VOUCHER" -> grant.canView && grant.canEdit && slot.canEditIssueVoucher
-                        "DELETE_ISSUE_VOUCHER" -> grant.canView && slot.canDeleteIssueVoucher
-                        "EDIT_SUPPLY_VOUCHER" -> grant.canView && grant.canEdit && slot.canEditSupplyVoucher
-                        "DELETE_SUPPLY_VOUCHER" -> grant.canView && slot.canDeleteSupplyVoucher
+                        "EDIT_ISSUE_VOUCHER" -> grant.canView && grant.canEditIssueVoucher
+                        "DELETE_ISSUE_VOUCHER" -> grant.canView && grant.canDeleteIssueVoucher
+                        "EDIT_SUPPLY_VOUCHER" -> grant.canView && grant.canEditSupplyVoucher
+                        "DELETE_SUPPLY_VOUCHER" -> grant.canView && grant.canDeleteSupplyVoucher
                         "VIEW_REPORTS" -> grant.canView && grant.canReports
                         else -> false
                     }
@@ -746,10 +761,9 @@ class LocalNetworkSyncServer(
                 // Editing stock/serial records without a target warehouse is forbidden.
                 "ADJUST_STOCK", "EDIT_INVENTORY", "EDIT_SERIALS" -> false
                 "DELETE_ITEM" -> slot.canDeleteItem
-                "EDIT_ISSUE_VOUCHER" -> slot.canEditIssueVoucher
-                "DELETE_ISSUE_VOUCHER" -> slot.canDeleteIssueVoucher
-                "EDIT_SUPPLY_VOUCHER" -> slot.canEditSupplyVoucher
-                "DELETE_SUPPLY_VOUCHER" -> slot.canDeleteSupplyVoucher
+                // Voucher operations must always carry the affected warehouse ID.
+                "EDIT_ISSUE_VOUCHER", "DELETE_ISSUE_VOUCHER",
+                "EDIT_SUPPLY_VOUCHER", "DELETE_SUPPLY_VOUCHER" -> false
                 "VIEW_REPORTS" -> legacyGlobalGrant
                 // Unknown actions must never become a permission bypass.
                 else -> false
