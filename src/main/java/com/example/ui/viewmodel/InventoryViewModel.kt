@@ -800,6 +800,22 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.SAVE_PERSONNEL_REPORT -> false
                         DeviceAction.SAVE_PERSONNEL_ARMING_REPORT -> false
                     }
+                } else if (
+                    action in setOf(
+                        DeviceAction.RESTORE_EXCLUDED_ITEMS,
+                        DeviceAction.DELETE_EXCLUDED_ITEMS,
+                        DeviceAction.RESTORE_DELETED_ROWS,
+                        DeviceAction.DELETE_DELETED_ROWS,
+                        DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS,
+                        DeviceAction.DELETE_DELETED_EXCLUDED_ROWS
+                    ) && warehouses.value.any { warehouse ->
+                        warehouse.id == warehouseId &&
+                            warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
+                    }
+                ) {
+                    // Humanity archive operations must remain disabled offline too;
+                    // do not trust stale grants cached on a linked device.
+                    false
                 } else when (action) {
                     DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems && grant.canView
                     DeviceAction.EDIT_CATALOG_ITEMS -> false
