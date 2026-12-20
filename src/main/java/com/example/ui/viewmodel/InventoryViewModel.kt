@@ -678,7 +678,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             }
                         }
                 }
-                delay(15_000L)
+                delay(5_000L)
             }
         }
         viewModelScope.launch {
@@ -2153,7 +2153,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteOperationLogs(
         ids: List<Long>,
         requiredAction: DeviceAction? = null,
-        warehouseIds: Set<Long> = emptySet()
+        warehouseIds: Set<Long> = emptySet(),
+        cloudOperationType: String? = null
     ) {
         if (ids.isEmpty()) return
         if (requiredAction != null) {
@@ -2162,91 +2163,92 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 warehouseIds = warehouseIds,
                 deniedMessage = "لا تملك صلاحية حذف سجلات هذا التبويب في المخزن المحدد"
             ) {
-                deleteOperationLogs(ids)
+                deleteOperationLogs(
+                    ids = ids,
+                    warehouseIds = warehouseIds,
+                    cloudOperationType = requiredAction.name
+                )
             }
             return
         }
         viewModelScope.launch {
-            val selectedLogs = operationAuditLogs.value.filter { it.id in ids }
+            val selectedLogs = operationAuditLogs.value.filter { it.id in ids }.distinctBy { it.id }
+            val actor = userName.value.ifBlank { if (isMainDevice.value) "المستخدم الرئيسي" else "مستخدم فرعي" }
+            val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "جهاز مرتبط" }
             val isOwnerDevice = isMainDevice.value || devicePermissions.value.isMainDevice
-            if (!isOwnerDevice) {
-                val deletedIds = selectedLogs.map { it.id }.ifEmpty { ids }.distinct().sorted()
-                val details = buildString {
-                    append("حذف المستخدم الفرعي سجلات العمليات من جهازه المحلي فقط. ")
-                    append("معرفات السجلات المحذوفة: ")
-                    append(deletedIds.joinToString("، ") { "#$it" })
-                    if (selectedLogs.isNotEmpty()) {
-                        append(". ملخص السجلات: ")
-                        append(
-                            selectedLogs.joinToString(" | ") { log ->
-                                "#${log.id} - ${log.operationType} - ${log.title}"
-                            }
-                        )
-                    }
-                    append(". لم يتم حذف هذه السجلات من جهاز المستخدم الرئيسي.")
+            val visibleWarehouseIds = if (isOwnerDevice) {
+                warehouses.value.map { it.id }.toSet()
+            } else {
+                devicePermissions.value.warehousePermissions.filter { it.canView }.map { it.warehouseId }.toSet()
+            }
+            val matchingWarehouseIds = warehouses.value.filter { warehouse ->
+                selectedLogs.any { log ->
+                    log.details.contains(warehouse.name, ignoreCase = true) ||
+                        log.title.contains(warehouse.name, ignoreCase = true)
                 }
-                val actor = userName.value.ifBlank { "مستخدم فرعي" }
-                val actorDevice = deviceName.value.ifBlank { "جهاز فرعي" }
-                val matchingWarehouseIds = warehouses.value
-                    .filter { warehouse ->
-                        selectedLogs.any { log ->
-                            log.details.contains(warehouse.name, true) ||
-                                log.title.contains(warehouse.name, true)
-                        }
+            }.map { it.id }.toSet()
+            val grantEligibleWarehouseIds = if (isOwnerDevice) {
+                visibleWarehouseIds
+            } else {
+                devicePermissions.value.warehousePermissions.filter { grant ->
+                    grant.canView && when (cloudOperationType) {
+                        "DELETE_DELETED_ROWS" -> grant.canDeleteDeletedItems
+                        "DELETE_DELETED_EXCLUDED_ROWS" -> grant.canDeleteDeletedExcludedItems
+                        "DELETE_EXCLUDED_ITEMS" -> grant.canDeleteExcludedItems
+                        else -> true
                     }
-                    .map { it.id }
-                    .toSet()
-                val visibleWarehouseIds = if (
-                    devicePermissions.value.canViewAllWarehouses &&
-                    devicePermissions.value.warehousePermissions.isEmpty()
-                ) {
-                    warehouses.value.map { it.id }.toSet()
-                } else {
-                    devicePermissions.value.warehousePermissions
-                        .filter { it.canView }
-                        .map { it.warehouseId }
-                        .toSet()
-                }
-                val eventWarehouseIds = (matchingWarehouseIds.ifEmpty { visibleWarehouseIds })
-                    .intersect(visibleWarehouseIds)
+                }.map { it.warehouseId }.toSet()
+            }
+            val requestedScopes = (warehouseIds + matchingWarehouseIds).intersect(grantEligibleWarehouseIds)
+            val eventWarehouseIds = requestedScopes.ifEmpty { grantEligibleWarehouseIds }
 
+            var deletionQueued = false
+            if (selectedLogs.isNotEmpty() && eventWarehouseIds.isNotEmpty()) {
+                runCatchingCancellable {
+                    app.supabaseSyncEngine.enqueueAuditLogDeletion(
+                        operationType = cloudOperationType ?: "DELETE_OPERATION_LOGS",
+                        warehouseIds = eventWarehouseIds,
+                        logs = selectedLogs,
+                        title = "حذف سجلات العمليات",
+                        details = "تم حذف \${selectedLogs.size} سجل من سجل العمليات، ومزامنة الحذف مع الأجهزة المرتبطة",
+                        actorName = actor,
+                        deviceName = actorDevice
+                    )
+                }.onSuccess {
+                    deletionQueued = true
+                }.onFailure { error ->
+                    _lastSyncError.value =
+                        "حُذفت السجلات محلياً، لكن تعذر وضع حذفها المشترك في طابور المزامنة: \${formatCloudSyncFailure(error)}"
+                }
+            } else if (selectedLogs.isNotEmpty()) {
+                _lastSyncError.value = "لم يمكن تحديد مخزن مصرح به لمزامنة حذف السجلات؛ بقي الحذف محلياً فقط."
+            }
+
+            repository.deleteOperationLogs(ids)
+            if (deletionQueued) {
                 repository.recordOperation(
                     OperationAuditLog(
                         actorName = actor,
                         deviceName = actorDevice,
-                        operationType = "DELETE_OPERATION_LOGS",
-                        title = "حذف سجلات عمليات من الجهاز الفرعي",
-                        details = details
+                        operationType = cloudOperationType ?: "DELETE_OPERATION_LOGS",
+                        title = "حذف سجلات العمليات",
+                        details = "تم حذف \${selectedLogs.size} سجل من سجل العمليات ومزامنة الحذف مع الأجهزة المرتبطة"
                     )
                 )
-                runCatchingCancellable {
-                    app.supabaseSyncEngine.enqueueAuditOperation(
-                        operationType = "DELETE_OPERATION_LOGS",
-                        warehouseIds = eventWarehouseIds,
-                        title = "حذف سجلات عمليات من الجهاز الفرعي",
-                        details = details,
-                        actorName = actor,
-                        deviceName = actorDevice
-                    )
-                }.onFailure { error ->
-                    _lastSyncError.value =
-                        "تم حذف النسخ المحلية وتسجيل معرفاتها، لكن تعذر إرسال إشعار المستخدم الرئيسي: ${formatCloudSyncFailure(error)}"
-                }
                 SupabaseSyncWorker.requestImmediate(getApplication())
                 viewModelScope.launch {
                     runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                        .onSuccess { _lastSyncError.value = null }
                         .onFailure { error ->
                             _lastSyncError.value =
-                                "تم حفظ سجل حذف العمليات محلياً، وستتم مزامنته عند عودة الاتصال: ${formatCloudSyncFailure(error)}"
+                                "حُفظ حذف السجلات في طابور المزامنة وسيصل إلى الأجهزة عند عودة الاتصال: \${formatCloudSyncFailure(error)}"
                         }
                 }
             }
-            // Audit logs are stored in separate databases on linked devices. Deleting
-            // here removes only this device's local copies; the owner database is untouched.
-            repository.deleteOperationLogs(ids)
+
             _userMessage.emit(
-                if (isOwnerDevice) "تم حذف ${ids.size} عملية من سجل العمليات"
-                else "تم حذف ${ids.size} سجل من هذا الجهاز وإبلاغ المستخدم الرئيسي بمعرفاتها"
+                if (deletionQueued) "تم حذف \${ids.size} سجل ومزامنة الحذف مع الجهاز الرئيسي والأجهزة المرتبطة"
+                else "تم حذف \${ids.size} سجل محلياً"
             )
         }
     }
@@ -2980,7 +2982,61 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 onDone()
                 return@runAuthorizedAction
             }
-            val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
+
+            // Remove the display voucher for every exclusion batch fully deleted.
+            // The stock-adjustment baseline remains in Room, so the actual balance is unchanged.
+            val stillExcluded = repository.getExcludedSerialsList(warehouseId, itemId)
+            val deletedBatches = deleted.groupBy {
+                Triple(it.updatedAt, it.exclusionDate.trim(), it.exclusionReason.trim())
+            }
+            val allExclusionsRemoved = stillExcluded.isEmpty()
+            val exclusionVoucherCandidates = repository.allVouchers.first().filter { row ->
+                row.voucher.isStockAdjustment &&
+                    row.voucher.supplierName.trim() == "استبعاد إلى المستبعدات" &&
+                    row.voucher.destinationWarehouseId == warehouseId &&
+                    row.items.any { it.itemId == itemId }
+            }
+            val vouchersToRemove = if (allExclusionsRemoved) {
+                // Old imported rows may not retain a reliable batch timestamp.
+                exclusionVoucherCandidates
+            } else {
+                deletedBatches.flatMap { (batchKey, batchRows) ->
+                    val (updatedAt, exclusionDate, reason) = batchKey
+                    val batchStillHasRows = stillExcluded.any { row ->
+                        row.updatedAt == updatedAt &&
+                            row.exclusionDate.trim() == exclusionDate &&
+                            row.exclusionReason.trim() == reason
+                    }
+                    if (batchStillHasRows) emptyList()
+                    else {
+                        val expectedNote = "استبعاد \${batchRows.size} وحدة إلى المستبعدات: $reason"
+                        exclusionVoucherCandidates.filter { row ->
+                            kotlin.math.abs(row.voucher.createdAt - updatedAt) <= 120_000L &&
+                                row.voucher.notes.contains(expectedNote, ignoreCase = true)
+                        }
+                    }
+                }.distinctBy { it.voucher.id }
+            }
+            vouchersToRemove.forEach { row ->
+                val voucher = row.voucher
+                repository.deleteVoucherPreservingStock(voucher.id)
+                runCatchingCancellable {
+                    app.supabaseSyncEngine.enqueueVoucherDelete(
+                        voucherId = voucher.id,
+                        warehouseIds = setOf(warehouseId),
+                        operationType = DeviceAction.DELETE_EXCLUDED_ITEMS.name,
+                        title = "حذف بطاقة الاستبعاد: $itemName",
+                        details = "تم حذف بطاقة حركة الاستبعاد من شاشة العمليات دون تغيير الرصيد الفعلي للصنف ($itemName) في ($warehouseName)",
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "مستخدم فرعي" },
+                        preserveStock = true
+                    )
+                }.onFailure { error ->
+                    _lastSyncError.value = "حُذفت بطاقة الاستبعاد محلياً وتعذرت مزامنة حذفها: \${formatCloudSyncFailure(error)}"
+                }
+            }
+
+            val details = "تم حذف \${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
                 operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
             val archiveDetails = buildDeletedSerialArchiveDetails(
                 archiveType = "DELETED_EXCLUDED_SERIAL_ROWS",

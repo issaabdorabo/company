@@ -300,6 +300,9 @@ fun WarehouseDetailsScreen(
     var pendingWarehouseRowDeletions by remember(warehouse.id) {
         mutableStateOf<List<WarehouseRowDeletionTarget>>(emptyList())
     }
+    var pendingWarehouseRowRestores by remember(warehouse.id) {
+        mutableStateOf<List<ItemUnitSerialRecord>>(emptyList())
+    }
     var showAddAmmunitionItemDialog by remember { mutableStateOf(false) }
     var selectedAmmunitionCatalogItemId by remember { mutableStateOf<Long?>(null) }
 
@@ -971,16 +974,9 @@ fun WarehouseDetailsScreen(
                                 }
                             },
                             onRestoreSelection = { selectedRows ->
-                                selectedRows.mapNotNull { row -> row.serial }
+                                pendingWarehouseRowRestores = selectedRows.mapNotNull { it.serial }
                                     .filter { it.isExcluded && it.id > 0L }
-                                    .groupBy { it.itemId }
-                                    .forEach { (itemId, serials) ->
-                                        viewModel.restoreExcludedSerialUnits(
-                                            warehouseId = warehouse.id,
-                                            itemId = itemId,
-                                            serialRecordIds = serials.mapTo(mutableSetOf()) { it.id }
-                                        )
-                                    }
+                                    .distinctBy { it.id }
                             },
                             onExcludeSelection = { rows, exclusionDate, exclusionNote ->
                                 viewModel.checkPermission(
@@ -1030,19 +1026,13 @@ fun WarehouseDetailsScreen(
                             onAddItem = openWarehouseAmmunitionAddItem,
                             onDeleteItems = { selectedItems -> beginWarehouseItemDeletion(selectedItems) },
                             onRestoreItems = { selectedItems ->
-                                selectedItems.forEach { stock ->
-                                    val ids = serialRecords.filter { record ->
-                                        record.warehouseId == warehouse.id &&
-                                            record.itemId == stock.itemId &&
-                                            record.isExcluded &&
-                                            record.disbursedVoucherId == null
-                                    }.mapTo(mutableSetOf()) { it.id }
-                                    viewModel.restoreExcludedSerialUnits(
-                                        warehouseId = warehouse.id,
-                                        itemId = stock.itemId,
-                                        serialRecordIds = ids
-                                    )
-                                }
+                                val selectedItemIds = selectedItems.mapTo(mutableSetOf()) { it.itemId }
+                                pendingWarehouseRowRestores = serialRecords.filter { record ->
+                                    record.warehouseId == warehouse.id &&
+                                        record.itemId in selectedItemIds &&
+                                        record.isExcluded &&
+                                        record.disbursedVoucherId == null
+                                }.distinctBy { it.id }
                             },
                             onDeleteSubUnitColumn = { subUnit, records, onDone ->
                                 val groups = records.groupBy { it.itemId }.entries.toList()
@@ -1306,6 +1296,32 @@ fun WarehouseDetailsScreen(
                     ) { itemToAdjust = null }
                     else -> itemToAdjust = null
                 }
+            }
+        )
+    }
+
+    if (pendingWarehouseRowRestores.isNotEmpty()) {
+        val restoreRows = pendingWarehouseRowRestores
+        AlertDialog(
+            onDismissRequest = { pendingWarehouseRowRestores = emptyList() },
+            title = { Text("تأكيد إعادة الوحدات إلى المخزون الفعلي") },
+            text = {
+                Text("سيتم إعادة ${restoreRows.size} وحدة من المستبعدات إلى المخزون الفعلي وزيادة رصيد الصنف بالعدد نفسه. هل تريد المتابعة؟")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    pendingWarehouseRowRestores = emptyList()
+                    restoreRows.groupBy { it.itemId }.forEach { (itemId, serials) ->
+                        viewModel.restoreExcludedSerialUnits(
+                            warehouseId = warehouse.id,
+                            itemId = itemId,
+                            serialRecordIds = serials.mapTo(mutableSetOf()) { it.id }
+                        )
+                    }
+                }) { Text("تأكيد الإعادة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingWarehouseRowRestores = emptyList() }) { Text("إلغاء") }
             }
         )
     }
@@ -1607,6 +1623,7 @@ private fun WarehouseInventorySpreadsheet(
     var exclusionBatchDate by remember { mutableStateOf(SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())) }
     var exclusionBatchNote by remember { mutableStateOf("") }
     var showExclusionBatchDatePicker by remember { mutableStateOf(false) }
+    var showExclusionNoteError by remember { mutableStateOf(false) }
 
     val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded, draftSerialUpdates) {
         buildList {
@@ -2036,7 +2053,11 @@ private fun WarehouseInventorySpreadsheet(
 
     if (pendingExcludeRows.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { pendingExcludeRows = emptyList(); showExclusionBatchDatePicker = false },
+            onDismissRequest = {
+                pendingExcludeRows = emptyList()
+                showExclusionBatchDatePicker = false
+                showExclusionNoteError = false
+            },
             title = { Text("نقل الوحدات إلى المستبعدات") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -2055,10 +2076,19 @@ private fun WarehouseInventorySpreadsheet(
                     )
                     OutlinedTextField(
                         value = exclusionBatchNote,
-                        onValueChange = { exclusionBatchNote = it },
+                        onValueChange = {
+                            exclusionBatchNote = it
+                            if (it.isNotBlank()) showExclusionNoteError = false
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
-                        label = { Text("ملاحظة النقل") }
+                        isError = showExclusionNoteError && exclusionBatchNote.isBlank(),
+                        label = { Text("سبب الاستبعاد") },
+                        supportingText = {
+                            if (showExclusionNoteError && exclusionBatchNote.isBlank()) {
+                                Text("سبب الاستبعاد مطلوب ولا يمكن إتمام النقل بدونه.", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
                     )
                     if (showExclusionBatchDatePicker) {
                         val initialMillis = remember(exclusionBatchDate) {
@@ -2093,14 +2123,22 @@ private fun WarehouseInventorySpreadsheet(
                 Button(
                     enabled = exclusionBatchDate.isNotBlank(),
                     onClick = {
+                        if (exclusionBatchNote.isBlank()) {
+                            showExclusionNoteError = true
+                            return@Button
+                        }
                         val selected = pendingExcludeRows
                         pendingExcludeRows = emptyList()
+                        showExclusionNoteError = false
                         onExcludeSelection(selected, exclusionBatchDate.trim(), exclusionBatchNote.trim())
                     }
                 ) { Text("تأكيد النقل") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { pendingExcludeRows = emptyList() }) { Text("إلغاء") }
+                OutlinedButton(onClick = {
+                    pendingExcludeRows = emptyList()
+                    showExclusionNoteError = false
+                }) { Text("إلغاء") }
             }
         )
     }

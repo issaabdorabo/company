@@ -748,12 +748,12 @@ fun MultiDeviceControlSection(
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 PermissionBadge("حذف من المخزن", grant.canDeleteItem)
                                                 PermissionBadge("حذف المخزن", grant.canDeleteWarehouse)
-                                                PermissionBadge("تعديل الصرف/التحويل", devicePermissions.canEditIssueVoucher)
-                                                PermissionBadge("حذف الصرف/التحويل", devicePermissions.canDeleteIssueVoucher)
+                                                PermissionBadge("تعديل الصرف", grant.canEditIssueVoucher)
+                                                PermissionBadge("حذف الصرف", grant.canDeleteIssueVoucher)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                PermissionBadge("تعديل التوريد", devicePermissions.canEditSupplyVoucher)
-                                                PermissionBadge("حذف التوريد", devicePermissions.canDeleteSupplyVoucher)
+                                                PermissionBadge("تعديل التوريد", grant.canEditSupplyVoucher)
+                                                PermissionBadge("حذف التوريد", grant.canDeleteSupplyVoucher)
                                             }
                                         }
                                     }
@@ -1092,10 +1092,10 @@ private fun WarehousePermissionsEditor(
                         HorizontalDivider()
                         if (!isPersonnelWarehouse) {
                         Text("صلاحيات شاشة العمليات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("تعديل أوامر الصرف والتحويل", current.canEditIssueVoucher) { enabled ->
+                        PermissionSwitchRow("تعديل أوامر الصرف", current.canEditIssueVoucher) { enabled ->
                             update { it.copy(canEditIssueVoucher = enabled) }
                         }
-                        PermissionSwitchRow("حذف أوامر الصرف والتحويل", current.canDeleteIssueVoucher) { enabled ->
+                        PermissionSwitchRow("حذف أوامر الصرف", current.canDeleteIssueVoucher) { enabled ->
                             update { it.copy(canDeleteIssueVoucher = enabled) }
                         }
                         PermissionSwitchRow("تعديل أوامر التوريد", current.canEditSupplyVoucher) { enabled ->

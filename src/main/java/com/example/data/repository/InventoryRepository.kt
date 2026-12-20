@@ -4766,6 +4766,33 @@ class InventoryRepository(
         if (ids.isNotEmpty()) auditLogDao.deleteByIds(ids)
     }
 
+    suspend fun deleteOperationLogsByCloudReferences(
+        operationIds: Set<String>,
+        auditIds: Set<String>,
+        fingerprints: List<OperationAuditLog>
+    ) = withContext(Dispatchers.IO) {
+        if (operationIds.isEmpty() && auditIds.isEmpty() && fingerprints.isEmpty()) return@withContext
+        val operationMarkers = operationIds.map { "[cloud-operation:$it]" }
+        val auditMarkers = auditIds.map { "[supabase-audit:$it]" }
+        val trailingMarker = Regex("""\s*•?\s*\[(?:cloud-operation|supabase-audit):[0-9a-fA-F-]{36}\]\s*$""")
+        val allLogs = auditLogDao.getAllList()
+        val idsToDelete = allLogs.filter { local ->
+            val byMarker = operationMarkers.any { it in local.details } ||
+                auditMarkers.any { it in local.details }
+            val cleanDetails = local.details.replace(trailingMarker, "").trim()
+            val byFingerprint = fingerprints.any { fingerprint ->
+                local.actorName == fingerprint.actorName &&
+                    local.deviceName == fingerprint.deviceName &&
+                    local.operationType == fingerprint.operationType &&
+                    local.title == fingerprint.title &&
+                    cleanDetails == fingerprint.details.trim() &&
+                    kotlin.math.abs(local.timestamp - fingerprint.timestamp) <= 180_000L
+            }
+            byMarker || byFingerprint
+        }.map { it.id }
+        if (idsToDelete.isNotEmpty()) auditLogDao.deleteByIds(idsToDelete)
+    }
+
     suspend fun clearOperationAuditLogs() = withContext(Dispatchers.IO) {
         auditLogDao.clearAll()
     }

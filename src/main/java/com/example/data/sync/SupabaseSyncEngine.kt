@@ -426,6 +426,55 @@ class SupabaseSyncEngine(
         )
     }
 
+    suspend fun enqueueAuditLogDeletion(
+        operationType: String,
+        warehouseIds: Set<Long>,
+        logs: List<OperationAuditLog>,
+        title: String,
+        details: String,
+        actorName: String,
+        deviceName: String
+    ) {
+        require(logs.isNotEmpty()) { "لم يتم تحديد سجلات لحذفها" }
+        val operationIds = linkedSetOf<String>()
+        val auditIds = linkedSetOf<String>()
+        val fingerprints = JSONArray()
+        val cloudMarker = Regex("""\[cloud-operation:([0-9a-fA-F-]{36})\]""")
+        val auditMarker = Regex("""\[supabase-audit:([0-9a-fA-F-]{36})\]""")
+        val trailingMarker = Regex("""\s*•?\s*\[(?:cloud-operation|supabase-audit):[0-9a-fA-F-]{36}\]\s*$""")
+        logs.forEach { log ->
+            cloudMarker.findAll(log.details).forEach { operationIds += it.groupValues[1] }
+            auditMarker.findAll(log.details).forEach { auditIds += it.groupValues[1] }
+            val cleanDetails = log.details.replace(trailingMarker, "").trim()
+            fingerprints.put(
+                JSONObject()
+                    .put("timestamp", log.timestamp)
+                    .put("actorName", log.actorName)
+                    .put("deviceName", log.deviceName)
+                    .put("operationType", log.operationType)
+                    .put("title", log.title)
+                    .put("details", cleanDetails)
+            )
+        }
+        val payload = JSONObject()
+            .put("kind", "AUDIT_LOG_DELETE")
+            .put("operationIds", JSONArray().also { ids -> operationIds.forEach(ids::put) })
+            .put("auditIds", JSONArray().also { ids -> auditIds.forEach(ids::put) })
+            .put("fingerprints", fingerprints)
+            .put("auditTitle", title)
+            .put("auditDetails", details)
+            .put("actorName", actorName)
+            .put("deviceName", deviceName)
+            .put("timestamp", System.currentTimeMillis())
+        enqueue(
+            operationType = operationType,
+            warehouseIds = warehouseIds,
+            payload = payload,
+            title = title,
+            details = details
+        )
+    }
+
     suspend fun enqueueEntitySnapshot(
         operationType: String,
         warehouseIds: Set<Long>,
@@ -1265,21 +1314,18 @@ class SupabaseSyncEngine(
     ) {
         if (preferences.hasImportedWorkspaceHistory(deviceId) && !shouldRestoreHistory) return
         if (!shouldRestoreHistory) {
-            // Existing, non-empty devices already have a local history baseline.
-            // Mark them complete without replaying old events over recent work.
             preferences.markWorkspaceHistoryImported(deviceId)
             return
         }
 
         val operations = cloud.listOperations(workspaceId)
+        val auditRows = cloud.listAudit(workspaceId)
+        val activeAuditOperationIds = auditRows.mapNotNull { it.operationId }.toSet()
         for (operation in operations) {
             val kind = (operation.payload["kind"] as? JsonPrimitive)?.contentOrNull
-            // The owner snapshot already contains the latest live voucher and voucher-item
-            // state, including final serial-unit locations. Replaying historical upserts on
-            // top of that final state can try to move a serial unit through an obsolete
-            // intermediate warehouse. Replay only deletion events; the full audit table
-            // below restores the historical operation log independently.
-            if (kind !in setOf("VOUCHER_DELETE", "AUDIT_LOG")) continue
+            // Do not replay historical audit operations whose server audit rows were deleted.
+            if (kind !in setOf("VOUCHER_DELETE", "AUDIT_LOG", "AUDIT_LOG_DELETE")) continue
+            if (kind == "AUDIT_LOG" && operation.id !in activeAuditOperationIds) continue
 
             applyIncomingEvent(
                 com.example.data.cloud.SupabasePendingStockOperation(
@@ -1298,32 +1344,42 @@ class SupabaseSyncEngine(
             )
         }
 
-        // Audit metadata is a separate server table; import rows even if the matching
-        // stock event was a bootstrap/snapshot envelope without a replayable voucher body.
-        val auditRows = cloud.listAudit(workspaceId)
         val operationById = operations.associateBy { it.id }
         val knownLogs = repository.operationAuditLogs.first().toMutableList()
         for (audit in auditRows) {
-            // Older app versions logged this automatic reconciliation as EDIT_SERIALS.
-            // Keep it out of the user-facing history on devices restoring cloud history.
             if (audit.operationType.equals("SERIAL_RECONCILIATION", ignoreCase = true) ||
                 (audit.operationType.equals("EDIT_SERIALS", ignoreCase = true) &&
                     audit.title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
             ) continue
             val marker = audit.operationId?.let { "[cloud-operation:$it]" }
-                ?: "[supabase-audit:${audit.id}]"
-            if (knownLogs.any { marker in it.details }) continue
-
+                ?: "[supabase-audit:\${audit.id}]"
             val sourceOperation = audit.operationId?.let(operationById::get)
             val actorName = (sourceOperation?.payload?.get("actorName") as? JsonPrimitive)
                 ?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: audit.actorUserId
-            val timestamp = runCatching { Instant.parse(audit.createdAt).toEpochMilli() }
-                .getOrDefault(System.currentTimeMillis())
+            val timestamp = (sourceOperation?.payload?.get("timestamp") as? JsonPrimitive)?.longOrNull
+                ?: runCatching { Instant.parse(audit.createdAt).toEpochMilli() }
+                    .getOrDefault(System.currentTimeMillis())
+            val deviceLabel = (sourceOperation?.payload?.get("deviceName") as? JsonPrimitive)
+                ?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: audit.deviceName.ifBlank { "جهاز مرتبط" }
+            val duplicateLocalLog = knownLogs.any { local ->
+                local.actorName == actorName &&
+                    local.deviceName == deviceLabel &&
+                    local.operationType == audit.operationType &&
+                    local.title == audit.title &&
+                    local.details.replace(
+                        Regex("""\s*•?\s*\[(?:cloud-operation|supabase-audit):[0-9a-fA-F-]{36}\]\s*$"""),
+                        ""
+                    ).trim() == audit.details.trim() &&
+                    kotlin.math.abs(local.timestamp - timestamp) <= 180_000L
+            }
+            if (knownLogs.any { marker in it.details } || duplicateLocalLog) continue
+
             val imported = OperationAuditLog(
                 timestamp = timestamp,
                 actorName = actorName,
-                deviceName = audit.deviceName.ifBlank { "جهاز مرتبط" },
+                deviceName = deviceLabel,
                 operationType = audit.operationType,
                 title = audit.title,
                 details = listOf(audit.details, marker).filter { it.isNotBlank() }.joinToString(" • ")
@@ -1738,10 +1794,35 @@ class SupabaseSyncEngine(
                     check(baselines.isNotEmpty() || currentVoucher?.voucher?.isStockAdjustment == true) {
                         "حدث حذف دون عكس المخزون لا يحتوي على أرصدة مرجعية"
                     }
-                    repository.deleteVoucherPreservingStock(voucherId, baselines)
-                } else {
+                    if (currentVoucher != null) {
+                        repository.deleteVoucherPreservingStock(voucherId, baselines)
+                    }
+                } else if (repository.getVoucherWithItemsById(voucherId) != null) {
                     repository.deleteVoucher(voucherId)
                 }
+            }
+            "AUDIT_LOG_DELETE" -> {
+                val operationIds = (payload["operationIds"] as? JsonArray).orEmpty()
+                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                    .toSet()
+                val auditIds = (payload["auditIds"] as? JsonArray).orEmpty()
+                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                    .toSet()
+                val fingerprints = (payload["fingerprints"] as? JsonArray).orEmpty().mapNotNull { value ->
+                    val row = value as? JsonObject ?: return@mapNotNull null
+                    OperationAuditLog(
+                        timestamp = row["timestamp"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null,
+                        actorName = row["actorName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        deviceName = row["deviceName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        operationType = row["operationType"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        title = row["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        details = row["details"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    )
+                }
+                check(operationIds.isNotEmpty() || auditIds.isNotEmpty() || fingerprints.isNotEmpty()) {
+                    "حدث حذف سجل عمليات بلا معرفات أو بيانات تعريف"
+                }
+                repository.deleteOperationLogsByCloudReferences(operationIds, auditIds, fingerprints)
             }
             "ENTITY_DELETIONS" -> {
                 val deletedRows = payload["deleted_records"] as? JsonArray
