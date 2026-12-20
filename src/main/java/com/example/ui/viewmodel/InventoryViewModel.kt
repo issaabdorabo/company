@@ -2288,7 +2288,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // Clear the previous workspace data immediately, but do not stop the retry loop.
         repository.clearAllUserData(preserveAuditLogs = false)
         preferences.markSubDeviceKicked()
-        _kickedAlertMessage.value = "$reason\nتم مسح البيانات المتزامنة من هذا الجهاز."
+        val arabicReason = when {
+            reason.contains("DEVICE_REVOKED", ignoreCase = true) ->
+                "ألغى المستخدم الرئيسي ارتباط هذا الجهاز."
+            reason.contains("إيقاف ارتباط", ignoreCase = true) ->
+                "أوقف المستخدم الرئيسي ارتباط هذا الجهاز."
+            reason.contains("غير معتمد", ignoreCase = true) ->
+                "لم يعد هذا الجهاز معتمداً من المستخدم الرئيسي."
+            else -> "تم إيقاف ارتباط هذا الجهاز من قبل المستخدم الرئيسي."
+        }
+        _kickedAlertMessage.value = "${arabicReason}\nتم مسح البيانات المتزامنة من هذا الجهاز."
     }
 
     fun unlinkSubDevice() {
