@@ -1246,7 +1246,7 @@ private fun ExpandableVoucherCard(
                     text = if (v.isStockAdjustment) {
                         if (isExcludedStockAdjustment) "الرصيد بعد الاستبعاد: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
                         else if (isExcludedRestoreVoucher) "الرصيد بعد التوريد: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
-                        else "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}""
+                        else "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
                     } else {
                         "عدد الأصناف: ${vWithItems.items.size} | إجمالي الكمية: ${vWithItems.items.sumOf { it.quantity }.toInt()} حبة"
                     },
