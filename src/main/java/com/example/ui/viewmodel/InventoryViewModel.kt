@@ -782,10 +782,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> perms.canDeleteItem
                         DeviceAction.DELETE_WAREHOUSE -> false
                         DeviceAction.DELETE_ITEM -> perms.canDeleteItem
-                        DeviceAction.EDIT_ISSUE_VOUCHER -> perms.canEditIssueVoucher
-                        DeviceAction.DELETE_ISSUE_VOUCHER -> perms.canDeleteIssueVoucher
-                        DeviceAction.EDIT_SUPPLY_VOUCHER -> perms.canEditSupplyVoucher
-                        DeviceAction.DELETE_SUPPLY_VOUCHER -> perms.canDeleteSupplyVoucher
+                        DeviceAction.EDIT_ISSUE_VOUCHER -> false
+                        DeviceAction.DELETE_ISSUE_VOUCHER -> false
+                        DeviceAction.EDIT_SUPPLY_VOUCHER -> false
+                        DeviceAction.DELETE_SUPPLY_VOUCHER -> false
                         DeviceAction.VIEW_REPORTS -> false
                         DeviceAction.BACKUP_RESTORE -> perms.canBackup
                         DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
