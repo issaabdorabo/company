@@ -793,6 +793,12 @@ class UserPreferencesManager(private val context: Context) {
                 put("canDisburse", grant.canDisburse)
                 put("canTransfer", false)
                 put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
+                put("canRestoreExcludedItems", grant.canRestoreExcludedItems)
+                put("canDeleteExcludedItems", grant.canDeleteExcludedItems)
+                put("canRestoreDeletedItems", grant.canRestoreDeletedItems)
+                put("canDeleteDeletedItems", grant.canDeleteDeletedItems)
+                put("canRestoreDeletedExcludedItems", grant.canRestoreDeletedExcludedItems)
+                put("canDeleteDeletedExcludedItems", grant.canDeleteDeletedExcludedItems)
                 put("canAdjust", grant.canAdjust)
                 put("canReports", grant.canReports)
                 put("canEdit", grant.canEdit)
@@ -845,6 +851,12 @@ class UserPreferencesManager(private val context: Context) {
                     canDisburse = obj.optBoolean("canDisburse", false),
                     canTransfer = false,
                     canExcludeSerialUnits = obj.optBoolean("canExcludeSerialUnits", false),
+                    canRestoreExcludedItems = obj.optBoolean("canRestoreExcludedItems", false),
+                    canDeleteExcludedItems = obj.optBoolean("canDeleteExcludedItems", false),
+                    canRestoreDeletedItems = obj.optBoolean("canRestoreDeletedItems", false),
+                    canDeleteDeletedItems = obj.optBoolean("canDeleteDeletedItems", false),
+                    canRestoreDeletedExcludedItems = obj.optBoolean("canRestoreDeletedExcludedItems", false),
+                    canDeleteDeletedExcludedItems = obj.optBoolean("canDeleteDeletedExcludedItems", false),
                     canAdjust = obj.optBoolean("canAdjust", false),
                     canReports = obj.optBoolean("canReports", false),
                     canEdit = obj.optBoolean("canEdit", false),
