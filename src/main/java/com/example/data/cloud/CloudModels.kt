@@ -14,6 +14,10 @@ data class WarehousePermission(
     val canExcludeSerialUnits: Boolean = false,
     val canRestoreExcludedItems: Boolean = false,
     val canDeleteExcludedItems: Boolean = false,
+    val canRestoreDeletedItems: Boolean = false,
+    val canDeleteDeletedItems: Boolean = false,
+    val canRestoreDeletedExcludedItems: Boolean = false,
+    val canDeleteDeletedExcludedItems: Boolean = false,
     val canAdjust: Boolean = false,
     val canReports: Boolean = false,
     val canEdit: Boolean = false,
@@ -74,7 +78,9 @@ data class DevicePermissions(
         get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
             warehousePermissions.none {
                 it.canInward || it.canDisburse || it.canExcludeSerialUnits ||
-                    it.canRestoreExcludedItems || it.canDeleteExcludedItems || it.canAdjust ||
+                    it.canRestoreExcludedItems || it.canDeleteExcludedItems ||
+                    it.canRestoreDeletedItems || it.canDeleteDeletedItems ||
+                    it.canRestoreDeletedExcludedItems || it.canDeleteDeletedExcludedItems || it.canAdjust ||
                     it.canEdit || it.canEditInventory || it.canDeleteItem || it.canAddItem ||
                     it.canDeleteWarehouse || it.canAddPersonnel || it.canEditPersonnelArming ||
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
