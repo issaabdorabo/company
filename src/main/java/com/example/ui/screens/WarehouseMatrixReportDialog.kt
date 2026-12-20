@@ -1917,7 +1917,15 @@ private val MATRIX_PREVIEW_PALETTE = listOf(
     Color(0xFFFCE4D6), Color(0xFFFFE6CC), Color(0xFFFFF2CC), Color(0xFFD9EAD3),
     Color(0xFFD0E0E3), Color(0xFFCFE2F3), Color(0xFFD9D2E9), Color(0xFFEAD1DC),
     Color(0xFFF4CCCC), Color(0xFFE2F0D9), Color(0xFFE4DFEC), Color(0xFFF3F3F3),
-    Color(0xFFEAF2F8), Color(0xFFF1E8D8), Color(0xFFE7E6E6), Color.White
+    Color(0xFFEAF2F8), Color(0xFFF1E8D8), Color(0xFFE7E6E6), Color.White,
+    Color(0xFFFFD9D9), Color(0xFFFFE0CC), Color(0xFFFFF0B3), Color(0xFFE6F4D7),
+    Color(0xFFD9F0E5), Color(0xFFD2F0F0), Color(0xFFD9E8FF), Color(0xFFE5DEFF),
+    Color(0xFFF5DDF0), Color(0xFFFFE5EC), Color(0xFFFBE5D6), Color(0xFFECE4D6),
+    Color(0xFFE3E9D5), Color(0xFFDCEBDD), Color(0xFFD8E6E8), Color(0xFFDDEBF7),
+    Color(0xFFE1E8F5), Color(0xFFE9E1F2), Color(0xFFF0E1E8), Color(0xFFF7E3DA),
+    Color(0xFFFFEAC2), Color(0xFFF8F1C8), Color(0xFFEAF2D2), Color(0xFFD7EDE1),
+    Color(0xFFCDE7E7), Color(0xFFD4E5F7), Color(0xFFDCDDF2), Color(0xFFEADCF0),
+    Color(0xFFF3DCE3), Color(0xFFF5E8D4), Color(0xFFE4E4E4), Color(0xFFD5DCE5)
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1948,7 +1956,10 @@ private fun MatrixColorPreviewCell(
             content()
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(6.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 MATRIX_PREVIEW_PALETTE.chunked(4).forEach { colors ->
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         colors.forEach { color ->
@@ -2136,7 +2147,7 @@ private fun MatrixTablePreview(
                     signaturePagePlacement = signaturePagePlacement
                 )
                 try {
-                    renderMatrixPdfPages(pdfFile)
+                    renderMatrixPdfPages(pdfFile, targetWidth = 1400)
                 } finally {
                     pdfFile.delete()
                 }
@@ -2242,7 +2253,10 @@ private fun MatrixTablePreview(
             onDismissRequest = { paletteTarget = null },
             title = { Text("اختيار لون الخلية") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     MATRIX_PREVIEW_PALETTE.chunked(4).forEach { colors ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             colors.forEach { color ->
