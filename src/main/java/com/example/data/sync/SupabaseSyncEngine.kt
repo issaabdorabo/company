@@ -1791,12 +1791,14 @@ class SupabaseSyncEngine(
                         )
                     }
                     val currentVoucher = repository.getVoucherWithItemsById(voucherId)
-                    check(baselines.isNotEmpty() || currentVoucher?.voucher?.isStockAdjustment == true) {
-                        "حدث حذف دون عكس المخزون لا يحتوي على أرصدة مرجعية"
-                    }
                     if (currentVoucher != null) {
+                        check(baselines.isNotEmpty() || currentVoucher.voucher.isStockAdjustment) {
+                            "حدث حذف دون عكس المخزون لا يحتوي على أرصدة مرجعية"
+                        }
                         repository.deleteVoucherPreservingStock(voucherId, baselines)
                     }
+                    // A missing voucher means this delete was already applied locally.
+                    // Acknowledge the duplicate instead of retrying forever.
                 } else if (repository.getVoucherWithItemsById(voucherId) != null) {
                     repository.deleteVoucher(voucherId)
                 }
