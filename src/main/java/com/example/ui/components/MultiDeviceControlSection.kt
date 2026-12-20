@@ -733,12 +733,17 @@ fun MultiDeviceControlSection(
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 PermissionBadge("صرف", grant.canDisburse)
                                                 PermissionBadge("النقل إلى المستبعدات", grant.canExcludeSerialUnits)
-                                                PermissionBadge("تعديل الرصيد", grant.canAdjust)
+                                                PermissionBadge("تعديل البيانات", grant.canEditInventory)
+                                                PermissionBadge("إرجاع المستبعدات", grant.canRestoreExcludedItems)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                PermissionBadge("تعديل بيانات المخزون", grant.canEditInventory)
-                                                PermissionBadge("تعديل عام", grant.canEdit)
+                                                PermissionBadge("حذف المستبعدات", grant.canDeleteExcludedItems)
+                                                PermissionBadge("استرجاع المحذوفات", grant.canRestoreDeletedItems)
+                                                PermissionBadge("حذف المحذوفات", grant.canDeleteDeletedItems)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 PermissionBadge("إضافة صنف للمخزن", grant.canAddItem)
+                                                PermissionBadge("حذف صنف من المخزن", grant.canDeleteItem)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 PermissionBadge("حذف من المخزن", grant.canDeleteItem)
@@ -1036,9 +1041,7 @@ private fun WarehousePermissionsEditor(
             val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
             val storedCurrent = grants.firstOrNull { it.warehouseId == warehouse.id }
                 ?: WarehousePermission(warehouseId = warehouse.id, canView = allWarehouses)
-            val current = if (isPersonnelWarehouse) {
-                storedCurrent.copy(canRestoreExcludedItems = false, canDeleteExcludedItems = false)
-            } else storedCurrent
+            val current = storedCurrent
             var warehouseExpanded by remember(warehouse.id) { mutableStateOf(false) }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(8.dp),
@@ -1051,22 +1054,14 @@ private fun WarehousePermissionsEditor(
                 if (warehouseExpanded) {
                     if (!allWarehouses) {
                         PermissionSwitchRow("إظهار هذا المخزن", current.canView) { enabled ->
-                            val updated = current.copy(
-                                canView = enabled,
-                                canRestoreExcludedItems = if (isPersonnelWarehouse) false else current.canRestoreExcludedItems,
-                                canDeleteExcludedItems = if (isPersonnelWarehouse) false else current.canDeleteExcludedItems
-                            )
+                            val updated = current.copy(canView = enabled)
                             onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                         }
                     }
                     val visible = allWarehouses || current.canView
                     fun update(transform: (WarehousePermission) -> WarehousePermission) {
                         val transformed = transform(current)
-                        val updated = transformed.copy(
-                            canView = visible,
-                            canRestoreExcludedItems = if (isPersonnelWarehouse) false else transformed.canRestoreExcludedItems,
-                            canDeleteExcludedItems = if (isPersonnelWarehouse) false else transformed.canDeleteExcludedItems
-                        )
+                        val updated = transformed.copy(canView = visible)
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
                     if (!isPersonnelWarehouse) {
@@ -1078,15 +1073,27 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
                             update { it.copy(canTransferMainOwnership = enabled) }
                         }
-                        if (!isPersonnelWarehouse) {
-                            HorizontalDivider()
-                            Text("صلاحيات المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            PermissionSwitchRow("إرجاع الوحدات من شاشة المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
-                                update { it.copy(canRestoreExcludedItems = enabled) }
-                            }
-                            PermissionSwitchRow("حذف الوحدات نهائياً من شاشة المستبعدات", current.canDeleteExcludedItems) { enabled ->
-                                update { it.copy(canDeleteExcludedItems = enabled) }
-                            }
+                        HorizontalDivider()
+                        Text("صلاحيات تبويب المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("إعادة الوحدات من المستبعدات إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
+                            update { it.copy(canRestoreExcludedItems = enabled) }
+                        }
+                        PermissionSwitchRow("حذف الوحدات المستبعدة نهائياً", current.canDeleteExcludedItems) { enabled ->
+                            update { it.copy(canDeleteExcludedItems = enabled) }
+                        }
+                        Text("صلاحيات تبويب المحذوفات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("إعادة الصفوف المحذوفة إلى المخزون", current.canRestoreDeletedItems) { enabled ->
+                            update { it.copy(canRestoreDeletedItems = enabled) }
+                        }
+                        PermissionSwitchRow("حذف سجلات المحذوفات نهائياً", current.canDeleteDeletedItems) { enabled ->
+                            update { it.copy(canDeleteDeletedItems = enabled) }
+                        }
+                        Text("صلاحيات تبويب المحذوف من المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        PermissionSwitchRow("إعادة الوحدات المحذوفة من المستبعدات", current.canRestoreDeletedExcludedItems) { enabled ->
+                            update { it.copy(canRestoreDeletedExcludedItems = enabled) }
+                        }
+                        PermissionSwitchRow("حذف سجلات المحذوف من المستبعدات نهائياً", current.canDeleteDeletedExcludedItems) { enabled ->
+                            update { it.copy(canDeleteDeletedExcludedItems = enabled) }
                         }
                     }
                     if (isPersonnelWarehouse) {
@@ -1143,8 +1150,6 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
                         PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
                         PermissionSwitchRow("النقل إلى المستبعدات", current.canExcludeSerialUnits) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
-                        PermissionSwitchRow("تعديل الأرصدة والتعديلات المخزنية", current.canAdjust) { enabled -> update { it.copy(canAdjust = enabled) } }
-                        PermissionSwitchRow("التعديلات العامة داخل المخزن", current.canEdit) { enabled -> update { it.copy(canEdit = enabled) } }
                         PermissionSwitchRow("تعديل بيانات المخزون والأصناف في هذا المخزن", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
                         PermissionSwitchRow("إضافة صنف موجود من الدليل إلى هذا المخزن فقط", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
                         PermissionSwitchRow("حذف صنف من هذا المخزن فقط", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
