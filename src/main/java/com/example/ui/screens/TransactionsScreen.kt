@@ -123,6 +123,7 @@ fun TransactionsScreen(
     val selectedExcludedSerialIds = remember { mutableStateListOf<Long>() }
     var pendingArchiveRestoreLogs by remember { mutableStateOf<List<OperationAuditLog>>(emptyList()) }
     var pendingArchiveDeleteIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var pendingArchiveDeleteAction by remember { mutableStateOf<DeviceAction?>(null) }
     var pendingExcludedDeleteRows by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
     var pendingExcludedRestoreRows by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
     var selectedWarehouseFilterId by remember { mutableStateOf<Long?>(null) }
@@ -183,6 +184,45 @@ fun TransactionsScreen(
                 clean.equals("جهاز Android", true) ->
                 activeTransactionDeviceNames.singleOrNull() ?: "جهاز قديم غير منسوب"
             else -> clean
+        }
+    }
+    fun archiveWarehouseId(log: OperationAuditLog): Long? {
+        val payload = runCatching { JSONObject(log.details) }.getOrNull()
+        payload?.optLong("warehouseId", -1L)?.takeIf { it > 0L }?.let { return it }
+        return warehouses.firstOrNull { warehouse ->
+            warehouse.name.isNotBlank() &&
+                (log.title.contains(warehouse.name, ignoreCase = true) ||
+                    log.details.contains(warehouse.name, ignoreCase = true))
+        }?.id
+    }
+    fun canRestoreExcludedWarehouse(warehouseId: Long): Boolean {
+        if (isMainDevice || devicePermissions.isMainDevice) return true
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+        return grant?.canView == true && grant.canRestoreExcludedItems
+    }
+    fun canDeleteExcludedWarehouse(warehouseId: Long): Boolean {
+        if (isMainDevice || devicePermissions.isMainDevice) return true
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+        return grant?.canView == true && grant.canDeleteExcludedItems
+    }
+    fun canRestoreDeletedArchive(log: OperationAuditLog): Boolean {
+        if (isMainDevice || devicePermissions.isMainDevice) return true
+        val warehouseId = archiveWarehouseId(log) ?: return false
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+        return grant?.canView == true && if (selectedSpecialTab == "DELETED_EXCLUDED") {
+            grant.canRestoreDeletedExcludedItems
+        } else {
+            grant.canRestoreDeletedItems
+        }
+    }
+    fun canDeleteDeletedArchive(log: OperationAuditLog): Boolean {
+        if (isMainDevice || devicePermissions.isMainDevice) return true
+        val warehouseId = archiveWarehouseId(log) ?: return false
+        val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+        return grant?.canView == true && if (selectedSpecialTab == "DELETED_EXCLUDED") {
+            grant.canDeleteDeletedExcludedItems
+        } else {
+            grant.canDeleteDeletedItems
         }
     }
     val transactionDeviceNames = remember(vouchers, activeTransactionDeviceNames) {
@@ -439,6 +479,8 @@ fun TransactionsScreen(
                 }.sortedByDescending { it.timestamp }
                 if (selectedSpecialTab == "EXCLUDED" && excludedRows.isNotEmpty()) {
                     val selectedRows = excludedRows.filter { it.id in selectedExcludedSerialIds }
+                    val restorableRows = selectedRows.filter { canRestoreExcludedWarehouse(it.warehouseId) }
+                    val deletableRows = selectedRows.filter { canDeleteExcludedWarehouse(it.warehouseId) }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -450,24 +492,23 @@ fun TransactionsScreen(
                             selectedExcludedSerialIds.addAll(excludedRows.map { it.id })
                         }) { Text("تحديد الكل") }
                         TextButton(onClick = { selectedExcludedSerialIds.clear() }) { Text("إلغاء") }
-                        Button(
-                            enabled = selectedRows.isNotEmpty(),
-                            onClick = { pendingExcludedRestoreRows = selectedRows }
+                        if (restorableRows.isNotEmpty()) Button(
+                            onClick = { pendingExcludedRestoreRows = restorableRows }
                         ) { Text("إعادة للفعلي") }
-                        Button(
-                            enabled = selectedRows.isNotEmpty(),
-                            onClick = { pendingExcludedDeleteRows = selectedRows },
+                        if (deletableRows.isNotEmpty()) Button(
+                            onClick = { pendingExcludedDeleteRows = deletableRows },
                             colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                         ) { Text("حذف") }
                     }
                 }
                 if (selectedSpecialTab != "EXCLUDED" && deletedLogs.isNotEmpty()) {
                     val selectedLogs = deletedLogs.filter { it.id in selectedArchiveIds }
-                    val selectedRestorableLogs = selectedLogs.filter {
-                        it.operationType == "DELETED_WAREHOUSE_ITEM_ROW" ||
-                            it.operationType == "DELETED_WAREHOUSE_SERIAL_ROWS" ||
-                            it.operationType == "DELETED_EXCLUDED_SERIAL_ROWS"
+                    val selectedRestorableLogs = selectedLogs.filter { log ->
+                        val archiveType = runCatching { JSONObject(log.details).optString("archiveType") }.getOrDefault("")
+                        archiveType in setOf("DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETED_EXCLUDED_SERIAL_ROWS") &&
+                            canRestoreDeletedArchive(log)
                     }
+                    val selectedDeletableLogs = selectedLogs.filter(::canDeleteDeletedArchive)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -479,15 +520,22 @@ fun TransactionsScreen(
                             selectedArchiveIds.addAll(deletedLogs.map { it.id })
                         }) { Text("تحديد الكل") }
                         TextButton(onClick = { selectedArchiveIds.clear() }) { Text("إلغاء") }
-                        Button(
-                            enabled = selectedRestorableLogs.isNotEmpty(),
-                            onClick = { pendingArchiveRestoreLogs = selectedRestorableLogs }
-                        ) { Text("إعادة الصفوف") }
-                        Button(
-                            enabled = selectedLogs.isNotEmpty(),
-                            onClick = { pendingArchiveDeleteIds = selectedLogs.map { it.id } },
-                            colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
-                        ) { Text("حذف العمليات") }
+                        if (selectedRestorableLogs.isNotEmpty()) {
+                            Button(onClick = { pendingArchiveRestoreLogs = selectedRestorableLogs }) { Text("إعادة الصفوف") }
+                        }
+                        if (selectedDeletableLogs.isNotEmpty()) {
+                            Button(
+                                onClick = {
+                                    pendingArchiveDeleteIds = selectedDeletableLogs.map { it.id }
+                                    pendingArchiveDeleteAction = if (selectedSpecialTab == "DELETED_EXCLUDED") {
+                                        DeviceAction.DELETE_DELETED_EXCLUDED_ROWS
+                                    } else {
+                                        DeviceAction.DELETE_DELETED_ROWS
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
+                            ) { Text("حذف العمليات") }
+                        }
                     }
                 }
                 LazyColumn(
@@ -497,35 +545,9 @@ fun TransactionsScreen(
                 ) {
                     when (selectedSpecialTab) {
                         "EXCLUDED" -> {
-                            val exclusionOperationLogs = operationAuditLogs.filter { log ->
-                                log.operationType == "EXCLUDE_SERIALS" &&
-                                    (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
-                                    (selectedWarehouseFilterId == null || warehouses.firstOrNull { warehouse ->
-                                        warehouse.id == selectedWarehouseFilterId
-                                    }?.let { warehouse ->
-                                        log.title.contains(warehouse.name, true) || log.details.contains(warehouse.name, true)
-                                    } == true) &&
-                                    (searchQuery.isBlank() || log.title.contains(searchQuery, true) || log.details.contains(searchQuery, true))
-                            }.sortedByDescending { it.timestamp }
-                            if (excludedRows.isEmpty() && exclusionOperationLogs.isEmpty()) {
-                                item { Text("لا توجد أصناف أو عمليات استبعاد مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
+                            if (excludedRows.isEmpty()) {
+                                item { Text("لا توجد وحدات مستبعدة مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
                             } else {
-                                items(exclusionOperationLogs, key = { "excluded-operation-${it.id}" }) { log ->
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(log.title.ifBlank { "عملية استبعاد صنف" }, fontWeight = FontWeight.Bold)
-                                            Text(log.details, style = MaterialTheme.typography.bodySmall)
-                                            Text(
-                                                SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(log.timestamp)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
                                 val excludedItemGroups = excludedRows
                                     .groupBy { it.warehouseId to it.itemId }
                                     .toList()
@@ -594,13 +616,19 @@ fun TransactionsScreen(
                                                     )
                                                 }
                                             }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                TextButton(
-                                                    onClick = { pendingExcludedRestoreRows = unitRows }
-                                                ) { Text("إعادة الصنف إلى المخزون الفعلي") }
-                                                TextButton(
-                                                    onClick = { pendingExcludedDeleteRows = unitRows }
-                                                ) { Text("حذف نهائياً", color = DangerRed) }
+                                            if (canRestoreExcludedWarehouse(warehouseId) || canDeleteExcludedWarehouse(warehouseId)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    if (canRestoreExcludedWarehouse(warehouseId)) {
+                                                        TextButton(onClick = { pendingExcludedRestoreRows = unitRows }) {
+                                                            Text("إعادة الصنف إلى المخزون الفعلي")
+                                                        }
+                                                    }
+                                                    if (canDeleteExcludedWarehouse(warehouseId)) {
+                                                        TextButton(onClick = { pendingExcludedDeleteRows = unitRows }) {
+                                                            Text("حذف نهائياً", color = DangerRed)
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -646,16 +674,30 @@ fun TransactionsScreen(
                                                 }
                                             }
                                         }
-                                        if (isRecoverable) {
+                                        val canRestoreThisLog = isRecoverable && canRestoreDeletedArchive(log)
+                                        val canDeleteThisLog = canDeleteDeletedArchive(log)
+                                        if (canRestoreThisLog || canDeleteThisLog) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                TextButton(onClick = { pendingArchiveRestoreLogs = listOf(log) }) {
-                                                    Text("إعادة الصفوف")
+                                                if (canRestoreThisLog) {
+                                                    TextButton(onClick = { pendingArchiveRestoreLogs = listOf(log) }) {
+                                                        Text("إعادة الصفوف")
+                                                    }
                                                 }
-                                                TextButton(onClick = { pendingArchiveDeleteIds = listOf(log.id) }) {
-                                                    Text("حذف العملية دون إعادة", color = DangerRed)
+                                                if (canDeleteThisLog) {
+                                                    TextButton(
+                                                        onClick = {
+                                                            pendingArchiveDeleteIds = listOf(log.id)
+                                                            pendingArchiveDeleteAction = if (selectedSpecialTab == "DELETED_EXCLUDED") {
+                                                                DeviceAction.DELETE_DELETED_EXCLUDED_ROWS
+                                                            } else {
+                                                                DeviceAction.DELETE_DELETED_ROWS
+                                                            }
+                                                        }
+                                                    ) { Text("حذف العملية دون إعادة", color = DangerRed) }
                                                 }
                                             }
-                                        } else {
+                                        }
+                                        if (!isRecoverable) {
                                             Text("سجل قديم لا يحتوي على نسخة بيانات الصفوف، لذلك لا يمكن استعادته.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                         }
                                         Text(SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(log.timestamp)), style = MaterialTheme.typography.labelSmall)
@@ -923,7 +965,10 @@ fun TransactionsScreen(
 
     if (pendingArchiveDeleteIds.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { pendingArchiveDeleteIds = emptyList() },
+            onDismissRequest = {
+                pendingArchiveDeleteIds = emptyList()
+                pendingArchiveDeleteAction = null
+            },
             title = { Text("تأكيد حذف العملية") },
             text = {
                 Text("سيتم حذف ${pendingArchiveDeleteIds.size} سجل من سجلات الحذف نهائياً دون استعادة أي صف ودون إعادة المخزون. هل تريد المتابعة؟")
@@ -931,9 +976,23 @@ fun TransactionsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.deleteOperationLogs(pendingArchiveDeleteIds)
-                        selectedArchiveIds.removeAll(pendingArchiveDeleteIds.toSet())
+                        val ids = pendingArchiveDeleteIds.toList()
+                        val action = pendingArchiveDeleteAction
+                        val targetWarehouseIds = ids.mapNotNull { id ->
+                            operationAuditLogs.firstOrNull { it.id == id }?.let(::archiveWarehouseId)
+                        }.toSet()
+                        if (action != null) {
+                            viewModel.deleteOperationLogs(
+                                ids = ids,
+                                requiredAction = action,
+                                warehouseIds = targetWarehouseIds
+                            )
+                        } else {
+                            viewModel.deleteOperationLogs(ids)
+                        }
+                        selectedArchiveIds.removeAll(ids.toSet())
                         pendingArchiveDeleteIds = emptyList()
+                        pendingArchiveDeleteAction = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                 ) { Text("تأكيد الحذف") }
