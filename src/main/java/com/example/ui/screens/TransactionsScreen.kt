@@ -550,10 +550,23 @@ fun TransactionsScreen(
                                                 Text("تاريخ الاستبعاد: $latestExclusionDate", style = MaterialTheme.typography.labelSmall)
                                             }
                                             unitRows.sortedBy { it.unitIndex }.forEach { serial ->
-                                                Text(
-                                                    "الوحدة ${serial.unitIndex} • الرقم المميز: ${serial.serialNumber.ifBlank { "غير محدد" }} • الحالة: ${serial.status.ifBlank { "غير محددة" }}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Checkbox(
+                                                        checked = serial.id in selectedExcludedSerialIds,
+                                                        onCheckedChange = { checked ->
+                                                            if (checked) {
+                                                                if (serial.id !in selectedExcludedSerialIds) selectedExcludedSerialIds.add(serial.id)
+                                                            } else selectedExcludedSerialIds.remove(serial.id)
+                                                        }
+                                                    )
+                                                    Text(
+                                                        "الوحدة ${serial.unitIndex} • الرقم المميز: ${serial.serialNumber.ifBlank { "غير محدد" }} • الحالة: ${serial.status.ifBlank { "غير محددة" }}",
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                }
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 TextButton(
