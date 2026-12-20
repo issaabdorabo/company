@@ -537,11 +537,103 @@ internal fun WarehouseMatrixReportDialog(
     var page by remember { mutableStateOf("setup") }
     var isSaving by remember { mutableStateOf(false) }
     var localReports by remember { mutableStateOf(loadLocalMatrixReports(context)) }
+    var pendingLocalReportSaveJson by remember { mutableStateOf<String?>(null) }
+    var pendingLocalReportSaveToCloud by remember { mutableStateOf(false) }
+    var pendingLocalReportOverwrite by remember { mutableStateOf(false) }
+    var pendingLocalOverwriteName by remember { mutableStateOf("") }
+    var showLocalSaveConfirmation by remember { mutableStateOf(false) }
+    var showLocalOverwriteConfirmation by remember { mutableStateOf(false) }
+    var isSavingLocalReport by remember { mutableStateOf(false) }
     var pendingLocalReportDelete by remember { mutableStateOf<LocalMonthlyMatrixReport?>(null) }
     var pendingCloudReportDelete by remember { mutableStateOf<CloudMonthlyReportReference?>(null) }
     var pendingCategoryDesignDelete by remember { mutableStateOf<String?>(null) }
     val compareSelection = remember { mutableStateListOf<String>() }
     var comparison by remember { mutableStateOf<MatrixComparison?>(null) }
+
+    fun requestLocalReportSave(rawJson: String, uploadToCloud: Boolean = false) {
+        pendingLocalReportSaveJson = rawJson
+        pendingLocalReportSaveToCloud = uploadToCloud
+        pendingLocalReportOverwrite = false
+        showLocalSaveConfirmation = true
+    }
+
+    fun savePendingLocalReport() {
+        val raw = pendingLocalReportSaveJson ?: return
+        val uploadToCloud = pendingLocalReportSaveToCloud
+        val isOverwrite = pendingLocalReportOverwrite
+        if (isSavingLocalReport) return
+        isSavingLocalReport = true
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) { saveLocalMatrixReport(context, raw) }
+                localReports = withContext(Dispatchers.IO) { loadLocalMatrixReports(context) }
+                makeCenteredToast(
+                    context,
+                    if (isOverwrite) "تم استبدال النسخة المحلية السابقة: ${saved.displayName}"
+                    else "تم حفظ التقرير محلياً: ${saved.displayName}",
+                    Toast.LENGTH_LONG
+                ).show()
+                if (uploadToCloud) {
+                    viewModel.uploadMonthlyReportReference(
+                        context = context,
+                        reportName = saved.displayName,
+                        category = saved.category,
+                        categoryKey = saved.categoryKey,
+                        month = saved.month,
+                        year = saved.year,
+                        reportJson = saved.json.toString()
+                    )
+                }
+            } catch (error: Exception) {
+                makeCenteredToast(
+                    context,
+                    error.localizedMessage ?: "تعذر حفظ التقرير محلياً",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                pendingLocalReportSaveJson = null
+                pendingLocalReportSaveToCloud = false
+                pendingLocalReportOverwrite = false
+                pendingLocalOverwriteName = ""
+                isSavingLocalReport = false
+            }
+        }
+    }
+
+    fun confirmLocalReportSave() {
+        val raw = pendingLocalReportSaveJson ?: return
+        showLocalSaveConfirmation = false
+        scope.launch {
+            try {
+                val candidate = JSONObject(raw)
+                val categoryKey = candidate.optString("categoryKey")
+                    .ifBlank { matrixCategoryKey(candidate.optString("category")) }
+                val month = candidate.optInt("month")
+                val year = candidate.optInt("year")
+                val existing = withContext(Dispatchers.IO) {
+                    loadLocalMatrixReports(context).firstOrNull {
+                        it.categoryKey == categoryKey && it.month == month && it.year == year
+                    }
+                }
+                if (existing != null) {
+                    pendingLocalOverwriteName = existing.displayName
+                    pendingLocalReportOverwrite = true
+                    showLocalOverwriteConfirmation = true
+                } else {
+                    pendingLocalReportOverwrite = false
+                    savePendingLocalReport()
+                }
+            } catch (error: Exception) {
+                pendingLocalReportSaveJson = null
+                pendingLocalReportSaveToCloud = false
+                makeCenteredToast(
+                    context,
+                    error.localizedMessage ?: "تعذر التحقق من النسخ المحلية",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     LaunchedEffect(downloadedReportJson) {
         val raw = downloadedReportJson ?: return@LaunchedEffect
@@ -1277,14 +1369,7 @@ internal fun WarehouseMatrixReportDialog(
                                 enabled = category.isNotBlank() && selectedYear.length == 4 && chosenWarehouses.isNotEmpty() && chosenStatuses.isNotEmpty(),
                                 onClick = {
                                     runCatching { buildCurrentReportJson() }
-                                        .onSuccess { raw ->
-                                            runCatching { saveLocalMatrixReport(context, raw) }
-                                                .onSuccess {
-                                                    localReports = loadLocalMatrixReports(context)
-                                                    makeCenteredToast(context, "تم حفظ مرجع الجرد محلياً باسم " + it.displayName, Toast.LENGTH_LONG).show()
-                                                }
-                                                .onFailure { error -> makeCenteredToast(context, error.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
-                                        }
+                                        .onSuccess { raw -> requestLocalReportSave(raw) }
                                         .onFailure { error -> makeCenteredToast(context, error.localizedMessage ?: "تعذر إنشاء مرجع الشهر", Toast.LENGTH_LONG).show() }
                                 },
                                 modifier = Modifier.weight(1f)
@@ -1412,40 +1497,17 @@ internal fun WarehouseMatrixReportDialog(
                         ) {
                             TextButton(onClick = {
                                 runCatching { buildCurrentReportJson() }
-                                    .onSuccess { raw ->
-                                        runCatching { saveLocalMatrixReport(context, raw) }
-                                            .onSuccess {
-                                                localReports = loadLocalMatrixReports(context)
-                                                makeCenteredToast(context, "تم تحديث مرجع الشهر محلياً: " + it.displayName, Toast.LENGTH_LONG).show()
-                                            }
-                                            .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر الحفظ محلياً", Toast.LENGTH_LONG).show() }
-                                    }
+                                    .onSuccess { raw -> requestLocalReportSave(raw) }
                                     .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
                             }) { Text("حفظ مرجع محلي") }
-                            TextButton(onClick = {
-                                runCatching { buildCurrentReportJson() }
-                                    .onSuccess { raw ->
-                                        scope.launch {
-                                        runCatching {
-                                            withContext(Dispatchers.IO) { saveLocalMatrixReport(context, raw) }
-                                        }.onSuccess { saved ->
-                                            localReports = withContext(Dispatchers.IO) { loadLocalMatrixReports(context) }
-                                            viewModel.uploadMonthlyReportReference(
-                                                context = context,
-                                                reportName = saved.displayName,
-                                                category = saved.category,
-                                                categoryKey = saved.categoryKey,
-                                                month = saved.month,
-                                                year = saved.year,
-                                                reportJson = saved.json.toString()
-                                            )
-                                        }.onFailure {
-                                            makeCenteredToast(context, it.localizedMessage ?: "تعذر حفظ المرجع محلياً", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                    }
-                                    .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
-                            }) { Text("حفظ محلي + سحابي") }
+                            TextButton(
+                                enabled = !isSavingLocalReport && !cloudBusy,
+                                onClick = {
+                                    runCatching { buildCurrentReportJson() }
+                                        .onSuccess { raw -> requestLocalReportSave(raw, uploadToCloud = true) }
+                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء المرجع", Toast.LENGTH_LONG).show() }
+                                }
+                            ) { Text("حفظ محلي + سحابي") }
                         }
                     }
 
@@ -1704,6 +1766,69 @@ internal fun WarehouseMatrixReportDialog(
                 }
             }
         }
+    }
+
+    if (showLocalSaveConfirmation) {
+        val pending = pendingLocalReportSaveJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val pendingName = pending?.optString("reportName").orEmpty()
+        AlertDialog(
+            onDismissRequest = {
+                showLocalSaveConfirmation = false
+                pendingLocalReportSaveJson = null
+                pendingLocalReportSaveToCloud = false
+            },
+            title = { Text("تأكيد الحفظ المحلي") },
+            text = {
+                Text("هل تريد حفظ نسخة محلية من تقرير «${pendingName.ifBlank { "تقرير الجرد" }}»؟")
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSavingLocalReport,
+                    onClick = { confirmLocalReportSave() }
+                ) { Text("تأكيد الحفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showLocalSaveConfirmation = false
+                    pendingLocalReportSaveJson = null
+                    pendingLocalReportSaveToCloud = false
+                }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showLocalOverwriteConfirmation) {
+        AlertDialog(
+            onDismissRequest = {
+                showLocalOverwriteConfirmation = false
+                pendingLocalReportSaveJson = null
+                pendingLocalReportSaveToCloud = false
+                pendingLocalReportOverwrite = false
+                pendingLocalOverwriteName = ""
+            },
+            title = { Text("تأكيد استبدال النسخة السابقة") },
+            text = {
+                Text("توجد نسخة محفوظة مسبقاً للشهر والسنة والفئة نفسها: «$pendingLocalOverwriteName». هل تريد استبدال النسخة السابقة بالنسخة الحالية؟")
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSavingLocalReport,
+                    onClick = {
+                        showLocalOverwriteConfirmation = false
+                        savePendingLocalReport()
+                    }
+                ) { Text("استبدال النسخة السابقة") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showLocalOverwriteConfirmation = false
+                    pendingLocalReportSaveJson = null
+                    pendingLocalReportSaveToCloud = false
+                    pendingLocalReportOverwrite = false
+                    pendingLocalOverwriteName = ""
+                }) { Text("إلغاء") }
+            }
+        )
     }
 
     pendingCategoryDesignDelete?.let { savedCategory ->
