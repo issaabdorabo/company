@@ -230,7 +230,11 @@ fun TransactionsScreen(
             if (visibleLines.isEmpty()) null else original.copy(items = visibleLines)
         }.filter { vWithItems ->
             val v = vWithItems.voucher
-            val matchesType = selectedTypeFilter == null || v.voucherType == selectedTypeFilter
+            val isExcludedStockAdjustment = v.isStockAdjustment && v.supplierName == "استبعاد إلى المستبعدات"
+            val matchesType = selectedTypeFilter == null || (
+                v.voucherType == selectedTypeFilter &&
+                    !(selectedTypeFilter == VoucherType.INWARD && isExcludedStockAdjustment)
+            )
             val matchesWarehouse = selectedWarehouseFilterId == null ||
                 v.sourceWarehouseId == selectedWarehouseFilterId ||
                 v.destinationWarehouseId == selectedWarehouseFilterId
@@ -341,7 +345,7 @@ fun TransactionsScreen(
                     FilterChip(
                         selected = selectedTypeFilter == VoucherType.INWARD && selectedSpecialTab == null,
                         onClick = { selectedSpecialTab = null; selectedTypeFilter = VoucherType.INWARD },
-                        label = { Text("أوامر الوارد") }
+                        label = { Text("أوامر التوريد") }
                     )
                 }
                 item {
@@ -1011,8 +1015,12 @@ private fun ExpandableVoucherCard(
 
     val isWarehouseItemDeletion = v.isStockAdjustment &&
         v.notes.contains("حذف نهائي لبيانات الصنف من جدول المخزن", ignoreCase = true)
+    val isExcludedStockAdjustment = v.isStockAdjustment && v.supplierName == "استبعاد إلى المستبعدات"
+    val isExcludedRestoreVoucher = v.isStockAdjustment && v.supplierName == "توريد من المستبعدات"
     val badgeColor = when {
         isWarehouseItemDeletion -> MaterialTheme.colorScheme.error
+        isExcludedStockAdjustment -> WarningOrange
+        isExcludedRestoreVoucher -> SuccessGreen
         v.isStockAdjustment -> InfoBlue
         else -> when (v.voucherType) {
             VoucherType.INWARD -> SuccessGreen
@@ -1022,6 +1030,8 @@ private fun ExpandableVoucherCard(
     }
     val typeIcon = when {
         isWarehouseItemDeletion -> Icons.Default.Delete
+        isExcludedStockAdjustment -> Icons.Default.Inventory2
+        isExcludedRestoreVoucher -> Icons.Default.ArrowDownward
         v.isStockAdjustment -> Icons.Default.Edit
         else -> when (v.voucherType) {
             VoucherType.INWARD -> Icons.Default.ArrowDownward
@@ -1073,7 +1083,13 @@ private fun ExpandableVoucherCard(
                                 color = badgeColor.copy(alpha = 0.15f)
                             ) {
                                 Text(
-                                    text = if (v.isStockAdjustment) "تعديل رصيد المخزون" else v.voucherType.titleAr,
+                                    text = when {
+                                        isWarehouseItemDeletion -> "حذف صنف من المخزون"
+                                        isExcludedStockAdjustment -> "استبعاد إلى المستبعدات"
+                                        isExcludedRestoreVoucher -> "أمر توريد من المستبعدات"
+                                        v.isStockAdjustment -> "تعديل رصيد المخزون"
+                                        else -> v.voucherType.titleAr
+                                    },
                                     color = badgeColor,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -1109,13 +1125,26 @@ private fun ExpandableVoucherCard(
                 // Parties & Warehouses Overview
                 if (v.isStockAdjustment) {
                     val line = vWithItems.items.firstOrNull()
+                    val actionLabel = when {
+                        isExcludedStockAdjustment -> "تم استبعاد وحدات من الصنف"
+                        isExcludedRestoreVoucher -> "تم توريد وحدات من المستبعدات"
+                        else -> "الرصيد المعتمد"
+                    }
                     Text(
-                        text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | الرصيد المعتمد: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
+                        text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | $actionLabel: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isExcludedStockAdjustment) WarningOrange
+                            else if (isExcludedRestoreVoucher) SuccessGreen else MaterialTheme.colorScheme.primary,
                         softWrap = true
                     )
+                    if (isExcludedStockAdjustment || isExcludedRestoreVoucher) {
+                        Text(
+                            text = "تفاصيل الحركة: ${v.notes.removePrefix("تعديل رصيد:").trim()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 } else when (v.voucherType) {
                     VoucherType.INWARD -> {
                         Text(
@@ -1176,7 +1205,9 @@ private fun ExpandableVoucherCard(
                 // Summary of line items count
                 Text(
                     text = if (v.isStockAdjustment) {
-                        "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                        if (isExcludedStockAdjustment) "الرصيد بعد الاستبعاد: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                        else if (isExcludedRestoreVoucher) "الرصيد بعد التوريد: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                        else "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}""
                     } else {
                         "عدد الأصناف: ${vWithItems.items.size} | إجمالي الكمية: ${vWithItems.items.sumOf { it.quantity }.toInt()} حبة"
                     },
