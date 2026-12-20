@@ -17,6 +17,7 @@ import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
 import com.example.ui.screens.normalizeWarehouseSmartSearch
 import com.example.ui.screens.comparePersonnelSortValues
+import com.example.ui.screens.isIndividualPersonnelClassification
 import com.example.data.sync.LocalSyncJson
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -56,6 +57,13 @@ class InventoryRulesAndLookupTest {
     fun tearDown() {
         db.close()
         targetDb.close()
+    }
+
+    @Test
+    fun individualClassification_alwaysSelectsSoldierRank() {
+        assertTrue(isIndividualPersonnelClassification("فرد"))
+        assertTrue(isIndividualPersonnelClassification("  فرد  "))
+        assertFalse(isIndividualPersonnelClassification("ضابط"))
     }
 
     @Test
