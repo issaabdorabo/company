@@ -122,6 +122,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun isIndividualPersonnelClassification(value: String): Boolean =
+    value.trim().replace("ـ", "").replace(Regex("\\s+"), " ")
+        .equals("فرد", ignoreCase = true)
+
 private fun normalizePersonnelInteger(rawValue: String): String {
     val value = rawValue.trim()
     return Regex("^([+-]?\\d+)\\.0+$").matchEntire(value)?.groupValues?.get(1) ?: value
@@ -1373,7 +1377,7 @@ private fun PersonnelEditorDialog(
 ) {
     var number by remember(initial?.id) { mutableStateOf(initial?.personNumber.orEmpty()) }
     var classification by remember(initial?.id) { mutableStateOf(initial?.classification.orEmpty()) }
-    var rank by remember(initial?.id) { mutableStateOf(if (initial?.classification?.trim().equals("فرد", true)) "جندي" else initial?.rank.orEmpty()) }
+    var rank by remember(initial?.id) { mutableStateOf(if (isIndividualPersonnelClassification(initial?.classification.orEmpty())) "جندي" else initial?.rank.orEmpty()) }
     var name by remember(initial?.id) { mutableStateOf(initial?.personName.orEmpty()) }
     var armedStatus by remember(initial?.id) { mutableStateOf(initial?.armedStatus ?: "غير مسلح") }
     var weaponNumber by remember(initial?.id) { mutableStateOf(initial?.weaponNumber.orEmpty()) }
@@ -1386,6 +1390,15 @@ private fun PersonnelEditorDialog(
     var validationError by remember(initial?.id) { mutableStateOf("") }
     var showStatusDatePicker by remember { mutableStateOf(false) }
     var showUnsavedConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(classification) {
+        if (isIndividualPersonnelClassification(classification)) {
+            rank = "جندي"
+        } else if (classification.trim().equals("ضابط", ignoreCase = true) &&
+            rank.trim().equals("جندي", ignoreCase = true)
+        ) {
+            rank = ""
+        }
+    }
     val hasUnsavedChanges = if (initial == null) {
         number.isNotBlank() || classification.isNotBlank() || rank.isNotBlank() || name.isNotBlank() ||
             weaponNumber.isNotBlank() || weaponNote.isNotBlank() || mainUnit.isNotBlank() || subUnit.isNotBlank() ||
@@ -1418,7 +1431,7 @@ private fun PersonnelEditorDialog(
                 )).copy(
                     personNumber = normalizePersonnelInteger(number),
                     classification = classification.trim(),
-                    rank = if (classification.trim().equals("فرد", true)) "جندي" else rank.trim(),
+                    rank = if (isIndividualPersonnelClassification(classification)) "جندي" else rank.trim(),
                     personName = name.trim(),
                     armedStatus = armedStatus,
                     weaponNumber = if (armedStatus == "مسلح") normalizePersonnelInteger(weaponNumber) else "",
@@ -1467,7 +1480,7 @@ private fun PersonnelEditorDialog(
                     ) { selectedClassification ->
                         classification = selectedClassification
                         when {
-                            selectedClassification.trim().equals("فرد", ignoreCase = true) -> rank = "جندي"
+                            isIndividualPersonnelClassification(selectedClassification) -> rank = "جندي"
                             selectedClassification.trim().equals("ضابط", ignoreCase = true) -> {
                                 if (rank.trim().equals("جندي", ignoreCase = true)) rank = ""
                             }
@@ -1477,23 +1490,35 @@ private fun PersonnelEditorDialog(
                     }
                 }
                 item {
-                    val isSoldierClassification = classification.trim().equals("فرد", ignoreCase = true)
+                    val isSoldierClassification = isIndividualPersonnelClassification(classification)
                     val isOfficerClassification = classification.trim().equals("ضابط", ignoreCase = true)
                     val rankChoices = ranks.filterNot { it.equals("جندي", ignoreCase = true) }
-                    PersonnelChoiceField(
-                        "الرتبة",
-                        rank,
-                        rankChoices,
-                        Icons.Default.MilitaryTech,
-                        enabled = canManagePersonnel && isOfficerClassification && rankChoices.isNotEmpty()
-                    ) { rank = it; validationError = "" }
                     if (isSoldierClassification) {
+                        OutlinedTextField(
+                            value = "جندي",
+                            onValueChange = {},
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = false,
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text("الرتبة *") },
+                            leadingIcon = { Icon(Icons.Default.MilitaryTech, contentDescription = null) }
+                        )
                         Text(
                             "تم تعيين رتبة جندي تلقائياً حسب التصنيف.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else if (isOfficerClassification && rankChoices.isEmpty()) {
+                    } else {
+                        PersonnelChoiceField(
+                            "الرتبة",
+                            rank,
+                            rankChoices,
+                            Icons.Default.MilitaryTech,
+                            enabled = canManagePersonnel && isOfficerClassification && rankChoices.isNotEmpty()
+                        ) { rank = it; validationError = "" }
+                    }
+                    if (!isSoldierClassification && isOfficerClassification && rankChoices.isEmpty()) {
                         Text(
                             "لا توجد رتب محفوظة بعد. أضف الرتب من إدارة القوائم.",
                             style = MaterialTheme.typography.labelSmall,
