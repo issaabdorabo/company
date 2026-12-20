@@ -893,6 +893,7 @@ fun WarehouseDetailsScreen(
                             subUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                             draftSerialUpdates = draftSerialUpdates.toMap(),
                             canEditInventory = canEditInventory,
+                            canExcludeRows = canShowExcludedTab,
                             onDraftSerial = { record ->
                                 viewModel.checkPermission(
                                     action = DeviceAction.EDIT_SERIALS,
@@ -1527,6 +1528,7 @@ private fun WarehouseInventorySpreadsheet(
     showAddItemButton: Boolean = true,
     isMachineryCategory: Boolean = false,
     canDeleteRows: Boolean = true,
+    canExcludeRows: Boolean = true,
     onAddItem: () -> Unit,
     onDeleteSelection: (List<WarehouseSpreadsheetRow>) -> Unit,
     onExcludeSelection: (List<ItemUnitSerialRecord>, String, String) -> Unit
@@ -1766,8 +1768,8 @@ private fun WarehouseInventorySpreadsheet(
                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text("حذف الصفوف المحددة", fontSize = 11.sp)
             }
-            OutlinedButton(
-                enabled = selectedSerials.isNotEmpty() && !isExcluded,
+            if (canExcludeRows && !isExcluded) OutlinedButton(
+                enabled = selectedSerials.isNotEmpty(),
                 onClick = {
                     pendingExcludeRows = selectedSerials
                     exclusionBatchDate = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
