@@ -3011,14 +3011,26 @@ class InventoryRepository(
             }
         }
 
-        val removedPairs = associations.filter { it.isRemoved }.map { Pair(it.warehouseId, it.itemId) }.toSet()
+        val removedPairs = associations.filter { it.isRemoved }
+            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
+        val activeMembershipPairs = associations.filterNot { it.isRemoved }
+            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
+        val activeSerialPairs = serialRecords.asSequence()
+            .filter { it.disbursedVoucherId == null && !it.isExcluded }
+            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
         val customMinStockMap = associations.associate { Pair(it.warehouseId, it.itemId) to it.customMinStock }
         val warehouseItemStocks = mutableListOf<WarehouseItemStock>()
         warehouses.forEach { warehouse ->
             items.forEach { item ->
                 val pair = Pair(warehouse.id, item.id)
                 val stock = warehouseItemStockMap[pair] ?: 0.0
-                if (pair !in removedPairs) {
+                // Do not synthesize a zero-balance row for every catalogue item in
+                // every warehouse. A row exists only when the item is explicitly
+                // assigned to that warehouse, has an actual balance, or still has
+                // active unit records there. A removal tombstone always wins.
+                val hasRealWarehousePresence =
+                    pair in activeMembershipPairs || stock > 0.0001 || pair in activeSerialPairs
+                if (pair !in removedPairs && hasRealWarehousePresence) {
                     val minLevel = customMinStockMap[pair] ?: item.minStockLevel
                     warehouseItemStocks.add(
                         WarehouseItemStock(
