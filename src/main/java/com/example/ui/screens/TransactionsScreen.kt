@@ -493,34 +493,71 @@ fun TransactionsScreen(
                     when (selectedSpecialTab) {
                         "EXCLUDED" -> {
                             if (excludedRows.isEmpty()) {
-                                item { Text("لا توجد وحدات مستبعدة مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
-                            } else items(excludedRows, key = { "excluded-${it.id}" }) { serial ->
-                                val itemName = items.firstOrNull { it.id == serial.itemId }?.name ?: "صنف محذوف"
-                                val warehouseName = warehouses.firstOrNull { it.id == serial.warehouseId }?.name ?: "مخزن غير معروف"
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(
-                                                checked = serial.id in selectedExcludedSerialIds,
-                                                onCheckedChange = { checked ->
-                                                    if (checked) {
-                                                        if (serial.id !in selectedExcludedSerialIds) selectedExcludedSerialIds.add(serial.id)
-                                                    } else selectedExcludedSerialIds.remove(serial.id)
-                                                }
-                                            )
-                                            Icon(Icons.Default.Delete, contentDescription = null, tint = WarningOrange)
-                                            Text(itemName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                        }
-                                        Text("المخزن: $warehouseName • الوحدة: ${serial.unitIndex}")
-                                        Text("الرقم المميز: ${serial.serialNumber.ifBlank { "غير محدد" }}")
-                                        Text("سبب الاستبعاد: ${serial.exclusionReason.ifBlank { "غير محدد" }}")
-                                        Text("التاريخ: ${serial.exclusionDate.ifBlank { "غير محدد" }}", style = MaterialTheme.typography.labelSmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            TextButton(onClick = { pendingExcludedRestoreRows = listOf(serial) }) {
-                                                Text("إعادة إلى المخزون الفعلي")
+                                item { Text("لا توجد أصناف مستبعدة مطابقة للفلاتر.", modifier = Modifier.padding(18.dp)) }
+                            } else {
+                                val excludedItemGroups = excludedRows
+                                    .groupBy { it.warehouseId to it.itemId }
+                                    .toList()
+                                    .sortedWith(compareBy({ it.first.first }, { it.first.second }))
+                                items(
+                                    excludedItemGroups,
+                                    key = { "excluded-item-${it.first.first}-${it.first.second}" }
+                                ) { (key, unitRows) ->
+                                    val warehouseId = key.first
+                                    val itemId = key.second
+                                    val first = unitRows.first()
+                                    val itemName = items.firstOrNull { it.id == itemId }?.name ?: "صنف محذوف"
+                                    val warehouseName = warehouses.firstOrNull { it.id == warehouseId }?.name ?: "مخزن غير معروف"
+                                    val selectedCount = unitRows.count { it.id in selectedExcludedSerialIds }
+                                    val allGroupSelected = selectedCount == unitRows.size
+                                    val distinctReasons = unitRows.map { it.exclusionReason.trim() }
+                                        .filter { it.isNotBlank() }.distinct()
+                                    val latestExclusionDate = unitRows.map { it.exclusionDate.trim() }
+                                        .filter { it.isNotBlank() }.maxOrNull().orEmpty()
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Checkbox(
+                                                    checked = allGroupSelected,
+                                                    onCheckedChange = { checked ->
+                                                        if (checked) {
+                                                            unitRows.forEach { row ->
+                                                                if (row.id !in selectedExcludedSerialIds) selectedExcludedSerialIds.add(row.id)
+                                                            }
+                                                        } else {
+                                                            selectedExcludedSerialIds.removeAll(unitRows.map { it.id }.toSet())
+                                                        }
+                                                    }
+                                                )
+                                                Icon(Icons.Default.Delete, contentDescription = null, tint = WarningOrange)
+                                                Text(itemName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                                Text(
+                                                    "${unitRows.size} وحدة",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = WarningOrange
+                                                )
                                             }
-                                            TextButton(onClick = { pendingExcludedDeleteRows = listOf(serial) }) {
-                                                Text("حذف نهائياً", color = DangerRed)
+                                            Text("المخزن: $warehouseName")
+                                            Text("الوحدات المستبعدة: ${unitRows.size} • المحدد: $selectedCount")
+                                            if (distinctReasons.isNotEmpty()) {
+                                                Text("سبب الاستبعاد: ${distinctReasons.joinToString("، ")}")
+                                            }
+                                            if (latestExclusionDate.isNotBlank()) {
+                                                Text("تاريخ الاستبعاد: $latestExclusionDate", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            unitRows.sortedBy { it.unitIndex }.forEach { serial ->
+                                                Text(
+                                                    "الوحدة ${serial.unitIndex} • الرقم المميز: ${serial.serialNumber.ifBlank { "غير محدد" }} • الحالة: ${serial.status.ifBlank { "غير محددة" }}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                TextButton(
+                                                    onClick = { pendingExcludedRestoreRows = unitRows }
+                                                ) { Text("إعادة الصنف إلى المخزون الفعلي") }
+                                                TextButton(
+                                                    onClick = { pendingExcludedDeleteRows = unitRows }
+                                                ) { Text("حذف نهائياً", color = DangerRed) }
                                             }
                                         }
                                     }
