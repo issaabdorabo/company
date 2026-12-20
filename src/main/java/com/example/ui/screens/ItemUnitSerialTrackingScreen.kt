@@ -172,12 +172,14 @@ fun ItemUnitSerialTrackingScreen(
         com.example.data.model.PERSONNEL_WAREHOUSE_NAME,
         ignoreCase = true
     )
-    val canRestoreExcludedItems = !isPersonnelWarehouse &&
-        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canRestoreExcludedItems == true)
-    val canDeleteExcludedItems = !isPersonnelWarehouse &&
-        (isMainDevice || devicePermissions.isMainDevice || warehouseGrant?.canDeleteExcludedItems == true)
+    val canRestoreExcludedItems = isMainDevice || devicePermissions.isMainDevice ||
+        (warehouseGrant?.canView == true && warehouseGrant.canRestoreExcludedItems)
+    val canDeleteExcludedItems = isMainDevice || devicePermissions.isMainDevice ||
+        (warehouseGrant?.canView == true && warehouseGrant.canDeleteExcludedItems)
     val canExcludeSerialUnits = isMainDevice || devicePermissions.isMainDevice ||
         (warehouseGrant?.canView == true && warehouseGrant.canExcludeSerialUnits)
+    val canEditInventory = isMainDevice || devicePermissions.isMainDevice ||
+        (warehouseGrant?.canView == true && warehouseGrant.canEditInventory)
 
     // Never allocate an unbounded number of serial rows from a corrupt or
     // unexpectedly large stock quantity; this previously could exhaust memory
@@ -551,7 +553,7 @@ fun ItemUnitSerialTrackingScreen(
                     }
                 },
                 actions = {
-                    if (!initiallyExcluded) IconButton(
+                    if (!initiallyExcluded && canEditInventory) IconButton(
                         onClick = {
                             viewModel.checkPermission(
                                 action = DeviceAction.ADJUST_STOCK,
@@ -572,7 +574,7 @@ fun ItemUnitSerialTrackingScreen(
                             record.id in selectedSerialRecordIds &&
                             record.isExcluded == initiallyExcluded
                     }
-                    if (!initiallyExcluded) {
+                    if (!initiallyExcluded && canEditInventory) {
                         IconButton(
                             enabled = hasSelectedSavedUnits,
                             onClick = { showDeleteSelectedConfirm = true },
@@ -626,7 +628,7 @@ fun ItemUnitSerialTrackingScreen(
                     IconButton(onClick = { showExportDialog = true }) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = "حفظ PDF", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(
+                    if (canEditInventory) IconButton(
                         modifier = Modifier.testTag("save_serials_btn"),
                         onClick = {
                             viewModel.checkPermission(
@@ -829,6 +831,7 @@ fun ItemUnitSerialTrackingScreen(
                             subUnitOptions = subUnitOptions,
                             canManageSubUnits = isMainDevice && !isPersonnelWarehouse,
                             canManageStatuses = isMainDevice && !isPersonnelWarehouse,
+                            canEditInventory = canEditInventory,
                             isSelected = isSelected,
                             onToggleSelect = {
                                 if (serialKey > 0L) {
@@ -927,7 +930,7 @@ fun ItemUnitSerialTrackingScreen(
                                     ) {
                                         Text("تاريخ الاستبعاد: ${serialRec.exclusionDate}", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                                         Text("سبب الاستبعاد: ${serialRec.exclusionReason}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        IconButton(onClick = {
+                                        if (canEditInventory) IconButton(onClick = {
                                             exclusionEditRecordId = serialRec.id
                                             exclusionEditDate = serialRec.exclusionDate
                                             exclusionEditReason = serialRec.exclusionReason
@@ -948,7 +951,7 @@ fun ItemUnitSerialTrackingScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             TextButton(onClick = { openExclusionAttachment(attachment) }) { Text("عرض") }
-                                            IconButton(onClick = {
+                                            if (canEditInventory) IconButton(onClick = {
                                                 pendingAttachmentDelete = Triple("RECORD", serialRec.id, attachmentIndex)
                                             }) { Icon(Icons.Default.Delete, contentDescription = "حذف المرفق", tint = DangerRed) }
                                         }
@@ -1757,6 +1760,7 @@ private fun UnitSerialCard(
     subUnitOptions: List<String>,
     canManageSubUnits: Boolean,
     canManageStatuses: Boolean,
+    canEditInventory: Boolean = true,
     isSelected: Boolean,
     onToggleSelect: () -> Unit,
     onUpdate: (ItemUnitSerialRecord) -> Unit,
@@ -1829,18 +1833,21 @@ private fun UnitSerialCard(
 
                 if (showFuelFields) {
                     FilterChip(
+                        enabled = canEditInventory,
                         selected = effectiveFuelType == "بترول",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "بترول")) },
                         modifier = Modifier.height(28.dp),
                         label = { Text("بترول", fontSize = 11.sp) }
                     )
                     FilterChip(
+                        enabled = canEditInventory,
                         selected = effectiveFuelType == "ديزل",
                         onClick = { onUpdate(serialRecord.copy(fuelTypeOverride = "ديزل")) },
                         modifier = Modifier.height(28.dp),
                         label = { Text("ديزل", fontSize = 11.sp) }
                     )
                     FilterChip(
+                        enabled = canEditInventory,
                         selected = serialRecord.fuelTypeOverride.isBlank(),
                         onClick = {
                             fuelCapacityText = defaultFuelTankCapacity
@@ -1858,6 +1865,7 @@ private fun UnitSerialCard(
                     )
                     BasicTextField(
                         value = fuelCapacityText,
+                    enabled = canEditInventory,
                         onValueChange = { entered ->
                             val normalized = normalizeFuelCapacityInput(entered)
                             fuelCapacityText = normalized
@@ -1886,7 +1894,7 @@ private fun UnitSerialCard(
                             OutlinedTextFieldDefaults.DecorationBox(
                                 value = fuelCapacityText,
                                 innerTextField = innerTextField,
-                                enabled = true,
+                                enabled = canEditInventory,
                                 singleLine = true,
                                 visualTransformation = VisualTransformation.None,
                                 interactionSource = fuelCapacityInteractionSource,
@@ -1907,6 +1915,7 @@ private fun UnitSerialCard(
             ) {
                 BasicTextField(
                     value = serialRecord.serialNumber,
+                    enabled = canEditInventory,
                     onValueChange = { entered ->
                         normalizeSerialDigits(entered)?.let { normalized ->
                             onUpdate(serialRecord.copy(serialNumber = normalized))
@@ -1937,7 +1946,7 @@ private fun UnitSerialCard(
                         OutlinedTextFieldDefaults.DecorationBox(
                             value = serialRecord.serialNumber,
                             innerTextField = innerTextField,
-                            enabled = true,
+                            enabled = canEditInventory,
                             singleLine = true,
                             visualTransformation = VisualTransformation.None,
                             interactionSource = serialNumberInteractionSource,
@@ -1951,7 +1960,7 @@ private fun UnitSerialCard(
                                                 Box(modifier = Modifier.width(126.dp)) {
                                                     ExposedDropdownMenuBox(
                                                         expanded = subUnitDropdownExpanded,
-                                                        onExpandedChange = { subUnitDropdownExpanded = !subUnitDropdownExpanded },
+                                                        onExpandedChange = { if (canEditInventory) subUnitDropdownExpanded = !subUnitDropdownExpanded },
                                                         modifier = Modifier.fillMaxWidth()
                                                     ) {
                                                         OutlinedTextField(
@@ -2031,7 +2040,7 @@ private fun UnitSerialCard(
                 Box(modifier = Modifier.width(110.dp)) {
                                                         ExposedDropdownMenuBox(
                                                             expanded = statusDropdownExpanded,
-                                                            onExpandedChange = { statusDropdownExpanded = !statusDropdownExpanded },
+                                                            onExpandedChange = { if (canEditInventory) statusDropdownExpanded = !statusDropdownExpanded },
                                                             modifier = Modifier.fillMaxWidth()
                                                         ) {
                                                             OutlinedTextField(
@@ -2126,6 +2135,7 @@ private fun UnitSerialCard(
                 if (serialRecord.status.ifBlank { "موجود" } != "موجود") {
                     BasicTextField(
                         value = serialRecord.statusDate,
+                    enabled = canEditInventory,
                         onValueChange = { onUpdate(serialRecord.copy(statusDate = it)) },
                         modifier = Modifier.width(172.dp).height(56.dp).testTag("serial_status_date_$unitNumber"),
                         singleLine = true,
@@ -2139,7 +2149,7 @@ private fun UnitSerialCard(
                             OutlinedTextFieldDefaults.DecorationBox(
                                 value = serialRecord.statusDate,
                                 innerTextField = innerTextField,
-                                enabled = true,
+                                enabled = canEditInventory,
                                 singleLine = true,
                                 visualTransformation = VisualTransformation.None,
                                 interactionSource = statusDateInteractionSource,
@@ -2157,6 +2167,7 @@ private fun UnitSerialCard(
                 }
                 BasicTextField(
                     value = serialRecord.notes,
+                    enabled = canEditInventory,
                     onValueChange = { onUpdate(serialRecord.copy(notes = it)) },
                     modifier = Modifier
                         .width(360.dp)
@@ -2180,7 +2191,7 @@ private fun UnitSerialCard(
                         OutlinedTextFieldDefaults.DecorationBox(
                             value = serialRecord.notes,
                             innerTextField = innerTextField,
-                            enabled = true,
+                            enabled = canEditInventory,
                             singleLine = true,
                             visualTransformation = VisualTransformation.None,
                             interactionSource = notesInteractionSource,
