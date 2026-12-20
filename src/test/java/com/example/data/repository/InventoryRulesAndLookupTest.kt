@@ -90,6 +90,7 @@ class InventoryRulesAndLookupTest {
             Warehouse(name = "مخزن بلا الصنف", managerName = "أمين 2")
         )
         val itemId = repo.insertItem(Item(name = "صنف موجود بمخزن واحد"))
+        val absentItemId = repo.insertItem(Item(name = "صنف غير مضاف إلى أي مخزن"))
 
         repo.addItemDirectlyToWarehouse(
             warehouseId = firstWarehouseId,
@@ -112,6 +113,7 @@ class InventoryRulesAndLookupTest {
         assertFalse(snapshot.warehouseItemStocks.any {
             it.itemId == itemId && it.warehouseId == secondWarehouseId
         })
+        assertFalse(snapshot.warehouseItemStocks.any { it.itemId == absentItemId })
 
         // An explicitly assigned zero-balance row remains a real warehouse row.
         repo.addItemDirectlyToWarehouse(
