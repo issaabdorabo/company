@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -509,7 +510,6 @@ fun TransactionsScreen(
                                 ) { (key, unitRows) ->
                                     val warehouseId = key.first
                                     val itemId = key.second
-                                    val first = unitRows.first()
                                     val itemName = items.firstOrNull { it.id == itemId }?.name ?: "صنف محذوف"
                                     val warehouseName = warehouses.firstOrNull { it.id == warehouseId }?.name ?: "مخزن غير معروف"
                                     val selectedCount = unitRows.count { it.id in selectedExcludedSerialIds }
