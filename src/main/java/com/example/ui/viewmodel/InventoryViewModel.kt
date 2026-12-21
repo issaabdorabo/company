@@ -594,6 +594,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val excelImportProgress: StateFlow<Int?> = _excelImportProgress.asStateFlow()
 
     private var subSyncJob: Job? = null
+    private var ammunitionCloudSyncJob: Job? = null
     private var presenceHeartbeatJob: Job? = null
     private var deviceRevocationJob: Job? = null
     private var workspaceRealtimeJob: Job? = null
@@ -766,6 +767,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         workspaceRealtimeJob?.cancel()
         connectivitySyncJob?.cancel()
+        ammunitionCloudSyncJob?.cancel()
         super.onCleared()
         subSyncJob?.cancel()
         presenceHeartbeatJob?.cancel()
@@ -3258,6 +3260,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
      * Save an ammunition sub-unit count as one local mutation. Stock and unit rows are
      * committed together, then the durable cloud outbox is updated before the dialog closes.
      */
+    /**
+     * Ammunition count edits are local-first: update only the requested sub-unit,
+     * queue only the changed rows, then coalesce cloud work outside the save callback.
+     */
     fun updateAmmunitionSubUnitCount(
         warehouseId: Long,
         itemId: Long,
@@ -3275,19 +3281,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 require(newCount >= 0) { "عدد الذخائر لا يمكن أن يكون سالباً" }
                 val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
                 val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
-                val normalizedSubUnit = subUnit.trim().takeUnless { it == "بدون وحدة" }.orEmpty()
+                val normalizedSubUnit = subUnit.trim().takeUnless { it.isBlank() || it == "بدون وحدة" }.orEmpty()
                 val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
                 val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
 
                 val details = app.supabaseSyncEngine.withLocalSerialMutation {
-                    val activeRows = repository.getSerialsList(warehouseId, itemId)
-                    val columnRows = activeRows.filter { it.subUnit.trim().equals(normalizedSubUnit, ignoreCase = true) }
-                    val difference = newCount - columnRows.size
+                    val previousCount = repository.getAmmunitionSubUnitCount(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        subUnit = normalizedSubUnit
+                    )
+                    val difference = newCount - previousCount
                     if (difference == 0) {
                         null
                     } else {
                         val title = "تعديل عدد الذخائر: $itemName"
                         var deletedRecords: List<ItemUnitSerialRecord> = emptyList()
+                        var changedSerialRecords: List<ItemUnitSerialRecord> = emptyList()
                         var adjustmentVoucherId: Long? = null
                         val operationDetails: String
                         val auditDetails: String
@@ -3298,30 +3308,28 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 itemId = itemId,
                                 subUnit = normalizedSubUnit,
                                 additionalUnits = difference,
-                                reasonNote = "زيادة عدد الذخائر للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }})",
+                                reasonNote = "زيادة عدد الذخائر للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }})",
                                 actorName = actorName,
                                 actorDeviceName = actorDevice
                             )
                             adjustmentVoucherId = increase.first
-                            operationDetails = "تمت زيادة ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من ${columnRows.size} إلى $newCount."
+                            changedSerialRecords = increase.second
+                            operationDetails = "تم تعديل ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }}) من $previousCount إلى $newCount."
                             auditDetails = operationDetails
                         } else {
-                            val ids = columnRows
-                                .sortedWith(compareByDescending<ItemUnitSerialRecord> { it.unitIndex }.thenByDescending { it.id })
-                                .take(-difference)
-                                .mapTo(mutableSetOf()) { it.id }
-                            val deletion = repository.deleteSerialUnitsAndReduceStock(
+                            val deletion = repository.deleteAmmunitionSubUnitUnitsAndReduceStock(
                                 warehouseId = warehouseId,
                                 itemId = itemId,
-                                serialRecordIds = ids,
-                                reasonNote = "تخفيض عدد الذخائر للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }})",
+                                subUnit = normalizedSubUnit,
+                                unitsToRemove = -difference,
+                                reasonNote = "تخفيض عدد الذخائر للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }})",
                                 actorName = actorName,
                                 actorDeviceName = actorDevice
                             )
                             deletedRecords = deletion.deletedRecords
                             adjustmentVoucherId = deletion.adjustmentVoucherId
                             val balanceText = deletion.balanceReduced.toString().removeSuffix(".0")
-                            operationDetails = "تم تخفيض عدد ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من ${columnRows.size} إلى $newCount. تم حذف ${deletedRecords.size} صف، وتخفيض الرصيد بمقدار $balanceText."
+                            operationDetails = "تم تعديل ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }}) من $previousCount إلى $newCount. تم حذف \${deletedRecords.size} صف، وتخفيض الرصيد بمقدار $balanceText."
                             auditDetails = buildDeletedSerialArchiveDetails(
                                 archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
                                 targetSection = "ACTIVE",
@@ -3354,6 +3362,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             targetItemIds = setOf(itemId),
                             targetVoucherIds = emptySet(),
                             deletedSerialRecords = deletedRecords,
+                            serialRecordsOverride = changedSerialRecords,
+                            targetAdjustmentIdsOverride = adjustmentVoucherId?.let(::setOf) ?: emptySet(),
                             title = title,
                             details = operationDetails,
                             actorName = actorName,
@@ -3381,15 +3391,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (details == null) {
                     _userMessage.emit("العدد المحدد مطابق للعدد الحالي؛ لا توجد تغييرات للحفظ")
                 } else {
-                    SupabaseSyncWorker.requestImmediate(getApplication())
-                    viewModelScope.launch {
-                        runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                            .onFailure { error ->
-                                _lastSyncError.value =
-                                    "تم حفظ تعديل الذخائر محلياً ووضعه في طابور المزامنة: ${formatCloudSyncFailure(error)}"
-                            }
-                    }
-                    _userMessage.emit("تم حفظ تعديل الذخائر محلياً بنجاح")
+                    scheduleAmmunitionCloudSync()
+                    _userMessage.emit("تم حفظ تعديل الذخائر محلياً بنجاح، وستتم مزامنته بالخلفية")
                 }
                 onComplete(true)
             } catch (cancelled: CancellationException) {
@@ -3400,6 +3403,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 onComplete(false)
             }
+        }
+    }
+
+    private fun scheduleAmmunitionCloudSync() {
+        SupabaseSyncWorker.requestImmediate(getApplication())
+        // Coalesce consecutive edits in the same table into one background fallback.
+        // WorkManager remains responsible for retrying if the network is unavailable.
+        ammunitionCloudSyncJob?.cancel()
+        ammunitionCloudSyncJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(900L)
+            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                .onFailure { error ->
+                    if (!isTransientCloudFailure(error)) {
+                        _lastSyncError.value =
+                            "تم حفظ تعديل الذخائر محلياً ووضعه في طابور المزامنة: \${formatCloudSyncFailure(error)}"
+                    }
+                }
         }
     }
 
