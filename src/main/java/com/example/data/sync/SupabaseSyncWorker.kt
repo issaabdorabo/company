@@ -52,7 +52,10 @@ class SupabaseSyncWorker(
             val request = OneTimeWorkRequestBuilder<SupabaseSyncWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(IMMEDIATE, ExistingWorkPolicy.REPLACE, request)
+            // Do not cancel/restart an already queued sync for every new local mutation.
+            // The worker reads the durable outbox when it starts, while foreground sync
+            // attempts cover mutations queued during an active worker run.
+            WorkManager.getInstance(context).enqueueUniqueWork(IMMEDIATE, ExistingWorkPolicy.KEEP, request)
         }
     }
 }
