@@ -37,6 +37,7 @@ import com.example.data.model.WarehouseParty
 import com.example.data.model.WarehouseStockSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -1802,25 +1803,41 @@ class InventoryRepository(
     fun observeSerialRecordsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>> =
         itemUnitSerialDao.observeSerialsForWarehouse(warehouseId)
 
-    fun observeAmmunitionSubUnitCounts(warehouseId: Long): Flow<List<AmmunitionSubUnitCount>> =
-        itemUnitSerialDao.observeAmmunitionSubUnitCounts(warehouseId)
+    fun observeAmmunitionSubUnitCounts(
+        warehouseId: Long,
+        itemIds: Collection<Long>
+    ): Flow<List<AmmunitionSubUnitCount>> {
+        val batches = itemIds.distinct().chunked(500)
+        if (batches.isEmpty()) return emptyFlow()
+        return combine(batches.map { batch ->
+            itemUnitSerialDao.observeAmmunitionSubUnitCounts(warehouseId, batch)
+        }) { batchResults ->
+            batchResults.flatMap { it }
+        }
+    }
 
     fun observeWarehouseItemSerialSummaries(): Flow<List<WarehouseItemSerialSummary>> =
         itemUnitSerialDao.observeWarehouseItemSerialSummaries()
 
     suspend fun getAmmunitionSerialsForSubUnit(
         warehouseId: Long,
+        itemIds: Collection<Long>,
         subUnit: String,
         isExcluded: Boolean
     ): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
+        val allowedItemIds = itemIds.distinct()
+        if (allowedItemIds.isEmpty()) return@withContext emptyList()
         val normalizedSubUnit = subUnit.trim().takeUnless {
             it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
         }.orEmpty()
-        itemUnitSerialDao.getAmmunitionSerialsForSubUnit(
-            warehouseId = warehouseId,
-            subUnit = normalizedSubUnit,
-            isExcluded = isExcluded
-        )
+        allowedItemIds.chunked(500).flatMap { batch ->
+            itemUnitSerialDao.getAmmunitionSerialsForSubUnit(
+                warehouseId = warehouseId,
+                itemIds = batch,
+                subUnit = normalizedSubUnit,
+                isExcluded = isExcluded
+            )
+        }
     }
 
     suspend fun getExcludedAmmunitionSerialsForItems(
