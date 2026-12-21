@@ -32,6 +32,7 @@ import com.example.data.model.ItemCategory
 import com.example.data.model.ItemStatus
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.AmmunitionSubUnitCount
 import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
@@ -582,6 +583,30 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun observeSerialRecordsForWarehouse(warehouseId: Long): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
         repository.observeSerialRecordsForWarehouse(warehouseId)
+
+    fun observeAmmunitionSubUnitCounts(warehouseId: Long): kotlinx.coroutines.flow.Flow<List<AmmunitionSubUnitCount>> =
+        repository.observeAmmunitionSubUnitCounts(warehouseId)
+
+    fun loadAmmunitionSubUnitRecords(
+        warehouseId: Long,
+        subUnit: String,
+        isExcluded: Boolean,
+        onLoaded: (List<ItemUnitSerialRecord>) -> Unit
+    ) {
+        viewModelScope.launch {
+            onLoaded(repository.getAmmunitionSerialsForSubUnit(warehouseId, subUnit, isExcluded))
+        }
+    }
+
+    fun loadExcludedAmmunitionSerials(
+        warehouseId: Long,
+        itemIds: Collection<Long>,
+        onLoaded: (List<ItemUnitSerialRecord>) -> Unit
+    ) {
+        viewModelScope.launch {
+            onLoaded(repository.getExcludedAmmunitionSerialsForItems(warehouseId, itemIds))
+        }
+    }
 
     val personnelRecords: StateFlow<List<PersonnelRecord>> = repository.allPersonnelRecords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
