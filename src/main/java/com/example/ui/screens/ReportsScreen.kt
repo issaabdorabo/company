@@ -509,9 +509,88 @@ fun ReportsScreen(
             .filter { it.isNotBlank() }.distinct().sorted()
     }
     val serialById = remember(reportSerialRecords) { reportSerialRecords.associateBy { it.id } }
-    val allVouchers = (snapshot?.vouchers ?: emptyList()).filter { v ->
-        (v.voucher.sourceWarehouseId == null || v.voucher.sourceWarehouseId in reportWarehouseIds) &&
-            (v.voucher.destinationWarehouseId == null || v.voucher.destinationWarehouseId in reportWarehouseIds)
+    val allVouchers = remember(snapshot?.vouchers, reportWarehouseIds) {
+        (snapshot?.vouchers ?: emptyList()).filter { voucherWithItems ->
+            (voucherWithItems.voucher.sourceWarehouseId == null ||
+                voucherWithItems.voucher.sourceWarehouseId in reportWarehouseIds) &&
+                (voucherWithItems.voucher.destinationWarehouseId == null ||
+                    voucherWithItems.voucher.destinationWarehouseId in reportWarehouseIds)
+        }
+    }
+    val custodianByWarehouseItem = remember(allVouchers) {
+        buildMap<Pair<Long, Long>, Pair<Long, String>> {
+            allVouchers.forEach { wrapper ->
+                val voucher = wrapper.voucher
+                val relatedWarehouseIds = setOfNotNull(
+                    voucher.sourceWarehouseId,
+                    voucher.destinationWarehouseId
+                )
+                wrapper.items.forEach { line ->
+                    val receiver = line.itemReceiverName.trim()
+                    if (receiver.isNotBlank() && !receiver.equals("null", ignoreCase = true)) {
+                        relatedWarehouseIds.forEach { warehouseId ->
+                            val key = warehouseId to line.itemId
+                            val previous = this[key]
+                            if (previous == null || voucher.date > previous.first) {
+                                this[key] = voucher.date to receiver
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val custodianBySerialId = remember(allVouchers) {
+        buildMap<Triple<Long, Long, Long>, Pair<Long, String>> {
+            allVouchers.forEach { wrapper ->
+                val voucher = wrapper.voucher
+                val relatedWarehouseIds = setOfNotNull(
+                    voucher.sourceWarehouseId,
+                    voucher.destinationWarehouseId
+                )
+                wrapper.items.forEach { line ->
+                    val serialId = line.sourceSerialRecordId
+                    val receiver = line.itemReceiverName.trim()
+                    if (serialId != null && receiver.isNotBlank() &&
+                        !receiver.equals("null", ignoreCase = true)
+                    ) {
+                        relatedWarehouseIds.forEach { warehouseId ->
+                            val key = Triple(warehouseId, line.itemId, serialId)
+                            val previous = this[key]
+                            if (previous == null || voucher.date > previous.first) {
+                                this[key] = voucher.date to receiver
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val custodianByUnitIdentity = remember(allVouchers) {
+        buildMap<Triple<Long, Long, Pair<Int, String>>, Pair<Long, String>> {
+            allVouchers.forEach { wrapper ->
+                val voucher = wrapper.voucher
+                val relatedWarehouseIds = setOfNotNull(
+                    voucher.sourceWarehouseId,
+                    voucher.destinationWarehouseId
+                )
+                wrapper.items.forEach { line ->
+                    val unitIndex = line.sourceUnitIndex
+                    val receiver = line.itemReceiverName.trim()
+                    if (unitIndex != null && receiver.isNotBlank() &&
+                        !receiver.equals("null", ignoreCase = true)
+                    ) {
+                        relatedWarehouseIds.forEach { warehouseId ->
+                            val key = Triple(warehouseId, line.itemId, unitIndex to line.serialNumber)
+                            val previous = this[key]
+                            if (previous == null || voucher.date > previous.first) {
+                                this[key] = voucher.date to receiver
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     fun itemCustodianName(
         warehouseId: Long,
@@ -519,25 +598,19 @@ fun ReportsScreen(
         serialId: Long? = null,
         unitIndex: Int? = null,
         serialNumber: String = ""
-    ): String = allVouchers.asSequence()
-        .filter { wrapper ->
-            wrapper.voucher.sourceWarehouseId == warehouseId ||
-                wrapper.voucher.destinationWarehouseId == warehouseId
+    ): String {
+        if (serialId == null) {
+            return custodianByWarehouseItem[warehouseId to itemId]?.second.orEmpty()
         }
-        .flatMap { wrapper ->
-            wrapper.items.asSequence()
-                .filter { line ->
-                    line.itemId == itemId &&
-                        (serialId == null ||
-                            line.sourceSerialRecordId == serialId ||
-                            (line.sourceUnitIndex == unitIndex && line.serialNumber == serialNumber))
-                }
-                .map { wrapper.voucher.date to it.itemReceiverName.trim() }
+        val bySerialId = custodianBySerialId[Triple(warehouseId, itemId, serialId)]
+        val byLegacyIdentity = unitIndex?.let { index ->
+            custodianByUnitIdentity[Triple(warehouseId, itemId, index to serialNumber)]
         }
-        .filter { it.second.isNotBlank() && !it.second.equals("null", ignoreCase = true) }
-        .maxByOrNull { it.first }
-        ?.second
-        .orEmpty()
+        return listOfNotNull(bySerialId, byLegacyIdentity)
+            .maxByOrNull { it.first }
+            ?.second
+            .orEmpty()
+    }
 
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
 
