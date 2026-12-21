@@ -603,6 +603,9 @@ interface ItemUnitSerialDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateSerials(serials: List<ItemUnitSerialRecord>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSerialsIfAbsent(serials: List<ItemUnitSerialRecord>): List<Long>
+
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     suspend fun getAllSerialsList(): List<ItemUnitSerialRecord>
 
