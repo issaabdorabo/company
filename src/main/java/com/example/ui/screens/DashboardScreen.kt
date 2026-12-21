@@ -2390,7 +2390,6 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -3036,7 +3035,6 @@ private fun AnimatedWarehouseBarChartCard(
             }
         }
     }
-}
 }
 
 private fun writeWarehouseComparisonPdf(
