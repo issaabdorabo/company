@@ -540,6 +540,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                             when (destination) {
                                 AppNavDestination.DASHBOARD -> DashboardScreen(
                                     snapshot = stockSnapshot,
+                                    warehouseItemSerialSummaries = viewModel.warehouseItemSerialSummaries,
                                     operationAuditLogs = operationAuditLogs,
                                     personnelRecords = personnelRecords,
                                     personnelLookupOptions = personnelLookupOptions,
