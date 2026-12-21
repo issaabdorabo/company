@@ -1757,13 +1757,25 @@ class InventoryRepository(
                 )
             }
 
-            val stored = getLiveUndisbursedSerials()
+            val itemIds = candidates.map { it.itemId }.distinct()
+            val normalizedNumbers = candidates
+                .map { it.serialNumber.trim().uppercase(Locale.ROOT) }
+                .distinct()
+            val stored = itemIds.chunked(400).flatMap { itemBatch ->
+                normalizedNumbers.chunked(400).flatMap { numberBatch ->
+                    itemUnitSerialDao.getLiveUndisbursedSerialsForNumbers(
+                        itemIds = itemBatch,
+                        normalizedSerialNumbers = numberBatch
+                    )
+                }
+            }
+            val storedByIdentity = stored.groupBy {
+                it.itemId to it.serialNumber.trim().uppercase(Locale.ROOT)
+            }
             for (candidate in candidates) {
                 val normalized = candidate.serialNumber.trim().uppercase(Locale.ROOT)
-                val duplicate = stored.firstOrNull { row ->
-                    row.itemId == candidate.itemId &&
-                        row.serialNumber.trim().uppercase(Locale.ROOT) == normalized &&
-                        !(candidate.id > 0L && row.id == candidate.id) &&
+                val duplicate = storedByIdentity[candidate.itemId to normalized].orEmpty().firstOrNull { row ->
+                    !(candidate.id > 0L && row.id == candidate.id) &&
                         !(candidate.id == 0L && row.warehouseId == candidate.warehouseId &&
                             row.itemId == candidate.itemId && row.unitIndex == candidate.unitIndex)
                 }
@@ -1802,6 +1814,23 @@ class InventoryRepository(
 
     fun observeSerialRecordsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>> =
         itemUnitSerialDao.observeSerialsForWarehouse(warehouseId)
+
+    fun observeSerialRecordsForWarehouses(warehouseIds: Collection<Long>): Flow<List<ItemUnitSerialRecord>> {
+        val batches = warehouseIds.distinct().chunked(500)
+        if (batches.isEmpty()) return emptyFlow()
+        return combine(batches.map { batch ->
+            itemUnitSerialDao.observeSerialsForWarehouses(batch)
+        }) { batchResults ->
+            batchResults.flatMap { it }
+        }
+    }
+
+    suspend fun getAllSerialsForWarehouseItem(
+        warehouseId: Long,
+        itemId: Long
+    ): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
+        itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
+    }
 
     fun observeAmmunitionSubUnitCounts(
         warehouseId: Long,
@@ -2017,10 +2046,6 @@ class InventoryRepository(
     suspend fun saveSerialsAndReturn(serials: List<ItemUnitSerialRecord>): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         if (serials.isEmpty()) return@withContext emptyList()
         database.withTransaction {
-            val existingRows = itemUnitSerialDao.getAllSerialsList()
-            val existingById = existingRows.associateBy { it.id }
-            val reservedIds = existingRows.mapTo(mutableSetOf()) { it.id }
-            val assignedIds = mutableSetOf<Long>()
             val identities = serials.map { Triple(it.warehouseId, it.itemId, it.unitIndex) }
             val explicitIds = serials.mapNotNull { it.id.takeIf { id -> id > 0L } }
             require(identities.distinct().size == identities.size) {
@@ -2029,21 +2054,24 @@ class InventoryRepository(
             require(explicitIds.distinct().size == explicitIds.size) {
                 "معرّف الوحدة الداخلية مكرر داخل قائمة الحفظ"
             }
+
+            // Load only rows explicitly being edited. A full-table serial read on every
+            // save made a one-cell edit slower as the database grew.
+            val existingRows = explicitIds.chunked(400).flatMap { itemUnitSerialDao.getSerialsByIds(it) }
+            val existingById = existingRows.associateBy { it.id }
+            val assignedIds = explicitIds.toMutableSet()
             val now = System.currentTimeMillis()
 
             fun allocateId(): Long {
-                var candidate: Long
-                do {
-                    candidate = nextCloudSafeId()
-                } while (candidate <= 0L || candidate in reservedIds)
-                reservedIds.add(candidate)
-                return candidate
+                while (true) {
+                    val candidate = nextCloudSafeId()
+                    if (candidate > 0L && assignedIds.add(candidate)) return candidate
+                }
             }
 
-            val prepared = serials.map { rec ->
-                val rowWithSameId = rec.id.takeIf { it > 0L }?.let(existingById::get)
+            val prepared = serials.mapTo(mutableListOf()) { rec ->
                 val resolvedId = if (rec.id > 0L) {
-                    val existing = rowWithSameId
+                    val existing = existingById[rec.id]
                         ?: throw IllegalStateException("الوحدة ذات المعرّف ${rec.id} لم تعد موجودة؛ حدّث القائمة قبل الحفظ")
                     require(
                         existing.warehouseId == rec.warehouseId &&
@@ -2051,23 +2079,49 @@ class InventoryRepository(
                     ) {
                         "معرّف الوحدة ${rec.id} مرتبط حالياً بمخزن أو صنف آخر؛ حدّث القائمة قبل الحفظ"
                     }
-                    require(rec.id !in assignedIds) { "معرّف الوحدة الداخلية مستخدم أكثر من مرة" }
-                    rec.id.also { assignedIds.add(it) }
+                    rec.id
                 } else {
-                    allocateId().also { assignedIds.add(it) }
+                    allocateId()
                 }
                 rec.copy(id = resolvedId, updatedAt = now)
             }
 
-            itemUnitSerialDao.insertOrUpdateSerials(prepared)
-            val persisted = prepared.mapNotNull { itemUnitSerialDao.getSerialById(it.id) }
-            check(persisted.size == prepared.size) {
+            // Existing IDs are verified before REPLACE is used. New IDs use INSERT IGNORE,
+            // so a rare random collision can never overwrite an unrelated unit.
+            val existingPrepared = prepared.filter { it.id in existingById }
+            existingPrepared.chunked(400).forEach { itemUnitSerialDao.insertOrUpdateSerials(it) }
+
+            var pendingNew = serials.indices
+                .filter { serials[it].id <= 0L }
+                .map { index -> index to prepared[index] }
+            while (pendingNew.isNotEmpty()) {
+                val retry = mutableListOf<Pair<Int, ItemUnitSerialRecord>>()
+                pendingNew.chunked(400).forEach { batch ->
+                    val insertedIds = itemUnitSerialDao.insertSerialsIfAbsent(batch.map { it.second })
+                    check(insertedIds.size == batch.size) {
+                        "تعذر تأكيد حفظ صفوف الوحدات؛ أُلغيت العملية"
+                    }
+                    batch.forEachIndexed { index, (inputIndex, row) ->
+                        if (insertedIds[index] <= 0L) {
+                            val replacement = row.copy(id = allocateId())
+                            prepared[inputIndex] = replacement
+                            retry += inputIndex to replacement
+                        }
+                    }
+                }
+                pendingNew = retry
+            }
+
+            val persistedRows = prepared.map { it.id }.distinct().chunked(400)
+                .flatMap { itemUnitSerialDao.getSerialsByIds(it) }
+            val persistedById = persistedRows.associateBy { it.id }
+            check(persistedById.size == prepared.size) {
                 "لم يتم حفظ جميع الأرقام المميزة في قاعدة البيانات"
             }
-            prepared.forEach { expected ->
-                val actual = persisted.firstOrNull { it.id == expected.id }
-                check(actual != null &&
-                    actual.warehouseId == expected.warehouseId &&
+            prepared.map { expected ->
+                val actual = persistedById[expected.id]
+                    ?: throw IllegalStateException("تعذر التحقق من حفظ بيانات الوحدة رقم ${expected.unitIndex}")
+                check(actual.warehouseId == expected.warehouseId &&
                     actual.itemId == expected.itemId &&
                     actual.unitIndex == expected.unitIndex &&
                     actual.serialNumber == expected.serialNumber &&
@@ -2086,8 +2140,8 @@ class InventoryRepository(
                 ) {
                     "تعذر التحقق من حفظ بيانات الوحدة رقم " + expected.unitIndex
                 }
+                actual
             }
-            persisted
         }
     }
 
@@ -2111,50 +2165,77 @@ class InventoryRepository(
         warehouseId: Long,
         itemId: Long,
         expectedCount: Int
-    ): SerialUnitReconciliationResult = withContext(Dispatchers.IO) {
-        require(expectedCount >= 0) { "عدد الوحدات لا يمكن أن يكون سالباً" }
+    ): SerialUnitReconciliationResult =
+        ensureSerialUnitsForWarehouseStock(warehouseId, listOf(itemId to expectedCount))[itemId]
+            ?: SerialUnitReconciliationResult(
+                records = emptyList(),
+                deletedRecords = emptyList(),
+                changed = false
+            )
+
+    /**
+     * Reconcile every row-managed item in one warehouse in a single transaction.
+     * The old screen path opened one transaction per item and re-read the whole
+     * serial table to reserve IDs for every new placeholder.
+     */
+    suspend fun ensureSerialUnitsForWarehouseStock(
+        warehouseId: Long,
+        expectedCounts: Collection<Pair<Long, Int>>
+    ): Map<Long, SerialUnitReconciliationResult> = withContext(Dispatchers.IO) {
+        val expectedByItem = expectedCounts.toMap()
+        require(expectedByItem.values.all { it >= 0 }) { "عدد الوحدات لا يمكن أن يكون سالباً" }
+        if (expectedByItem.isEmpty()) return@withContext emptyMap()
+
         database.withTransaction {
-            val currentRows = itemUnitSerialDao.getSerialsList(warehouseId, itemId)
-                .distinctBy { it.id }
-                .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
-
-            // Preserve every row that contains user-entered unit data. Remove only blank
-            // placeholders that exceed the available balance, regardless of their order
-            // among populated rows, so a blank row cannot keep an extra active slot alive.
-            val safeSurplusRows = selectSafeSurplusSerialRows(currentRows, expectedCount)
-            safeSurplusRows.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
-            val safeSurplusIds = safeSurplusRows.mapTo(mutableSetOf()) { it.id }
-            val retainedRows = currentRows.filterNot { it.id in safeSurplusIds }
-
+            val currentRowsByItem = itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
+                .groupBy { it.itemId }
+            val orderedRowsByItem = mutableMapOf<Long, List<ItemUnitSerialRecord>>()
+            val deletedRowsByItem = mutableMapOf<Long, List<ItemUnitSerialRecord>>()
+            val changedByItem = mutableMapOf<Long, Boolean>()
+            val rowsToDelete = mutableListOf<Long>()
+            val rowsToUpdate = mutableListOf<ItemUnitSerialRecord>()
+            val newRowsByItem = mutableMapOf<Long, MutableList<ItemUnitSerialRecord>>()
+            val pendingNewRows = mutableListOf<Pair<Long, ItemUnitSerialRecord>>()
+            val allocatedIds = mutableSetOf<Long>()
             val now = System.currentTimeMillis()
-            var changed = safeSurplusRows.isNotEmpty()
-            val orderedRows = retainedRows.mapIndexed { index, record ->
-                val visibleIndex = index + 1
-                if (record.unitIndex == visibleIndex) record
-                else {
-                    changed = true
-                    record.copy(unitIndex = visibleIndex, updatedAt = now)
+
+            fun allocateId(): Long {
+                while (true) {
+                    val candidate = nextCloudSafeId()
+                    if (candidate > 0L && allocatedIds.add(candidate)) return candidate
                 }
             }
-            val rowsToUpdate = serialRowsNeedingIndexUpdate(currentRows, orderedRows)
-            if (rowsToUpdate.isNotEmpty()) {
-                itemUnitSerialDao.insertOrUpdateSerials(rowsToUpdate)
-            }
 
-            val reservedIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
-            val newRows = mutableListOf<ItemUnitSerialRecord>()
-            while (orderedRows.size + newRows.size < expectedCount) {
-                var newId: Long
-                do {
-                    newId = nextCloudSafeId()
-                } while (newId <= 0L || newId in reservedIds)
-                reservedIds.add(newId)
-                newRows.add(
-                    ItemUnitSerialRecord(
-                        id = newId,
+            expectedByItem.forEach { (itemId, expectedCount) ->
+                val currentRows = currentRowsByItem[itemId].orEmpty()
+                    .distinctBy { it.id }
+                    .sortedWith(compareBy<ItemUnitSerialRecord> { it.unitIndex }.thenBy { it.id })
+
+                // Preserve populated units. Only safe blank placeholders may be removed
+                // when the actual stock balance is smaller than the current row count.
+                val safeSurplusRows = selectSafeSurplusSerialRows(currentRows, expectedCount)
+                val safeSurplusIds = safeSurplusRows.mapTo(mutableSetOf()) { it.id }
+                val retainedRows = currentRows.filterNot { it.id in safeSurplusIds }
+                val orderedRows = retainedRows.mapIndexed { index, record ->
+                    val visibleIndex = index + 1
+                    if (record.unitIndex == visibleIndex) record
+                    else record.copy(unitIndex = visibleIndex, updatedAt = now)
+                }
+                val changedRows = serialRowsNeedingIndexUpdate(currentRows, orderedRows)
+                rowsToDelete += safeSurplusRows.map { it.id }
+                rowsToUpdate += changedRows
+                orderedRowsByItem[itemId] = orderedRows
+                deletedRowsByItem[itemId] = safeSurplusRows
+                changedByItem[itemId] =
+                    safeSurplusRows.isNotEmpty() || changedRows.isNotEmpty()
+
+                var nextUnitIndex = orderedRows.size + 1
+                while (nextUnitIndex <= expectedCount) {
+                    val newRecord = ItemUnitSerialRecord(
+                        id = allocateId(),
                         warehouseId = warehouseId,
                         itemId = itemId,
-                        unitIndex = orderedRows.size + newRows.size + 1,
+                        unitIndex = nextUnitIndex,
                         serialNumber = "",
                         subUnit = "",
                         status = "موجود",
@@ -2165,16 +2246,44 @@ class InventoryRepository(
                         disbursedVoucherId = null,
                         updatedAt = now
                     )
-                )
-                changed = true
+                    pendingNewRows += itemId to newRecord
+                    nextUnitIndex++
+                    changedByItem[itemId] = true
+                }
             }
-            if (newRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(newRows)
 
-            SerialUnitReconciliationResult(
-                records = orderedRows + newRows,
-                deletedRecords = safeSurplusRows,
-                changed = changed
-            )
+            rowsToDelete.chunked(400).forEach { itemUnitSerialDao.deleteSerialsByIds(it) }
+            rowsToUpdate.chunked(400).forEach { itemUnitSerialDao.insertOrUpdateSerials(it) }
+
+            // Use INSERT IGNORE for newly generated IDs. A collision is retried with a
+            // fresh ID instead of allowing REPLACE to overwrite an unrelated unit.
+            var pending = pendingNewRows
+            while (pending.isNotEmpty()) {
+                val retry = mutableListOf<Pair<Long, ItemUnitSerialRecord>>()
+                pending.chunked(400).forEach { batch ->
+                    val insertedIds = itemUnitSerialDao.insertSerialsIfAbsent(batch.map { it.second })
+                    check(insertedIds.size == batch.size) {
+                        "تعذر تأكيد إنشاء صفوف الوحدات؛ أُلغيت المراجعة"
+                    }
+                    batch.forEachIndexed { index, (itemId, record) ->
+                        if (insertedIds[index] > 0L) {
+                            newRowsByItem.getOrPut(itemId) { mutableListOf() }.add(record)
+                        } else {
+                            retry += itemId to record.copy(id = allocateId())
+                        }
+                    }
+                }
+                pending = retry
+            }
+
+            expectedByItem.keys.associateWith { itemId ->
+                SerialUnitReconciliationResult(
+                    records = orderedRowsByItem[itemId].orEmpty() +
+                        newRowsByItem[itemId].orEmpty(),
+                    deletedRecords = deletedRowsByItem[itemId].orEmpty(),
+                    changed = changedByItem[itemId] == true
+                )
+            }
         }
     }
 
@@ -3284,8 +3393,11 @@ class InventoryRepository(
             }
         }
 
+        val stockRowsByWarehouse = warehouseItemStocks.groupBy { it.warehouseId }
+        val stockRowsByItem = warehouseItemStocks.groupBy { it.itemId }
+        val balancesByItem = warehouseItemStockMap.entries.groupBy { it.key.second }
         val warehouseSummaries = warehouses.map { warehouse ->
-            val rows = warehouseItemStocks.filter { it.warehouseId == warehouse.id }
+            val rows = stockRowsByWarehouse[warehouse.id].orEmpty()
             WarehouseStockSummary(
                 warehouseId = warehouse.id,
                 warehouseName = warehouse.name,
@@ -3297,13 +3409,11 @@ class InventoryRepository(
             )
         }
 
-        // Totals are reconstructed from each warehouse balance, so each manual count
-        // remains authoritative without replaying the operations before that count.
+        // Pre-group totals once; repeated per-item/per-warehouse filtering made every
+        // Room emission increasingly expensive as the catalogue and history grew.
         val itemStockInfos = items.map { item ->
-            val stock = warehouseItemStockMap
-                .filterKeys { it.second == item.id }
-                .values.sum()
-            val minimum = warehouseItemStocks.filter { it.itemId == item.id }
+            val stock = balancesByItem[item.id].orEmpty().sumOf { it.value }
+            val minimum = stockRowsByItem[item.id].orEmpty()
                 .sumOf { it.minStockLevel }.takeIf { it > 0.0 } ?: item.minStockLevel
             val outOfStock = stock <= 0.0001
             ItemStockInfo(
