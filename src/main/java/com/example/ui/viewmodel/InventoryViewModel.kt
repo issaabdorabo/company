@@ -5514,6 +5514,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onDone: (List<ItemUnitSerialRecord>) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
+        if (exclusionReason.isBlank()) {
+            viewModelScope.launch {
+                _userMessage.emit("تحذير: يجب إدخال سبب الاستبعاد قبل نقل الوحدات إلى المستبعدات")
+            }
+            return
+        }
         runAuthorizedAction(
             action = DeviceAction.EXCLUDE_SERIAL_UNITS,
             warehouseIds = setOf(warehouseId),
