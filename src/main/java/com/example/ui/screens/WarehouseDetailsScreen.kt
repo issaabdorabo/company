@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -431,6 +432,11 @@ fun WarehouseDetailsScreen(
     val suppliers by viewModel.suppliers.collectAsState()
     val parties by viewModel.parties.collectAsState()
     val serialRecords by viewModel.serialRecords.collectAsState()
+    // Scope the global serial feed once to the open warehouse; ammo rows no longer
+    // repeatedly scan serial records belonging to every other warehouse.
+    val warehouseSerialRecords = remember(serialRecords, warehouse.id) {
+        serialRecords.filter { it.warehouseId == warehouse.id }
+    }
 
     val editableRowTargets = remember(rawItemsInWarehouse, categoryByItemId) {
         rawItemsInWarehouse
@@ -450,16 +456,14 @@ fun WarehouseDetailsScreen(
         }
     }
 
-    val excludedSerialsForWarehouse = remember(serialRecords, warehouse.id) {
-        serialRecords.filter {
-            it.warehouseId == warehouse.id && it.isExcluded && it.disbursedVoucherId == null
-        }
+    val excludedSerialsForWarehouse = remember(warehouseSerialRecords) {
+        warehouseSerialRecords.filter { it.isExcluded && it.disbursedVoucherId == null }
     }
     val excludedItemIds = remember(excludedSerialsForWarehouse) {
         excludedSerialsForWarehouse.map { it.itemId }.toSet()
     }
-    val activeSerialItemIds = remember(serialRecords, warehouse.id) {
-        serialRecords.filter { it.warehouseId == warehouse.id && !it.isExcluded && it.disbursedVoucherId == null }
+    val activeSerialItemIds = remember(warehouseSerialRecords) {
+        warehouseSerialRecords.filter { !it.isExcluded && it.disbursedVoucherId == null }
             .map { it.itemId }.toSet()
     }
     // Excluded units form their own list and balance. Build the cards from the
@@ -538,7 +542,7 @@ fun WarehouseDetailsScreen(
     }
     val filteredItems = remember(
         rawItemsInWarehouse, excludedWarehouseItems, searchQuery, sortByStock, selectedCategoryFilter,
-        categoryByItemId, serialRecords, warehouse.id, showExcludedSection,
+        categoryByItemId, warehouseSerialRecords, warehouse.id, showExcludedSection,
         excludedItemIds, activeSerialItemIds
     ) {
         val sourceItems = if (showExcludedSection) excludedWarehouseItems else rawItemsInWarehouse
@@ -555,8 +559,7 @@ fun WarehouseDetailsScreen(
         val list = if (query.isBlank()) sectionItems
         else sectionItems.filter { itemStock ->
             matchesSearch(itemStock.itemName) ||
-                serialRecords.any { unit ->
-                    unit.warehouseId == warehouse.id &&
+                warehouseSerialRecords.any { unit ->
                         unit.itemId == itemStock.itemId &&
                         unit.disbursedVoucherId == null &&
                         unit.isExcluded == showExcludedSection &&
@@ -927,7 +930,7 @@ fun WarehouseDetailsScreen(
                             items = standardCategoryItems,
                             modifier = if (ammunitionItems.isNotEmpty()) Modifier.heightIn(max = 420.dp) else Modifier.weight(1f),
                             warehouseId = warehouse.id,
-                            serialRecords = serialRecords,
+                            serialRecords = warehouseSerialRecords,
                             vouchers = allVouchers,
                             isExcluded = showExcludedSection,
                             verticalScrollState = warehouseTableScrollState,
@@ -1022,11 +1025,11 @@ fun WarehouseDetailsScreen(
                         }
                         WarehouseAmmunitionSpreadsheet(
                             items = ammunitionItems,
-                            serialRecords = serialRecords,
+                            serialRecords = warehouseSerialRecords,
                             warehouseId = warehouse.id,
                             isExcluded = showExcludedSection,
                             configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
-                            allWarehouseSerialRecords = serialRecords,
+                            allWarehouseSerialRecords = warehouseSerialRecords,
                             allAmmunitionItemIds = allCatalogItems.filter { isAmmunitionWarehouseCategory(it.category) }.mapTo(mutableSetOf()) { it.id },
                             columnSummaryItems = (if (showExcludedSection) excludedWarehouseItems else rawItemsInWarehouse)
                                 .filter { isAmmunitionWarehouseCategory(categoryByItemId[it.itemId] ?: it.category) },
@@ -1040,9 +1043,8 @@ fun WarehouseDetailsScreen(
                             onDeleteItems = { selectedItems -> beginWarehouseItemDeletion(selectedItems) },
                             onRestoreItems = { selectedItems ->
                                 val selectedItemIds = selectedItems.mapTo(mutableSetOf()) { it.itemId }
-                                pendingWarehouseRowRestores = serialRecords.filter { record ->
-                                    record.warehouseId == warehouse.id &&
-                                        record.itemId in selectedItemIds &&
+                                pendingWarehouseRowRestores = warehouseSerialRecords.filter { record ->
+                                    record.itemId in selectedItemIds &&
                                         record.isExcluded &&
                                         record.disbursedVoucherId == null
                                 }.distinctBy { it.id }
@@ -1374,7 +1376,7 @@ fun WarehouseDetailsScreen(
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
                 allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
-                serialRecords = serialRecords,
+                serialRecords = warehouseSerialRecords,
                 configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                 onAddNewBeneficiary = { ben, onDone ->
                     viewModel.saveBeneficiary(ben, onDone)
@@ -1426,7 +1428,7 @@ fun WarehouseDetailsScreen(
                 parties = parties,
                 stockMap = snapshot?.stockMap ?: emptyMap(),
                 allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
-                serialRecords = serialRecords,
+                serialRecords = warehouseSerialRecords,
                 configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                 onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
                 onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
@@ -2292,22 +2294,34 @@ private fun WarehouseAmmunitionSpreadsheet(
     onDeleteSubUnitColumn: (String, List<ItemUnitSerialRecord>, () -> Unit) -> Unit = { _, _, done -> done() },
     onUpdateCount: (WarehouseItemStock, String, Int, List<ItemUnitSerialRecord>, (Boolean) -> Unit) -> Unit = { _, _, _, _, onComplete -> onComplete(false) }
 ) {
-    val activeRecords = remember(items, serialRecords, warehouseId, isExcluded) {
-        val itemIds = items.map { it.itemId }.toSet()
-        serialRecords.filter { record ->
-            record.warehouseId == warehouseId &&
-                record.itemId in itemIds &&
-                record.isExcluded == isExcluded &&
-                record.disbursedVoucherId == null
+    val recordsForColumnActions = remember(allWarehouseSerialRecords, allAmmunitionItemIds, warehouseId, isExcluded) {
+        allWarehouseSerialRecords.asSequence()
+            .filter { record ->
+                record.warehouseId == warehouseId &&
+                    record.itemId in allAmmunitionItemIds &&
+                    record.isExcluded == isExcluded &&
+                    record.disbursedVoucherId == null
+            }
+            .toList()
+    }
+    val activeRecords = remember(items, recordsForColumnActions) {
+        val itemIds = items.mapTo(mutableSetOf()) { it.itemId }
+        recordsForColumnActions.filter { it.itemId in itemIds }
+    }
+    // Pre-group serials once. Previously every row/cell re-filtered all ammo serials.
+    val recordsByItemAndSubUnit = remember(activeRecords) {
+        activeRecords.groupBy { record ->
+            record.itemId to record.subUnit.trim().takeUnless {
+                it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
+            }.orEmpty()
         }
     }
-    val recordsForColumnActions = remember(allWarehouseSerialRecords, allAmmunitionItemIds, warehouseId, isExcluded) {
-        allWarehouseSerialRecords.filter { record ->
-            record.warehouseId == warehouseId &&
-                record.itemId in allAmmunitionItemIds &&
-                record.isExcluded == isExcluded &&
-                record.disbursedVoucherId == null
-        }
+    val ammunitionTotalsBySubUnit = remember(activeRecords) {
+        activeRecords.groupingBy { record ->
+            record.subUnit.trim().takeUnless {
+                it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
+            }.orEmpty()
+        }.eachCount()
     }
     val context = LocalContext.current
     val hiddenSubUnitsPreferences = remember(context, warehouseId, isExcluded) {
@@ -2364,7 +2378,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     val totalFill = MaterialTheme.colorScheme.secondaryContainer
 
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
@@ -2483,7 +2497,9 @@ private fun WarehouseAmmunitionSpreadsheet(
                 modifier = Modifier.align(Alignment.Start)
             ) { Text("إظهار الأعمدة المخفية", fontSize = 10.sp) }
         }
-        Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        Column(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).weight(1f)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf("م", "الصنف").plus(visibleSubUnits).forEachIndexed { index, title ->
                     Box(
@@ -2501,107 +2517,118 @@ private fun WarehouseAmmunitionSpreadsheet(
                     }
                 }
             }
-            if (orderedItems.isEmpty()) {
-                Row(
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.width(cellWidths[0]).heightIn(min = 46.dp)
-                            .border(1.dp, tableBorder).padding(5.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text("—", fontSize = 10.sp) }
-                    Box(
-                        modifier = Modifier.width(cellWidths[1]).heightIn(min = 46.dp)
-                            .border(1.dp, tableBorder).padding(5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "لا توجد أصناف في هذه الفئة",
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
-                    visibleSubUnits.forEach { subUnit ->
-                        Box(
-                            modifier = Modifier.width(112.dp).heightIn(min = 46.dp)
-                                .border(1.dp, tableBorder).padding(5.dp),
-                            contentAlignment = Alignment.Center
-                        ) { Text("—", fontSize = 10.sp) }
-                    }
-                }
-            }
-            orderedItems.forEachIndexed { index, stock ->
-                val itemUnits = activeRecords.filter { it.itemId == stock.itemId }
-                val selected = stock.itemId in selectedAmmunitionItemIds
-                Row(
-                    modifier = Modifier.background(
-                        if (selected) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surface
-                    ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.width(cellWidths[0]).heightIn(min = 38.dp)
-                            .border(1.dp, tableBorder).padding(4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            (index + 1).toString(),
-                            fontSize = 11.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.width(cellWidths[1]).heightIn(min = 38.dp)
-                            .border(1.dp, tableBorder)
-                            .combinedClickable(
-                                onClick = {},
-                                onLongClick = {
-                                    if (stock.itemId in selectedAmmunitionItemIds) selectedAmmunitionItemIds.remove(stock.itemId)
-                                    else selectedAmmunitionItemIds.add(stock.itemId)
-                                }
-                            )
-                            .padding(6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            stock.itemName,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            maxLines = 2
-                        )
-                    }
-                    visibleSubUnits.forEachIndexed { subIndex, subUnit ->
-                        val unitsForColumn = itemUnits.filter {
-                            if (subUnit == "بدون وحدة") it.subUnit.isBlank()
-                            else it.subUnit.trim().equals(subUnit, ignoreCase = true)
-                        }
-                        Box(
-                            modifier = Modifier.width(cellWidths[subIndex + 2]).heightIn(min = 38.dp)
-                                .border(1.dp, tableBorder)
-                                .clickable(enabled = !isExcluded && canEditItemData) {
-                                    isSavingCount = false
-                                    editingCount = AmmunitionCountEdit(
-                                        stock = stock,
-                                        subUnit = subUnit,
-                                        currentCount = unitsForColumn.size,
-                                        records = unitsForColumn
-                                    )
-                                    editingCountText = unitsForColumn.size.toString()
-                                }
-                                .padding(6.dp),
-                            contentAlignment = Alignment.Center
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                if (orderedItems.isEmpty()) {
+                    item(key = "empty-ammunition-table") {
+                        Row(
+                            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                unitsForColumn.size.toString(),
-                                fontSize = 11.sp,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                color = if (isExcluded) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.primary
-                            )
+                            Box(
+                                modifier = Modifier.width(cellWidths[0]).heightIn(min = 46.dp)
+                                    .border(1.dp, tableBorder).padding(5.dp),
+                                contentAlignment = Alignment.Center
+                            ) { Text("—", fontSize = 10.sp) }
+                            Box(
+                                modifier = Modifier.width(cellWidths[1]).heightIn(min = 46.dp)
+                                    .border(1.dp, tableBorder).padding(5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "لا توجد أصناف في هذه الفئة",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                            visibleSubUnits.forEach { _ ->
+                                Box(
+                                    modifier = Modifier.width(112.dp).heightIn(min = 46.dp)
+                                        .border(1.dp, tableBorder).padding(5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) { Text("—", fontSize = 10.sp) }
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(
+                        items = orderedItems,
+                        key = { _, stock -> stock.itemId }
+                    ) { index, stock ->
+                        val selected = stock.itemId in selectedAmmunitionItemIds
+                        Row(
+                            modifier = Modifier.background(
+                                if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.surface
+                            ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.width(cellWidths[0]).heightIn(min = 38.dp)
+                                    .border(1.dp, tableBorder).padding(4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    (index + 1).toString(),
+                                    fontSize = 11.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                            Box(
+                                modifier = Modifier.width(cellWidths[1]).heightIn(min = 38.dp)
+                                    .border(1.dp, tableBorder)
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = {
+                                            if (stock.itemId in selectedAmmunitionItemIds) {
+                                                selectedAmmunitionItemIds.remove(stock.itemId)
+                                            } else {
+                                                selectedAmmunitionItemIds.add(stock.itemId)
+                                            }
+                                        }
+                                    )
+                                    .padding(6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    stock.itemName,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 2
+                                )
+                            }
+                            visibleSubUnits.forEachIndexed { subIndex, subUnit ->
+                                val normalizedSubUnit = subUnit.trim().takeUnless {
+                                    it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
+                                }.orEmpty()
+                                val unitsForColumn =
+                                    recordsByItemAndSubUnit[stock.itemId to normalizedSubUnit].orEmpty()
+                                Box(
+                                    modifier = Modifier.width(cellWidths[subIndex + 2]).heightIn(min = 38.dp)
+                                        .border(1.dp, tableBorder)
+                                        .clickable(enabled = !isExcluded && canEditItemData) {
+                                            isSavingCount = false
+                                            editingCount = AmmunitionCountEdit(
+                                                stock = stock,
+                                                subUnit = subUnit,
+                                                currentCount = unitsForColumn.size,
+                                                records = unitsForColumn
+                                            )
+                                            editingCountText = unitsForColumn.size.toString()
+                                        }
+                                        .padding(6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        unitsForColumn.size.toString(),
+                                        fontSize = 11.sp,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        color = if (isExcluded) MaterialTheme.colorScheme.onSurfaceVariant
+                                            else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2615,11 +2642,10 @@ private fun WarehouseAmmunitionSpreadsheet(
                     Text("الإجمالي", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 visibleSubUnits.forEach { subUnit ->
-                    val count = if (subUnit == "بدون وحدة") {
-                        activeRecords.count { it.subUnit.isBlank() }
-                    } else {
-                        activeRecords.count { it.subUnit.trim().equals(subUnit, ignoreCase = true) }
-                    }
+                    val normalizedSubUnit = subUnit.trim().takeUnless {
+                        it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
+                    }.orEmpty()
+                    val count = ammunitionTotalsBySubUnit[normalizedSubUnit] ?: 0
                     Box(
                         modifier = Modifier.width(112.dp).heightIn(min = 40.dp)
                             .background(totalFill).border(1.dp, tableBorder).padding(6.dp),
@@ -2637,9 +2663,9 @@ private fun WarehouseAmmunitionSpreadsheet(
         }
     }
     pendingSubUnitDeletion?.let { (subUnit, columnRows) ->
+        val countsByItem = columnRows.groupingBy { it.itemId }.eachCount()
         val quantitiesByItem = columnSummaryItems.mapNotNull { stock ->
-            val quantity = columnRows.count { it.itemId == stock.itemId }
-            quantity.takeIf { it > 0 }?.let { stock.itemName to it }
+            countsByItem[stock.itemId]?.takeIf { it > 0 }?.let { stock.itemName to it }
         }
         val details = if (quantitiesByItem.isEmpty()) {
             "لا توجد كميات حالية في هذا العمود. سيتم حذف العمود من العرض فقط."
