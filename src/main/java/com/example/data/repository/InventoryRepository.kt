@@ -1395,6 +1395,108 @@ class InventoryRepository(
         }
     }
 
+    /**
+     * Increase an ammunition sub-unit column and create its backing serial rows in the
+     * same Room transaction. The UI never observes a stock balance without its unit rows.
+     */
+    suspend fun increaseAmmunitionSubUnitCount(
+        warehouseId: Long,
+        itemId: Long,
+        subUnit: String,
+        additionalUnits: Int,
+        reasonNote: String,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): Pair<Long, List<ItemUnitSerialRecord>> = withContext(Dispatchers.IO) {
+        require(additionalUnits > 0) { "يجب أن تكون الزيادة وحدة واحدة على الأقل" }
+        database.withTransaction {
+            val item = itemDao.getItemById(itemId)
+                ?: throw IllegalStateException("الصنف المحدد غير موجود")
+            require(item.category.contains("ذخائر", ignoreCase = true)) {
+                "هذه العملية مخصصة لأصناف الذخائر فقط"
+            }
+            val currentStock = calculateWarehouseItemStock(warehouseId, itemId)
+            require(currentStock >= 0.0 && kotlin.math.abs(currentStock - currentStock.toInt()) < 0.0001) {
+                "رصيد الذخائر الحالي ليس عدداً صحيحاً؛ راجع الرصيد قبل التعديل"
+            }
+            val newQuantity = currentStock + additionalUnits
+            val now = System.currentTimeMillis()
+            val adjustmentId = nextCloudSafeId()
+            val adjustment = StockAdjustmentLog(
+                id = adjustmentId,
+                warehouseId = warehouseId,
+                itemId = itemId,
+                oldQuantity = currentStock,
+                newQuantity = newQuantity,
+                reasonNote = reasonNote,
+                adjustedAt = now
+            )
+            adjustmentDao.insertLog(adjustment)
+
+            val voucher = Voucher(
+                id = adjustmentId,
+                voucherNumber = "ADJ-$adjustmentId",
+                voucherType = VoucherType.INWARD,
+                date = now,
+                destinationWarehouseId = warehouseId,
+                supplierName = "تسوية جردية للمخزون",
+                receiverName = "أمين المخزن",
+                disburserName = "أمين المخزن",
+                beneficiaryName = "تسوية رصيد",
+                notes = "تعديل رصيد: $reasonNote",
+                createdAt = now,
+                createdBy = actorName,
+                deviceName = actorDeviceName
+            )
+            voucherDao.insertVoucher(voucher)
+            voucherDao.insertVoucherItems(
+                listOf(
+                    VoucherItem(
+                        id = nextCloudSafeId(),
+                        voucherId = adjustmentId,
+                        itemId = itemId,
+                        itemName = item.name,
+                        itemUnit = item.unit,
+                        packageQuantity = 0.0,
+                        singleQuantity = newQuantity,
+                        quantity = newQuantity,
+                        unitPrice = item.purchasePrice,
+                        notes = reasonNote
+                    )
+                )
+            )
+
+            val reservedIds = itemUnitSerialDao.getAllSerialsList()
+                .mapTo(mutableSetOf()) { it.id }
+            fun allocateSerialId(): Long {
+                var candidate: Long
+                do {
+                    candidate = nextCloudSafeId()
+                } while (candidate <= 0L || candidate in reservedIds || candidate == adjustmentId)
+                reservedIds.add(candidate)
+                return candidate
+            }
+            val firstUnitIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1
+            val storedSubUnit = subUnit.trim().takeUnless { it == "بدون وحدة" }.orEmpty()
+            val newRows = List(additionalUnits) { offset ->
+                ItemUnitSerialRecord(
+                    id = allocateSerialId(),
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = firstUnitIndex + offset,
+                    subUnit = storedSubUnit,
+                    updatedAt = now
+                )
+            }
+            itemUnitSerialDao.insertOrUpdateSerials(newRows)
+            val persisted = newRows.mapNotNull { itemUnitSerialDao.getSerialById(it.id) }
+            check(persisted.size == newRows.size) {
+                "لم يتم حفظ جميع صفوف الذخائر؛ أُلغيت التسوية ولم يتغير الرصيد"
+            }
+            adjustmentId to persisted
+        }
+    }
+
     private suspend fun findStockAdjustmentLogForVoucher(
         voucher: Voucher,
         items: List<VoucherItem>
