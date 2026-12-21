@@ -101,6 +101,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val cloudOperationRepository = app.cloudOperationRepository
     private val notificationManager = AppNotificationManager(application)
     private val connectivityManager = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val connectivitySyncLock = Any()
+    private var lastValidatedNetwork: Network? = null
+    private var connectivitySyncJob: Job? = null
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             // Connectivity is not equivalent to Supabase reachability. Wait until Android
@@ -111,25 +114,63 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            if (!validated) {
+            if (!validated || connectivityManager?.activeNetwork != network) {
                 _isCloudConnected.value = false
                 return
             }
-            viewModelScope.launch {
-                awaitLocalDatabaseStartupReadiness()
-                runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
-                if (preferences.hasCompletedLocalDatabaseStartupPreparation() &&
-                    !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()
-                ) {
-                    SupabaseSyncWorker.requestImmediate(application)
-                    pullFromMainOnce(silent = true)
+
+            // Android can emit onCapabilitiesChanged repeatedly for the same network.
+            // A single validated transition gets one foreground sync, not one full
+            // download/merge for every capability update.
+            val shouldSync = synchronized(connectivitySyncLock) {
+                if (lastValidatedNetwork == network) {
+                    false
+                } else {
+                    lastValidatedNetwork = network
+                    true
                 }
+            }
+            if (!shouldSync) return
+
+            val job = viewModelScope.launch {
+                try {
+                    awaitLocalDatabaseStartupReadiness()
+                    SupabaseAuthClient.awaitInitialization()
+                    if (connectivityManager?.activeNetwork != network ||
+                        !preferences.hasCompletedLocalDatabaseStartupPreparation() ||
+                        SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()
+                    ) return@launch
+
+                    app.supabaseSyncEngine.syncOnce()
+                    _lastSyncError.value = null
+                    _isCloudConnected.value = true
+                    preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    _isCloudConnected.value = false
+                    if (isTransientCloudFailure(error)) {
+                        // Let WorkManager retry on a validated connection; never keep
+                        // a foreground polling loop running while the user is working.
+                        SupabaseSyncWorker.requestImmediate(application)
+                    } else {
+                        _lastSyncError.value = formatCloudSyncFailure(error)
+                    }
+                }
+            }
+            synchronized(connectivitySyncLock) {
+                connectivitySyncJob = job
             }
         }
 
         override fun onLost(network: Network) {
             val active = connectivityManager?.activeNetwork
-            if (active == null || active == network) _isCloudConnected.value = false
+            if (active == null || active == network) {
+                _isCloudConnected.value = false
+                synchronized(connectivitySyncLock) {
+                    if (lastValidatedNetwork == network) lastValidatedNetwork = null
+                }
+            }
         }
 
         override fun onUnavailable() {
@@ -553,7 +594,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val excelImportProgress: StateFlow<Int?> = _excelImportProgress.asStateFlow()
 
     private var subSyncJob: Job? = null
-    private var supabaseSyncJob: Job? = null
     private var presenceHeartbeatJob: Job? = null
     private var deviceRevocationJob: Job? = null
     private var workspaceRealtimeJob: Job? = null
@@ -609,7 +649,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             }
                         }
                 }
-                delay(10_000L)
+                delay(30_000L)
             }
         }
 
@@ -688,25 +728,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
-        supabaseSyncJob?.cancel()
-        supabaseSyncJob = viewModelScope.launch {
-            awaitLocalDatabaseStartupReadiness()
-            runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
-            while (isActive) {
-                if (preferences.hasCompletedLocalDatabaseStartupPreparation() &&
-                    !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()
-                ) {
-                    runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                        .onFailure { error ->
-                            val message = error.localizedMessage.orEmpty()
-                            if (message.isNotBlank() && !isTransientCloudFailure(error)) {
-                                _lastSyncError.value = formatCloudSyncFailure(error)
-                            }
-                        }
-                }
-                delay(5_000L)
-            }
-        }
+        // Cloud sync is event-driven (validated network transition + Realtime wake-ups).
+        // WorkManager is the periodic/offline fallback; don't re-download the entire
+        // workspace every five seconds while the user is using the app.
         viewModelScope.launch {
             launch {
             var hasInitialAuditSnapshot = false
@@ -741,9 +765,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         workspaceRealtimeJob?.cancel()
+        connectivitySyncJob?.cancel()
         super.onCleared()
         subSyncJob?.cancel()
-        supabaseSyncJob?.cancel()
         presenceHeartbeatJob?.cancel()
         deviceRevocationJob?.cancel()
         cloudSyncEngine.stopRealtimeListeners()
