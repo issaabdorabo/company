@@ -485,6 +485,9 @@ class SupabaseSyncEngine(
         deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
         deletedPersonnelIds: Set<Long> = emptySet(),
         deletedPersonnelOptionIds: Set<Long> = emptySet(),
+        deletedBeneficiaryIds: Set<Long> = emptySet(),
+        deletedSupplierIds: Set<Long> = emptySet(),
+        deletedPartyIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedCategoryIds: Set<Long> = emptySet(),
         deletedUnitIds: Set<Long> = emptySet(),
@@ -697,6 +700,29 @@ class SupabaseSyncEngine(
                 localId = id,
                 payload = mapOf("id" to id),
                 isDeleted = true
+            )
+        }
+        // Explicit tombstones are required because deleted Room rows are absent
+        // from the normal snapshot and cannot be inferred by linked devices.
+        deletedBeneficiaryIds.forEach { id ->
+            selected.removeAll { it.entityType == "beneficiary" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "beneficiary_$id", entityType = "beneficiary", localId = id,
+                payload = mapOf("id" to id), isDeleted = true
+            )
+        }
+        deletedSupplierIds.forEach { id ->
+            selected.removeAll { it.entityType == "supplier" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "supplier_$id", entityType = "supplier", localId = id,
+                payload = mapOf("id" to id), isDeleted = true
+            )
+        }
+        deletedPartyIds.forEach { id ->
+            selected.removeAll { it.entityType == "party" && it.localId == id }
+            selected += CloudEntityUpsert(
+                docId = "party_$id", entityType = "party", localId = id,
+                payload = mapOf("id" to id), isDeleted = true
             )
         }
         if (selected.isEmpty()) return@withLock
