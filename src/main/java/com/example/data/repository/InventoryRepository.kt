@@ -4985,15 +4985,17 @@ class InventoryRepository(
      */
     suspend fun exportScopedWarehouseItemsForCloud(
         warehouseIds: Set<Long>,
-        itemIds: Set<Long>
+        itemIds: Set<Long>,
+        serialRecordsOverride: List<ItemUnitSerialRecord>? = null,
+        targetAdjustmentIdsOverride: Set<Long>? = null
     ): List<CloudEntityUpsert> = withContext(Dispatchers.IO) {
         if (warehouseIds.isEmpty() || itemIds.isEmpty()) return@withContext emptyList()
         val result = mutableListOf<CloudEntityUpsert>()
 
-        warehouseItemAssociationDao.getAllAssociationsList()
-            .asSequence()
-            .filter { it.warehouseId in warehouseIds && it.itemId in itemIds }
-            .forEach { association ->
+        warehouseItemAssociationDao.getAssociationsForWarehouseItems(
+            warehouseIds = warehouseIds.toList(),
+            itemIds = itemIds.toList()
+        ).forEach { association ->
                 result.add(
                     CloudEntityUpsert(
                         docId = "assoc_${association.warehouseId}_${association.itemId}",
@@ -5009,10 +5011,12 @@ class InventoryRepository(
                 )
             }
 
-        adjustmentDao.getAllLogs()
-            .asSequence()
-            .filter { it.warehouseId in warehouseIds && it.itemId in itemIds }
-            .forEach { adjustment ->
+        val adjustmentRows = targetAdjustmentIdsOverride?.let { ids ->
+            if (ids.isEmpty()) emptyList() else adjustmentDao.getLogsByIds(ids.toList())
+        } ?: adjustmentDao.getAllLogs().filter {
+            it.warehouseId in warehouseIds && it.itemId in itemIds
+        }
+        adjustmentRows.forEach { adjustment ->
                 result.add(
                     CloudEntityUpsert(
                         docId = "adj_${adjustment.id}",
@@ -5031,9 +5035,16 @@ class InventoryRepository(
                 )
             }
 
-        for (warehouseId in warehouseIds) {
-            for (itemId in itemIds) {
-                itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId).forEach { serial ->
+        val serialRows = serialRecordsOverride ?: buildList {
+            for (warehouseId in warehouseIds) {
+                for (itemId in itemIds) {
+                    addAll(itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId))
+                }
+            }
+        }
+        serialRows.asSequence()
+            .filter { it.warehouseId in warehouseIds && it.itemId in itemIds }
+            .forEach { serial ->
                     result.add(
                         CloudEntityUpsert(
                             docId = "serial_${serial.id}",
@@ -5063,8 +5074,6 @@ class InventoryRepository(
                         )
                     )
                 }
-            }
-        }
         result
     }
 
