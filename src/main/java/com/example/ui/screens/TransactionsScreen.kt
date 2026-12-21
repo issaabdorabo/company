@@ -651,8 +651,7 @@ fun TransactionsScreen(
                                 val archive = runCatching { JSONObject(log.details) }.getOrNull()
                                 val archiveType = archive?.optString("archiveType").orEmpty()
                                 val isRecoverable = archiveType == "DELETED_WAREHOUSE_ITEM_ROW" ||
-                                    archiveType == "DELETED_WAREHOUSE_SERIAL_ROWS" ||
-                                    false
+                                    archiveType == "DELETED_WAREHOUSE_SERIAL_ROWS"
                                 val rowArray = archive?.optJSONArray("rows")
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
