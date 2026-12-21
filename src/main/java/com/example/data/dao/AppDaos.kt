@@ -22,6 +22,7 @@ import com.example.data.model.Warehouse
 import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.AmmunitionSubUnitCount
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.PersonnelRecord
@@ -622,8 +623,62 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     fun observeAllSerials(): Flow<List<ItemUnitSerialRecord>>
 
-    @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId ORDER BY itemId, unitIndex ASC")
+    @Query("""
+        SELECT s.* FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        WHERE s.warehouseId = :warehouseId
+          AND LOWER(TRIM(i.category)) NOT LIKE '%ذخائر%'
+        ORDER BY s.itemId ASC, s.unitIndex ASC
+    """)
     fun observeSerialsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>>
+
+    @Query("""
+        SELECT
+            s.itemId AS itemId,
+            TRIM(s.subUnit) AS subUnit,
+            s.isExcluded AS isExcluded,
+            COUNT(*) AS totalCount
+        FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        WHERE s.warehouseId = :warehouseId
+          AND s.disbursedVoucherId IS NULL
+          AND LOWER(TRIM(i.category)) LIKE '%ذخائر%'
+        GROUP BY s.itemId, TRIM(s.subUnit), s.isExcluded
+        ORDER BY s.itemId ASC, TRIM(s.subUnit) ASC
+    """)
+    fun observeAmmunitionSubUnitCounts(warehouseId: Long): Flow<List<AmmunitionSubUnitCount>>
+
+    @Query("""
+        SELECT s.* FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        WHERE s.warehouseId = :warehouseId
+          AND s.disbursedVoucherId IS NULL
+          AND s.isExcluded = :isExcluded
+          AND LOWER(TRIM(i.category)) LIKE '%ذخائر%'
+          AND (
+            (:subUnit = '' AND TRIM(s.subUnit) = '')
+            OR LOWER(TRIM(s.subUnit)) = LOWER(TRIM(:subUnit))
+          )
+        ORDER BY s.itemId ASC, s.unitIndex DESC, s.id DESC
+    """)
+    suspend fun getAmmunitionSerialsForSubUnit(
+        warehouseId: Long,
+        subUnit: String,
+        isExcluded: Boolean
+    ): List<ItemUnitSerialRecord>
+
+    @Query("""
+        SELECT * FROM item_unit_serials
+        WHERE warehouseId = :warehouseId
+          AND itemId IN (:itemIds)
+          AND isExcluded = 1
+          AND disbursedVoucherId IS NULL
+        ORDER BY itemId ASC, unitIndex ASC, id ASC
+    """)
+    suspend fun getExcludedSerialsForWarehouseItems(
+        warehouseId: Long,
+        itemIds: List<Long>
+    ): List<ItemUnitSerialRecord>
 
     @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND isExcluded = 0 AND unitIndex > :newCount")
     suspend fun deleteSerialsBeyondCount(warehouseId: Long, itemId: Long, newCount: Int)
