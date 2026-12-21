@@ -133,7 +133,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             if (!shouldSync) return
 
-            val job = viewModelScope.launch {
+            val job = viewModelScope.launch(Dispatchers.IO) {
                 try {
                     awaitLocalDatabaseStartupReadiness()
                     SupabaseAuthClient.awaitInitialization()
@@ -719,10 +719,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     if (message.isNotBlank() && !isTransientCloudFailure(error)) {
                         _lastSyncError.value = formatCloudSyncFailure(error)
                     }
-                    // Realtime disconnects during Wi-Fi/data hand-off are common.
-                    // Back off instead of opening a new socket every few seconds.
-                    delay(15_000L)
                 }
+                // Back off whether the Realtime stream throws or ends normally. Otherwise
+                // a clean socket close can create a tight reconnect loop on unstable Wi-Fi.
+                delay(15_000L)
             }
         }
 
