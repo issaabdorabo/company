@@ -220,6 +220,7 @@ fun WarehouseDetailsScreen(
     val orgName by viewModel.orgName.collectAsState()
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val catalogueCategories by viewModel.categories.collectAsState()
 
     val allowedCategoriesByWarehouse = remember(devicePermissions, isMainDevice) {
         if (isMainDevice || devicePermissions.isMainDevice) emptyMap()
@@ -511,8 +512,14 @@ fun WarehouseDetailsScreen(
             retainedWarehouseCategoryTabs = retainedWarehouseCategoryTabs + categoryCounts.keys
         }
     }
-    val warehouseCategoryTabNames = remember(categoryCounts.keys, retainedWarehouseCategoryTabs, restrictCategories, visibleCategories) {
-        (categoryCounts.keys + retainedWarehouseCategoryTabs)
+    val warehouseCategoryTabNames = remember(
+        categoryCounts.keys, retainedWarehouseCategoryTabs, restrictCategories,
+        visibleCategories, catalogueCategories, isWarehouseOwner, isPersonnelWarehouse
+    ) {
+        val mainDeviceCatalogueCategories = if (isWarehouseOwner && !isPersonnelWarehouse) {
+            catalogueCategories.map { it.name.trim() }.filter { it.isNotBlank() }
+        } else emptyList()
+        (categoryCounts.keys + retainedWarehouseCategoryTabs + mainDeviceCatalogueCategories)
             .distinct()
             .filter { !restrictCategories || it in visibleCategories }
             .sorted()
