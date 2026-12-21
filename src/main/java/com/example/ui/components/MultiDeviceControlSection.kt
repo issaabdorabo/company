@@ -1120,13 +1120,6 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("حذف سجلات المحذوفات نهائياً", current.canDeleteDeletedItems) { enabled ->
                             update { it.copy(canDeleteDeletedItems = enabled) }
                         }
-                        Text("صلاحيات تبويب المحذوف من المستبعدات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إعادة الوحدات المحذوفة من المستبعدات", current.canRestoreDeletedExcludedItems) { enabled ->
-                            update { it.copy(canRestoreDeletedExcludedItems = enabled) }
-                        }
-                        PermissionSwitchRow("حذف سجلات المحذوف من المستبعدات نهائياً", current.canDeleteDeletedExcludedItems) { enabled ->
-                            update { it.copy(canDeleteDeletedExcludedItems = enabled) }
-                        }
                         }
                     }
                     if (isPersonnelWarehouse) {
