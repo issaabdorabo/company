@@ -51,6 +51,9 @@ class InventoryApp : Application() {
                 if (!cleanupCompleted) {
                     preferencesManager.markDemoInventoryCleanupCompleted()
                 }
+                // This key is versioned separately from the older demo-cleanup marker;
+                // existing installations must pass DB preparation before any cloud worker runs.
+                preferencesManager.markLocalDatabaseStartupPreparationCompleted()
             } catch (error: Exception) {
                 Log.e("InventoryApp", "Local database startup preparation failed; cloud sync remains paused", error)
                 return@launch
