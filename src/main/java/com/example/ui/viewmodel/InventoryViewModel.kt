@@ -6367,9 +6367,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun requestSerialCloudSync() {
-        if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return
-        SupabaseSyncWorker.requestImmediate(getApplication())
         viewModelScope.launch {
+            if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return@launch
+            SupabaseSyncWorker.requestImmediate(getApplication())
             runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                 .onSuccess { _lastSyncError.value = null }
                 .onFailure { error ->
