@@ -3096,33 +3096,67 @@ fun ReportsScreen(
                         ReportGenerator.ReportColumn.SUB_UNIT to activeSubUnitCols
                     ).filterValues { it.isNotEmpty() }
 
+                    // Capture immutable report inputs before dispatching document creation off the UI thread.
+                    val exportTitle = dynamicReportTitle
+                    val exportWarehouseTitle = selectedWarehouseTitle
+                    val exportRows = reportRowsForOutput.toList()
+                    val exportSelectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet()
+                    val exportColumnOrder = columnOrder.toList()
+                    val exportDisplayModes = mapOf(
+                        ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
+                        ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
+                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
+                        ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
+                    )
+                    val exportColumnWidths = columnWidths.toMap()
+                    val exportOrientation = reportPageOrientation
+                    val exportHeaderSettings = reportHeaderSettings
+                    val exportTotalLabelSpan = totalLabelSpan
+
+                    fun createInventoryPdfFile(): File = ReportGenerator.generatePdf(
+                        context = context,
+                        title = exportTitle,
+                        warehouseName = exportWarehouseTitle,
+                        appUserName = appUserName,
+                        orgName = orgName,
+                        rows = exportRows,
+                        selectedColumns = exportSelectedColumns,
+                        columnOrder = exportColumnOrder,
+                        entityColumns = activeEntityCols,
+                        columnDisplayModes = exportDisplayModes,
+                        columnEntityValues = activeDimensionColumns,
+                        pageOrientation = exportOrientation,
+                        columnWidths = exportColumnWidths,
+                        totalLabelSpan = exportTotalLabelSpan,
+                        headerSettings = exportHeaderSettings
+                    )
+
+                    fun createInventoryExcelFile(): File = ReportGenerator.generateExcel(
+                        context = context,
+                        title = exportTitle,
+                        warehouseName = exportWarehouseTitle,
+                        appUserName = appUserName,
+                        rows = exportRows,
+                        selectedColumns = exportSelectedColumns,
+                        columnOrder = exportColumnOrder,
+                        entityColumns = activeEntityCols,
+                        columnDisplayModes = exportDisplayModes,
+                        columnEntityValues = activeDimensionColumns,
+                        orgName = orgName,
+                        headerSettings = exportHeaderSettings,
+                        columnWidths = exportColumnWidths
+                    )
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             onClick = {
-                                val file = ReportGenerator.generatePdf(
-                                    context = context,
-                                    title = dynamicReportTitle,
-                                    warehouseName = selectedWarehouseTitle,
-                                    appUserName = appUserName,
-                                    orgName = orgName,
-                                    rows = reportRowsForOutput,
-                                    selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
-                                    columnOrder = columnOrder.toList(),
-                                    entityColumns = activeEntityCols,
-                                    columnDisplayModes = mapOf(
-                                        ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
-                                        ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
-                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
-                                        ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
-                                    ),
-                                    columnEntityValues = activeDimensionColumns,
-                                    pageOrientation = reportPageOrientation,
-                                    columnWidths = columnWidths.toMap(),
-                                    totalLabelSpan = totalLabelSpan,
-                                    headerSettings = reportHeaderSettings
+                                generateReportInBackground(
+                                    createFile = { createInventoryPdfFile() },
+                                    onCreated = { file ->
+                                        lastGeneratedPdfFile = file
+                                        ReportGenerator.viewFile(context, file, "application/pdf")
+                                    }
                                 )
-                                lastGeneratedPdfFile = file
-                                ReportGenerator.viewFile(context, file, "application/pdf")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.weight(1f).testTag("preview_pdf_btn"),
@@ -3135,30 +3169,13 @@ fun ReportsScreen(
 
                         Button(
                             onClick = {
-                                val file = ReportGenerator.generatePdf(
-                                    context = context,
-                                    title = dynamicReportTitle,
-                                    warehouseName = selectedWarehouseTitle,
-                                    appUserName = appUserName,
-                                    orgName = orgName,
-                                    rows = reportRowsForOutput,
-                                    selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
-                                    columnOrder = columnOrder.toList(),
-                                    entityColumns = activeEntityCols,
-                                    columnDisplayModes = mapOf(
-                                        ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
-                                        ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
-                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
-                                        ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
-                                    ),
-                                    columnEntityValues = activeDimensionColumns,
-                                    pageOrientation = reportPageOrientation,
-                                    columnWidths = columnWidths.toMap(),
-                                    totalLabelSpan = totalLabelSpan,
-                                    headerSettings = reportHeaderSettings
+                                generateReportInBackground(
+                                    createFile = { createInventoryPdfFile() },
+                                    onCreated = { file ->
+                                        lastGeneratedPdfFile = file
+                                        ReportGenerator.shareFile(context, file, "application/pdf", "مشاركة التقرير PDF")
+                                    }
                                 )
-                                lastGeneratedPdfFile = file
-                                ReportGenerator.shareFile(context, file, "application/pdf", "مشاركة التقرير PDF")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
                             modifier = Modifier.weight(1f).testTag("export_pdf_btn"),
@@ -3171,29 +3188,14 @@ fun ReportsScreen(
 
                         Button(
                             onClick = {
-                                val file = ReportGenerator.generateExcel(
-                                    context = context,
-                                    title = dynamicReportTitle,
-                                    warehouseName = selectedWarehouseTitle,
-                                    appUserName = appUserName,
-                                    rows = reportRowsForOutput,
-                                    selectedColumns = columnOrder.filter { selectedColumns.contains(it) }.toSet(),
-                                    columnOrder = columnOrder.toList(),
-                                    entityColumns = activeEntityCols,
-                                    columnDisplayModes = mapOf(
-                                        ReportGenerator.ReportColumn.WAREHOUSE to warehouseDisplayMode,
-                                        ReportGenerator.ReportColumn.RECEIVER to receiverDisplayMode,
-                                        ReportGenerator.ReportColumn.DISBURSER to disburserDisplayMode,
-                                        ReportGenerator.ReportColumn.SUB_UNIT to subUnitDisplayMode
-                                    ),
-                                    columnEntityValues = activeDimensionColumns,
-                                    orgName = orgName,
-                                    headerSettings = reportHeaderSettings,
-                                    columnWidths = columnWidths.toMap()
+                                generateReportInBackground(
+                                    createFile = { createInventoryExcelFile() },
+                                    onCreated = { file ->
+                                        makeCenteredToast(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
+                                        pendingExcelExport = file
+                                        excelSaveLauncher.launch(file.name)
+                                    }
                                 )
-                                makeCenteredToast(context, "تم إنشاء ملف Excel بصيغة XLSX", Toast.LENGTH_SHORT).show()
-                                pendingExcelExport = file
-                                excelSaveLauncher.launch(file.name)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                             modifier = Modifier.weight(1f).testTag("export_excel_btn"),
