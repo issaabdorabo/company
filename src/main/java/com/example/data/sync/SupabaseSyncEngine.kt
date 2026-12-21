@@ -935,15 +935,27 @@ class SupabaseSyncEngine(
                 queued.optJSONObject("payload")?.optString("kind") == "ENTITY_SNAPSHOT"
         }
         if (hasSerialEditsWaiting) {
-            // Old queued EDIT_SERIALS snapshots may contain a previous number that the
-            // user has since corrected. Refresh only their serial rows from Room while
-            // holding the same mutation mutex used by the editor, and keep tombstones,
-            // other operation types and their audit entries unchanged.
+            // Old queued EDIT_SERIALS snapshots may contain a previous value that the
+            // user has since corrected. Read only the exact serial IDs in those events;
+            // exporting every entity or every ammunition unit here can exhaust memory.
             localSerialMutationMutex.withLock {
                 val baseQueue = outboxMutex.withLock { JSONArray(readQueue().toString()) }
-                val latestSerialRows = repository.exportAllEntitiesForCloud()
-                    .asSequence()
-                    .filter { it.entityType == "serial" && !it.isDeleted }
+                val queuedSerialIds = linkedSetOf<Long>()
+                for (eventIndex in 0 until baseQueue.length()) {
+                    val event = baseQueue.optJSONObject(eventIndex) ?: continue
+                    if (event.optString("operationType") !in setOf("EDIT_SERIALS", "SERIAL_RECONCILIATION")) continue
+                    val payload = event.optJSONObject("payload") ?: continue
+                    if (payload.optString("kind") != "ENTITY_SNAPSHOT") continue
+                    val records = payload.optJSONArray("records") ?: continue
+                    for (recordIndex in 0 until records.length()) {
+                        val record = records.optJSONObject(recordIndex) ?: continue
+                        if (record.optString("entity_type") == "serial" && !record.optBoolean("is_deleted", false)) {
+                            val id = record.optLong("local_id", 0L)
+                            if (id > 0L) queuedSerialIds += id
+                        }
+                    }
+                }
+                val latestSerialRows = repository.exportSerialRecordsForCloud(queuedSerialIds)
                     .associateBy { it.localId }
                 val refreshed = refreshStaleSerialSnapshotEvents(baseQueue, latestSerialRows)
                 queue = replaceQueuePreservingConcurrentEvents(baseQueue, refreshed)
