@@ -4983,6 +4983,44 @@ class InventoryRepository(
      * Export only the stock/serial entities touched by an inventory edit. A serial edit
      * must not materialize every personnel row, voucher, and serial unit in every warehouse.
      */
+    /**
+     * Refresh only the serial rows referenced by queued serial-edit snapshots.
+     * This keeps reconnect recovery proportional to the edited records, not the
+     * total ammunition inventory across every warehouse.
+     */
+    suspend fun exportSerialRecordsForCloud(recordIds: Set<Long>): List<CloudEntityUpsert> =
+        withContext(Dispatchers.IO) {
+            if (recordIds.isEmpty()) return@withContext emptyList()
+            itemUnitSerialDao.getSerialsByIds(recordIds.toList()).map { serial ->
+                CloudEntityUpsert(
+                    docId = "serial_${serial.id}",
+                    entityType = "serial",
+                    localId = serial.id,
+                    payload = mapOf(
+                        "id" to serial.id,
+                        "warehouseId" to serial.warehouseId,
+                        "itemId" to serial.itemId,
+                        "unitIndex" to serial.unitIndex,
+                        "serialNumber" to serial.serialNumber,
+                        "subUnit" to serial.subUnit,
+                        "status" to serial.status,
+                        "statusDate" to serial.statusDate,
+                        "fuelTypeOverride" to serial.fuelTypeOverride,
+                        "fuelTankCapacityOverride" to serial.fuelTankCapacityOverride,
+                        "notes" to serial.notes,
+                        "receiverNameOverride" to serial.receiverNameOverride,
+                        "inwardVoucherId" to serial.inwardVoucherId,
+                        "disbursedVoucherId" to serial.disbursedVoucherId,
+                        "updatedAt" to serial.updatedAt,
+                        "isExcluded" to serial.isExcluded,
+                        "exclusionDate" to serial.exclusionDate,
+                        "exclusionReason" to serial.exclusionReason,
+                        "exclusionAttachmentsJson" to serial.exclusionAttachmentsJson
+                    )
+                )
+            }
+        }
+
     suspend fun exportScopedWarehouseItemsForCloud(
         warehouseIds: Set<Long>,
         itemIds: Set<Long>,
