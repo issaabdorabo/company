@@ -1204,7 +1204,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                     "canSavePersonnelReports", "canSavePersonnelArmingReports",
                                     "canViewPrivateReportTemplates", "canViewPersonnelDetailedModel",
                                     "canTransferMainOwnership"
-                                ).any(::flag),
+                                ).any { flag(it) },
                                 canInward = flag("canInward"),
                                 canDisburse = flag("canDisburse"),
                                 canTransfer = false,
