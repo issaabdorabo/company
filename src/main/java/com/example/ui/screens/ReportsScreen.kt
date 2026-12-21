@@ -544,10 +544,10 @@ fun ReportsScreen(
         buildMap<Pair<Long, Long>, Pair<Long, String>> {
             allVouchers.forEach { wrapper ->
                 val voucher = wrapper.voucher
-                val relatedWarehouseIds = setOfNotNull(
+                val relatedWarehouseIds = listOfNotNull(
                     voucher.sourceWarehouseId,
                     voucher.destinationWarehouseId
-                )
+                ).distinct()
                 wrapper.items.forEach { line ->
                     val receiver = line.itemReceiverName.trim()
                     if (receiver.isNotBlank() && !receiver.equals("null", ignoreCase = true)) {
@@ -567,10 +567,10 @@ fun ReportsScreen(
         buildMap<Triple<Long, Long, Long>, Pair<Long, String>> {
             allVouchers.forEach { wrapper ->
                 val voucher = wrapper.voucher
-                val relatedWarehouseIds = setOfNotNull(
+                val relatedWarehouseIds = listOfNotNull(
                     voucher.sourceWarehouseId,
                     voucher.destinationWarehouseId
-                )
+                ).distinct()
                 wrapper.items.forEach { line ->
                     val serialId = line.sourceSerialRecordId
                     val receiver = line.itemReceiverName.trim()
@@ -593,10 +593,10 @@ fun ReportsScreen(
         buildMap<Triple<Long, Long, Pair<Int, String>>, Pair<Long, String>> {
             allVouchers.forEach { wrapper ->
                 val voucher = wrapper.voucher
-                val relatedWarehouseIds = setOfNotNull(
+                val relatedWarehouseIds = listOfNotNull(
                     voucher.sourceWarehouseId,
                     voucher.destinationWarehouseId
-                )
+                ).distinct()
                 wrapper.items.forEach { line ->
                     val unitIndex = line.sourceUnitIndex
                     val receiver = line.itemReceiverName.trim()
