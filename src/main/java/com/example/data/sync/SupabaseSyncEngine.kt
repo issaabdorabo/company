@@ -496,6 +496,8 @@ class SupabaseSyncEngine(
         deletedWarehouseIds: Set<Long> = emptySet(),
         deletedWarehouseNames: Map<Long, String> = emptyMap(),
         deletedAdjustmentIds: Set<Long> = emptySet(),
+        serialRecordsOverride: List<ItemUnitSerialRecord>? = null,
+        targetAdjustmentIdsOverride: Set<Long>? = null,
         title: String,
         details: String,
         actorName: String,
@@ -505,6 +507,15 @@ class SupabaseSyncEngine(
         // sync that already owns the mutex can merge an older cloud snapshot first
         // and the queued event would accidentally capture that rolled-back state.
         val allRecords = if (
+            serialRecordsOverride != null || targetAdjustmentIdsOverride != null
+        ) {
+            repository.exportScopedWarehouseItemsForCloud(
+                warehouseIds = warehouseIds,
+                itemIds = targetItemIds,
+                serialRecordsOverride = serialRecordsOverride,
+                targetAdjustmentIdsOverride = targetAdjustmentIdsOverride
+            )
+        } else if (
             operationType in setOf("ADJUST_STOCK", "EDIT_SERIALS") &&
             warehouseIds.isNotEmpty() &&
             targetItemIds.isNotEmpty() &&
