@@ -264,10 +264,20 @@ fun DashboardScreen(
     // inventory and all stock calculations; only this summary count skips its category.
     val dashboardItemCount = remember(snapshot.items) {
         snapshot.items.count { item ->
-            val category = item.category.trim()
+            val category = item.category.trim().replace("ـ", "")
             !category.equals("ذخائر", ignoreCase = true) &&
                 !category.equals("الذخائر", ignoreCase = true)
         }
+    }
+    // Ammo balances are summed from per-warehouse stock rows, not unit serial rows.
+    val dashboardAmmunitionBalance = remember(snapshot.warehouseItemStocks) {
+        snapshot.warehouseItemStocks.asSequence()
+            .filter { stock ->
+                val category = stock.category.trim().replace("ـ", "")
+                category.equals("ذخائر", ignoreCase = true) ||
+                    category.equals("الذخائر", ignoreCase = true)
+            }
+            .sumOf { it.currentStock }
     }
 
     val entryAnim = remember { Animatable(0f) }
@@ -338,11 +348,11 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f)
                 )
                 KpiCard(
-                    title = "إجمالي السندات",
-                    value = "${(snapshot.vouchers.size * animProgress).toInt()} سند",
-                    icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                    tint = InfoBlue,
-                    onClick = onNavigateToTransactions,
+                    title = "رصيد الذخائر",
+                    value = "%.0f وحدة".format(dashboardAmmunitionBalance),
+                    icon = Icons.Default.Inventory2,
+                    tint = WarningOrange,
+                    onClick = onNavigateToWarehouses,
                     modifier = Modifier.weight(1f)
                 )
             }
