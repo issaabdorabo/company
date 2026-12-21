@@ -362,6 +362,22 @@ data class AmmunitionSubUnitCount(
     val totalCount: Int
 )
 
+data class WarehouseItemSerialPair(
+    val warehouseId: Long,
+    val itemId: Long
+)
+
+data class WarehouseItemSerialSummary(
+    val warehouseId: Long,
+    val itemId: Long,
+    val subUnit: String,
+    val status: String,
+    val isExcluded: Boolean,
+    val fuelTypeOverride: String,
+    val totalCount: Int,
+    val fuelCapacityTotal: Double
+)
+
 data class DuplicateSerialEntry(
     val recordId: Long,
     val itemId: Long,
