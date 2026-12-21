@@ -2776,7 +2776,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                     onClick = {
                         val count = editingCountText.toIntOrNull() ?: return@Button
                         isSavingCount = true
-                        onUpdateCount(edit.stock, edit.subUnit, count, emptyList()) { success ->
+                        onUpdateCount(edit.stock, edit.subUnit, count) { success ->
                             isSavingCount = false
                             if (success) editingCount = null
                         }
