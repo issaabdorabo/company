@@ -134,8 +134,11 @@ import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.ReportGenerator
 import com.example.util.ReportHeaderSettingsStore
 import com.example.ui.components.ReportHeaderSettingsEditor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import java.io.File
 import java.text.SimpleDateFormat
@@ -3359,6 +3362,28 @@ private fun WarehouseReportExportDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val reportScope = rememberCoroutineScope()
+    var isGeneratingReport by remember { mutableStateOf(false) }
+    fun generateReportInBackground(createFile: () -> File, onCreated: (File) -> Unit) {
+        if (isGeneratingReport) return
+        isGeneratingReport = true
+        reportScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { createFile() }
+                onCreated(file)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(
+                    context,
+                    error.localizedMessage ?: "تعذر إنشاء التقرير",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                isGeneratingReport = false
+            }
+        }
+    }
     var reportHeaderSettings by remember(context) {
         mutableStateOf(ReportHeaderSettingsStore.load(context))
     }
@@ -3814,59 +3839,92 @@ private fun WarehouseReportExportDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
                     onClick = {
-                        val pdf = ReportGenerator.generatePdf(
-                            context = context,
-                            title = title,
-                            warehouseName = warehouse.name,
-                            appUserName = appUserName,
-                            orgName = orgName,
-                            rows = sortedReportRows,
-                            selectedColumns = activeCols,
-                            customColumnTitles = customTitles,
-                            columnOrder = activeOrder,
-                            headerSettings = reportHeaderSettings
+                        val exportRows = sortedReportRows.toList()
+                        val exportColumns = activeCols.toSet()
+                        val exportTitles = customTitles.toMap()
+                        val exportOrder = activeOrder?.toList()
+                        val exportHeader = reportHeaderSettings
+                        generateReportInBackground(
+                            createFile = {
+                                ReportGenerator.generatePdf(
+                                    context = context,
+                                    title = title,
+                                    warehouseName = warehouse.name,
+                                    appUserName = appUserName,
+                                    orgName = orgName,
+                                    rows = exportRows,
+                                    selectedColumns = exportColumns,
+                                    customColumnTitles = exportTitles,
+                                    columnOrder = exportOrder,
+                                    headerSettings = exportHeader
+                                )
+                            },
+                            onCreated = { pdf ->
+                                ReportGenerator.viewFile(context, pdf, "application/pdf")
+                            }
                         )
-                        ReportGenerator.viewFile(context, pdf, "application/pdf")
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) { Text("معاينة", fontSize = 11.sp) }
 
                 Button(
                     onClick = {
-                        val pdf = ReportGenerator.generatePdf(
-                            context = context,
-                            title = title,
-                            warehouseName = warehouse.name,
-                            appUserName = appUserName,
-                            orgName = orgName,
-                            rows = sortedReportRows,
-                            selectedColumns = activeCols,
-                            customColumnTitles = customTitles,
-                            columnOrder = activeOrder,
-                            headerSettings = reportHeaderSettings
+                        val exportRows = sortedReportRows.toList()
+                        val exportColumns = activeCols.toSet()
+                        val exportTitles = customTitles.toMap()
+                        val exportOrder = activeOrder?.toList()
+                        val exportHeader = reportHeaderSettings
+                        generateReportInBackground(
+                            createFile = {
+                                ReportGenerator.generatePdf(
+                                    context = context,
+                                    title = title,
+                                    warehouseName = warehouse.name,
+                                    appUserName = appUserName,
+                                    orgName = orgName,
+                                    rows = exportRows,
+                                    selectedColumns = exportColumns,
+                                    customColumnTitles = exportTitles,
+                                    columnOrder = exportOrder,
+                                    headerSettings = exportHeader
+                                )
+                            },
+                            onCreated = { pdf ->
+                                ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة تقرير المخزن PDF")
+                                onDismiss()
+                            }
                         )
-                        ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة تقرير المخزن PDF")
-                        onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                 ) { Text("PDF", fontSize = 11.sp) }
 
                 Button(
                     onClick = {
-                        val excel = ReportGenerator.generateExcel(
-                            context = context,
-                            title = title,
-                            warehouseName = warehouse.name,
-                            appUserName = appUserName,
-                            rows = sortedReportRows,
-                            selectedColumns = activeCols,
-                            customColumnTitles = customTitles,
-                            columnOrder = activeOrder,
-                            orgName = orgName,
-                            headerSettings = reportHeaderSettings
+                        val exportRows = sortedReportRows.toList()
+                        val exportColumns = activeCols.toSet()
+                        val exportTitles = customTitles.toMap()
+                        val exportOrder = activeOrder?.toList()
+                        val exportHeader = reportHeaderSettings
+                        generateReportInBackground(
+                            createFile = {
+                                ReportGenerator.generateExcel(
+                                    context = context,
+                                    title = title,
+                                    warehouseName = warehouse.name,
+                                    appUserName = appUserName,
+                                    rows = exportRows,
+                                    selectedColumns = exportColumns,
+                                    customColumnTitles = exportTitles,
+                                    columnOrder = exportOrder,
+                                    orgName = orgName,
+                                    headerSettings = exportHeader
+                                )
+                            },
+                            onCreated = { excel ->
+                                ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة تقرير المخزن Excel")
+                                onDismiss()
+                            }
                         )
-                        ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة تقرير المخزن Excel")
-                        onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
                 ) { Text("Excel", fontSize = 11.sp) }
