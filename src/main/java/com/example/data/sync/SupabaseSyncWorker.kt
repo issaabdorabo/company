@@ -19,10 +19,13 @@ class SupabaseSyncWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        val app = applicationContext as InventoryApp
+        // Gate Auth initialization too: restored WorkManager jobs must not race Room startup.
+        if (!app.preferencesManager.hasCompletedLocalDatabaseStartupPreparation()) return Result.retry()
         return runCatching {
             SupabaseAuthClient.awaitInitialization()
             if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return Result.success()
-            val app = applicationContext as InventoryApp
+            // Re-check immediately before touching the database through the sync engine.
             if (!app.preferencesManager.hasCompletedLocalDatabaseStartupPreparation()) return Result.retry()
             app.supabaseSyncEngine.syncOnce()
         }.fold(
