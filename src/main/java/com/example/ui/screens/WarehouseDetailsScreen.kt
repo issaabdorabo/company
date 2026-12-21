@@ -1089,7 +1089,7 @@ fun WarehouseDetailsScreen(
                                     }
                                 }
                             },
-                            onUpdateCount = { stock, subUnit, newCount, _, onComplete ->
+                            onUpdateCount = { stock, subUnit, newCount, onComplete ->
                                 viewModel.updateAmmunitionSubUnitCount(
                                     warehouseId = warehouse.id,
                                     itemId = stock.itemId,
@@ -1555,8 +1555,7 @@ private fun normalizeWarehouseCountDigits(value: String): String = buildString(v
 private data class AmmunitionCountEdit(
     val stock: WarehouseItemStock,
     val subUnit: String,
-    val currentCount: Int,
-    val records: List<ItemUnitSerialRecord>
+    val currentCount: Int
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -2271,7 +2270,7 @@ private fun WarehouseInventorySpreadsheet(
 }
 
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Op@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun WarehouseAmmunitionSpreadsheet(
     items: List<WarehouseItemStock>,
@@ -2292,7 +2291,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     onDeleteItems: (List<WarehouseItemStock>) -> Unit = {},
     onRestoreItems: (List<WarehouseItemStock>) -> Unit = {},
     onDeleteSubUnitColumn: (String, List<ItemUnitSerialRecord>, () -> Unit) -> Unit = { _, _, done -> done() },
-    onUpdateCount: (WarehouseItemStock, String, Int, List<ItemUnitSerialRecord>, (Boolean) -> Unit) -> Unit = { _, _, _, _, onComplete -> onComplete(false) }
+    onUpdateCount: (WarehouseItemStock, String, Int, (Boolean) -> Unit) -> Unit = { _, _, _, onComplete -> onComplete(false) }
 ) {
     val recordsForColumnActions = remember(allWarehouseSerialRecords, allAmmunitionItemIds, warehouseId, isExcluded) {
         allWarehouseSerialRecords.asSequence()
@@ -2308,20 +2307,29 @@ private fun WarehouseAmmunitionSpreadsheet(
         val itemIds = items.mapTo(mutableSetOf()) { it.itemId }
         recordsForColumnActions.filter { it.itemId in itemIds }
     }
-    // Pre-group serials once. Previously every row/cell re-filtered all ammo serials.
-    val recordsByItemAndSubUnit = remember(activeRecords) {
-        activeRecords.groupBy { record ->
-            record.itemId to record.subUnit.trim().takeUnless {
-                it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
-            }.orEmpty()
+    // Keep only compact counts in Compose state. The edit action re-reads the exact
+    // warehouse/item rows from Room, so retaining a duplicate list of every serial
+    // record for every table cell only wastes memory on large ammunition inventories.
+    val ammunitionCountsByItemAndSubUnit = remember(items, recordsForColumnActions) {
+        val visibleItemIds = items.mapTo(mutableSetOf()) { it.itemId }
+        val counts = mutableMapOf<Pair<Long, String>, Int>()
+        recordsForColumnActions.forEach { record ->
+            if (record.itemId in visibleItemIds) {
+                val subUnitKey = record.subUnit.trim().takeUnless {
+                    it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
+                }.orEmpty()
+                val key = record.itemId to subUnitKey
+                counts[key] = (counts[key] ?: 0) + 1
+            }
         }
+        counts
     }
-    val ammunitionTotalsBySubUnit = remember(activeRecords) {
-        activeRecords.groupingBy { record ->
-            record.subUnit.trim().takeUnless {
-                it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
-            }.orEmpty()
-        }.eachCount()
+    val ammunitionTotalsBySubUnit = remember(ammunitionCountsByItemAndSubUnit) {
+        val totals = mutableMapOf<String, Int>()
+        ammunitionCountsByItemAndSubUnit.forEach { (key, count) ->
+            totals[key.second] = (totals[key.second] ?: 0) + count
+        }
+        totals
     }
     val context = LocalContext.current
     val hiddenSubUnitsPreferences = remember(context, warehouseId, isExcluded) {
@@ -2360,12 +2368,16 @@ private fun WarehouseAmmunitionSpreadsheet(
     var isSavingCount by remember { mutableStateOf(false) }
 
     val visibleSubUnits = subUnits.filterNot { it in hiddenSubUnits }
-    val availableColumnOptions = (configuredSubUnits + recordsForColumnActions.map { it.subUnit } + hiddenSubUnits)
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
-        .distinct()
-        .filterNot { candidate -> visibleSubUnits.any { it.equals(candidate, ignoreCase = true) } }
-        .sorted()
+    val availableColumnOptions = remember(
+        configuredSubUnits, recordsForColumnActions, hiddenSubUnits, visibleSubUnits
+    ) {
+        (configuredSubUnits + recordsForColumnActions.map { it.subUnit } + hiddenSubUnits)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .filterNot { candidate -> visibleSubUnits.any { it.equals(candidate, ignoreCase = true) } }
+            .sorted()
+    }
     val cellWidths = remember(visibleSubUnits) { listOf(54.dp, 160.dp) + visibleSubUnits.map { 112.dp } }
     val orderedItems = remember(items, sortAscending) {
         items.distinctBy { it.itemId }.let { unique ->
@@ -2603,7 +2615,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                                     it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
                                 }.orEmpty()
                                 val unitsForColumn =
-                                    recordsByItemAndSubUnit[stock.itemId to normalizedSubUnit].orEmpty()
+                                    ammunitionCountsByItemAndSubUnit[stock.itemId to normalizedSubUnit] ?: 0
                                 Box(
                                     modifier = Modifier.width(cellWidths[subIndex + 2]).heightIn(min = 38.dp)
                                         .border(1.dp, tableBorder)
@@ -2612,16 +2624,15 @@ private fun WarehouseAmmunitionSpreadsheet(
                                             editingCount = AmmunitionCountEdit(
                                                 stock = stock,
                                                 subUnit = subUnit,
-                                                currentCount = unitsForColumn.size,
-                                                records = unitsForColumn
+                                                currentCount = unitsForColumn
                                             )
-                                            editingCountText = unitsForColumn.size.toString()
+                                            editingCountText = unitsForColumn.toString()
                                         }
                                         .padding(6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        unitsForColumn.size.toString(),
+                                        unitsForColumn.toString(),
                                         fontSize = 11.sp,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                         color = if (isExcluded) MaterialTheme.colorScheme.onSurfaceVariant
@@ -2765,7 +2776,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                     onClick = {
                         val count = editingCountText.toIntOrNull() ?: return@Button
                         isSavingCount = true
-                        onUpdateCount(edit.stock, edit.subUnit, count, edit.records) { success ->
+                        onUpdateCount(edit.stock, edit.subUnit, count, emptyList()) { success ->
                             isSavingCount = false
                             if (success) editingCount = null
                         }
