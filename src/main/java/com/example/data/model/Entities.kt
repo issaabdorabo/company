@@ -355,6 +355,13 @@ data class ItemUnitSerialRecord(
     @ColumnInfo(defaultValue = "NULL") val inwardVoucherId: Long? = null
 )
 
+data class AmmunitionSubUnitCount(
+    val itemId: Long,
+    val subUnit: String,
+    val isExcluded: Boolean,
+    val totalCount: Int
+)
+
 data class DuplicateSerialEntry(
     val recordId: Long,
     val itemId: Long,
