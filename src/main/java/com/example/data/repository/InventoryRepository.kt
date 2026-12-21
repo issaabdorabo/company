@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -3260,7 +3261,11 @@ class InventoryRepository(
         }
         // The stock snapshot only needs to know which warehouse/item pairs have active
         // serial units. Never attach every unit row to the home/dashboard snapshot.
-        return combine(inventoryInputs, itemUnitSerialDao.observeActiveSerialPairs()) { input, serialPairs ->
+        val activeSerialPairsFlow = itemUnitSerialDao.observeActiveSerialPairs()
+            // Unit edits to serial/status/notes do not change the stock snapshot's
+            // membership data; skip recalculation unless warehouse/item pairs change.
+            .distinctUntilChanged()
+        return combine(inventoryInputs, activeSerialPairsFlow) { input, serialPairs ->
             calculateStockSnapshot(
                 warehouses = input.first.first,
                 items = input.first.second,
