@@ -1355,18 +1355,18 @@ class SupabaseSyncEngine(
         val deletedAuditOperationIds = linkedSetOf<String>()
         val deletedAuditIds = linkedSetOf<String>()
         val deletedAuditFingerprints = mutableListOf<OperationAuditLog>()
-        operations.forEach { operation ->
+        operations.forEach operationLoop@{ operation ->
             val payload = operation.payload
-            if ((payload["kind"] as? JsonPrimitive)?.contentOrNull != "AUDIT_LOG_DELETE") return@forEach
+            if ((payload["kind"] as? JsonPrimitive)?.contentOrNull != "AUDIT_LOG_DELETE") return@operationLoop
             (payload["operationIds"] as? JsonArray).orEmpty().forEach { value ->
                 (value as? JsonPrimitive)?.contentOrNull?.let(deletedAuditOperationIds::add)
             }
             (payload["auditIds"] as? JsonArray).orEmpty().forEach { value ->
                 (value as? JsonPrimitive)?.contentOrNull?.let(deletedAuditIds::add)
             }
-            (payload["fingerprints"] as? JsonArray).orEmpty().forEach { value ->
-                val row = value as? JsonObject ?: return@forEach
-                val timestamp = row["timestamp"]?.jsonPrimitive?.longOrNull ?: return@forEach
+            (payload["fingerprints"] as? JsonArray).orEmpty().forEach fingerprintLoop@{ value ->
+                val row = value as? JsonObject ?: return@fingerprintLoop
+                val timestamp = row["timestamp"]?.jsonPrimitive?.longOrNull ?: return@fingerprintLoop
                 deletedAuditFingerprints += OperationAuditLog(
                     timestamp = timestamp,
                     actorName = row["actorName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
