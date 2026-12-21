@@ -267,31 +267,44 @@ fun DashboardScreen(
     val dashboardVisibleWarehouseIds = dashboardCategoryAccess.first
     val dashboardVisibleWarehouseItemPairs = dashboardCategoryAccess.second
 
-    // Exclude ammunition from the dashboard item count. Ammunition remains in the
-    // inventory and all stock calculations; only this summary count skips its category.
-    val dashboardItemCount = remember(snapshot.items) {
-        snapshot.items.count { item ->
-            val category = item.category.trim().replace("ـ", "")
-            !category.equals("ذخائر", ignoreCase = true) &&
-                !category.equals("الذخائر", ignoreCase = true)
-        }
+    val dashboardAmmunitionItemIds = remember(snapshot.items) {
+        snapshot.items.asSequence()
+            .filter { it.category.trim().replace("ـ", "").contains("ذخائر", ignoreCase = true) }
+            .map { it.id }
+            .toSet()
     }
-    // Ammo balances are summed from per-warehouse stock rows, not unit serial rows.
-    val dashboardAmmunitionBalance = remember(snapshot.warehouseItemStocks) {
+    val dashboardItemCount = remember(snapshot.items, dashboardAmmunitionItemIds) {
+        snapshot.items.count { it.id !in dashboardAmmunitionItemIds }
+    }
+    // The main available-quantity KPI must exclude ammunition completely.
+    // Permission-scoped warehouse/item pairs also prevent counting hidden stock.
+    val dashboardAvailableQuantity = remember(
+        snapshot.warehouseItemStocks,
+        dashboardVisibleWarehouseItemPairs,
+        dashboardAmmunitionItemIds
+    ) {
         snapshot.warehouseItemStocks.asSequence()
-            .filter { stock ->
-                val category = stock.category.trim().replace("ـ", "")
-                category.equals("ذخائر", ignoreCase = true) ||
-                    category.equals("الذخائر", ignoreCase = true)
-            }
+            .filter { (it.warehouseId to it.itemId) in dashboardVisibleWarehouseItemPairs }
+            .filterNot { it.itemId in dashboardAmmunitionItemIds }
             .sumOf { it.currentStock }
+    }
+    // Ammunition is displayed separately from its active unit rows, never from stock balance.
+    val dashboardAmmunitionBalance = remember(
+        serialSummaries,
+        dashboardVisibleWarehouseItemPairs,
+        dashboardAmmunitionItemIds
+    ) {
+        serialSummaries.asSequence()
+            .filter { (it.warehouseId to it.itemId) in dashboardVisibleWarehouseItemPairs }
+            .filter { it.itemId in dashboardAmmunitionItemIds && !it.isExcluded }
+            .sumOf { it.totalCount }
     }
 
     val entryAnim = remember { Animatable(0f) }
     LaunchedEffect(
         dashboardItemCount,
         snapshot.vouchers.size,
-        snapshot.totalInventoryQuantity
+        dashboardAvailableQuantity
     ) {
         entryAnim.snapTo(0f)
         entryAnim.animateTo(
@@ -333,7 +346,7 @@ fun DashboardScreen(
                 )
                 KpiCard(
                     title = "الكمية المتاحة",
-                    value = "%.0f وحدة".format(snapshot.totalInventoryQuantity * animProgress),
+                    value = "%.0f وحدة".format(dashboardAvailableQuantity * animProgress),
                     icon = Icons.Default.Inventory2,
                     tint = SuccessGreen,
                     modifier = Modifier.weight(1f)
@@ -356,7 +369,7 @@ fun DashboardScreen(
                 )
                 KpiCard(
                     title = "رصيد الذخائر",
-                    value = "%.0f وحدة".format(dashboardAmmunitionBalance),
+                    value = "$dashboardAmmunitionBalance وحدة",
                     icon = Icons.Default.Inventory2,
                     tint = WarningOrange,
                     onClick = onNavigateToWarehouses,
