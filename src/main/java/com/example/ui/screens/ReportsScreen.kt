@@ -788,12 +788,7 @@ fun ReportsScreen(
                     selectedSerialSubUnits.any { it.trim() == unitSub.trim() }))
         }
 
-        val matchesDateRange: (Long) -> Boolean = { date ->
-            val afterFrom = fromDateMillis == null || date >= fromDateMillis!!
-            // End date includes entire day (+ 86399999 ms)
-            val beforeTo = toDateMillis == null || date <= (toDateMillis!! + 86399999L)
-            afterFrom && beforeTo
-        }
+        val matchesDateRange: (Long) -> Boolean = { true }
 
         when (selectedReportCategory) {
             "DELETED_ITEMS", "DELETED_EXCLUDED" -> {
@@ -823,10 +818,7 @@ fun ReportsScreen(
                     }
                     .filter { selectedWarehouseIds.isEmpty() || globalReportAccess ||
                         selectedWarehouseNames.any { name -> it.details.contains(name, true) || it.title.contains(name, true) } }
-                    .filter { searchVoucherNumber.isBlank() ||
-                        it.title.contains(searchVoucherNumber, true) ||
-                        it.details.contains(searchVoucherNumber, true) ||
-                        it.actorName.contains(searchVoucherNumber, true) }
+
                     .sortedBy { it.timestamp }
                     .forEach { log ->
                         val date = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
@@ -860,16 +852,8 @@ fun ReportsScreen(
                     .filter { matchesItemCategory(it.itemId) }
                     .filter { selectedSerialStatuses.isEmpty() || selectedSerialStatuses.any { selected -> reportStatusMatches(it.status, selected) } }
                     .filter { selectedSerialSubUnits.isEmpty() || it.subUnit in selectedSerialSubUnits }
-                    .filter { searchVoucherNumber.isBlank() ||
-                        it.serialNumber.contains(searchVoucherNumber, ignoreCase = true) ||
-                        (itemById[it.itemId]?.name ?: "").contains(searchVoucherNumber, ignoreCase = true) }
-                    .filter { record ->
-                        if (fromDateMillis == null && toDateMillis == null) true
-                        else {
-                            val parsed = runCatching { dateFormatForExclusion.parse(record.exclusionDate)?.time }.getOrNull()
-                            parsed != null && matchesDateRange(parsed)
-                        }
-                    }
+
+
                     .sortedWith(compareBy({ it.warehouseId }, { it.itemId }, { it.unitIndex }))
                     .forEach { serial ->
                         val item = itemById[serial.itemId] ?: return@forEach
@@ -1009,7 +993,7 @@ fun ReportsScreen(
                 val matchingVouchers = allVouchers.filter { vWithItems ->
                     val v = vWithItems.voucher
                     val matchesType = v.voucherType == targetType
-                    val matchesVoucherNum = searchVoucherNumber.isBlank() || v.voucherNumber.contains(searchVoucherNumber, ignoreCase = true)
+                    val matchesVoucherNum = true
                     val matchesDate = matchesDateRange(v.date)
 
                     val matchesWarehouse = selectedWarehouseIds.isEmpty() ||
@@ -1946,152 +1930,138 @@ fun ReportsScreen(
             }
         }
 
-        // 2. Search & Modern Date Pickers (من تاريخ - إلى تاريخ)
+        // Multi-select warehouse and beneficiary tabs on one horizontal row.
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
-                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("البحث والتاريخ والمخازن", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("المخازن والجهات المستفيدة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = selectedWarehouseIds.isEmpty(),
+                                onClick = { selectedWarehouseIds.clear() },
+                                label = { Text("كل المخازن", fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                        items(warehouses, key = { it.id }) { warehouse ->
+                            FilterChip(
+                                selected = warehouse.id in selectedWarehouseIds,
+                                onClick = {
+                                    if (warehouse.id in selectedWarehouseIds) selectedWarehouseIds.remove(warehouse.id)
+                                    else selectedWarehouseIds.add(warehouse.id)
+                                },
+                                label = { Text(warehouse.name, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedBeneficiaryEntities.isEmpty(),
+                                onClick = { selectedBeneficiaryEntities.clear() },
+                                label = { Text("كل الجهات", fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                        items(beneficiaries.distinctBy { it.name }.sortedBy { it.name }, key = { it.id }) { beneficiary ->
+                            FilterChip(
+                                selected = beneficiary.name in selectedBeneficiaryEntities,
+                                onClick = {
+                                    if (beneficiary.name in selectedBeneficiaryEntities) selectedBeneficiaryEntities.remove(beneficiary.name)
+                                    else selectedBeneficiaryEntities.add(beneficiary.name)
+                                },
+                                label = { Text("جهة: ${beneficiary.name}", fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
 
-                    // Voucher number search
-                    OutlinedTextField(
-                        value = searchVoucherNumber,
-                        onValueChange = { searchVoucherNumber = it },
-                        placeholder = { Text("البحث برقم السند (مثال: IN-1001، OUT-1001)...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("search_voucher_number_input"),
-                        shape = RoundedCornerShape(9.dp),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall
-                    )
-
-                    // Compact date controls: buttons use less vertical space than two outlined fields.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { showFromDatePicker = true },
-                            modifier = Modifier.weight(1f).height(34.dp),
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
-                        ) {
-                            Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("من: " + (fromDateMillis?.let { dateFormat.format(Date(it)) } ?: "—"), fontSize = 10.sp, maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { showToDatePicker = true },
-                            modifier = Modifier.weight(1f).height(34.dp),
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
-                        ) {
-                            Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("إلى: " + (toDateMillis?.let { dateFormat.format(Date(it)) } ?: "—"), fontSize = 10.sp, maxLines = 1)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val curr = System.currentTimeMillis()
-                        FilterChip(
-                            selected = fromDateMillis == null && toDateMillis == null,
-                            onClick = { fromDateMillis = null; toDateMillis = null },
-                            label = { Text("الكل", fontSize = 10.sp) }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { fromDateMillis = curr - 86_400_000L; toDateMillis = curr },
-                            label = { Text("اليوم", fontSize = 10.sp) }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { fromDateMillis = curr - 7L * 86_400_000L; toDateMillis = curr },
-                            label = { Text("7 أيام", fontSize = 10.sp) }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { fromDateMillis = curr - 30L * 86_400_000L; toDateMillis = curr },
-                            label = { Text("30 يوماً", fontSize = 10.sp) }
-                        )
-                    }
-
-                    // Advanced Multi-Selection Filter Buttons (المخازن، الموردين، المستلمين، القائمين بالصرف، الجهات، الأصناف)
-                    Text("اختيار متعدد للمخازن والجهات:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { showWarehouseFilterDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            val count = selectedWarehouseIds.size
-                            Text(if (count == 0) "المخازن (الكل)" else "المخازن ($count)", fontSize = 10.sp)
-                        }
-
-                        OutlinedButton(
-                            onClick = { showBeneficiaryFilterDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            val count = selectedBeneficiaryEntities.size
-                            Text(if (count == 0) "الجهات" else "الجهات ($count)", fontSize = 10.sp)
-                        }
-
                         OutlinedButton(
                             onClick = { showItemFilterDialog = true },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)
                         ) {
                             val count = selectedItemIds.size
-                            Text(if (count == 0) "الأصناف" else "الأصناف ($count)", fontSize = 10.sp)
+                            Text(if (count == 0) "الأصناف" else "الأصناف ($count)", fontSize = 10.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { showItemCategoryFilterDialog = true },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                if (selectedItemCategories.isEmpty()) "الفئات (الكل)"
+                                else "الفئات (${selectedItemCategories.size})",
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = { showItemCategoryFilterDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            if (selectedItemCategories.isEmpty()) "الفئات (الكل)"
-                            else "الفئات المحددة: ${selectedItemCategories.size}",
-                            fontSize = 10.sp
-                        )
-                    }
-
                     if (serialEnabledItemIds.isNotEmpty() || reportSerialRecords.isNotEmpty()) {
-                        Text(
-                            "فلاتر حالات صفوف الأصناف",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
+                        Text("فلاتر حالات صفوف الأصناف", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        LazyRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = { showSerialStatusFilterDialog = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    if (selectedSerialStatuses.isEmpty()) "حالات الأرقام"
-                                    else "الحالات (${selectedSerialStatuses.size})",
-                                    fontSize = 10.sp
+                            item {
+                                FilterChip(
+                                    selected = selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty(),
+                                    onClick = {
+                                        selectedSerialStatuses.clear()
+                                        selectedSerialSubUnits.clear()
+                                    },
+                                    label = { Text("كل الحالات والوحدات", fontSize = 10.sp, maxLines = 1) }
                                 )
                             }
-                            OutlinedButton(
-                                onClick = { showSerialSubUnitFilterDialog = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    if (selectedSerialSubUnits.isEmpty()) "الوحدات الفرعية"
-                                    else "الوحدات (${selectedSerialSubUnits.size})",
-                                    fontSize = 10.sp
+                            items(serialStatusOptions) { status ->
+                                FilterChip(
+                                    selected = status in selectedSerialStatuses,
+                                    onClick = {
+                                        if (status in selectedSerialStatuses) {
+                                            selectedSerialStatuses.remove(status)
+                                        } else {
+                                            selectedSerialStatuses.add(status)
+                                            listOf(
+                                                ReportGenerator.ReportColumn.SERIAL_NUMBER,
+                                                ReportGenerator.ReportColumn.ITEM_STATUS,
+                                                ReportGenerator.ReportColumn.SUB_UNIT
+                                            ).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
+                                        }
+                                    },
+                                    label = { Text(status, fontSize = 10.sp, maxLines = 1) }
+                                )
+                            }
+                            items(serialSubUnitOptions) { subUnit ->
+                                FilterChip(
+                                    selected = subUnit in selectedSerialSubUnits,
+                                    onClick = {
+                                        if (subUnit in selectedSerialSubUnits) {
+                                            selectedSerialSubUnits.remove(subUnit)
+                                        } else {
+                                            selectedSerialSubUnits.add(subUnit)
+                                            listOf(
+                                                ReportGenerator.ReportColumn.SERIAL_NUMBER,
+                                                ReportGenerator.ReportColumn.ITEM_STATUS,
+                                                ReportGenerator.ReportColumn.SUB_UNIT
+                                            ).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
+                                        }
+                                    },
+                                    label = { Text("وحدة: $subUnit", fontSize = 10.sp, maxLines = 1) }
                                 )
                             }
                         }
@@ -2104,34 +2074,34 @@ fun ReportsScreen(
                         OutlinedButton(
                             onClick = { showSupplierFilterDialog = true },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
                         ) {
                             val count = selectedSuppliers.size
-                            Text(if (count == 0) "الموردين" else "الموردين ($count)", fontSize = 10.sp)
+                            Text(if (count == 0) "الموردون" else "الموردون ($count)", fontSize = 10.sp, maxLines = 1)
                         }
-
                         OutlinedButton(
                             onClick = { showReceiverFilterDialog = true },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
                         ) {
                             val count = selectedReceivers.size
-                            Text(if (count == 0) "المستلمين" else "المستلمين ($count)", fontSize = 10.sp)
+                            Text(if (count == 0) "المستلمون" else "المستلمون ($count)", fontSize = 10.sp, maxLines = 1)
                         }
-
                         OutlinedButton(
                             onClick = { showDisburserFilterDialog = true },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
                         ) {
                             val count = selectedDisbursers.size
-                            Text(if (count == 0) "الصارفين" else "الصارفين ($count)", fontSize = 10.sp)
+                            Text(if (count == 0) "الصارفون" else "الصارفون ($count)", fontSize = 10.sp, maxLines = 1)
                         }
                     }
                 }
             }
         }
-
 
         if (selectedReportCategory == "AMMUNITION") {
             item {
@@ -3152,7 +3122,7 @@ fun ReportsScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        item(key = "inventory-preview-table-header") {
+                        stickyHeader(key = "inventory-preview-table-header") {
                             Row(
                                 modifier = Modifier
                                     .horizontalScroll(horizontalScrollState)
@@ -3301,66 +3271,6 @@ fun ReportsScreen(
                 }
             }
         }
-        }
-    }
-
-    // Modern From Date Picker Dialog
-    if (showFromDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = fromDateMillis ?: System.currentTimeMillis())
-        DatePickerDialog(
-            onDismissRequest = { showFromDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let {
-                            fromDateMillis = it
-                        }
-                        showFromDatePicker = false
-                    }
-                ) {
-                    Text("تأكيد")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    fromDateMillis = null
-                    showFromDatePicker = false
-                }) {
-                    Text("مسح / إلغاء")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    // Modern To Date Picker Dialog
-    if (showToDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = toDateMillis ?: System.currentTimeMillis())
-        DatePickerDialog(
-            onDismissRequest = { showToDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let {
-                            toDateMillis = it
-                        }
-                        showToDatePicker = false
-                    }
-                ) {
-                    Text("تأكيد")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    toDateMillis = null
-                    showToDatePicker = false
-                }) {
-                    Text("مسح / إلغاء")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
         }
     }
 
