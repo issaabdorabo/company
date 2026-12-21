@@ -2187,7 +2187,13 @@ class InventoryRepository(
         if (expectedByItem.isEmpty()) return@withContext emptyMap()
 
         database.withTransaction {
-            val currentRowsByItem = itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
+            // Reconcile only item IDs whose stock changed. Reading every unit in the
+            // warehouse on each one-row edit made save cost grow with unrelated stock.
+            val requestedItemIds = expectedByItem.keys.toList()
+            val currentRowsByItem = requestedItemIds.chunked(400)
+                .flatMap { itemBatch ->
+                    itemUnitSerialDao.getSerialsForWarehouseItems(warehouseId, itemBatch)
+                }
                 .groupBy { it.itemId }
             val orderedRowsByItem = mutableMapOf<Long, List<ItemUnitSerialRecord>>()
             val deletedRowsByItem = mutableMapOf<Long, List<ItemUnitSerialRecord>>()
