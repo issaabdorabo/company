@@ -142,7 +142,6 @@ fun ReportsScreen(
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val itemStatuses by viewModel.itemStatuses.collectAsState()
     val serialSubUnits by viewModel.serialSubUnits.collectAsState()
-    val allSerialRecords by viewModel.serialRecords.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
 
     if (initialPersonnelTab) {
@@ -392,6 +391,10 @@ fun ReportsScreen(
         }
     }
     val reportWarehouseIds = warehouses.map { it.id }.toSet()
+    val reportSerialRecordsFlow = remember(viewModel, reportWarehouseIds) {
+        viewModel.observeSerialRecordsForWarehouses(reportWarehouseIds)
+    }
+    val reportSerialRecordsSource by reportSerialRecordsFlow.collectAsState(initial = emptyList())
     val globalReportAccess = isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
     val canViewPrivateReportTemplates = isMainDevice || devicePermissions.isMainDevice ||
@@ -488,7 +491,12 @@ fun ReportsScreen(
         }
     }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
-    val reportSerialRecords = allSerialRecords.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
+    val reportSerialRecords = remember(reportSerialRecordsSource, reportWarehouseItemPairs) {
+        reportSerialRecordsSource.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
+    }
+    val reportSerialRecordsByPair = remember(reportSerialRecords) {
+        reportSerialRecords.groupBy { it.warehouseId to it.itemId }
+    }
     val serialStatusOptions = remember(itemStatuses, reportSerialRecords) {
         (itemStatuses.map { it.name } + reportSerialRecords.map { it.status })
             .map { it.trim() }
@@ -901,12 +909,9 @@ fun ReportsScreen(
 
                 for (stock in filteredStocks) {
                     val itemHasSerialNumbers = stock.itemId in serialEnabledItemIds
-                    val activeUnitRows = reportSerialRecords.filter {
-                        it.warehouseId == stock.warehouseId &&
-                            it.itemId == stock.itemId &&
-                            it.disbursedVoucherId == null &&
-                            !it.isExcluded
-                    }
+                    val activeUnitRows = reportSerialRecordsByPair[stock.warehouseId to stock.itemId]
+                        .orEmpty()
+                        .filter { it.disbursedVoucherId == null && !it.isExcluded }
                     // Row-managed warehouse items carry per-row status even when the
                     // catalogue's serial-number option is disabled. Prefer those rows
                     // whenever they exist so status values are not replaced by the balance.
@@ -1029,12 +1034,12 @@ fun ReportsScreen(
                             VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> v.sourceWarehouseId
                         }
                         val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                            ?: reportSerialRecords.firstOrNull { record ->
-                                record.itemId == itm.itemId &&
-                                    record.warehouseId == statusWarehouseId &&
-                                    ((itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
+                            ?: statusWarehouseId?.let { warehouseId ->
+                                reportSerialRecordsByPair[warehouseId to itm.itemId].orEmpty().firstOrNull { record ->
+                                    (itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
                                         (itm.serialNumber.isNotBlank() &&
-                                            record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true)))
+                                            record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true))
+                                }
                             }
                         val lineStatus = itm.itemStatus.trim().ifBlank { serialRecord?.status.orEmpty().trim() }
                         val lineSubUnit = itm.serialSubUnit.trim().ifBlank { serialRecord?.subUnit.orEmpty().trim() }
@@ -1103,12 +1108,12 @@ fun ReportsScreen(
                                     VoucherType.DISBURSEMENT, VoucherType.TRANSFER -> v.sourceWarehouseId
                                 }
                                 val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
-                                    ?: reportSerialRecords.firstOrNull { record ->
-                                        record.itemId == itm.itemId &&
-                                            record.warehouseId == statusWarehouseId &&
-                                            ((itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
+                                    ?: statusWarehouseId?.let { warehouseId ->
+                                        reportSerialRecordsByPair[warehouseId to itm.itemId].orEmpty().firstOrNull { record ->
+                                            (itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
                                                 (itm.serialNumber.isNotBlank() &&
-                                                    record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true)))
+                                                    record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true))
+                                        }
                                     }
                                 val lineStatus = itm.itemStatus.trim().ifBlank { serialRecord?.status.orEmpty().trim() }
                                 val lineSubUnit = itm.serialSubUnit.trim().ifBlank { serialRecord?.subUnit.orEmpty().trim() }
@@ -1416,11 +1421,9 @@ fun ReportsScreen(
                 item.category.ifBlank { "عام" } !in selectedItemCategories
             ) return@forEach
             val warehouseName = warehouseById[stock.warehouseId]?.name ?: "مخزن رقم ${stock.warehouseId}"
-            val currentUnitRows = reportSerialRecords.filter {
-                it.warehouseId == stock.warehouseId &&
-                    it.itemId == stock.itemId &&
-                    it.disbursedVoucherId == null
-            }
+            val currentUnitRows = reportSerialRecordsByPair[stock.warehouseId to stock.itemId]
+                .orEmpty()
+                .filter { it.disbursedVoucherId == null }
             if (item.hasSerialNumbers || currentUnitRows.isNotEmpty()) {
                 var serialRows = currentUnitRows
                 if (selectedSerialStatuses.isNotEmpty()) {
@@ -1673,17 +1676,25 @@ fun ReportsScreen(
     ) {
         val ammoItems = allItems.filter { it.id in ammunitionItemIds }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
+        val ammunitionCountsByItemWarehouseSubUnit = ammunitionSerials
+            .groupingBy { serial ->
+                Triple(
+                    serial.itemId,
+                    serial.warehouseId,
+                    serial.subUnit.trim().ifBlank { "بدون وحدة فرعية" }
+                )
+            }
+            .eachCount()
         fun countUnits(itemId: Long?, column: Triple<String, Long?, String?>): Int =
-            ammunitionSerials.count { serial ->
-                (itemId == null || serial.itemId == itemId) &&
-                    (column.second == null || serial.warehouseId == column.second) &&
-                    (
-                        (column.third != null &&
-                            (if (column.third == "بدون وحدة فرعية") serial.subUnit.isBlank()
-                            else serial.subUnit.trim() == column.third)) ||
-                        (column.third == null &&
-                            serial.subUnit.trim().ifBlank { "بدون وحدة فرعية" } in selectedAmmunitionSubUnits)
-                    )
+            ammunitionCountsByItemWarehouseSubUnit.entries.sumOf { (key, count) ->
+                val matchesItem = itemId == null || key.first == itemId
+                val matchesWarehouse = column.second == null || key.second == column.second
+                val matchesSubUnit = if (column.third != null) {
+                    key.third == column.third
+                } else {
+                    key.third in selectedAmmunitionSubUnits
+                }
+                if (matchesItem && matchesWarehouse && matchesSubUnit) count else 0
             }
         val dataRows = ammoItems.mapIndexed { index, item ->
             listOf((index + 1).toString(), item.name) +
