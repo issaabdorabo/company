@@ -532,6 +532,36 @@ fun ReportsScreen(
             .filter { it.isNotBlank() }.distinct().sorted()
     }
     val serialById = remember(reportSerialRecords) { reportSerialRecords.associateBy { it.id } }
+    val serialByPairAndUnitIndex = remember(reportSerialRecords) {
+        reportSerialRecords.associateBy { Triple(it.warehouseId, it.itemId, it.unitIndex) }
+    }
+    val serialByPairAndNumber = remember(reportSerialRecords) {
+        reportSerialRecords
+            .filter { it.serialNumber.isNotBlank() }
+            .associateBy {
+                Triple(
+                    it.warehouseId,
+                    it.itemId,
+                    it.serialNumber.trim().uppercase(Locale.ROOT)
+                )
+            }
+    }
+    fun findReportSerialRecord(
+        warehouseId: Long,
+        itemId: Long,
+        unitIndex: Int?,
+        serialNumber: String
+    ): ItemUnitSerialRecord? {
+        val byUnit = unitIndex?.let {
+            serialByPairAndUnitIndex[Triple(warehouseId, itemId, it)]
+        }
+        val byNumber = serialNumber.trim().takeIf { it.isNotBlank() }?.let {
+            serialByPairAndNumber[Triple(warehouseId, itemId, it.uppercase(Locale.ROOT))]
+        }
+        // The previous row scan returned the first record in unit-index order
+        // matching either identifier. Preserve that result without scanning units.
+        return listOfNotNull(byUnit, byNumber).minByOrNull { it.unitIndex }
+    }
     val allVouchers = remember(snapshot?.vouchers, reportWarehouseIds) {
         (snapshot?.vouchers ?: emptyList()).filter { voucherWithItems ->
             (voucherWithItems.voucher.sourceWarehouseId == null ||
@@ -1131,11 +1161,12 @@ fun ReportsScreen(
                         }
                         val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
                             ?: statusWarehouseId?.let { warehouseId ->
-                                reportSerialRecordsByPair[warehouseId to itm.itemId].orEmpty().firstOrNull { record ->
-                                    (itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
-                                        (itm.serialNumber.isNotBlank() &&
-                                            record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true))
-                                }
+                                findReportSerialRecord(
+                                    warehouseId = warehouseId,
+                                    itemId = itm.itemId,
+                                    unitIndex = itm.sourceUnitIndex,
+                                    serialNumber = itm.serialNumber
+                                )
                             }
                         val lineStatus = itm.itemStatus.trim().ifBlank { serialRecord?.status.orEmpty().trim() }
                         val lineSubUnit = itm.serialSubUnit.trim().ifBlank { serialRecord?.subUnit.orEmpty().trim() }
@@ -1205,11 +1236,12 @@ fun ReportsScreen(
                                 }
                                 val serialRecord = itm.sourceSerialRecordId?.let(serialById::get)
                                     ?: statusWarehouseId?.let { warehouseId ->
-                                        reportSerialRecordsByPair[warehouseId to itm.itemId].orEmpty().firstOrNull { record ->
-                                            (itm.sourceUnitIndex != null && record.unitIndex == itm.sourceUnitIndex) ||
-                                                (itm.serialNumber.isNotBlank() &&
-                                                    record.serialNumber.equals(itm.serialNumber.trim(), ignoreCase = true))
-                                        }
+                                        findReportSerialRecord(
+                                            warehouseId = warehouseId,
+                                            itemId = itm.itemId,
+                                            unitIndex = itm.sourceUnitIndex,
+                                            serialNumber = itm.serialNumber
+                                        )
                                     }
                                 val lineStatus = itm.itemStatus.trim().ifBlank { serialRecord?.status.orEmpty().trim() }
                                 val lineSubUnit = itm.serialSubUnit.trim().ifBlank { serialRecord?.subUnit.orEmpty().trim() }
