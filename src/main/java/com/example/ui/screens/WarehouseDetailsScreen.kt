@@ -243,9 +243,7 @@ fun WarehouseDetailsScreen(
                 warehouseGrant.canRestoreExcludedItems ||
                     warehouseGrant.canDeleteExcludedItems ||
                     warehouseGrant.canRestoreDeletedItems ||
-                    warehouseGrant.canDeleteDeletedItems ||
-                    warehouseGrant.canRestoreDeletedExcludedItems ||
-                    warehouseGrant.canDeleteDeletedExcludedItems
+                    warehouseGrant.canDeleteDeletedItems
             ))
         ))
     val canEditInventory = isWarehouseOwner ||
