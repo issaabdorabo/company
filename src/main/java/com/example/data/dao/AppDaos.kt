@@ -577,6 +577,24 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials WHERE id IN (:ids)")
     suspend fun getSerialsByIds(ids: List<Long>): List<ItemUnitSerialRecord>
 
+    @Query("""
+        SELECT s.* FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        INNER JOIN warehouses AS w ON w.id = s.warehouseId
+        LEFT JOIN warehouse_items AS wi
+            ON wi.warehouseId = s.warehouseId AND wi.itemId = s.itemId
+        WHERE s.itemId IN (:itemIds)
+          AND UPPER(TRIM(s.serialNumber)) IN (:normalizedSerialNumbers)
+          AND TRIM(s.serialNumber) != ''
+          AND s.disbursedVoucherId IS NULL
+          AND s.isExcluded = 0
+          AND COALESCE(wi.isRemoved, 0) = 0
+    """)
+    suspend fun getLiveUndisbursedSerialsForNumbers(
+        itemIds: List<Long>,
+        normalizedSerialNumbers: List<String>
+    ): List<ItemUnitSerialRecord>
+
     @Query("SELECT * FROM item_unit_serials WHERE inwardVoucherId = :voucherId ORDER BY warehouseId, itemId, unitIndex ASC")
     suspend fun getSerialsCreatedByInwardVoucher(voucherId: Long): List<ItemUnitSerialRecord>
 
@@ -665,6 +683,13 @@ interface ItemUnitSerialDao {
         ORDER BY s.itemId ASC, s.unitIndex ASC
     """)
     fun observeSerialsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>>
+
+    @Query("""
+        SELECT * FROM item_unit_serials
+        WHERE warehouseId IN (:warehouseIds)
+        ORDER BY warehouseId ASC, itemId ASC, unitIndex ASC
+    """)
+    fun observeSerialsForWarehouses(warehouseIds: List<Long>): Flow<List<ItemUnitSerialRecord>>
 
     @Query("""
         SELECT
