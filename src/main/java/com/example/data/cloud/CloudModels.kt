@@ -178,7 +178,7 @@ data class LinkedSubDevice(
                 isKicked = false,
                 canBackup = canBackup,
                 canViewAllWarehouses = canViewAllWarehouses,
-                warehousePermissions = warehousePermissions
+                warehousePermissions = warehousePermissions.map { it.withVisibilityForGrantedActions() }
             )
         }
     }
