@@ -3239,12 +3239,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 itemId = itemId,
                                 subUnit = normalizedSubUnit,
                                 additionalUnits = difference,
-                                reasonNote = "زيادة عدد الذخائر للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }})",
+                                reasonNote = "زيادة عدد الذخائر للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }})",
                                 actorName = actorName,
                                 actorDeviceName = actorDevice
                             )
                             adjustmentVoucherId = increase.first
-                            operationDetails = "تمت زيادة ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }}) من \${columnRows.size} إلى $newCount."
+                            operationDetails = "تمت زيادة ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من ${columnRows.size} إلى $newCount."
                             auditDetails = operationDetails
                         } else {
                             val ids = columnRows
@@ -3255,14 +3255,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 warehouseId = warehouseId,
                                 itemId = itemId,
                                 serialRecordIds = ids,
-                                reasonNote = "تخفيض عدد الذخائر للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }})",
+                                reasonNote = "تخفيض عدد الذخائر للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }})",
                                 actorName = actorName,
                                 actorDeviceName = actorDevice
                             )
                             deletedRecords = deletion.deletedRecords
                             adjustmentVoucherId = deletion.adjustmentVoucherId
                             val balanceText = deletion.balanceReduced.toString().removeSuffix(".0")
-                            operationDetails = "تم تخفيض عدد ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }}) من \${columnRows.size} إلى $newCount. تم حذف \${deletedRecords.size} صف، وتخفيض الرصيد بمقدار $balanceText."
+                            operationDetails = "تم تخفيض عدد ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من ${columnRows.size} إلى $newCount. تم حذف ${deletedRecords.size} صف، وتخفيض الرصيد بمقدار $balanceText."
                             auditDetails = buildDeletedSerialArchiveDetails(
                                 archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
                                 targetSection = "ACTIVE",
@@ -3327,7 +3327,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                             .onFailure { error ->
                                 _lastSyncError.value =
-                                    "تم حفظ تعديل الذخائر محلياً ووضعه في طابور المزامنة: \${formatCloudSyncFailure(error)}"
+                                    "تم حفظ تعديل الذخائر محلياً ووضعه في طابور المزامنة: ${formatCloudSyncFailure(error)}"
                             }
                     }
                     _userMessage.emit("تم حفظ تعديل الذخائر محلياً بنجاح")
