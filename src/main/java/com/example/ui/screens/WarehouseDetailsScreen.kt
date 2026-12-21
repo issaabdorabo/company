@@ -3468,33 +3468,53 @@ private fun WarehouseReportExportDialog(
             val serialsMap = allSerialsList.groupBy { it.itemId }
 
             activeItems.forEach { itm ->
-                val itemSerials = serialsMap[itm.itemId] ?: emptyList()
-                val count = itm.currentStock.toInt().coerceAtLeast(0)
-
-                for (idx in 0 until count) {
-                    val rec = itemSerials.getOrNull(idx)
-                    val st = rec?.status ?: "موجود"
-                    val sn = rec?.serialNumber.orEmpty()
-                    val nt = rec?.notes ?: ""
-
-                    if (selectedStatuses.isEmpty() || selectedStatuses.contains(st)) {
+                val itemSerials = serialsMap[itm.itemId].orEmpty()
+                if (itemSerials.isEmpty()) {
+                    // Do not synthesize one UI row per stock unit when there are no
+                    // physical serial records. A large ammunition/general balance could
+                    // otherwise allocate tens of thousands of report rows at once.
+                    val status = "موجود"
+                    if (selectedStatuses.isEmpty() || selectedStatuses.contains(status)) {
                         rows.add(
                             ReportGenerator.ReportRowData(
-                                voucherNumber = sn,
+                                voucherNumber = "-",
                                 warehouseName = warehouse.name,
                                 itemName = itm.itemName,
                                 itemUnit = itm.itemUnit,
-                                beneficiaryName = st, // maps to "حالة الصنف"
-                                receiverName = nt, // maps to "الملاحظات"
+                                beneficiaryName = status,
+                                receiverName = "-",
                                 disburserName = "-",
                                 voucherDate = dateStr,
-                                quantity = 1.0,
-                                totalQuantity = 1.0,
+                                quantity = itm.currentStock,
+                                totalQuantity = itm.currentStock,
                                 minStockLevel = 0.0,
                                 unitPrice = itm.purchasePrice,
-                                totalValue = itm.purchasePrice
+                                totalValue = itm.currentStock * itm.purchasePrice
                             )
                         )
+                    }
+                } else {
+                    itemSerials.forEach { rec ->
+                        val status = rec.status.ifBlank { "موجود" }
+                        if (selectedStatuses.isEmpty() || selectedStatuses.contains(status)) {
+                            rows.add(
+                                ReportGenerator.ReportRowData(
+                                    voucherNumber = rec.serialNumber,
+                                    warehouseName = warehouse.name,
+                                    itemName = itm.itemName,
+                                    itemUnit = itm.itemUnit,
+                                    beneficiaryName = status, // maps to "حالة الصنف"
+                                    receiverName = rec.notes, // maps to "الملاحظات"
+                                    disburserName = "-",
+                                    voucherDate = dateStr,
+                                    quantity = 1.0,
+                                    totalQuantity = 1.0,
+                                    minStockLevel = 0.0,
+                                    unitPrice = itm.purchasePrice,
+                                    totalValue = itm.purchasePrice
+                                )
+                            )
+                        }
                     }
                 }
             }
