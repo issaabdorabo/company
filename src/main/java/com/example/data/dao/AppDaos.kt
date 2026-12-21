@@ -318,6 +318,9 @@ interface WarehouseItemAssociationDao {
     @Query("SELECT * FROM warehouse_items")
     suspend fun getAllAssociationsList(): List<WarehouseItemAssociation>
 
+    @Query("SELECT * FROM warehouse_items WHERE warehouseId IN (:warehouseIds) AND itemId IN (:itemIds)")
+    suspend fun getAssociationsForWarehouseItems(warehouseIds: List<Long>, itemIds: List<Long>): List<WarehouseItemAssociation>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAssociation(association: WarehouseItemAssociation)
 
@@ -353,6 +356,12 @@ interface StockAdjustmentDao {
 
     @Query("SELECT * FROM stock_adjustments WHERE id = :id LIMIT 1")
     suspend fun getLogById(id: Long): StockAdjustmentLog?
+
+    @Query("SELECT * FROM stock_adjustments WHERE warehouseId = :warehouseId AND itemId = :itemId ORDER BY adjustedAt DESC LIMIT 1")
+    suspend fun getLatestLogForWarehouseItem(warehouseId: Long, itemId: Long): StockAdjustmentLog?
+
+    @Query("SELECT * FROM stock_adjustments WHERE id IN (:ids)")
+    suspend fun getLogsByIds(ids: List<Long>): List<StockAdjustmentLog>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: StockAdjustmentLog): Long
@@ -396,6 +405,29 @@ interface VoucherDao {
     @Transaction
     @Query("SELECT * FROM vouchers WHERE id = :id LIMIT 1")
     suspend fun getVoucherById(id: Long): VoucherWithItems?
+
+    @Query("""
+        SELECT COALESCE(SUM(
+            CASE
+                WHEN v.voucherType = 'INWARD' AND v.destinationWarehouseId = :warehouseId THEN vi.quantity
+                WHEN v.voucherType = 'TRANSFER' AND v.destinationWarehouseId = :warehouseId THEN vi.quantity
+                WHEN v.voucherType = 'TRANSFER' AND v.sourceWarehouseId = :warehouseId THEN -vi.quantity
+                WHEN v.voucherType = 'DISBURSEMENT' AND v.sourceWarehouseId = :warehouseId THEN -vi.quantity
+                ELSE 0.0
+            END
+        ), 0.0)
+        FROM voucher_items AS vi
+        INNER JOIN vouchers AS v ON v.id = vi.voucherId
+        WHERE vi.itemId = :itemId
+          AND v.voucherNumber NOT LIKE 'ADJ-%'
+          AND (CASE WHEN v.createdAt > 0 THEN v.createdAt ELSE v.date END) > :afterTimestamp
+          AND (v.sourceWarehouseId = :warehouseId OR v.destinationWarehouseId = :warehouseId)
+    """)
+    suspend fun getNetMovementForWarehouseItemAfter(
+        warehouseId: Long,
+        itemId: Long,
+        afterTimestamp: Long
+    ): Double
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVoucher(voucher: Voucher): Long
@@ -486,6 +518,45 @@ interface ItemUnitSerialDao {
 
     @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND isExcluded = 0 ORDER BY unitIndex ASC")
     suspend fun getSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord>
+
+    @Query("SELECT COUNT(*) FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId AND disbursedVoucherId IS NULL AND isExcluded = 0")
+    suspend fun getActiveSerialCount(warehouseId: Long, itemId: Long): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM item_unit_serials
+        WHERE warehouseId = :warehouseId AND itemId = :itemId
+          AND disbursedVoucherId IS NULL AND isExcluded = 0
+          AND (
+            (:subUnit = '' AND TRIM(subUnit) = '')
+            OR LOWER(TRIM(subUnit)) = LOWER(TRIM(:subUnit))
+          )
+    """)
+    suspend fun getActiveSerialCountForSubUnit(
+        warehouseId: Long,
+        itemId: Long,
+        subUnit: String
+    ): Int
+
+    @Query("""
+        SELECT * FROM item_unit_serials
+        WHERE warehouseId = :warehouseId AND itemId = :itemId
+          AND disbursedVoucherId IS NULL AND isExcluded = 0
+          AND (
+            (:subUnit = '' AND TRIM(subUnit) = '')
+            OR LOWER(TRIM(subUnit)) = LOWER(TRIM(:subUnit))
+          )
+        ORDER BY unitIndex DESC, id DESC
+        LIMIT :limit
+    """)
+    suspend fun getLatestActiveSerialsForSubUnit(
+        warehouseId: Long,
+        itemId: Long,
+        subUnit: String,
+        limit: Int
+    ): List<ItemUnitSerialRecord>
+
+    @Query("DELETE FROM item_unit_serials WHERE id IN (:ids)")
+    suspend fun deleteSerialsByIds(ids: List<Long>): Int
 
     @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND disbursedVoucherId IS NULL AND isExcluded = 0 ORDER BY unitIndex ASC")
     suspend fun getAllSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
