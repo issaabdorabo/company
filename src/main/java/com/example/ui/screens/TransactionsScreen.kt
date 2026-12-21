@@ -216,11 +216,7 @@ fun TransactionsScreen(
         val warehouseId = archiveWarehouseId(log) ?: return false
         if (isPersonnelWarehouse(warehouseId)) return false
         val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
-        return grant?.canView == true && if (selectedSpecialTab == "DELETED_EXCLUDED") {
-            grant.canRestoreDeletedExcludedItems
-        } else {
-            grant.canRestoreDeletedItems
-        }
+        return grant?.canView == true && grant.canRestoreDeletedItems
     }
     fun canManageVoucherAction(voucher: Voucher, editing: Boolean): Boolean {
         if (isMainDevice || devicePermissions.isMainDevice) return true
@@ -250,11 +246,7 @@ fun TransactionsScreen(
         val warehouseId = archiveWarehouseId(log) ?: return false
         if (isPersonnelWarehouse(warehouseId)) return false
         val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
-        return grant?.canView == true && if (selectedSpecialTab == "DELETED_EXCLUDED") {
-            grant.canDeleteDeletedExcludedItems
-        } else {
-            grant.canDeleteDeletedItems
-        }
+        return grant?.canView == true && grant.canDeleteDeletedItems
     }
     val transactionDeviceNames = remember(vouchers, activeTransactionDeviceNames) {
         (listOf("الجهاز الرئيسي") + activeTransactionDeviceNames +
@@ -446,13 +438,6 @@ fun TransactionsScreen(
                         label = { Text("المستبعدات") }
                     )
                 }
-                item {
-                    FilterChip(
-                        selected = selectedSpecialTab == "DELETED_EXCLUDED",
-                        onClick = { selectedSpecialTab = "DELETED_EXCLUDED"; selectedTypeFilter = null },
-                        label = { Text("المحذوف من المستبعدات") }
-                    )
-                }
             }
 
             if (isMainDevice) {
@@ -495,16 +480,11 @@ fun TransactionsScreen(
                         specialVisibleWarehouses.firstOrNull { it.id == selectedWarehouseFilterId }?.let { warehouse ->
                             log.details.contains(warehouse.name, true) || log.title.contains(warehouse.name, true)
                         } == true
-                    when (selectedSpecialTab) {
-                        "DELETED_EXCLUDED" -> log.operationType in setOf("DELETED_EXCLUDED_SERIAL_ROWS", "DELETE_EXCLUDED_ITEMS") ||
-                            log.title.contains("حذف", true) && log.title.contains("مستبعد", true)
-                        "DELETED" -> log.operationType in setOf(
-                            "DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE"
-                        ) || log.title.contains("حذف نهائي لصنف", true) ||
-                            log.title.contains("إخفاء صنف من جدول مخزن", true) ||
-                            log.title.contains("حذف الصنف:", true)
-                        else -> false
-                    } && belongsToVisibleWarehouse && matchesSelectedWarehouse &&
+                    selectedSpecialTab == "DELETED" && (log.operationType in setOf(
+                        "DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE"
+                    ) || log.title.contains("حذف نهائي لصنف", true) ||
+                        log.title.contains("إخفاء صنف من جدول مخزن", true) ||
+                        log.title.contains("حذف الصنف:", true)) && belongsToVisibleWarehouse && matchesSelectedWarehouse &&
                         (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
                         (searchQuery.isBlank() || log.title.contains(searchQuery, true) || log.details.contains(searchQuery, true))
                 }.sortedByDescending { it.timestamp }
@@ -558,11 +538,7 @@ fun TransactionsScreen(
                             Button(
                                 onClick = {
                                     pendingArchiveDeleteIds = selectedDeletableLogs.map { it.id }
-                                    pendingArchiveDeleteAction = if (selectedSpecialTab == "DELETED_EXCLUDED") {
-                                        DeviceAction.DELETE_DELETED_EXCLUDED_ROWS
-                                    } else {
-                                        DeviceAction.DELETE_DELETED_ROWS
-                                    }
+                                    pendingArchiveDeleteAction = DeviceAction.DELETE_DELETED_ROWS
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                             ) { Text("حذف العمليات") }
@@ -722,11 +698,7 @@ fun TransactionsScreen(
                                                     TextButton(
                                                         onClick = {
                                                             pendingArchiveDeleteIds = listOf(log.id)
-                                                            pendingArchiveDeleteAction = if (selectedSpecialTab == "DELETED_EXCLUDED") {
-                                                                DeviceAction.DELETE_DELETED_EXCLUDED_ROWS
-                                                            } else {
-                                                                DeviceAction.DELETE_DELETED_ROWS
-                                                            }
+                                                            pendingArchiveDeleteAction = DeviceAction.DELETE_DELETED_ROWS
                                                         }
                                                     ) { Text("حذف العملية دون إعادة", color = DangerRed) }
                                                 }
@@ -1064,7 +1036,7 @@ fun TransactionsScreen(
             onDismissRequest = { pendingExcludedDeleteRows = emptyList() },
             title = { Text("تأكيد حذف الوحدات المستبعدة") },
             text = {
-                Text("سيتم حذف ${pendingExcludedDeleteRows.size} وحدة من المستبعدات نهائياً مع حفظ بياناتها في تبويب المحذوف من المستبعدات، دون تغيير رصيد المخزون الفعلي.")
+                Text("سيتم حذف ${pendingExcludedDeleteRows.size} وحدة من قائمة المستبعدات نهائياً، دون تغيير رصيد المخزون الفعلي.")
             },
             confirmButton = {
                 Button(
