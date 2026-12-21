@@ -72,6 +72,9 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_WAREHOUSE_PERMISSIONS_JSON = stringPreferencesKey("warehouse_permissions_json")
         val KEY_IS_KICKED = booleanPreferencesKey("is_kicked")
         val KEY_DEMO_INVENTORY_CLEANUP_V1 = booleanPreferencesKey("demo_inventory_cleanup_v1")
+        // A fresh versioned readiness marker prevents older installations whose demo-cleanup
+        // flag was already true from starting cloud sync before this version's DB preparation.
+        val KEY_LOCAL_DATABASE_STARTUP_READY_V1 = booleanPreferencesKey("local_database_startup_ready_v1")
 
         val KEY_PAIRING_FAILED_ATTEMPTS = intPreferencesKey("pairing_failed_attempts")
         val KEY_PAIRING_LOCKED_UNTIL = longPreferencesKey("pairing_locked_until")
@@ -328,6 +331,15 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun markDemoInventoryCleanupCompleted() {
         context.dataStore.edit { prefs ->
             prefs[KEY_DEMO_INVENTORY_CLEANUP_V1] = true
+        }
+    }
+
+    suspend fun hasCompletedLocalDatabaseStartupPreparation(): Boolean =
+        context.dataStore.data.first()[KEY_LOCAL_DATABASE_STARTUP_READY_V1] ?: false
+
+    suspend fun markLocalDatabaseStartupPreparationCompleted() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LOCAL_DATABASE_STARTUP_READY_V1] = true
         }
     }
 
