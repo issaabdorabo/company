@@ -324,7 +324,7 @@ fun WarehousesScreen(
                         } else emptyList()
                         WarehouseCard(
                             warehouse = warehouse,
-                            totalStock = if (isPersonnelWarehouse) warehousePersonnel.size.toDouble() else summary?.totalQuantity ?: 0.0,
+                            totalStock = if (isPersonnelWarehouse) warehousePersonnel.size.toDouble() else nonAmmunitionRows.sumOf { it.currentStock },
                             itemsCount = if (isPersonnelWarehouse) warehousePersonnel.count { it.personStatus == "موجود" } else displayedItemCount,
                             lowStockCount = if (isPersonnelWarehouse) 0 else displayedLowStockCount,
                             outOfStockCount = if (isPersonnelWarehouse) 0 else displayedOutOfStockCount,
