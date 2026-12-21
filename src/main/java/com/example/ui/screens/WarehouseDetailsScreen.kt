@@ -431,12 +431,11 @@ fun WarehouseDetailsScreen(
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val suppliers by viewModel.suppliers.collectAsState()
     val parties by viewModel.parties.collectAsState()
-    val serialRecords by viewModel.serialRecords.collectAsState()
-    // Scope the global serial feed once to the open warehouse; ammo rows no longer
-    // repeatedly scan serial records belonging to every other warehouse.
-    val warehouseSerialRecords = remember(serialRecords, warehouse.id) {
-        serialRecords.filter { it.warehouseId == warehouse.id }
+    val warehouseSerialRecordsFlow = remember(viewModel, warehouse.id) {
+        viewModel.observeSerialRecordsForWarehouse(warehouse.id)
     }
+    // Room only streams this warehouse's serial rows, including excluded/disbursed history.
+    val warehouseSerialRecords by warehouseSerialRecordsFlow.collectAsState(initial = emptyList())
 
     val editableRowTargets = remember(rawItemsInWarehouse, categoryByItemId) {
         rawItemsInWarehouse
