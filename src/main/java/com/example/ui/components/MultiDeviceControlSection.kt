@@ -928,7 +928,8 @@ private fun SubDeviceManagementCard(
         mutableStateOf(
             slot.warehousePermissions.filter { grant ->
                 warehouses.any { it.id == grant.warehouseId && it.name.isNotBlank() }
-            }.map { grant ->
+            }.map { storedGrant ->
+                val grant = storedGrant.withVisibilityForGrantedActions()
                 val isPersonnelWarehouse = warehouses.firstOrNull { it.id == grant.warehouseId }
                     ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
                 grant.copy(
