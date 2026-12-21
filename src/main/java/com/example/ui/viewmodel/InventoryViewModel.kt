@@ -596,17 +596,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun observeSerialRecordsForWarehouse(warehouseId: Long): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
         repository.observeSerialRecordsForWarehouse(warehouseId)
 
-    fun observeAmmunitionSubUnitCounts(warehouseId: Long): kotlinx.coroutines.flow.Flow<List<AmmunitionSubUnitCount>> =
-        repository.observeAmmunitionSubUnitCounts(warehouseId)
+    fun observeAmmunitionSubUnitCounts(
+        warehouseId: Long,
+        itemIds: Collection<Long>
+    ): kotlinx.coroutines.flow.Flow<List<AmmunitionSubUnitCount>> =
+        repository.observeAmmunitionSubUnitCounts(warehouseId, itemIds)
 
     fun loadAmmunitionSubUnitRecords(
         warehouseId: Long,
+        itemIds: Collection<Long>,
         subUnit: String,
         isExcluded: Boolean,
         onLoaded: (List<ItemUnitSerialRecord>) -> Unit
     ) {
         viewModelScope.launch {
-            onLoaded(repository.getAmmunitionSerialsForSubUnit(warehouseId, subUnit, isExcluded))
+            onLoaded(repository.getAmmunitionSerialsForSubUnit(warehouseId, itemIds, subUnit, isExcluded))
         }
     }
 
