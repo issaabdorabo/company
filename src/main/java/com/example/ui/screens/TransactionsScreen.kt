@@ -516,7 +516,7 @@ fun TransactionsScreen(
                     val selectedLogs = deletedLogs.filter { it.id in selectedArchiveIds }
                     val selectedRestorableLogs = selectedLogs.filter { log ->
                         val archiveType = runCatching { JSONObject(log.details).optString("archiveType") }.getOrDefault("")
-                        archiveType in setOf("DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETED_EXCLUDED_SERIAL_ROWS") &&
+                        archiveType in setOf("DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS") &&
                             canRestoreDeletedArchive(log)
                     }
                     val selectedDeletableLogs = selectedLogs.filter(::canDeleteDeletedArchive)
@@ -652,7 +652,7 @@ fun TransactionsScreen(
                                 val archiveType = archive?.optString("archiveType").orEmpty()
                                 val isRecoverable = archiveType == "DELETED_WAREHOUSE_ITEM_ROW" ||
                                     archiveType == "DELETED_WAREHOUSE_SERIAL_ROWS" ||
-                                    archiveType == "DELETED_EXCLUDED_SERIAL_ROWS"
+                                    false
                                 val rowArray = archive?.optJSONArray("rows")
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
