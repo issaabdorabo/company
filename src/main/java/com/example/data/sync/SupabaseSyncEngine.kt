@@ -11,6 +11,7 @@ import com.example.data.cloud.CloudEntityUpsert
 import com.example.data.cloud.DeviceRole
 import com.example.data.cloud.DevicePermissions
 import com.example.data.cloud.WarehousePermission
+import com.example.data.cloud.withVisibilityForGrantedActions
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.Voucher
@@ -1517,7 +1518,8 @@ class SupabaseSyncEngine(
                         canAddItem = slot.canAddItems, canDeleteWarehouse = false
                     )
                 }
-            } else slot.warehousePermissions.filter { it.canView && remoteWarehouseMap.containsKey(it.warehouseId) }
+            } else slot.warehousePermissions.map { it.withVisibilityForGrantedActions() }
+                .filter { it.canView && remoteWarehouseMap.containsKey(it.warehouseId) }
                 .map { grant ->
                     val isPersonnelWarehouse = warehouses.firstOrNull { it.id == grant.warehouseId }
                         ?.name?.trim()?.equals("البشرية", ignoreCase = true) == true
