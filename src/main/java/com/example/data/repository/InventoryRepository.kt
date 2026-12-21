@@ -4920,6 +4920,95 @@ class InventoryRepository(
         }
     }
 
+    /**
+     * Export only the stock/serial entities touched by an inventory edit. A serial edit
+     * must not materialize every personnel row, voucher, and serial unit in every warehouse.
+     */
+    suspend fun exportScopedWarehouseItemsForCloud(
+        warehouseIds: Set<Long>,
+        itemIds: Set<Long>
+    ): List<CloudEntityUpsert> = withContext(Dispatchers.IO) {
+        if (warehouseIds.isEmpty() || itemIds.isEmpty()) return@withContext emptyList()
+        val result = mutableListOf<CloudEntityUpsert>()
+
+        warehouseItemAssociationDao.getAllAssociationsList()
+            .asSequence()
+            .filter { it.warehouseId in warehouseIds && it.itemId in itemIds }
+            .forEach { association ->
+                result.add(
+                    CloudEntityUpsert(
+                        docId = "assoc_${association.warehouseId}_${association.itemId}",
+                        entityType = "association",
+                        localId = association.warehouseId,
+                        payload = mapOf(
+                            "warehouseId" to association.warehouseId,
+                            "itemId" to association.itemId,
+                            "customMinStock" to association.customMinStock,
+                            "isRemoved" to association.isRemoved
+                        )
+                    )
+                )
+            }
+
+        adjustmentDao.getAllLogs()
+            .asSequence()
+            .filter { it.warehouseId in warehouseIds && it.itemId in itemIds }
+            .forEach { adjustment ->
+                result.add(
+                    CloudEntityUpsert(
+                        docId = "adj_${adjustment.id}",
+                        entityType = "adjustment",
+                        localId = adjustment.id,
+                        payload = mapOf(
+                            "id" to adjustment.id,
+                            "warehouseId" to adjustment.warehouseId,
+                            "itemId" to adjustment.itemId,
+                            "oldQuantity" to adjustment.oldQuantity,
+                            "newQuantity" to adjustment.newQuantity,
+                            "reasonNote" to adjustment.reasonNote,
+                            "adjustedAt" to adjustment.adjustedAt
+                        )
+                    )
+                )
+            }
+
+        for (warehouseId in warehouseIds) {
+            for (itemId in itemIds) {
+                itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId).forEach { serial ->
+                    result.add(
+                        CloudEntityUpsert(
+                            docId = "serial_${serial.id}",
+                            entityType = "serial",
+                            localId = serial.id,
+                            payload = mapOf(
+                                "id" to serial.id,
+                                "warehouseId" to serial.warehouseId,
+                                "itemId" to serial.itemId,
+                                "unitIndex" to serial.unitIndex,
+                                "serialNumber" to serial.serialNumber,
+                                "subUnit" to serial.subUnit,
+                                "status" to serial.status,
+                                "statusDate" to serial.statusDate,
+                                "fuelTypeOverride" to serial.fuelTypeOverride,
+                                "fuelTankCapacityOverride" to serial.fuelTankCapacityOverride,
+                                "notes" to serial.notes,
+                                "receiverNameOverride" to serial.receiverNameOverride,
+                                "inwardVoucherId" to serial.inwardVoucherId,
+                                "disbursedVoucherId" to serial.disbursedVoucherId,
+                                "updatedAt" to serial.updatedAt,
+                                "isExcluded" to serial.isExcluded,
+                                "exclusionDate" to serial.exclusionDate,
+                                "exclusionReason" to serial.exclusionReason,
+                                "exclusionAttachmentsJson" to serial.exclusionAttachmentsJson
+                            )
+                        )
+                    )
+                }
+            }
+        }
+        result
+    }
+
     suspend fun exportAllEntitiesForCloud(): List<CloudEntityUpsert> = withContext(Dispatchers.IO) {
         val result = mutableListOf<CloudEntityUpsert>()
 
