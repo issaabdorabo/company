@@ -1251,7 +1251,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 showPersonnelWeaponNoteInEditor = flag("showPersonnelWeaponNoteInEditor", true),
                                 showPersonnelArmedStatusInReports = flag("showPersonnelArmedStatusInReports", true),
                                 showPersonnelWeaponNumberInReports = flag("showPersonnelWeaponNumberInReports", true),
-                                showPersonnelOutsideRateOnDashboard = flag("showPersonnelOutsideRateOnDashboard", true)
+                                showPersonnelOutsideRateOnDashboard = flag("showPersonnelOutsideRateOnDashboard", true),
+                                showPersonnelHomeOnlyToggle = flag("showPersonnelHomeOnlyToggle", true)
                             )
                         }
                         val restoredPermissions = DevicePermissions(
@@ -1469,6 +1470,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             showPersonnelArmedStatusInReports = configured?.showPersonnelArmedStatusInReports ?: true,
                             showPersonnelWeaponNumberInReports = configured?.showPersonnelWeaponNumberInReports ?: true,
                             showPersonnelOutsideRateOnDashboard = configured?.showPersonnelOutsideRateOnDashboard ?: true,
+                            showPersonnelHomeOnlyToggle = configured?.showPersonnelHomeOnlyToggle ?: true,
                             canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
                             canViewPersonnelDetailedModel = configured?.canViewPersonnelDetailedModel ?: false,
                             canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
@@ -1536,6 +1538,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("showPersonnelArmedStatusInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelArmedStatusInReports))
                         put("showPersonnelWeaponNumberInReports", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelWeaponNumberInReports))
                         put("showPersonnelOutsideRateOnDashboard", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelOutsideRateOnDashboard))
+                        put("showPersonnelHomeOnlyToggle", kotlinx.serialization.json.JsonPrimitive(grant.showPersonnelHomeOnlyToggle))
                         put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
                         put("canViewPersonnelDetailedModel", kotlinx.serialization.json.JsonPrimitive(grant.canViewPersonnelDetailedModel))
                         put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
