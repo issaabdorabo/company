@@ -101,6 +101,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -219,6 +220,28 @@ fun ReportsScreen(
     var fuelWarehouseDisplayMode by remember { mutableStateOf("HORIZONTAL") }
     var showReportTotals by remember { mutableStateOf(true) }
     var pendingExcelExport by remember { mutableStateOf<File?>(null) }
+    var isGeneratingReport by remember { mutableStateOf(false) }
+
+    fun generateReportInBackground(createFile: () -> File, onCreated: (File) -> Unit) {
+        if (isGeneratingReport) return
+        isGeneratingReport = true
+        reportScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { createFile() }
+                onCreated(file)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                makeCenteredToast(
+                    context,
+                    error.localizedMessage ?: "تعذر إنشاء التقرير",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                isGeneratingReport = false
+            }
+        }
+    }
     val excelSaveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri ->
@@ -2397,22 +2420,37 @@ fun ReportsScreen(
                                 OutlinedButton(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
-                                        val file = PersonnelReportGenerator.generatePdf(
-                                            context = context,
-                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
-                                            title = dynamicReportTitle,
-                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = ammunitionVisibleHeaders,
-                                            rows = ammunitionVisibleRows,
-                                            landscape = true,
-                                            totalsEnabled = false,
-                                            totalPeopleCount = ammunitionItemIds.size,
-                                            totalLabelSpan = if (ammunitionMergeTotalLabelAcrossFirstTwoColumns) 2 else 1,
-                                            totalCountLabel = "إجمالي أصناف الذخائر",
-                                            columnWidths = ammunitionVisibleColumnWidths.map { it.toFloat() },
-                                            headerSettings = reportHeaderSettings
+                                        val headers = ammunitionVisibleHeaders.toList()
+                                        val rows = ammunitionVisibleRows.map { it.toList() }
+                                        val widths = ammunitionVisibleColumnWidths.map { it.toFloat() }
+                                        val title = dynamicReportTitle
+                                        val organization = orgName.ifBlank { "مخزني الذكي" }
+                                        val user = appUserName.ifBlank { "مستخدم التطبيق" }
+                                        val totalItems = ammunitionItemIds.size
+                                        val labelSpan = if (ammunitionMergeTotalLabelAcrossFirstTwoColumns) 2 else 1
+                                        val header = reportHeaderSettings
+                                        generateReportInBackground(
+                                            createFile = {
+                                                PersonnelReportGenerator.generatePdf(
+                                                    context = context,
+                                                    organizationName = organization,
+                                                    title = title,
+                                                    userName = user,
+                                                    headers = headers,
+                                                    rows = rows,
+                                                    landscape = true,
+                                                    totalsEnabled = false,
+                                                    totalPeopleCount = totalItems,
+                                                    totalLabelSpan = labelSpan,
+                                                    totalCountLabel = "إجمالي أصناف الذخائر",
+                                                    columnWidths = widths,
+                                                    headerSettings = header
+                                                )
+                                            },
+                                            onCreated = { file ->
+                                                ReportGenerator.viewFile(context, file, "application/pdf")
+                                            }
                                         )
-                                        ReportGenerator.viewFile(context, file, "application/pdf")
                                     }
                                 ) {
                                     Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2422,22 +2460,37 @@ fun ReportsScreen(
                                 Button(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
-                                        val file = PersonnelReportGenerator.generatePdf(
-                                            context = context,
-                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
-                                            title = dynamicReportTitle,
-                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = ammunitionVisibleHeaders,
-                                            rows = ammunitionVisibleRows,
-                                            landscape = true,
-                                            totalsEnabled = false,
-                                            totalPeopleCount = ammunitionItemIds.size,
-                                            totalLabelSpan = if (ammunitionMergeTotalLabelAcrossFirstTwoColumns) 2 else 1,
-                                            totalCountLabel = "إجمالي أصناف الذخائر",
-                                            columnWidths = ammunitionVisibleColumnWidths.map { it.toFloat() },
-                                            headerSettings = reportHeaderSettings
+                                        val headers = ammunitionVisibleHeaders.toList()
+                                        val rows = ammunitionVisibleRows.map { it.toList() }
+                                        val widths = ammunitionVisibleColumnWidths.map { it.toFloat() }
+                                        val title = dynamicReportTitle
+                                        val organization = orgName.ifBlank { "مخزني الذكي" }
+                                        val user = appUserName.ifBlank { "مستخدم التطبيق" }
+                                        val totalItems = ammunitionItemIds.size
+                                        val labelSpan = if (ammunitionMergeTotalLabelAcrossFirstTwoColumns) 2 else 1
+                                        val header = reportHeaderSettings
+                                        generateReportInBackground(
+                                            createFile = {
+                                                PersonnelReportGenerator.generatePdf(
+                                                    context = context,
+                                                    organizationName = organization,
+                                                    title = title,
+                                                    userName = user,
+                                                    headers = headers,
+                                                    rows = rows,
+                                                    landscape = true,
+                                                    totalsEnabled = false,
+                                                    totalPeopleCount = totalItems,
+                                                    totalLabelSpan = labelSpan,
+                                                    totalCountLabel = "إجمالي أصناف الذخائر",
+                                                    columnWidths = widths,
+                                                    headerSettings = header
+                                                )
+                                            },
+                                            onCreated = { file ->
+                                                ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة كشف الذخائر PDF")
+                                            }
                                         )
-                                        ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة كشف الذخائر PDF")
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                                 ) {
@@ -2448,21 +2501,33 @@ fun ReportsScreen(
                             }
                             Button(
                                 onClick = {
-                                    val file = ExcelWorkbookWriter.create(
-                                        context = context,
-                                        title = dynamicReportTitle,
-                                        headers = ammunitionVisibleHeaders,
-                                        rows = ammunitionVisibleRows,
-                                        totalRowIndices = setOf(ammunitionVisibleRows.lastIndex),
-                                        mergeTotalLabelAcrossFirstTwoColumns = ammunitionMergeTotalLabelAcrossFirstTwoColumns,
-                                        columnWidths = ammunitionVisibleColumnWidths.map { (it / 7).coerceIn(6, 42) },
-                                        pageOrientation = "landscape",
-                                        integerInputColumns = ammunitionVisibleColumnKeys.mapIndexedNotNull { index, key ->
-                                            index.takeIf { key !in setOf("sequence", "item") }
-                                        }.toSet()
+                                    val headers = ammunitionVisibleHeaders.toList()
+                                    val rows = ammunitionVisibleRows.map { it.toList() }
+                                    val widths = ammunitionVisibleColumnWidths.map { (it / 7).coerceIn(6, 42) }
+                                    val integerColumns = ammunitionVisibleColumnKeys.mapIndexedNotNull { index, key ->
+                                        index.takeIf { key !in setOf("sequence", "item") }
+                                    }.toSet()
+                                    val title = dynamicReportTitle
+                                    val mergeLabel = ammunitionMergeTotalLabelAcrossFirstTwoColumns
+                                    generateReportInBackground(
+                                        createFile = {
+                                            ExcelWorkbookWriter.create(
+                                                context = context,
+                                                title = title,
+                                                headers = headers,
+                                                rows = rows,
+                                                totalRowIndices = setOf(rows.lastIndex),
+                                                mergeTotalLabelAcrossFirstTwoColumns = mergeLabel,
+                                                columnWidths = widths,
+                                                pageOrientation = "landscape",
+                                                integerInputColumns = integerColumns
+                                            )
+                                        },
+                                        onCreated = { file ->
+                                            pendingExcelExport = file
+                                            excelSaveLauncher.launch(file.name)
+                                        }
                                     )
-                                    pendingExcelExport = file
-                                    excelSaveLauncher.launch(file.name)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
@@ -2686,28 +2751,43 @@ fun ReportsScreen(
                                 OutlinedButton(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
-                                        val file = PersonnelReportGenerator.generatePdf(
-                                            context = context,
-                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
-                                            title = dynamicReportTitle,
-                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = fuelTable.columns.map { it.title },
-                                            rows = fuelTable.rows,
-                                            landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
-                                            totalsEnabled = false,
-                                            totalPeopleCount = sortedFuelReportRows.sumOf { it.machineCount }.toInt(),
-                                            totalLabelSpan = if (
-                                                fuelTable.columns.size >= 2 &&
-                                                    fuelTable.columns[0].key == "serial" &&
-                                                    fuelTable.columns[1].key == "item"
-                                            ) 2 else 1,
-                                            totalCountLabel = "إجمالي الآليات",
-                                            columnWidths = fuelTable.columns.map {
-                                                (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
+                                        val columns = fuelTable.columns.toList()
+                                        val headers = columns.map { it.title }
+                                        val rows = fuelTable.rows.map { it.toList() }
+                                        val landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE
+                                        val totalMachines = sortedFuelReportRows.sumOf { it.machineCount }.toInt()
+                                        val labelSpan = if (
+                                            columns.size >= 2 && columns[0].key == "serial" && columns[1].key == "item"
+                                        ) 2 else 1
+                                        val widths = columns.map {
+                                            (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
+                                        }
+                                        val title = dynamicReportTitle
+                                        val organization = orgName.ifBlank { "مخزني الذكي" }
+                                        val user = appUserName.ifBlank { "مستخدم التطبيق" }
+                                        val header = reportHeaderSettings
+                                        generateReportInBackground(
+                                            createFile = {
+                                                PersonnelReportGenerator.generatePdf(
+                                                    context = context,
+                                                    organizationName = organization,
+                                                    title = title,
+                                                    userName = user,
+                                                    headers = headers,
+                                                    rows = rows,
+                                                    landscape = landscape,
+                                                    totalsEnabled = false,
+                                                    totalPeopleCount = totalMachines,
+                                                    totalLabelSpan = labelSpan,
+                                                    totalCountLabel = "إجمالي الآليات",
+                                                    columnWidths = widths,
+                                                    headerSettings = header
+                                                )
                                             },
-                                            headerSettings = reportHeaderSettings
+                                            onCreated = { file ->
+                                                ReportGenerator.viewFile(context, file, "application/pdf")
+                                            }
                                         )
-                                        ReportGenerator.viewFile(context, file, "application/pdf")
                                     }
                                 ) {
                                     Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2717,28 +2797,43 @@ fun ReportsScreen(
                                 Button(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
-                                        val file = PersonnelReportGenerator.generatePdf(
-                                            context = context,
-                                            organizationName = orgName.ifBlank { "مخزني الذكي" },
-                                            title = dynamicReportTitle,
-                                            userName = appUserName.ifBlank { "مستخدم التطبيق" },
-                                            headers = fuelTable.columns.map { it.title },
-                                            rows = fuelTable.rows,
-                                            landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE,
-                                            totalsEnabled = false,
-                                            totalPeopleCount = sortedFuelReportRows.sumOf { it.machineCount }.toInt(),
-                                            totalLabelSpan = if (
-                                                fuelTable.columns.size >= 2 &&
-                                                    fuelTable.columns[0].key == "serial" &&
-                                                    fuelTable.columns[1].key == "item"
-                                            ) 2 else 1,
-                                            totalCountLabel = "إجمالي الآليات",
-                                            columnWidths = fuelTable.columns.map {
-                                                (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
+                                        val columns = fuelTable.columns.toList()
+                                        val headers = columns.map { it.title }
+                                        val rows = fuelTable.rows.map { it.toList() }
+                                        val landscape = fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE
+                                        val totalMachines = sortedFuelReportRows.sumOf { it.machineCount }.toInt()
+                                        val labelSpan = if (
+                                            columns.size >= 2 && columns[0].key == "serial" && columns[1].key == "item"
+                                        ) 2 else 1
+                                        val widths = columns.map {
+                                            (fuelColumnWidths[it.key.substringBefore("::")] ?: 100).toFloat()
+                                        }
+                                        val title = dynamicReportTitle
+                                        val organization = orgName.ifBlank { "مخزني الذكي" }
+                                        val user = appUserName.ifBlank { "مستخدم التطبيق" }
+                                        val header = reportHeaderSettings
+                                        generateReportInBackground(
+                                            createFile = {
+                                                PersonnelReportGenerator.generatePdf(
+                                                    context = context,
+                                                    organizationName = organization,
+                                                    title = title,
+                                                    userName = user,
+                                                    headers = headers,
+                                                    rows = rows,
+                                                    landscape = landscape,
+                                                    totalsEnabled = false,
+                                                    totalPeopleCount = totalMachines,
+                                                    totalLabelSpan = labelSpan,
+                                                    totalCountLabel = "إجمالي الآليات",
+                                                    columnWidths = widths,
+                                                    headerSettings = header
+                                                )
                                             },
-                                            headerSettings = reportHeaderSettings
+                                            onCreated = { file ->
+                                                ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة تقرير الوقود PDF")
+                                            }
                                         )
-                                        ReportGenerator.shareFile(context, file, "application/pdf", "حفظ ومشاركة تقرير الوقود PDF")
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                                 ) {
@@ -2749,23 +2844,37 @@ fun ReportsScreen(
                             }
                             Button(
                                 onClick = {
-                                    val file = ExcelWorkbookWriter.create(
-                                        context = context,
-                                        title = dynamicReportTitle,
-                                        headers = fuelTable.columns.map { it.title },
-                                        rows = fuelTable.rows,
-                                        totalRowIndices = fuelTable.rows.indices.filter { index ->
-                                            fuelTable.rows[index].firstOrNull().orEmpty().startsWith("الإجمالي")
-                                        }.toSet(),
-                                        mergeTotalLabelAcrossFirstTwoColumns = fuelTable.columns.size >= 2 &&
-                                            fuelTable.columns[0].key == "serial" && fuelTable.columns[1].key == "item",
-                                        columnWidths = fuelTable.columns.map {
-                                            fuelColumnWidths[it.key.substringBefore("::")] ?: 100
+                                    val columns = fuelTable.columns.toList()
+                                    val headers = columns.map { it.title }
+                                    val rows = fuelTable.rows.map { it.toList() }
+                                    val totalIndices = rows.indices.filter { index ->
+                                        rows[index].firstOrNull().orEmpty().startsWith("الإجمالي")
+                                    }.toSet()
+                                    val mergeLabel = columns.size >= 2 &&
+                                        columns[0].key == "serial" && columns[1].key == "item"
+                                    val widths = columns.map {
+                                        fuelColumnWidths[it.key.substringBefore("::")] ?: 100
+                                    }
+                                    val title = dynamicReportTitle
+                                    val orientation = if (fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE) "landscape" else "portrait"
+                                    generateReportInBackground(
+                                        createFile = {
+                                            ExcelWorkbookWriter.create(
+                                                context = context,
+                                                title = title,
+                                                headers = headers,
+                                                rows = rows,
+                                                totalRowIndices = totalIndices,
+                                                mergeTotalLabelAcrossFirstTwoColumns = mergeLabel,
+                                                columnWidths = widths,
+                                                pageOrientation = orientation
+                                            )
                                         },
-                                        pageOrientation = if (fuelPageOrientation == ReportGenerator.PageOrientation.LANDSCAPE) "landscape" else "portrait"
+                                        onCreated = { file ->
+                                            pendingExcelExport = file
+                                            excelSaveLauncher.launch(file.name)
+                                        }
                                     )
-                                    pendingExcelExport = file
-                                    excelSaveLauncher.launch(file.name)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
