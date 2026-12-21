@@ -1585,6 +1585,7 @@ class SupabaseSyncEngine(
                     .put("showPersonnelWeaponNumberInReports", grant.showPersonnelWeaponNumberInReports)
                     .put("showPersonnelWeaponNoteInReports", grant.showPersonnelWeaponNoteInReports)
                     .put("showPersonnelOutsideRateOnDashboard", grant.showPersonnelOutsideRateOnDashboard)
+                    .put("showPersonnelHomeOnlyToggle", grant.showPersonnelHomeOnlyToggle)
                     .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     .put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                     .put("canTransferMainOwnership", grant.canTransferMainOwnership)
@@ -1797,6 +1798,7 @@ class SupabaseSyncEngine(
                 showPersonnelWeaponNumberInReports = flag(row, "showPersonnelWeaponNumberInReports", true),
                 showPersonnelWeaponNoteInReports = flag(row, "showPersonnelWeaponNoteInReports", true),
                 showPersonnelOutsideRateOnDashboard = flag(row, "showPersonnelOutsideRateOnDashboard", true),
+                showPersonnelHomeOnlyToggle = flag(row, "showPersonnelHomeOnlyToggle", true),
                 canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
                 canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
                 canTransferMainOwnership = flag(row, "canTransferMainOwnership")
