@@ -59,6 +59,25 @@ data class WarehousePermission(
     val canTransferMainOwnership: Boolean = false
 )
 
+
+/**
+ * Every warehouse action grant requires warehouse visibility. Older permission
+ * profiles could retain an action flag after canView was cleared, leaving the
+ * action looking granted in the owner profile but unusable on the linked device.
+ * Treat an explicit action grant as also granting the required visibility.
+ */
+fun WarehousePermission.withVisibilityForGrantedActions(): WarehousePermission {
+    val hasActionGrant = canInward || canDisburse || canTransfer || canExcludeSerialUnits ||
+        canRestoreExcludedItems || canDeleteExcludedItems || canRestoreDeletedItems ||
+        canDeleteDeletedItems || canRestoreDeletedExcludedItems || canDeleteDeletedExcludedItems ||
+        canAdjust || canReports || canEdit || canEditInventory || canDeleteItem || canAddItem ||
+        canEditIssueVoucher || canDeleteIssueVoucher || canEditSupplyVoucher || canDeleteSupplyVoucher ||
+        canDeleteWarehouse || canAddPersonnel || canEditPersonnelArming || canCorrectPersonnelExcel ||
+        canCorrectPersonnelArmingExcel || canSavePersonnelReports || canSavePersonnelArmingReports ||
+        canViewPrivateReportTemplates || canViewPersonnelDetailedModel || canTransferMainOwnership
+    return if (canView || !hasActionGrant) this else copy(canView = true)
+}
+
 data class DevicePermissions(
     val isMainDevice: Boolean = true,
     // Restrictive defaults: a secondary device must receive explicit grants from its main device.
