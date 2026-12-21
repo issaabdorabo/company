@@ -79,6 +79,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -116,7 +117,7 @@ import com.example.data.model.Warehouse
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PersonnelLookupOption
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
-import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.WarehouseItemSerialSummary
 import com.example.data.model.WarehouseStockSummary
 import com.example.data.repository.StockSnapshot
 import com.example.util.ArabicErrorFormatter
@@ -131,6 +132,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -164,7 +167,8 @@ fun DashboardScreen(
     onNavigateToTransactions: () -> Unit,
     onNavigateToInward: () -> Unit,
     onNavigateToWarehouses: () -> Unit,
-    onNavigateToItems: () -> Unit
+    onNavigateToItems: () -> Unit,
+    warehouseItemSerialSummaries: Flow<List<WarehouseItemSerialSummary>> = emptyFlow()
 ) {
     if (snapshot == null) {
         Box(
@@ -175,6 +179,9 @@ fun DashboardScreen(
         }
         return
     }
+
+    // Subscribe to compact SQL aggregates only while the dashboard is visible.
+    val serialSummaries by warehouseItemSerialSummaries.collectAsState(initial = emptyList())
 
     var selectedWarehouseFilterId by remember(snapshot.warehouses) {
         mutableLongStateOf(snapshot.warehouses.firstOrNull()?.id ?: 0L)
@@ -414,6 +421,7 @@ fun DashboardScreen(
                 if (selectedComparisonTab == 0) {
                     AnimatedWarehouseBarChartCard(
                         snapshot = snapshot,
+                        serialSummaries = serialSummaries,
                         animProgress = animProgress,
                         visibleWarehouseIds = dashboardVisibleWarehouseIds,
                         visibleWarehouseItemPairs = dashboardVisibleWarehouseItemPairs,
@@ -2528,6 +2536,7 @@ private data class WarehouseComparisonPdfRow(
 @Composable
 private fun AnimatedWarehouseBarChartCard(
     snapshot: StockSnapshot,
+    serialSummaries: List<WarehouseItemSerialSummary>,
     animProgress: Float,
     visibleWarehouseIds: Set<Long>,
     visibleWarehouseItemPairs: Set<Pair<Long, Long>>,
@@ -2549,21 +2558,19 @@ private fun AnimatedWarehouseBarChartCard(
         }
     }
     var excludedMode by remember { mutableStateOf(false) }
-    val serialRecords = remember(snapshot.serialRecords, visibleWarehouseItemPairs) {
-        snapshot.serialRecords.filter {
-            it.disbursedVoucherId == null && (it.warehouseId to it.itemId) in visibleWarehouseItemPairs
-        }
+    val visibleSerialSummaries = remember(serialSummaries, visibleWarehouseItemPairs) {
+        serialSummaries.filter { (it.warehouseId to it.itemId) in visibleWarehouseItemPairs }
     }
-    val selectedSectionSerialRecords = remember(serialRecords, excludedMode) {
-        serialRecords.filter { it.isExcluded == excludedMode }
+    val selectedSectionSerialSummaries = remember(visibleSerialSummaries, excludedMode) {
+        visibleSerialSummaries.filter { it.isExcluded == excludedMode }
     }
-    val subUnitOptions = remember(selectedSectionSerialRecords) {
-        (listOf("__NONE__") + selectedSectionSerialRecords.map { it.subUnit.ifBlank { "__NONE__" } })
+    val subUnitOptions = remember(selectedSectionSerialSummaries) {
+        (listOf("__NONE__") + selectedSectionSerialSummaries.map { it.subUnit.ifBlank { "__NONE__" } })
             .distinct()
             .filter { it == "__NONE__" || it.isNotBlank() }
     }
-    val statusOptions = remember(selectedSectionSerialRecords) {
-        selectedSectionSerialRecords.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
+    val statusOptions = remember(selectedSectionSerialSummaries) {
+        selectedSectionSerialSummaries.map { it.status.ifBlank { "موجود" } }.distinct().sorted()
     }
 
     var selectedCategory by remember(categories) {
@@ -2587,8 +2594,8 @@ private fun AnimatedWarehouseBarChartCard(
     val activeStatusFilter = selectedStatuses.isNotEmpty()
     val hasSerialFilters = activeSubUnitFilter || activeStatusFilter
 
-    val serialsByPair = remember(serialRecords) {
-        serialRecords.groupBy { it.warehouseId to it.itemId }
+    val serialSummariesByPair = remember(visibleSerialSummaries) {
+        visibleSerialSummaries.groupBy { it.warehouseId to it.itemId }
     }
     val stockByPair = remember(snapshot.warehouseItemStocks, visibleWarehouseItemPairs) {
         snapshot.warehouseItemStocks
@@ -2596,45 +2603,42 @@ private fun AnimatedWarehouseBarChartCard(
             .associate { (it.warehouseId to it.itemId) to it.currentStock }
     }
 
-    fun selectedSerialsFor(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> {
-        return serialsByPair[warehouseId to itemId].orEmpty().filter { serial ->
-            serial.isExcluded == excludedMode &&
+    fun selectedSerialSummariesFor(warehouseId: Long, itemId: Long): List<WarehouseItemSerialSummary> {
+        return serialSummariesByPair[warehouseId to itemId].orEmpty().filter { summary ->
+            summary.isExcluded == excludedMode &&
                 (!activeSubUnitFilter ||
-                (if (serial.subUnit.isBlank()) "__NONE__" else serial.subUnit) in selectedSubUnits) &&
-                (!activeStatusFilter || (serial.status.ifBlank { "موجود" }) in selectedStatuses)
+                    (if (summary.subUnit.isBlank()) "__NONE__" else summary.subUnit) in selectedSubUnits) &&
+                (!activeStatusFilter || summary.status in selectedStatuses)
         }
     }
 
     fun quantityFor(item: Item, warehouse: Warehouse): Double {
         val stock = stockByPair[warehouse.id to item.id] ?: 0.0
-        val records = serialsByPair[warehouse.id to item.id].orEmpty()
-        val matchingRecords = selectedSerialsFor(warehouse.id, item.id)
+        val records = serialSummariesByPair[warehouse.id to item.id].orEmpty()
+        val matchingRecords = selectedSerialSummariesFor(warehouse.id, item.id)
         if (excludedMode) {
-            return if (!fuelMode) matchingRecords.size.toDouble() else matchingRecords.sumOf {
-                it.fuelTankCapacityOverride ?: item.fuelTankCapacity
-            }
+            return if (!fuelMode) matchingRecords.sumOf { it.totalCount.toDouble() }
+            else matchingRecords.sumOf { it.fuelCapacityTotal }
         }
         if (!fuelMode) {
-            return if (hasSerialFilters) matchingRecords.size.toDouble() else stock
+            return if (hasSerialFilters) matchingRecords.sumOf { it.totalCount.toDouble() } else stock
         }
 
-        val fuelRecords = matchingRecords.filter { serial ->
-            serial.fuelTypeOverride.ifBlank { item.fuelType } == selectedFuelType
+        val fuelRecords = matchingRecords.filter { summary ->
+            summary.fuelTypeOverride.ifBlank { item.fuelType } == selectedFuelType
         }
         if (records.isNotEmpty()) {
-            return fuelRecords.sumOf {
-                it.fuelTankCapacityOverride ?: item.fuelTankCapacity
-            }
+            return fuelRecords.sumOf { it.fuelCapacityTotal }
         }
         if (hasSerialFilters || item.fuelType != selectedFuelType) return 0.0
         return stock * item.fuelTankCapacity
     }
 
-    val candidateItems = remember(visibleItems, selectedCategory, fuelMode, serialRecords, excludedMode) {
+    val candidateItems = remember(visibleItems, selectedCategory, fuelMode, visibleSerialSummaries, excludedMode) {
         if (fuelMode) {
             visibleItems.filter { item ->
                 item.fuelTankCapacity > 0.0 ||
-                    serialRecords.any { it.itemId == item.id && (it.fuelTankCapacityOverride ?: 0.0) > 0.0 } ||
+                    visibleSerialSummaries.any { it.itemId == item.id && it.fuelCapacityTotal > 0.0 } ||
                     item.category.equals("آليات", ignoreCase = true)
             }.sortedBy { it.name.lowercase(Locale.getDefault()) }
         } else {
@@ -2642,7 +2646,7 @@ private fun AnimatedWarehouseBarChartCard(
                 .sortedBy { it.name.lowercase(Locale.getDefault()) }
         }
     }
-    val quantitiesByPair = remember(candidateItems, chartWarehouses, selectedStatuses, selectedSubUnits, fuelMode, selectedFuelType, excludedMode, stockByPair, serialsByPair) {
+    val quantitiesByPair = remember(candidateItems, chartWarehouses, selectedStatuses, selectedSubUnits, fuelMode, selectedFuelType, excludedMode, stockByPair, serialSummariesByPair) {
         buildMap {
             candidateItems.forEach { item ->
                 chartWarehouses.forEach { warehouse ->
