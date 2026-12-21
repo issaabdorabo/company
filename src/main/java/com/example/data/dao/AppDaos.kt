@@ -419,7 +419,11 @@ interface VoucherDao {
         FROM voucher_items AS vi
         INNER JOIN vouchers AS v ON v.id = vi.voucherId
         WHERE vi.itemId = :itemId
-          AND v.voucherNumber NOT LIKE 'ADJ-%'
+          AND NOT (
+              v.voucherNumber LIKE 'ADJ-%'
+              OR v.notes LIKE 'تعديل رصيد:%'
+              OR v.supplierName = 'تسوية جردية للمخزون'
+          )
           AND (CASE WHEN v.createdAt > 0 THEN v.createdAt ELSE v.date END) > :afterTimestamp
           AND (v.sourceWarehouseId = :warehouseId OR v.destinationWarehouseId = :warehouseId)
     """)
