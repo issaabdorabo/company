@@ -6342,7 +6342,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun saveSerials(serials: List<ItemUnitSerialRecord>, onDone: () -> Unit = {}) {
+    fun saveSerials(
+        serials: List<ItemUnitSerialRecord>,
+        onFailure: (Throwable) -> Unit = {},
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             try {
                 val saved = saveSerialsAndGet(serials)
@@ -6358,6 +6362,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _userMessage.emit(
                     ArabicErrorFormatter.translate(error.localizedMessage ?: "تعذر حفظ الرقم المميز؛ قد يكون مكرراً")
                 )
+                onFailure(error)
             }
         }
     }
