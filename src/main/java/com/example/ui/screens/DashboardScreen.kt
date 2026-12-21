@@ -260,9 +260,19 @@ fun DashboardScreen(
     val dashboardVisibleWarehouseIds = dashboardCategoryAccess.first
     val dashboardVisibleWarehouseItemPairs = dashboardCategoryAccess.second
 
+    // Exclude ammunition from the dashboard item count. Ammunition remains in the
+    // inventory and all stock calculations; only this summary count skips its category.
+    val dashboardItemCount = remember(snapshot.items) {
+        snapshot.items.count { item ->
+            val category = item.category.trim()
+            !category.equals("ذخائر", ignoreCase = true) &&
+                !category.equals("الذخائر", ignoreCase = true)
+        }
+    }
+
     val entryAnim = remember { Animatable(0f) }
     LaunchedEffect(
-        snapshot.items.size,
+        dashboardItemCount,
         snapshot.vouchers.size,
         snapshot.totalInventoryQuantity
     ) {
@@ -285,6 +295,7 @@ fun DashboardScreen(
         item {
             ExecutivePortfolioHero(
                 snapshot = snapshot,
+                itemCount = dashboardItemCount,
                 animProgress = animProgress
             )
         }
@@ -297,7 +308,7 @@ fun DashboardScreen(
             ) {
                 KpiCard(
                     title = "إجمالي الأصناف",
-                    value = "${(snapshot.items.size * animProgress).toInt()} صنف",
+                    value = "${(dashboardItemCount * animProgress).toInt()} صنف",
                     icon = Icons.Default.Category,
                     tint = MaterialTheme.colorScheme.primary,
                     onClick = onNavigateToItems,
@@ -1369,6 +1380,7 @@ private fun formatDeviceLastSeen(lastSeenAt: Long, now: Long): String {
 @Composable
 private fun ExecutivePortfolioHero(
     snapshot: StockSnapshot,
+    itemCount: Int,
     animProgress: Float
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -1438,7 +1450,7 @@ private fun ExecutivePortfolioHero(
                     )
                     HeroMiniPill(
                         label = "أصناف",
-                        value = "${snapshot.items.size}",
+                        value = "${itemCount}",
                         modifier = Modifier.weight(1f)
                     )
                     HeroMiniPill(
