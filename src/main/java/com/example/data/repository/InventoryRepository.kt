@@ -1466,21 +1466,11 @@ class InventoryRepository(
                 )
             )
 
-            val reservedIds = itemUnitSerialDao.getAllSerialsList()
-                .mapTo(mutableSetOf()) { it.id }
-            fun allocateSerialId(): Long {
-                var candidate: Long
-                do {
-                    candidate = nextCloudSafeId()
-                } while (candidate <= 0L || candidate in reservedIds || candidate == adjustmentId)
-                reservedIds.add(candidate)
-                return candidate
-            }
             val firstUnitIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1
             val storedSubUnit = subUnit.trim().takeUnless { it == "بدون وحدة" }.orEmpty()
-            val newRows = List(additionalUnits) { offset ->
+            var pendingRows = List(additionalUnits) { offset ->
                 ItemUnitSerialRecord(
-                    id = allocateSerialId(),
+                    id = nextCloudSafeId(),
                     warehouseId = warehouseId,
                     itemId = itemId,
                     unitIndex = firstUnitIndex + offset,
@@ -1488,10 +1478,23 @@ class InventoryRepository(
                     updatedAt = now
                 )
             }
-            itemUnitSerialDao.insertOrUpdateSerials(newRows)
-            val persisted = newRows.mapNotNull { itemUnitSerialDao.getSerialById(it.id) }
-            check(persisted.size == newRows.size) {
-                "لم يتم حفظ جميع صفوف الذخائر؛ أُلغيت التسوية ولم يتغير الرصيد"
+            val persisted = ArrayList<ItemUnitSerialRecord>(additionalUnits)
+            // Random cloud-safe IDs make a collision extraordinarily unlikely. Ignore
+            // collisions instead of reading the entire serial table just to reserve IDs.
+            while (pendingRows.isNotEmpty()) {
+                val insertResults = itemUnitSerialDao.insertSerialsIfAbsent(pendingRows)
+                check(insertResults.size == pendingRows.size) {
+                    "تعذر تأكيد حفظ صفوف الذخائر؛ أُلغيت التسوية ولم يتغير الرصيد"
+                }
+                val retryRows = ArrayList<ItemUnitSerialRecord>()
+                pendingRows.forEachIndexed { index, row ->
+                    if (insertResults[index] > 0L) {
+                        persisted += row
+                    } else {
+                        retryRows += row.copy(id = nextCloudSafeId())
+                    }
+                }
+                pendingRows = retryRows
             }
             adjustmentId to persisted
         }
@@ -1775,33 +1778,17 @@ class InventoryRepository(
         withContext(Dispatchers.IO) { calculateWarehouseItemStock(warehouseId, itemId) }
 
     private suspend fun calculateWarehouseItemStock(warehouseId: Long, itemId: Long): Double {
-        val vouchers = voucherDao.getAllVouchersWithItemsList()
         val item = itemDao.getItemById(itemId)
         val firstWarehouseId = warehouseDao.getAllWarehousesList().firstOrNull()?.id
-        val latestAdjustment = adjustmentDao.getAllLogs()
-            .filter { it.warehouseId == warehouseId && it.itemId == itemId }
-            .maxByOrNull { it.adjustedAt }
-        var net = latestAdjustment?.newQuantity
+        val latestAdjustment = adjustmentDao.getLatestLogForWarehouseItem(warehouseId, itemId)
+        val startingBalance = latestAdjustment?.newQuantity
             ?: if (firstWarehouseId == warehouseId) item?.openingStock ?: 0.0 else 0.0
-
-        for (vWithItems in vouchers) {
-            val voucher = vWithItems.voucher
-            if (voucher.isStockAdjustment) continue
-            val movementTime = if (voucher.createdAt > 0L) voucher.createdAt else voucher.date
-            if (latestAdjustment != null && movementTime <= latestAdjustment.adjustedAt) continue
-            for (line in vWithItems.items) {
-                if (line.itemId != itemId) continue
-                when (voucher.voucherType) {
-                    VoucherType.INWARD -> if (voucher.destinationWarehouseId == warehouseId) net += line.quantity
-                    VoucherType.TRANSFER -> {
-                        if (voucher.destinationWarehouseId == warehouseId) net += line.quantity
-                        if (voucher.sourceWarehouseId == warehouseId) net -= line.quantity
-                    }
-                    VoucherType.DISBURSEMENT -> if (voucher.sourceWarehouseId == warehouseId) net -= line.quantity
-                }
-            }
-        }
-        return net
+        val movementsAfterBaseline = voucherDao.getNetMovementForWarehouseItemAfter(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            afterTimestamp = latestAdjustment?.adjustedAt ?: 0L
+        )
+        return startingBalance + movementsAfterBaseline
     }
 
     // Item Unit Serial Tracking (الرقم المميز والحالة والملاحظات)
@@ -1811,6 +1798,78 @@ class InventoryRepository(
 
     suspend fun getSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         itemUnitSerialDao.getSerialsList(warehouseId, itemId)
+    }
+
+    suspend fun getAmmunitionSubUnitCount(
+        warehouseId: Long,
+        itemId: Long,
+        subUnit: String
+    ): Int = withContext(Dispatchers.IO) {
+        val normalized = subUnit.trim().takeUnless { it.isBlank() || it == "بدون وحدة" }.orEmpty()
+        itemUnitSerialDao.getActiveSerialCountForSubUnit(warehouseId, itemId, normalized)
+    }
+
+    /**
+     * Delete only the requested latest rows from one ammunition sub-unit. The database
+     * selects the bounded delta and deletes it in one statement; no full-item serial
+     * list or global reindex is required for the ammunition count table.
+     */
+    suspend fun deleteAmmunitionSubUnitUnitsAndReduceStock(
+        warehouseId: Long,
+        itemId: Long,
+        subUnit: String,
+        unitsToRemove: Int,
+        reasonNote: String,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي"
+    ): SerialUnitDeletionResult = withContext(Dispatchers.IO) {
+        require(unitsToRemove > 0) { "يجب تحديد وحدة واحدة على الأقل للحذف" }
+        database.withTransaction {
+            val normalized = subUnit.trim().takeUnless { it.isBlank() || it == "بدون وحدة" }.orEmpty()
+            val rows = itemUnitSerialDao.getLatestActiveSerialsForSubUnit(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                subUnit = normalized,
+                limit = unitsToRemove
+            )
+            require(rows.size == unitsToRemove) {
+                "تغير عدد وحدات الذخائر؛ حدّث الجدول ثم أعد المحاولة"
+            }
+
+            val activeSerialCount = itemUnitSerialDao.getActiveSerialCount(warehouseId, itemId)
+            val currentQuantity = calculateWarehouseItemStock(warehouseId, itemId)
+            val expectedSerialCount = currentQuantity.toInt().coerceAtLeast(0)
+            val excessRowCount = (activeSerialCount - expectedSerialCount).coerceAtLeast(0)
+            val excessRecordsDeleted = minOf(excessRowCount, rows.size)
+            val balanceReduction = minOf(
+                currentQuantity.coerceAtLeast(0.0),
+                (rows.size - excessRecordsDeleted).toDouble()
+            )
+
+            val deletedCount = itemUnitSerialDao.deleteSerialsByIds(rows.map { it.id })
+            check(deletedCount == rows.size) {
+                "تغيرت سجلات الذخائر أثناء الحفظ؛ لم يكتمل تعديل العدد"
+            }
+
+            val adjustmentId = if (balanceReduction > 0.0001) {
+                adjustWarehouseStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    newQuantity = (currentQuantity - balanceReduction).coerceAtLeast(0.0),
+                    reasonNote = reasonNote,
+                    actorName = actorName,
+                    actorDeviceName = actorDeviceName
+                )
+            } else null
+
+            SerialUnitDeletionResult(
+                deletedRecords = rows,
+                adjustmentVoucherId = adjustmentId,
+                excessRecordsDeleted = excessRecordsDeleted,
+                balanceReduced = balanceReduction,
+                retainedSelectedRecordIds = emptySet()
+            )
+        }
     }
 
     suspend fun getSerialSubUnits(): List<SerialSubUnit> = withContext(Dispatchers.IO) {
