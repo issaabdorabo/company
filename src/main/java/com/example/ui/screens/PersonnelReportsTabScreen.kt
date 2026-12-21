@@ -217,6 +217,7 @@ fun PersonnelReportsTabScreen(
     val showPersonnelArmedStatusColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
     val showPersonnelWeaponNumberColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
     val showPersonnelWeaponNoteColumn = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInReports != false
+    val canShowPersonnelHomeOnlyToggle = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelHomeOnlyToggle != false
 
     var showHomeOnly by remember { mutableStateOf(false) }
     val recordsForReport = remember(records, showHomeOnly, showPersonnelStatusColumn) {
@@ -994,7 +995,7 @@ fun PersonnelReportsTabScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${filtered.size} سجل", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                if (showPersonnelStatusColumn) {
+                if (showPersonnelStatusColumn && canShowPersonnelHomeOnlyToggle) {
                     OutlinedButton(
                         onClick = { showHomeOnly = !showHomeOnly },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
@@ -1386,7 +1387,7 @@ fun PersonnelReportsTabScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        item(key = "personnel-preview-header") {
+                        stickyHeader(key = "personnel-preview-header") {
                             Row(
                                 modifier = Modifier
                                     .horizontalScroll(previewHorizontalScroll)
