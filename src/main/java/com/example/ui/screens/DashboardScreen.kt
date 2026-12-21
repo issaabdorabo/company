@@ -2089,7 +2089,6 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
             ).show()
         }
     }
-}
 
     Card(
         modifier = Modifier.fillMaxWidth(),
