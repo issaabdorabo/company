@@ -55,8 +55,19 @@ object ArabicErrorFormatter {
             return "تعذر العثور على عنوان خادم Supabase عبر DNS. تأكد من اتصال الإنترنت، ثم افتح إعدادات الشبكة في Android واجعل DNS الخاص (Private DNS) على «تلقائي». أوقف VPN أو مانع الإعلانات مؤقتاً إن وجد، ثم اضغط «فحص الاتصال» أو «مزامنة الآن»."
         }
 
-        if (listOf("timeout", "timed out", "sockettimeout").any(lower::contains)) {
-            return "انتهت مهلة الاتصال بالخدمة السحابية. تحقق من استقرار الإنترنت ثم أعد المحاولة."
+        if (listOf("timeout", "timed out", "sockettimeout", "request timeout").any(lower::contains)) {
+            return "انتهت مهلة الاتصال بالخدمة السحابية. تحقق من استقرار الإنترنت ثم أعد المحاولة. بقيت بياناتك المحلية محفوظة."
+        }
+        if (listOf(
+                "connection reset", "connection reset by peer", "connection closed",
+                "socket closed", "unexpected end of stream", "eofexception",
+                "broken pipe", "connection aborted"
+            ).any(lower::contains)
+        ) {
+            return "انقطع الاتصال بالخادم أثناء تبادل البيانات. بيانات المخزون المحفوظة على الجهاز لم تُحذف؛ تحقق من استقرار الشبكة ثم أعد المزامنة."
+        }
+        if (listOf("502", "bad gateway", "503", "service unavailable", "504", "gateway timeout", "500 internal server error").any(lower::contains)) {
+            return "الخدمة السحابية لا تستجيب حالياً أو تواجه ضغطاً مؤقتاً. سيحتفظ التطبيق بالتغييرات محلياً ويعيد المزامنة عند استقرار الخدمة."
         }
         if (listOf("device_revoked", "device_not_authorized").any(lower::contains)) {
             return "تم إيقاف هذا الجهاز أو إلغاء اعتماده من المستخدم الرئيسي. أرسل طلب ربط جديداً وانتظر الموافقة."
@@ -79,8 +90,13 @@ object ArabicErrorFormatter {
         if (listOf("ssl", "certificate", "certpath", "handshake").any(lower::contains)) {
             return "تعذر إنشاء اتصال آمن بالخدمة السحابية. تحقق من ضبط التاريخ والوقت تلقائياً في الجهاز ثم أعد المحاولة."
         }
-        if (listOf("network is unreachable", "connection refused", "failed to connect", "no internet").any(lower::contains)) {
-            return "لا يمكن الوصول إلى الخادم حالياً. تحقق من اتصال Wi-Fi أو بيانات الهاتف ثم أعد المحاولة."
+        if (listOf(
+                "network is unreachable", "connection refused", "failed to connect",
+                "no internet", "unable to connect", "network request failed",
+                "failed to execute http call"
+            ).any(lower::contains)
+        ) {
+            return "لا يمكن الوصول إلى الخادم حالياً. تحقق من اتصال Wi-Fi أو بيانات الهاتف، وأوقف VPN أو مانع الإعلانات مؤقتاً إن وجد، ثم أعد المحاولة."
         }
 
         // Preserve Arabic application messages, but do not leak embedded HTTP/exception text.
