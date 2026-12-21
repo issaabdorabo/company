@@ -1643,6 +1643,9 @@ class SupabaseSyncEngine(
             else -> null
         }
 
+        val voucherRecordsById = exported.asSequence()
+            .filter { it.entityType == "voucher" }
+            .associateBy { it.localId }
         val recordsJson = JSONArray()
         exported.forEach { record ->
             val localScopeIds: List<Long> = when (record.entityType) {
@@ -1655,7 +1658,7 @@ class SupabaseSyncEngine(
                 ).distinct()
                 "voucher_item" -> {
                     val voucherId = localWarehouseId(record.payload["voucherId"])
-                    val voucher = exported.firstOrNull { it.entityType == "voucher" && it.localId == voucherId }
+                    val voucher = voucherId?.let(voucherRecordsById::get)
                     if (voucher == null) emptyList() else listOfNotNull(
                         localWarehouseId(voucher.payload["sourceWarehouseId"]),
                         localWarehouseId(voucher.payload["destinationWarehouseId"])
