@@ -458,11 +458,10 @@ fun WarehouseDetailsScreen(
             .map { it.itemId to it.currentStock.toInt().coerceAtLeast(1) }
     }
     LaunchedEffect(warehouse.id, editableRowTargets) {
-        editableRowTargets.forEach { (itemId, count) ->
-            viewModel.ensureSerialUnitsForStock(
+        if (editableRowTargets.isNotEmpty()) {
+            viewModel.ensureSerialUnitsForWarehouseStock(
                 warehouseId = warehouse.id,
-                itemId = itemId,
-                expectedCount = count
+                expectedCounts = editableRowTargets
             )
         }
     }
