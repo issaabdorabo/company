@@ -75,6 +75,7 @@ import com.example.data.cloud.CreatedDeviceCredentials
 import com.example.data.sync.CloudJoinRequest
 import com.example.data.cloud.LinkedSubDevice
 import com.example.data.cloud.WarehousePermission
+import com.example.data.cloud.withVisibilityForGrantedActions
 import com.example.data.model.Warehouse
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.ui.theme.DangerRed
