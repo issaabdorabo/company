@@ -582,6 +582,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         presenceHeartbeatJob = viewModelScope.launch {
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
+                if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) {
+                    delay(1_000L)
+                    continue
+                }
                 if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
                     runCatching { app.supabaseSyncEngine.heartbeatNow("FOREGROUND") }
                         .onFailure { error ->
@@ -598,7 +602,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         workspaceRealtimeJob = viewModelScope.launch {
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
-                if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
+                if (!preferences.hasCompletedLocalDatabaseStartupPreparation() ||
+                    SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
                     preferences.getSupabaseWorkspaceId().isBlank() ||
                     preferences.getSupabaseDeviceId().isBlank()
                 ) {
@@ -638,7 +643,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         deviceRevocationJob = viewModelScope.launch {
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
-                if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
+                if (!preferences.hasCompletedLocalDatabaseStartupPreparation() ||
+                    SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
                     preferences.deviceRoleFlow.first() != DeviceRole.SUB
                 ) {
                     delay(5_000L)
@@ -669,7 +675,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         supabaseSyncJob = viewModelScope.launch {
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
-                if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+                if (preferences.hasCompletedLocalDatabaseStartupPreparation() &&
+                    !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()
+                ) {
                     runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                         .onFailure { error ->
                             val message = error.localizedMessage.orEmpty()
