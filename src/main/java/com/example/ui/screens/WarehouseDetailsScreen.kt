@@ -460,11 +460,29 @@ fun WarehouseDetailsScreen(
             }
             .map { it.itemId to it.currentStock.toInt().coerceAtLeast(1) }
     }
+    var lastReconciledRowTargets by remember(warehouse.id) {
+        mutableStateOf<Map<Long, Int>?>(null)
+    }
     LaunchedEffect(warehouse.id, editableRowTargets) {
-        if (editableRowTargets.isNotEmpty()) {
+        val currentTargets = editableRowTargets.toMap()
+        val previousTargets = lastReconciledRowTargets
+        val changedTargets = if (previousTargets == null) {
+            currentTargets.toList()
+        } else {
+            buildList {
+                currentTargets.forEach { (itemId, count) ->
+                    if (previousTargets[itemId] != count) add(itemId to count)
+                }
+                previousTargets.keys
+                    .filterNot { it in currentTargets }
+                    .forEach { removedItemId -> add(removedItemId to 0) }
+            }
+        }
+        lastReconciledRowTargets = currentTargets
+        if (changedTargets.isNotEmpty()) {
             viewModel.ensureSerialUnitsForWarehouseStock(
                 warehouseId = warehouse.id,
-                expectedCounts = editableRowTargets
+                expectedCounts = changedTargets
             )
         }
     }
