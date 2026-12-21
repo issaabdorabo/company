@@ -40,11 +40,21 @@ class InventoryApp : Application() {
         // records and Google Drive backups are deliberately preserved. Run cleanup
         // before scheduling cloud sync so deleted demo vouchers cannot be re-uploaded.
         applicationScope.launch {
-            if (!preferencesManager.hasCompletedDemoInventoryCleanup()) {
-                repository.clearDemonstrationInventoryData()
-                preferencesManager.markDemoInventoryCleanupCompleted()
+            // Finish all local database preparation before enabling any cloud sync.
+            // A foreground sync can start as soon as MainActivity creates its ViewModel.
+            try {
+                val cleanupCompleted = preferencesManager.hasCompletedDemoInventoryCleanup()
+                if (!cleanupCompleted) {
+                    repository.clearDemonstrationInventoryData()
+                }
+                repository.ensureDefaultLookupRecords()
+                if (!cleanupCompleted) {
+                    preferencesManager.markDemoInventoryCleanupCompleted()
+                }
+            } catch (error: Exception) {
+                Log.e("InventoryApp", "Local database startup preparation failed; cloud sync remains paused", error)
+                return@launch
             }
-            repository.ensureDefaultLookupRecords()
 
             // Restore the Supabase workspace/device identity for an already signed-in
             // main device. Firestore collaboration sync is disabled; Supabase is the only collaboration transport.
