@@ -3516,6 +3516,9 @@ class InventoryRepository(
         val associations = warehouseItemAssociationDao.getAllAssociationsList()
         val adjustments = adjustmentDao.getAllLogs()
         val serials = itemUnitSerialDao.getAllSerialsList()
+        val activeSerialPairs = serials
+            .filter { it.disbursedVoucherId == null && !it.isExcluded }
+            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
         val serialSubUnits = serialSubUnitDao.getAllList()
         val personnelRecords = personnelRecordDao.getAllList()
         val personnelLookupOptions = personnelLookupOptionDao.getAllList()
@@ -3526,7 +3529,7 @@ class InventoryRepository(
             vouchers = vouchersWithItems,
             associations = associations,
             adjustments = adjustments,
-            serialRecords = serials
+            activeSerialPairs = activeSerialPairs
         )
         val baselineAt = maxOf(
             System.currentTimeMillis(),
@@ -3537,9 +3540,6 @@ class InventoryRepository(
         // master item receives an explicit row so a restore can set both its exact
         // quantity and whether it belonged to that warehouse at backup time.
         val associationByPair = associations.associateBy { it.warehouseId to it.itemId }
-        val activeSerialPairs = serials
-            .filter { it.disbursedVoucherId == null && !it.isExcluded }
-            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
         val firstWarehouseId = warehouses.firstOrNull()?.id
         val warehouseInventorySnapshots = JSONArray()
         val stockBalances = linkedMapOf<Pair<Long, Long>, Double>()
