@@ -2303,10 +2303,6 @@ private fun WarehouseAmmunitionSpreadsheet(
             }
             .toList()
     }
-    val activeRecords = remember(items, recordsForColumnActions) {
-        val itemIds = items.mapTo(mutableSetOf()) { it.itemId }
-        recordsForColumnActions.filter { it.itemId in itemIds }
-    }
     // Keep only compact counts in Compose state. The edit action re-reads the exact
     // warehouse/item rows from Room, so retaining a duplicate list of every serial
     // record for every table cell only wastes memory on large ammunition inventories.
@@ -2349,12 +2345,21 @@ private fun WarehouseAmmunitionSpreadsheet(
             .putStringSet(hiddenSubUnitsPreferenceKey, hiddenSubUnits.toSet())
             .apply()
     }
-    val subUnits = remember(recordsForColumnActions, configuredSubUnits, hiddenSubUnits) {
-        (configuredSubUnits + recordsForColumnActions.map { it.subUnit } + hiddenSubUnits)
+    val recordSubUnits = remember(recordsForColumnActions) {
+        recordsForColumnActions.asSequence()
+            .map { it.subUnit.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+            .toList()
+    }
+    val subUnits = remember(recordSubUnits, configuredSubUnits, hiddenSubUnits) {
+        (configuredSubUnits.asSequence() + recordSubUnits.asSequence() + hiddenSubUnits.asSequence())
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
+            .toList()
             .ifEmpty { listOf("بدون وحدة") }
     }
     var sortAscending by remember { mutableStateOf(true) }
@@ -2369,14 +2374,15 @@ private fun WarehouseAmmunitionSpreadsheet(
 
     val visibleSubUnits = subUnits.filterNot { it in hiddenSubUnits }
     val availableColumnOptions = remember(
-        configuredSubUnits, recordsForColumnActions, hiddenSubUnits, visibleSubUnits
+        configuredSubUnits, recordSubUnits, hiddenSubUnits, visibleSubUnits
     ) {
-        (configuredSubUnits + recordsForColumnActions.map { it.subUnit } + hiddenSubUnits)
+        (configuredSubUnits.asSequence() + recordSubUnits.asSequence() + hiddenSubUnits.asSequence())
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
             .filterNot { candidate -> visibleSubUnits.any { it.equals(candidate, ignoreCase = true) } }
             .sorted()
+            .toList()
     }
     val cellWidths = remember(visibleSubUnits) { listOf(54.dp, 160.dp) + visibleSubUnits.map { 112.dp } }
     val orderedItems = remember(items, sortAscending) {
