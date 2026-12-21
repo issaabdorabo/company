@@ -996,12 +996,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         action: DeviceAction,
         warehouseIds: Set<Long> = emptySet(),
         deniedMessage: String = "لا تملك صلاحية تنفيذ هذه العملية",
+        onDenied: () -> Unit = {},
         operation: suspend () -> Unit
     ) {
         checkPermission(
             action = action,
             warehouseIds = warehouseIds,
-            onDenied = { viewModelScope.launch { _userMessage.emit(deniedMessage) } }
+            onDenied = {
+                viewModelScope.launch {
+                    _userMessage.emit(deniedMessage)
+                    onDenied()
+                }
+            }
         ) {
             val busyToken = beginBusyOperation(
                 "استغرقت العملية أكثر من 10 ثوانٍ؛ أخفينا مؤشر الانتظار حتى لا يبقى عالقاً. تحقق من شاشة العمليات قبل تكرار الطلب لتجنب تنفيذ العملية مرتين."
@@ -3186,6 +3192,155 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 warehouseIds = authorizationWarehouses,
                 targetItemIds = setOf(item.id)
             )
+        }
+    }
+
+    /**
+     * Save an ammunition sub-unit count as one local mutation. Stock and unit rows are
+     * committed together, then the durable cloud outbox is updated before the dialog closes.
+     */
+    fun updateAmmunitionSubUnitCount(
+        warehouseId: Long,
+        itemId: Long,
+        subUnit: String,
+        newCount: Int,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        runAuthorizedAction(
+            action = DeviceAction.ADJUST_STOCK,
+            warehouseIds = setOf(warehouseId),
+            deniedMessage = "لا تملك صلاحية تعديل رصيد الذخائر في هذا المخزن",
+            onDenied = { onComplete(false) }
+        ) {
+            try {
+                require(newCount >= 0) { "عدد الذخائر لا يمكن أن يكون سالباً" }
+                val itemName = items.value.firstOrNull { it.id == itemId }?.name ?: "الصنف"
+                val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
+                val normalizedSubUnit = subUnit.trim().takeUnless { it == "بدون وحدة" }.orEmpty()
+                val actorName = userName.value.ifBlank { "مستخدم التطبيق" }
+                val actorDevice = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+
+                val details = app.supabaseSyncEngine.withLocalSerialMutation {
+                    val activeRows = repository.getSerialsList(warehouseId, itemId)
+                    val columnRows = activeRows.filter { it.subUnit.trim().equals(normalizedSubUnit, ignoreCase = true) }
+                    val difference = newCount - columnRows.size
+                    if (difference == 0) {
+                        null
+                    } else {
+                        val title = "تعديل عدد الذخائر: $itemName"
+                        var deletedRecords: List<ItemUnitSerialRecord> = emptyList()
+                        var adjustmentVoucherId: Long? = null
+                        val operationDetails: String
+                        val auditDetails: String
+
+                        if (difference > 0) {
+                            val increase = repository.increaseAmmunitionSubUnitCount(
+                                warehouseId = warehouseId,
+                                itemId = itemId,
+                                subUnit = normalizedSubUnit,
+                                additionalUnits = difference,
+                                reasonNote = "زيادة عدد الذخائر للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }})",
+                                actorName = actorName,
+                                actorDeviceName = actorDevice
+                            )
+                            adjustmentVoucherId = increase.first
+                            operationDetails = "تمت زيادة ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }}) من \${columnRows.size} إلى $newCount."
+                            auditDetails = operationDetails
+                        } else {
+                            val ids = columnRows
+                                .sortedWith(compareByDescending<ItemUnitSerialRecord> { it.unitIndex }.thenByDescending { it.id })
+                                .take(-difference)
+                                .mapTo(mutableSetOf()) { it.id }
+                            val deletion = repository.deleteSerialUnitsAndReduceStock(
+                                warehouseId = warehouseId,
+                                itemId = itemId,
+                                serialRecordIds = ids,
+                                reasonNote = "تخفيض عدد الذخائر للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }})",
+                                actorName = actorName,
+                                actorDeviceName = actorDevice
+                            )
+                            deletedRecords = deletion.deletedRecords
+                            adjustmentVoucherId = deletion.adjustmentVoucherId
+                            val balanceText = deletion.balanceReduced.toString().removeSuffix(".0")
+                            operationDetails = "تم تخفيض عدد ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (\${subUnit.ifBlank { "بدون وحدة" }}) من \${columnRows.size} إلى $newCount. تم حذف \${deletedRecords.size} صف، وتخفيض الرصيد بمقدار $balanceText."
+                            auditDetails = buildDeletedSerialArchiveDetails(
+                                archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
+                                targetSection = "ACTIVE",
+                                restoreQuantity = deletion.balanceReduced,
+                                message = operationDetails,
+                                records = deletedRecords,
+                                warehouseIdOverride = warehouseId,
+                                itemIdOverride = itemId
+                            )
+                        }
+
+                        val voucherQueued = queueGeneratedStockVoucher(
+                            voucherId = adjustmentVoucherId,
+                            operationType = "ADJUST_STOCK",
+                            title = title,
+                            details = operationDetails
+                        )
+                        repository.recordOperation(
+                            OperationAuditLog(
+                                actorName = actorName,
+                                deviceName = actorDevice,
+                                operationType = if (deletedRecords.isEmpty()) "ADJUST_STOCK" else "DELETED_WAREHOUSE_SERIAL_ROWS",
+                                title = title,
+                                details = auditDetails
+                            )
+                        )
+                        app.supabaseSyncEngine.enqueueEntitySnapshot(
+                            operationType = DeviceAction.ADJUST_STOCK.name,
+                            warehouseIds = setOf(warehouseId),
+                            targetItemIds = setOf(itemId),
+                            targetVoucherIds = emptySet(),
+                            deletedSerialRecords = deletedRecords,
+                            title = title,
+                            details = operationDetails,
+                            actorName = actorName,
+                            deviceName = actorDevice
+                        )
+                        if (difference < 0 || !voucherQueued) {
+                            app.supabaseSyncEngine.enqueueAuditOperation(
+                                operationType = if (deletedRecords.isEmpty()) DeviceAction.ADJUST_STOCK.name else "DELETED_WAREHOUSE_SERIAL_ROWS",
+                                warehouseIds = setOf(warehouseId),
+                                title = title,
+                                details = auditDetails,
+                                actorName = actorName,
+                                deviceName = actorDevice
+                            )
+                        }
+                        notificationManager.notifyOperation(
+                            title = title,
+                            details = operationDetails,
+                            isRemoteSubDeviceAlert = false
+                        )
+                        operationDetails
+                    }
+                }
+
+                if (details == null) {
+                    _userMessage.emit("العدد المحدد مطابق للعدد الحالي؛ لا توجد تغييرات للحفظ")
+                } else {
+                    SupabaseSyncWorker.requestImmediate(getApplication())
+                    viewModelScope.launch {
+                        runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                            .onFailure { error ->
+                                _lastSyncError.value =
+                                    "تم حفظ تعديل الذخائر محلياً ووضعه في طابور المزامنة: \${formatCloudSyncFailure(error)}"
+                            }
+                    }
+                    _userMessage.emit("تم حفظ تعديل الذخائر محلياً بنجاح")
+                }
+                onComplete(true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(
+                    ArabicErrorFormatter.translate(error.localizedMessage ?: "تعذر حفظ تعديل الذخائر")
+                )
+                onComplete(false)
+            }
         }
     }
 
