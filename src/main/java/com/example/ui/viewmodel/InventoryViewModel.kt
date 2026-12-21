@@ -2478,6 +2478,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
         deletedPersonnelIds: Set<Long> = emptySet(),
         deletedPersonnelOptionIds: Set<Long> = emptySet(),
+        deletedBeneficiaryIds: Set<Long> = emptySet(),
+        deletedSupplierIds: Set<Long> = emptySet(),
+        deletedPartyIds: Set<Long> = emptySet(),
         deletedItemStatusIds: Set<Long> = emptySet(),
         deletedCategoryIds: Set<Long> = emptySet(),
         deletedUnitIds: Set<Long> = emptySet(),
@@ -2553,6 +2556,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         deletedSerialRecords = deletedSerialRecords,
                         deletedPersonnelIds = deletedPersonnelIds,
                         deletedPersonnelOptionIds = deletedPersonnelOptionIds,
+                        deletedBeneficiaryIds = deletedBeneficiaryIds,
+                        deletedSupplierIds = deletedSupplierIds,
+                        deletedPartyIds = deletedPartyIds,
                         deletedItemStatusIds = deletedItemStatusIds,
                         deletedCategoryIds = deletedCategoryIds,
                         deletedUnitIds = deletedUnitIds,
@@ -3276,7 +3282,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notifyAndPropagate(
                     action = DeviceAction.EDIT_OR_DELETE,
                     notificationTitle = "حذف جهة مستفيدة",
-                    notificationDetails = "تم حذف (${beneficiary.name})"
+                    notificationDetails = "تم حذف (${beneficiary.name})",
+                    deletedBeneficiaryIds = setOf(beneficiary.id)
                 )
             } else {
                 _userMessage.emit("لا يمكن حذف الجهة المستفيدة لوجود حركات صرف سابقة مرتبطة بها!")
@@ -3323,7 +3330,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notifyAndPropagate(
                     action = DeviceAction.EDIT_OR_DELETE,
                     notificationTitle = "حذف مورد",
-                    notificationDetails = "تم حذف المورد (${supplier.name})"
+                    notificationDetails = "تم حذف المورد (${supplier.name})",
+                    deletedSupplierIds = setOf(supplier.id)
                 )
             } else {
                 _userMessage.emit("لا يمكن حذف المورد لوجود عمليات سابقة مرتبطة به!")
@@ -3386,7 +3394,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 notifyAndPropagate(
                     action = DeviceAction.EDIT_OR_DELETE,
                     notificationTitle = "حذف مستلم / قائم بالصرف",
-                    notificationDetails = "تم حذف (${party.name})"
+                    notificationDetails = "تم حذف (${party.name})",
+                    deletedPartyIds = setOf(party.id)
                 )
             } else {
                 _userMessage.emit("لا يمكن الحذف لوجود عمليات سابقة مرتبطة بالاسم!")
