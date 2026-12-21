@@ -63,6 +63,7 @@ object LocalSyncJson {
                     put("showPersonnelArmedStatusInReports", grant.showPersonnelArmedStatusInReports)
                     put("showPersonnelWeaponNumberInReports", grant.showPersonnelWeaponNumberInReports)
                     put("showPersonnelOutsideRateOnDashboard", grant.showPersonnelOutsideRateOnDashboard)
+                    put("showPersonnelHomeOnlyToggle", grant.showPersonnelHomeOnlyToggle)
                     put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 })
@@ -134,6 +135,7 @@ object LocalSyncJson {
                         showPersonnelArmedStatusInReports = g.optBoolean("showPersonnelArmedStatusInReports", true),
                         showPersonnelWeaponNumberInReports = g.optBoolean("showPersonnelWeaponNumberInReports", true),
                         showPersonnelOutsideRateOnDashboard = g.optBoolean("showPersonnelOutsideRateOnDashboard", true),
+                        showPersonnelHomeOnlyToggle = g.optBoolean("showPersonnelHomeOnlyToggle", true),
                         canViewPrivateReportTemplates = g.optBoolean("canViewPrivateReportTemplates", false),
                         canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false)
                     ))
