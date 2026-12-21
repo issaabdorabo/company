@@ -676,17 +676,22 @@ interface ItemUnitSerialDao {
         FROM item_unit_serials AS s
         INNER JOIN items AS i ON i.id = s.itemId
         WHERE s.warehouseId = :warehouseId
+          AND s.itemId IN (:itemIds)
           AND s.disbursedVoucherId IS NULL
           AND LOWER(TRIM(i.category)) LIKE '%ذخائر%'
         GROUP BY s.itemId, TRIM(s.subUnit), s.isExcluded
         ORDER BY s.itemId ASC, TRIM(s.subUnit) ASC
     """)
-    fun observeAmmunitionSubUnitCounts(warehouseId: Long): Flow<List<AmmunitionSubUnitCount>>
+    fun observeAmmunitionSubUnitCounts(
+        warehouseId: Long,
+        itemIds: List<Long>
+    ): Flow<List<AmmunitionSubUnitCount>>
 
     @Query("""
         SELECT s.* FROM item_unit_serials AS s
         INNER JOIN items AS i ON i.id = s.itemId
         WHERE s.warehouseId = :warehouseId
+          AND s.itemId IN (:itemIds)
           AND s.disbursedVoucherId IS NULL
           AND s.isExcluded = :isExcluded
           AND LOWER(TRIM(i.category)) LIKE '%ذخائر%'
@@ -698,6 +703,7 @@ interface ItemUnitSerialDao {
     """)
     suspend fun getAmmunitionSerialsForSubUnit(
         warehouseId: Long,
+        itemIds: List<Long>,
         subUnit: String,
         isExcluded: Boolean
     ): List<ItemUnitSerialRecord>
