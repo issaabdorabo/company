@@ -15,6 +15,8 @@ import com.example.data.model.ItemStockInfo
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.AmmunitionSubUnitCount
+import com.example.data.model.WarehouseItemSerialPair
+import com.example.data.model.WarehouseItemSerialSummary
 import com.example.data.model.DuplicateSerialEntry
 import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
@@ -1803,6 +1805,9 @@ class InventoryRepository(
     fun observeAmmunitionSubUnitCounts(warehouseId: Long): Flow<List<AmmunitionSubUnitCount>> =
         itemUnitSerialDao.observeAmmunitionSubUnitCounts(warehouseId)
 
+    fun observeWarehouseItemSerialSummaries(): Flow<List<WarehouseItemSerialSummary>> =
+        itemUnitSerialDao.observeWarehouseItemSerialSummaries()
+
     suspend fun getAmmunitionSerialsForSubUnit(
         warehouseId: Long,
         subUnit: String,
@@ -3121,14 +3126,16 @@ class InventoryRepository(
                 adjustments
             )
         }
-        return combine(inventoryInputs, allSerialRecords) { input, serialRecords ->
+        // The stock snapshot only needs to know which warehouse/item pairs have active
+        // serial units. Never attach every unit row to the home/dashboard snapshot.
+        return combine(inventoryInputs, itemUnitSerialDao.observeActiveSerialPairs()) { input, serialPairs ->
             calculateStockSnapshot(
                 warehouses = input.first.first,
                 items = input.first.second,
                 vouchers = input.first.third,
                 associations = input.second,
                 adjustments = input.third,
-                serialRecords = serialRecords
+                activeSerialPairs = serialPairs.mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
             )
         }
     }
@@ -3139,7 +3146,7 @@ class InventoryRepository(
         vouchers: List<VoucherWithItems>,
         associations: List<WarehouseItemAssociation>,
         adjustments: List<StockAdjustmentLog>,
-        serialRecords: List<ItemUnitSerialRecord> = emptyList()
+        activeSerialPairs: Set<Pair<Long, Long>> = emptySet()
     ): StockSnapshot {
         val warehouseItemStockMap = mutableMapOf<Pair<Long, Long>, Double>()
         val latestAdjustmentByPair = adjustments
@@ -3215,9 +3222,6 @@ class InventoryRepository(
         val removedPairs = associations.filter { it.isRemoved }
             .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
         val activeMembershipPairs = associations.filterNot { it.isRemoved }
-            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
-        val activeSerialPairs = serialRecords.asSequence()
-            .filter { it.disbursedVoucherId == null && !it.isExcluded }
             .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
         val customMinStockMap = associations.associate { Pair(it.warehouseId, it.itemId) to it.customMinStock }
         val warehouseItemStocks = mutableListOf<WarehouseItemStock>()
@@ -3305,8 +3309,7 @@ class InventoryRepository(
             lowStockItems = lowStockItems,
             totalInventoryValue = itemStockInfos.sumOf { it.totalValue },
             totalInventoryQuantity = itemStockInfos.sumOf { it.currentStock },
-            stockMap = warehouseItemStockMap,
-            serialRecords = serialRecords
+            stockMap = warehouseItemStockMap
         )
     }
 
