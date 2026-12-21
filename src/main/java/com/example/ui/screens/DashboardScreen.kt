@@ -189,6 +189,8 @@ fun DashboardScreen(
     val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouseId) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouseId }
     }
+    val canShowPersonnelHomeOnlyToggle = isMainDevice || devicePermissions.isMainDevice ||
+        personnelWarehouseGrant?.showPersonnelHomeOnlyToggle != false
     val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
         personnelWarehouseGrant?.canView == true
@@ -2097,7 +2099,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
                     Text("اختر أكثر من وحدة أو حالة لمقارنة العدد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (showPersonnelStatus) {
+                    if (showPersonnelStatus && canShowPersonnelHomeOnlyToggle) {
                         OutlinedButton(onClick = { showHomeOnly = !showHomeOnly }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
                             Text(if (showHomeOnly) "عرض الفعلي" else "عرض المنزل", fontSize = 11.sp, maxLines = 1)
                         }
