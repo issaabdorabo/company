@@ -691,7 +691,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     if (message.isNotBlank() && !isTransientCloudFailure(error)) {
                         _lastSyncError.value = formatCloudSyncFailure(error)
                     }
-                    delay(3_000L)
+                    // Realtime disconnects during Wi-Fi/data hand-off are common.
+                    // Back off instead of opening a new socket every few seconds.
+                    delay(15_000L)
                 }
             }
         }
@@ -725,7 +727,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
 
                 if (preferences.devicePermissionsFlow.first().isKicked) break
-                delay(3_000L)
+                delay(15_000L)
             }
         }
 
