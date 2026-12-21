@@ -25,6 +25,8 @@ import com.example.data.repository.InventoryRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -842,7 +844,8 @@ class SupabaseSyncEngine(
         }
     }
 
-    suspend fun syncOnce(): SupabaseSyncResult = syncMutex.withLock {
+    suspend fun syncOnce(): SupabaseSyncResult = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
         com.example.data.cloud.SupabaseAuthClient.awaitInitialization()
         check(preferences.hasCompletedLocalDatabaseStartupPreparation()) {
             "تم تأجيل المزامنة حتى اكتمال تهيئة قاعدة البيانات المحلية."
@@ -1257,44 +1260,13 @@ class SupabaseSyncEngine(
             )
         }
 
-        // Merge remote catalog deltas before publishing an owner snapshot. This is important
-        // for granted sub-device catalogue edits: Room on the owner must first absorb their
-        // committed cloud changes so an owner snapshot cannot overwrite those newer values.
-        // Voucher headers/lines remain receipt-driven events and are applied below.
-        // Voucher headers/lines remain receipt-driven events; merging their older bootstrap
-        // rows here could roll back a newer voucher already received from the other device.
-        val cloudRows = cloud.listCloudEntityRecords(workspaceId)
-            .filterNot { it.entityType == "voucher" || it.entityType == "voucher_item" }
-        localSerialMutationMutex.withLock {
-            // A local serial edit is saved and its snapshot is queued under the same
-            // mutex. If it happened while this sync was uploading, do not apply the
-            // older cloud rows fetched by this sync over the newer Room values.
-            val localOutboxPending = outboxMutex.withLock { readQueue().length() > 0 }
-            if (!localOutboxPending && cloudRows.isNotEmpty()) {
-                val mergeRecords = cloudRows.map { row ->
-                    CloudEntityRecord(
-                        id = row.documentId,
-                        workspaceId = row.workspaceId,
-                        entityType = row.entityType,
-                        localId = row.localId,
-                        payload = row.payload.mapValues { (_, value) ->
-                            when {
-                                value is JsonPrimitive && value.isString -> value.content
-                                value is JsonPrimitive -> value.booleanOrNull
-                                    ?: value.longOrNull
-                                    ?: value.doubleOrNull
-                                    ?: value.content
-                                else -> value.toString()
-                            }
-                        },
-                        isDeleted = row.isDeleted
-                    )
-                }
-                val merged = repository.mergeDatabaseFromCloudEntities(mergeRecords)
-                // Room keeps local attachment URIs; merge failures are surfaced to retry the sync.
-                check(merged.warehouses >= 0) { "تعذر دمج بيانات المخزون السحابية" }
-            }
-        }
+        // Ordinary synchronization is receipt/event-driven. Do not download the complete
+        // cloud_entity_records table on every connection or wake-up: it includes every
+        // ammunition serial row in the workspace and grows with physical stock quantities.
+        // New/re-linked secondary devices still receive one full bootstrap in
+        // importInitialSubDeviceSnapshot(); ongoing edits are applied from the durable
+        // pending-operation receipts below, then acknowledged only after Room commit.
+
 
         // Apply each delivery independently. One incompatible old event must not
         // block later valid warehouse, item, voucher and audit changes from syncing.
@@ -1321,7 +1293,11 @@ class SupabaseSyncEngine(
 
         if (role == DeviceRole.MAIN) {
             val ownerOutboxPending = outboxMutex.withLock { readQueue().length() > 0 }
-            if (!ownerOutboxPending) {
+            val bootstrapHashFile = File(appContext.noBackupFilesDir, "supabase-bootstrap-$workspaceId.sha256")
+            // Publish the heavy full owner baseline only once. Subsequent local edits are
+            // already represented by scoped outbox snapshots; re-exporting every serial
+            // and personnel row just to recompute a SHA-256 on each sync is unnecessary.
+            if (!ownerOutboxPending && !bootstrapHashFile.exists()) {
                 remoteWarehouseMap = cloud.getMyWorkspaceWarehouseMap(workspaceId).associateBy { it.localId }
                 uploadMainInventorySnapshot(workspaceId, deviceId, remoteWarehouseMap, force = false)
             }
@@ -1349,6 +1325,7 @@ class SupabaseSyncEngine(
         }
 
         SupabaseSyncResult(uploaded, downloaded, downloaded, System.currentTimeMillis())
+        }
     }
 
     /**
