@@ -5073,12 +5073,16 @@ class InventoryRepository(
                 )
             }
 
-        val serialRows = serialRecordsOverride ?: buildList {
+        val serialRows = if (serialRecordsOverride != null) {
+            serialRecordsOverride
+        } else {
+            val rows = mutableListOf<ItemUnitSerialRecord>()
             for (warehouseId in warehouseIds) {
                 for (itemId in itemIds) {
-                    addAll(itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId))
+                    rows.addAll(itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId))
                 }
             }
+            rows
         }
         serialRows.asSequence()
             .filter { it.warehouseId in warehouseIds && it.itemId in itemIds }
