@@ -590,6 +590,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun observeSerialRecordsForWarehouse(warehouseId: Long): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
         repository.observeSerialRecordsForWarehouse(warehouseId)
 
+    fun observeSerialRecordsForWarehouses(warehouseIds: Collection<Long>): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
+        repository.observeSerialRecordsForWarehouses(warehouseIds)
+
     fun observeAmmunitionSubUnitCounts(
         warehouseId: Long,
         itemIds: Collection<Long>
@@ -5977,6 +5980,36 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return result.records
     }
 
+    suspend fun ensureSerialUnitsForWarehouseStock(
+        warehouseId: Long,
+        expectedCounts: Collection<Pair<Long, Int>>
+    ) {
+        if (expectedCounts.isEmpty()) return
+        try {
+            val results = repository.ensureSerialUnitsForWarehouseStock(warehouseId, expectedCounts)
+            val changedResults = results.filterValues { it.changed }
+            if (changedResults.isEmpty()) return
+
+            app.supabaseSyncEngine.enqueueEntitySnapshot(
+                operationType = "SERIAL_RECONCILIATION",
+                warehouseIds = setOf(warehouseId),
+                targetItemIds = changedResults.keys,
+                targetVoucherIds = emptySet(),
+                deletedSerialRecords = changedResults.values.flatMap { it.deletedRecords },
+                title = "",
+                details = "",
+                actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+            )
+            requestSerialCloudSync()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _lastSyncError.value =
+                "تمت مراجعة صفوف الوحدات محلياً، وتعذر إدراج التغييرات في المزامنة: ${error.localizedMessage ?: error.javaClass.simpleName}"
+        }
+    }
+
     private fun buildDeletedSerialArchiveDetails(
         archiveType: String,
         targetSection: String,
@@ -6227,16 +6260,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun findChangedSerialRecords(serials: List<ItemUnitSerialRecord>): List<SerialRecordChange> {
         if (serials.isEmpty()) return emptyList()
-        val existingByWarehouseItem = serials.map { it.warehouseId to it.itemId }.distinct().associateWith { key ->
-            repository.getSerialsList(key.first, key.second) +
-                repository.getExcludedSerialsList(key.first, key.second)
-        }
+        val existingByWarehouseItem = serials
+            .map { it.warehouseId to it.itemId }
+            .distinct()
+            .associateWith { key ->
+                repository.getAllSerialsForWarehouseItem(key.first, key.second)
+                    .associateBy { it.id }
+            }
         return serials.mapNotNull { candidate ->
-            val oldRows = existingByWarehouseItem[candidate.warehouseId to candidate.itemId].orEmpty()
             // A unit's database ID is its identity. Never match a new row or a missing ID
             // to another unit merely because the visible sequence number is the same.
             val old = candidate.id.takeIf { it > 0L }
-                ?.let { id -> oldRows.firstOrNull { it.id == id } }
+                ?.let { id -> existingByWarehouseItem[candidate.warehouseId to candidate.itemId]?.get(id) }
             val changed = old == null ||
                 old.unitIndex != candidate.unitIndex ||
                 old.serialNumber != candidate.serialNumber ||
@@ -6268,12 +6303,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val persisted = repository.saveSerialsAndReturn(serials)
             val changedIds = changed.map { it.after.id }.filter { it > 0L }.toSet()
             val changedKeys = changed.map { Triple(it.after.warehouseId, it.after.itemId, it.after.unitIndex) }.toSet()
+            val changedById = changed.filter { it.after.id > 0L }.associateBy { it.after.id }
+            val changedByKey = changed.associateBy {
+                Triple(it.after.warehouseId, it.after.itemId, it.after.unitIndex)
+            }
             val persistedChanges = persisted.mapNotNull { row ->
-                val tracked = changed.firstOrNull { change ->
-                    (row.id > 0L && change.after.id == row.id) ||
-                        Triple(change.after.warehouseId, change.after.itemId, change.after.unitIndex) ==
-                        Triple(row.warehouseId, row.itemId, row.unitIndex)
-                } ?: return@mapNotNull null
+                val key = Triple(row.warehouseId, row.itemId, row.unitIndex)
+                val tracked = changedById[row.id] ?: changedByKey[key]
+                    ?: return@mapNotNull null
                 SerialRecordChange(before = tracked.before, after = row)
             }.filter { change ->
                 change.after.id in changedIds ||
