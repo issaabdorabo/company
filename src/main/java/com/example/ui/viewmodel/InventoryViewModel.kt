@@ -1018,7 +1018,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         // A serial-unit stock increase is a local Room transaction followed by
                         // durable outbox events. Do not make its success depend on a cloud preflight.
                         _lastSyncError.value = "لا يوجد اتصال بالإنترنت؛ تم السماح بالعملية وفق الصلاحية المحلية وستتم المزامنة عند عودة الاتصال."
-                    } else {
+                    } else if (!isMainDevice.value && !devicePermissions.value.isMainDevice) {
+                        // The main account owns every warehouse. Avoid a redundant RPC that used
+                        // to call ensure_cloud_warehouse on every local adjustment and time out.
+                        // Linked devices still verify the exact server-side grant before mutation.
                         try {
                             val cloudVerified = withTimeoutOrNull(2_500L) {
                                 verifySupabaseWarehousePermission(action, warehouseIds)
