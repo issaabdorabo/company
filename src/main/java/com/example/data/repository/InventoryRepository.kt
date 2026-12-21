@@ -1796,6 +1796,9 @@ class InventoryRepository(
         return itemUnitSerialDao.getSerialsForWarehouseItem(warehouseId, itemId)
     }
 
+    fun observeSerialRecordsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>> =
+        itemUnitSerialDao.observeSerialsForWarehouse(warehouseId)
+
     suspend fun getSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         itemUnitSerialDao.getSerialsList(warehouseId, itemId)
     }
@@ -4997,7 +5000,7 @@ class InventoryRepository(
             recordIds.toList().chunked(500).flatMap { idBatch ->
                 itemUnitSerialDao.getSerialsByIds(idBatch).map { serial ->
                     CloudEntityUpsert(
-                        docId = "serial_\${serial.id}",
+                        docId = "serial_${serial.id}",
                         entityType = "serial",
                         localId = serial.id,
                         payload = mapOf(
