@@ -189,8 +189,6 @@ fun DashboardScreen(
     val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouseId) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouseId }
     }
-    val canShowPersonnelHomeOnlyToggle = isMainDevice || devicePermissions.isMainDevice ||
-        personnelWarehouseGrant?.showPersonnelHomeOnlyToggle != false
     val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
         personnelWarehouseGrant?.canView == true
@@ -1913,6 +1911,8 @@ private fun PersonnelComparisonCard(
     showPersonnelStatus: Boolean,
     showPersonnelArmedStatus: Boolean,
     showPersonnelOutsideRate: Boolean,
+    isMainDevice: Boolean = true,
+    devicePermissions: DevicePermissions = DevicePermissions(isMainDevice = true),
     onAuthorizePersonnelReportExport: (Long, () -> Unit) -> Unit,
     onNavigateToWarehouses: () -> Unit
 ) {
@@ -1921,6 +1921,11 @@ private fun PersonnelComparisonCard(
             it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
         }
     }
+    val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouse?.id) {
+        devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
+    }
+    val canShowPersonnelHomeOnlyToggle = isMainDevice || devicePermissions.isMainDevice ||
+        personnelWarehouseGrant?.showPersonnelHomeOnlyToggle != false
     var showHomeOnly by remember { mutableStateOf(false) }
     val allWarehouseRecords = remember(personnelRecords, personnelWarehouse?.id) {
         personnelWarehouse?.let { warehouse ->
