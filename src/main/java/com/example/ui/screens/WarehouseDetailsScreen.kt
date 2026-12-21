@@ -2270,7 +2270,7 @@ private fun WarehouseInventorySpreadsheet(
 }
 
 
-@Op@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun WarehouseAmmunitionSpreadsheet(
     items: List<WarehouseItemStock>,
