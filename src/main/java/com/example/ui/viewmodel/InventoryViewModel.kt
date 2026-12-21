@@ -34,6 +34,7 @@ import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.AmmunitionSubUnitCount
 import com.example.data.model.WarehouseItemSerialSummary
+import com.example.data.model.WarehouseItemSerialSummary
 import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
@@ -581,6 +582,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     val serialRecords: StateFlow<List<ItemUnitSerialRecord>> = repository.allSerialRecords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // The dashboard subscribes only to grouped count/fuel summaries, not full serial rows.
+    val warehouseItemSerialSummaries: StateFlow<List<WarehouseItemSerialSummary>> =
+        repository.observeWarehouseItemSerialSummaries()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Dashboard charts use grouped counts/capacity, never the full serial row collection.
     val warehouseItemSerialSummaries: StateFlow<List<WarehouseItemSerialSummary>> =
