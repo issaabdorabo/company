@@ -568,6 +568,19 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND disbursedVoucherId IS NULL AND isExcluded = 0 ORDER BY unitIndex ASC")
     suspend fun getAllSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
 
+    @Query("""
+        SELECT * FROM item_unit_serials
+        WHERE warehouseId = :warehouseId
+          AND itemId IN (:itemIds)
+          AND disbursedVoucherId IS NULL
+          AND isExcluded = 0
+        ORDER BY itemId ASC, unitIndex ASC, id ASC
+    """)
+    suspend fun getSerialsForWarehouseItems(
+        warehouseId: Long,
+        itemIds: List<Long>
+    ): List<ItemUnitSerialRecord>
+
     @Query("SELECT MAX(unitIndex) FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId")
     suspend fun getMaxUnitIndex(warehouseId: Long, itemId: Long): Int?
 
