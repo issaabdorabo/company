@@ -138,6 +138,13 @@ fun WarehousesScreen(
 
     val warehouses = snapshot?.warehouses ?: emptyList()
     val allCatalogItems = snapshot?.items ?: emptyList()
+    // Keep ammunition in stock and balance calculations, but omit it from item-count badges.
+    val nonAmmunitionStockRowsByWarehouse = remember(snapshot?.warehouseItemStocks) {
+        snapshot?.warehouseItemStocks.orEmpty()
+            .asSequence()
+            .filterNot { isAmmunitionCategory(it.category) }
+            .groupBy { it.warehouseId }
+    }
     val globalWarehouseVisibility = isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
     val visibleWarehouseIds = remember(warehouses, devicePermissions, globalWarehouseVisibility) {
@@ -302,6 +309,10 @@ fun WarehousesScreen(
                         val summary = snapshot?.warehouseSummaries?.find { it.warehouseId == warehouse.id }
                         val isPersonnelWarehouse = warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
                         val warehouseGrant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+                        val nonAmmunitionRows = nonAmmunitionStockRowsByWarehouse[warehouse.id].orEmpty()
+                        val displayedItemCount = nonAmmunitionRows.count { it.currentStock > 0.0001 }
+                        val displayedLowStockCount = nonAmmunitionRows.count { it.isLowStock }
+                        val displayedOutOfStockCount = nonAmmunitionRows.count { it.isOutOfStock }
                         val warehousePersonnel = if (isPersonnelWarehouse) {
                             allPersonnelRecords.filter { person ->
                                 person.warehouseId == warehouse.id &&
@@ -314,9 +325,9 @@ fun WarehousesScreen(
                         WarehouseCard(
                             warehouse = warehouse,
                             totalStock = if (isPersonnelWarehouse) warehousePersonnel.size.toDouble() else summary?.totalQuantity ?: 0.0,
-                            itemsCount = if (isPersonnelWarehouse) warehousePersonnel.count { it.personStatus == "موجود" } else summary?.totalItemsCount ?: 0,
-                            lowStockCount = summary?.lowStockCount ?: 0,
-                            outOfStockCount = summary?.outOfStockCount ?: 0,
+                            itemsCount = if (isPersonnelWarehouse) warehousePersonnel.count { it.personStatus == "موجود" } else displayedItemCount,
+                            lowStockCount = if (isPersonnelWarehouse) 0 else displayedLowStockCount,
+                            outOfStockCount = if (isPersonnelWarehouse) 0 else displayedOutOfStockCount,
                             isPersonnelWarehouse = isPersonnelWarehouse,
                             personnelCount = warehousePersonnel.size,
                             presentPersonnelCount = warehousePersonnel.count { it.personStatus == "موجود" },
@@ -414,6 +425,12 @@ fun WarehousesScreen(
             }
         )
     }
+}
+
+private fun isAmmunitionCategory(category: String): Boolean {
+    val normalized = category.trim().replace("ـ", "")
+    return normalized.equals("ذخائر", ignoreCase = true) ||
+        normalized.equals("الذخائر", ignoreCase = true)
 }
 
 @Composable
