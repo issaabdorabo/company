@@ -116,6 +116,7 @@ import com.example.AppNavigationGuard
 import com.example.data.dao.VoucherWithItems
 import com.example.data.model.Item
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.AmmunitionSubUnitCount
 import com.example.data.model.VoucherItem
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
@@ -434,8 +435,12 @@ fun WarehouseDetailsScreen(
     val warehouseSerialRecordsFlow = remember(viewModel, warehouse.id) {
         viewModel.observeSerialRecordsForWarehouse(warehouse.id)
     }
-    // Room only streams this warehouse's serial rows, including excluded/disbursed history.
+    // Detailed serial rows exclude ammunition; ammunition is observed as SQL aggregates below.
     val warehouseSerialRecords by warehouseSerialRecordsFlow.collectAsState(initial = emptyList())
+    val ammunitionSummaryFlow = remember(viewModel, warehouse.id) {
+        viewModel.observeAmmunitionSubUnitCounts(warehouse.id)
+    }
+    val ammunitionSubUnitCounts by ammunitionSummaryFlow.collectAsState(initial = emptyList())
 
     val editableRowTargets = remember(rawItemsInWarehouse, categoryByItemId) {
         rawItemsInWarehouse
@@ -458,19 +463,38 @@ fun WarehouseDetailsScreen(
     val excludedSerialsForWarehouse = remember(warehouseSerialRecords) {
         warehouseSerialRecords.filter { it.isExcluded && it.disbursedVoucherId == null }
     }
-    val excludedItemIds = remember(excludedSerialsForWarehouse) {
-        excludedSerialsForWarehouse.map { it.itemId }.toSet()
+    val activeAmmunitionItemIds = remember(ammunitionSubUnitCounts) {
+        ammunitionSubUnitCounts.asSequence()
+            .filter { !it.isExcluded && it.totalCount > 0 }
+            .map { it.itemId }
+            .toSet()
     }
-    val activeSerialItemIds = remember(warehouseSerialRecords) {
-        warehouseSerialRecords.filter { !it.isExcluded && it.disbursedVoucherId == null }
-            .map { it.itemId }.toSet()
+    val excludedAmmunitionCountsByItem = remember(ammunitionSubUnitCounts) {
+        ammunitionSubUnitCounts.asSequence()
+            .filter { it.isExcluded && it.totalCount > 0 }
+            .groupingBy { it.itemId }
+            .fold(0) { total, row -> total + row.totalCount }
     }
-    // Excluded units form their own list and balance. Build the cards from the
-    // excluded records + catalogue, not from active warehouse stock rows.
+    // Excluded ammunition rows stay aggregated; regular serial rows stay detailed.
+    val excludedCountsByItem = remember(excludedSerialsForWarehouse, excludedAmmunitionCountsByItem) {
+        val counts = excludedSerialsForWarehouse.groupingBy { it.itemId }.eachCount().toMutableMap()
+        excludedAmmunitionCountsByItem.forEach { (itemId, count) ->
+            counts[itemId] = (counts[itemId] ?: 0) + count
+        }
+        counts
+    }
+    val excludedItemIds = remember(excludedCountsByItem) { excludedCountsByItem.keys }
+    val activeSerialItemIds = remember(warehouseSerialRecords, activeAmmunitionItemIds) {
+        warehouseSerialRecords.asSequence()
+            .filter { !it.isExcluded && it.disbursedVoucherId == null }
+            .map { it.itemId }
+            .toSet() + activeAmmunitionItemIds
+    }
+    // Construct excluded cards from compact counts. Don't keep one Kotlin object per ammo unit.
     val excludedWarehouseItems = remember(
-        excludedSerialsForWarehouse, rawItemsInWarehouse, allCatalogItems, warehouse.id, warehouse.name
+        excludedCountsByItem, rawItemsInWarehouse, allCatalogItems, warehouse.id, warehouse.name
     ) {
-        excludedSerialsForWarehouse.groupBy { it.itemId }.mapNotNull { (itemId, units) ->
+        excludedCountsByItem.mapNotNull { (itemId, count) ->
             val activeCard = rawItemsInWarehouse.firstOrNull { it.itemId == itemId }
             val catalogItem = allCatalogItems.firstOrNull { it.id == itemId }
             val base = activeCard ?: catalogItem?.let { item ->
@@ -500,7 +524,7 @@ fun WarehouseDetailsScreen(
                 )
             } ?: return@mapNotNull null
             base.copy(
-                currentStock = units.size.toDouble(),
+                currentStock = count.toDouble(),
                 minStockLevel = 0.0,
                 isLowStock = false,
                 isOutOfStock = false
@@ -1024,12 +1048,10 @@ fun WarehouseDetailsScreen(
                         }
                         WarehouseAmmunitionSpreadsheet(
                             items = ammunitionItems,
-                            serialRecords = warehouseSerialRecords,
+                            groupedCounts = ammunitionSubUnitCounts.filter { it.isExcluded == showExcludedSection },
                             warehouseId = warehouse.id,
                             isExcluded = showExcludedSection,
                             configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
-                            allWarehouseSerialRecords = warehouseSerialRecords,
-                            allAmmunitionItemIds = allCatalogItems.filter { isAmmunitionWarehouseCategory(it.category) }.mapTo(mutableSetOf()) { it.id },
                             columnSummaryItems = (if (showExcludedSection) excludedWarehouseItems else rawItemsInWarehouse)
                                 .filter { isAmmunitionWarehouseCategory(categoryByItemId[it.itemId] ?: it.category) },
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -1041,12 +1063,12 @@ fun WarehouseDetailsScreen(
                             onAddItem = openWarehouseAmmunitionAddItem,
                             onDeleteItems = { selectedItems -> beginWarehouseItemDeletion(selectedItems) },
                             onRestoreItems = { selectedItems ->
-                                val selectedItemIds = selectedItems.mapTo(mutableSetOf()) { it.itemId }
-                                pendingWarehouseRowRestores = warehouseSerialRecords.filter { record ->
-                                    record.itemId in selectedItemIds &&
-                                        record.isExcluded &&
-                                        record.disbursedVoucherId == null
-                                }.distinctBy { it.id }
+                                viewModel.loadExcludedAmmunitionSerials(warehouse.id, selectedItems.map { it.itemId }) { rows ->
+                                    pendingWarehouseRowRestores = rows.distinctBy { it.id }
+                                }
+                            },
+                            onLoadSubUnitRecords = { subUnit, excluded, onLoaded ->
+                                viewModel.loadAmmunitionSubUnitRecords(warehouse.id, subUnit, excluded, onLoaded)
                             },
                             onDeleteSubUnitColumn = { subUnit, records, onDone ->
                                 val groups = records.groupBy { it.itemId }.entries.toList()
