@@ -14,6 +14,7 @@ import com.example.data.model.ItemStatus
 import com.example.data.model.ItemStockInfo
 import com.example.data.model.ItemUnit
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.AmmunitionSubUnitCount
 import com.example.data.model.DuplicateSerialEntry
 import com.example.data.model.DuplicateSerialGroup
 import com.example.data.model.SerialSubUnit
@@ -1798,6 +1799,36 @@ class InventoryRepository(
 
     fun observeSerialRecordsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>> =
         itemUnitSerialDao.observeSerialsForWarehouse(warehouseId)
+
+    fun observeAmmunitionSubUnitCounts(warehouseId: Long): Flow<List<AmmunitionSubUnitCount>> =
+        itemUnitSerialDao.observeAmmunitionSubUnitCounts(warehouseId)
+
+    suspend fun getAmmunitionSerialsForSubUnit(
+        warehouseId: Long,
+        subUnit: String,
+        isExcluded: Boolean
+    ): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
+        val normalizedSubUnit = subUnit.trim().takeUnless {
+            it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
+        }.orEmpty()
+        itemUnitSerialDao.getAmmunitionSerialsForSubUnit(
+            warehouseId = warehouseId,
+            subUnit = normalizedSubUnit,
+            isExcluded = isExcluded
+        )
+    }
+
+    suspend fun getExcludedAmmunitionSerialsForItems(
+        warehouseId: Long,
+        itemIds: Collection<Long>
+    ): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
+        itemIds.distinct().chunked(500).flatMap { idBatch ->
+            itemUnitSerialDao.getExcludedSerialsForWarehouseItems(
+                warehouseId = warehouseId,
+                itemIds = idBatch
+            )
+        }
+    }
 
     suspend fun getSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> = withContext(Dispatchers.IO) {
         itemUnitSerialDao.getSerialsList(warehouseId, itemId)
