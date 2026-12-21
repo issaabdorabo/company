@@ -828,8 +828,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.DELETE_EXCLUDED_ITEMS -> grant.canView && grant.canDeleteExcludedItems
                     DeviceAction.RESTORE_DELETED_ROWS -> grant.canView && grant.canRestoreDeletedItems
                     DeviceAction.DELETE_DELETED_ROWS -> grant.canView && grant.canDeleteDeletedItems
-                    DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS -> grant.canView && grant.canRestoreDeletedExcludedItems
-                    DeviceAction.DELETE_DELETED_EXCLUDED_ROWS -> grant.canView && grant.canDeleteDeletedExcludedItems
+                    DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS -> false
+                    DeviceAction.DELETE_DELETED_EXCLUDED_ROWS -> false
                     DeviceAction.ADJUST_STOCK -> grant.canView && grant.canEditInventory
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEditInventory
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
@@ -5782,7 +5782,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val payload = JSONObject(log.details)
                 val archiveType = payload.optString("archiveType")
                 val targetSection = payload.optString("targetSection")
-                require(archiveType in setOf("DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETED_EXCLUDED_SERIAL_ROWS")) {
+                require(archiveType in setOf("DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS")) {
                     "هذه العملية لا تحتوي على نسخة صفوف قابلة للاستعادة"
                 }
                 val warehouseId = payload.optLong("warehouseId", -1L)
@@ -5790,10 +5790,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 require(warehouseId > 0L && itemId > 0L) { "بيانات المخزن أو الصنف في سجل الحذف غير صحيحة" }
                 val records = parseDeletedSerialArchive(payload)
                 val restoreQuantity = payload.optDouble("restoreQuantity", 0.0)
-                val targetAction = when {
-                    targetSection == "EXCLUDED" -> DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS
-                    else -> DeviceAction.RESTORE_DELETED_ROWS
-                }
+                val targetAction = DeviceAction.RESTORE_DELETED_ROWS
                 runAuthorizedAction(
                     action = targetAction,
                     warehouseIds = setOf(warehouseId),
