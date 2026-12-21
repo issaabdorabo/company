@@ -2264,6 +2264,28 @@ private fun ItemSerialsExportDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val reportScope = rememberCoroutineScope()
+    var isGeneratingReport by remember { mutableStateOf(false) }
+    fun generateReportInBackground(createFile: () -> File, onCreated: (File) -> Unit) {
+        if (isGeneratingReport) return
+        isGeneratingReport = true
+        reportScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { createFile() }
+                onCreated(file)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(
+                    context,
+                    error.localizedMessage ?: "تعذر إنشاء تقرير الوحدات",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                isGeneratingReport = false
+            }
+        }
+    }
     var reportHeaderSettings by remember(context) {
         mutableStateOf(ReportHeaderSettingsStore.load(context))
     }
@@ -2466,65 +2488,96 @@ private fun ItemSerialsExportDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
                     onClick = {
-                        val pdf = ReportGenerator.generatePdf(
-                            context = context,
-                            title = "تقرير ترقيم وحدات: $itemName",
-                            warehouseName = warehouseName,
-                            appUserName = appUserName,
-                            orgName = orgName,
-                            rows = reportRows,
-                            selectedColumns = selectedCols,
-                            customColumnTitles = mapOf(
-                                ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
-                                ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
-                            ),
-                            headerSettings = reportHeaderSettings
+                        val exportRows = reportRows.toList()
+                        val exportColumns = selectedCols.toSet()
+                        val exportTitles = mapOf(
+                            ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
+                            ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
                         )
-                        ReportGenerator.viewFile(context, pdf, "application/pdf")
+                        val exportTitle = "تقرير ترقيم وحدات: $itemName"
+                        val exportHeader = reportHeaderSettings
+                        generateReportInBackground(
+                            createFile = {
+                                ReportGenerator.generatePdf(
+                                    context = context,
+                                    title = exportTitle,
+                                    warehouseName = warehouseName,
+                                    appUserName = appUserName,
+                                    orgName = orgName,
+                                    rows = exportRows,
+                                    selectedColumns = exportColumns,
+                                    customColumnTitles = exportTitles,
+                                    headerSettings = exportHeader
+                                )
+                            },
+                            onCreated = { pdf -> ReportGenerator.viewFile(context, pdf, "application/pdf") }
+                        )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) { Text("معاينة", fontSize = 11.sp) }
 
                 Button(
                     onClick = {
-                        val pdf = ReportGenerator.generatePdf(
-                            context = context,
-                            title = "تقرير ترقيم وحدات: $itemName",
-                            warehouseName = warehouseName,
-                            appUserName = appUserName,
-                            orgName = orgName,
-                            rows = reportRows,
-                            selectedCols,
-                            customColumnTitles = mapOf(
-                                ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
-                                ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
-                            ),
-                            headerSettings = reportHeaderSettings
+                        val exportRows = reportRows.toList()
+                        val exportColumns = selectedCols.toSet()
+                        val exportTitles = mapOf(
+                            ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
+                            ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
                         )
-                        ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة ترقيم الوحدات PDF")
-                        onDismiss()
+                        val exportTitle = "تقرير ترقيم وحدات: $itemName"
+                        val exportHeader = reportHeaderSettings
+                        generateReportInBackground(
+                            createFile = {
+                                ReportGenerator.generatePdf(
+                                    context = context,
+                                    title = exportTitle,
+                                    warehouseName = warehouseName,
+                                    appUserName = appUserName,
+                                    orgName = orgName,
+                                    rows = exportRows,
+                                    selectedColumns = exportColumns,
+                                    customColumnTitles = exportTitles,
+                                    headerSettings = exportHeader
+                                )
+                            },
+                            onCreated = { pdf ->
+                                ReportGenerator.shareFile(context, pdf, "application/pdf", "مشاركة ترقيم الوحدات PDF")
+                                onDismiss()
+                            }
+                        )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
                 ) { Text("PDF", fontSize = 11.sp) }
 
                 Button(
                     onClick = {
-                        val excel = ReportGenerator.generateExcel(
-                            context = context,
-                            title = "تقرير ترقيم وحدات: $itemName",
-                            warehouseName = warehouseName,
-                            appUserName = appUserName,
-                            rows = reportRows,
-                            selectedColumns = selectedCols,
-                            customColumnTitles = mapOf(
-                                ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
-                                ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
-                            ),
-                            orgName = orgName,
-                            headerSettings = reportHeaderSettings
+                        val exportRows = reportRows.toList()
+                        val exportColumns = selectedCols.toSet()
+                        val exportTitles = mapOf(
+                            ReportGenerator.ReportColumn.VOUCHER_NUMBER to "رقم الصنف",
+                            ReportGenerator.ReportColumn.BENEFICIARY to "حالة الصنف"
                         )
-                        ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة ترقيم الوحدات Excel")
-                        onDismiss()
+                        val exportTitle = "تقرير ترقيم وحدات: $itemName"
+                        val exportHeader = reportHeaderSettings
+                        generateReportInBackground(
+                            createFile = {
+                                ReportGenerator.generateExcel(
+                                    context = context,
+                                    title = exportTitle,
+                                    warehouseName = warehouseName,
+                                    appUserName = appUserName,
+                                    rows = exportRows,
+                                    selectedColumns = exportColumns,
+                                    customColumnTitles = exportTitles,
+                                    orgName = orgName,
+                                    headerSettings = exportHeader
+                                )
+                            },
+                            onCreated = { excel ->
+                                ReportGenerator.shareFile(context, excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "مشاركة ترقيم الوحدات Excel")
+                                onDismiss()
+                            }
+                        )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
                 ) { Text("Excel", fontSize = 11.sp) }
