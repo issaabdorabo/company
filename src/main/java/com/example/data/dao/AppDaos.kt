@@ -567,6 +567,9 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials WHERE id = :id LIMIT 1")
     suspend fun getSerialById(id: Long): ItemUnitSerialRecord?
 
+    @Query("SELECT * FROM item_unit_serials WHERE id IN (:ids)")
+    suspend fun getSerialsByIds(ids: List<Long>): List<ItemUnitSerialRecord>
+
     @Query("SELECT * FROM item_unit_serials WHERE inwardVoucherId = :voucherId ORDER BY warehouseId, itemId, unitIndex ASC")
     suspend fun getSerialsCreatedByInwardVoucher(voucherId: Long): List<ItemUnitSerialRecord>
 
