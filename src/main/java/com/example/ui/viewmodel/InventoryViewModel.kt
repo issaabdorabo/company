@@ -1190,7 +1190,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 }.orEmpty().filter { it.isNotBlank() }
                             WarehousePermission(
                                 warehouseId = row.localId,
-                                canView = flag("canView", true),
+                                canView = flag("canView", true) || listOf(
+                                    "canInward", "canDisburse", "canExcludeSerialUnits",
+                                    "canRestoreExcludedItems", "canDeleteExcludedItems",
+                                    "canRestoreDeletedItems", "canDeleteDeletedItems",
+                                    "canRestoreDeletedExcludedItems", "canDeleteDeletedExcludedItems",
+                                    "canAdjust", "canReports", "canEdit", "canEditInventory",
+                                    "canDeleteItem", "canAddItem", "canEditIssueVoucher",
+                                    "canDeleteIssueVoucher", "canEditSupplyVoucher",
+                                    "canDeleteSupplyVoucher", "canDeleteWarehouse",
+                                    "canAddPersonnel", "canEditPersonnelArming",
+                                    "canCorrectPersonnelExcel", "canCorrectPersonnelArmingExcel",
+                                    "canSavePersonnelReports", "canSavePersonnelArmingReports",
+                                    "canViewPrivateReportTemplates", "canViewPersonnelDetailedModel",
+                                    "canTransferMainOwnership"
+                                ).any(::flag),
                                 canInward = flag("canInward"),
                                 canDisburse = flag("canDisburse"),
                                 canTransfer = false,
