@@ -580,6 +580,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val serialRecords: StateFlow<List<ItemUnitSerialRecord>> = repository.allSerialRecords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun observeSerialRecordsForWarehouse(warehouseId: Long): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
+        repository.observeSerialRecordsForWarehouse(warehouseId)
+
     val personnelRecords: StateFlow<List<PersonnelRecord>> = repository.allPersonnelRecords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
