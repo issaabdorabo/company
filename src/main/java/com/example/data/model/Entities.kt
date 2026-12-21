@@ -331,7 +331,10 @@ data class WarehouseItemStock(
 
 @Entity(
     tableName = "item_unit_serials",
-    indices = [Index(value = ["warehouseId", "itemId"])]
+    indices = [
+        Index(value = ["warehouseId", "itemId"]),
+        Index(value = ["itemId", "serialNumber"])
+    ]
 )
 data class ItemUnitSerialRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
