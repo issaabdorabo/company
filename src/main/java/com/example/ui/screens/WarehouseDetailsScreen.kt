@@ -437,8 +437,15 @@ fun WarehouseDetailsScreen(
     }
     // Detailed serial rows exclude ammunition; ammunition is observed as SQL aggregates below.
     val warehouseSerialRecords by warehouseSerialRecordsFlow.collectAsState(initial = emptyList())
-    val ammunitionSummaryFlow = remember(viewModel, warehouse.id) {
-        viewModel.observeAmmunitionSubUnitCounts(warehouse.id)
+    val permittedAmmunitionItemIds = remember(allCatalogItems) {
+        allCatalogItems.asSequence()
+            .filter { isAmmunitionWarehouseCategory(it.category) }
+            .map { it.id }
+            .distinct()
+            .toList()
+    }
+    val ammunitionSummaryFlow = remember(viewModel, warehouse.id, permittedAmmunitionItemIds) {
+        viewModel.observeAmmunitionSubUnitCounts(warehouse.id, permittedAmmunitionItemIds)
     }
     val ammunitionSubUnitCounts by ammunitionSummaryFlow.collectAsState(initial = emptyList())
 
@@ -1068,7 +1075,13 @@ fun WarehouseDetailsScreen(
                                 }
                             },
                             onLoadSubUnitRecords = { subUnit, excluded, onLoaded ->
-                                viewModel.loadAmmunitionSubUnitRecords(warehouse.id, subUnit, excluded, onLoaded)
+                                viewModel.loadAmmunitionSubUnitRecords(
+                                    warehouseId = warehouse.id,
+                                    itemIds = permittedAmmunitionItemIds,
+                                    subUnit = subUnit,
+                                    isExcluded = excluded,
+                                    onLoaded = onLoaded
+                                )
                             },
                             onDeleteSubUnitColumn = { subUnit, records, onDone ->
                                 val groups = records.groupBy { it.itemId }.entries.toList()
