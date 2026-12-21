@@ -2295,12 +2295,10 @@ private fun WarehouseInventorySpreadsheet(
 @Composable
 private fun WarehouseAmmunitionSpreadsheet(
     items: List<WarehouseItemStock>,
-    serialRecords: List<ItemUnitSerialRecord>,
+    groupedCounts: List<AmmunitionSubUnitCount>,
     warehouseId: Long,
     isExcluded: Boolean,
     configuredSubUnits: List<String>,
-    allWarehouseSerialRecords: List<ItemUnitSerialRecord> = serialRecords,
-    allAmmunitionItemIds: Set<Long> = items.map { it.itemId }.toSet(),
     columnSummaryItems: List<WarehouseItemStock> = items,
     modifier: Modifier = Modifier,
     onAddItem: () -> Unit = {},
@@ -2311,35 +2309,22 @@ private fun WarehouseAmmunitionSpreadsheet(
     canRestoreItems: Boolean = false,
     onDeleteItems: (List<WarehouseItemStock>) -> Unit = {},
     onRestoreItems: (List<WarehouseItemStock>) -> Unit = {},
+    onLoadSubUnitRecords: (String, Boolean, (List<ItemUnitSerialRecord>) -> Unit) -> Unit = { _, _, loaded -> loaded(emptyList()) },
     onDeleteSubUnitColumn: (String, List<ItemUnitSerialRecord>, () -> Unit) -> Unit = { _, _, done -> done() },
     onUpdateCount: (WarehouseItemStock, String, Int, (Boolean) -> Unit) -> Unit = { _, _, _, onComplete -> onComplete(false) }
 ) {
-    val recordsForColumnActions = remember(allWarehouseSerialRecords, allAmmunitionItemIds, warehouseId, isExcluded) {
-        allWarehouseSerialRecords.asSequence()
-            .filter { record ->
-                record.warehouseId == warehouseId &&
-                    record.itemId in allAmmunitionItemIds &&
-                    record.isExcluded == isExcluded &&
-                    record.disbursedVoucherId == null
-            }
-            .toList()
-    }
-    // Keep only compact counts in Compose state. The edit action re-reads the exact
-    // warehouse/item rows from Room, so retaining a duplicate list of every serial
-    // record for every table cell only wastes memory on large ammunition inventories.
-    val ammunitionCountsByItemAndSubUnit = remember(items, recordsForColumnActions) {
+    // Room has already aggregated every ammunition unit into one row per item/sub-unit.
+    // No ItemUnitSerialRecord list is retained by this table while the user scrolls.
+    val ammunitionCountsByItemAndSubUnit = remember(items, groupedCounts, isExcluded) {
         val visibleItemIds = items.mapTo(mutableSetOf()) { it.itemId }
-        val counts = mutableMapOf<Pair<Long, String>, Int>()
-        recordsForColumnActions.forEach { record ->
-            if (record.itemId in visibleItemIds) {
-                val subUnitKey = record.subUnit.trim().takeUnless {
+        groupedCounts.asSequence()
+            .filter { it.isExcluded == isExcluded && it.itemId in visibleItemIds }
+            .associate { summary ->
+                val subUnitKey = summary.subUnit.trim().takeUnless {
                     it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
                 }.orEmpty()
-                val key = record.itemId to subUnitKey
-                counts[key] = (counts[key] ?: 0) + 1
+                (summary.itemId to subUnitKey) to summary.totalCount
             }
-        }
-        counts
     }
     val ammunitionTotalsBySubUnit = remember(ammunitionCountsByItemAndSubUnit) {
         val totals = mutableMapOf<String, Int>()
@@ -2366,8 +2351,9 @@ private fun WarehouseAmmunitionSpreadsheet(
             .putStringSet(hiddenSubUnitsPreferenceKey, hiddenSubUnits.toSet())
             .apply()
     }
-    val recordSubUnits = remember(recordsForColumnActions) {
-        recordsForColumnActions.asSequence()
+    val recordSubUnits = remember(groupedCounts, isExcluded) {
+        groupedCounts.asSequence()
+            .filter { it.isExcluded == isExcluded }
             .map { it.subUnit.trim() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -2389,6 +2375,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     var selectedNewSubUnit by remember { mutableStateOf("") }
     var addSubUnitDropdownExpanded by remember { mutableStateOf(false) }
     var pendingSubUnitDeletion by remember { mutableStateOf<Pair<String, List<ItemUnitSerialRecord>>?>(null) }
+    var isLoadingColumnRecords by remember { mutableStateOf(false) }
     var editingCount by remember { mutableStateOf<AmmunitionCountEdit?>(null) }
     var editingCountText by remember { mutableStateOf("") }
     var isSavingCount by remember { mutableStateOf(false) }
@@ -2517,18 +2504,26 @@ private fun WarehouseAmmunitionSpreadsheet(
                             DropdownMenuItem(
                                 text = { Text(subUnit) },
                                 onClick = {
-                                    val columnRows = recordsForColumnActions.filter { record ->
-                                        if (subUnit == "بدون وحدة") record.subUnit.isBlank()
-                                        else record.subUnit.trim().equals(subUnit, ignoreCase = true)
-                                    }
-                                    pendingSubUnitDeletion = subUnit to columnRows
                                     removeMenuExpanded = false
+                                    isLoadingColumnRecords = true
+                                    onLoadSubUnitRecords(subUnit, isExcluded) { columnRows ->
+                                        isLoadingColumnRecords = false
+                                        pendingSubUnitDeletion = subUnit to columnRows
+                                    }
                                 }
                             )
                         }
                     }
                 }
             }
+        }
+        if (isLoadingColumnRecords) {
+            Text(
+                "جارٍ تحميل بيانات العمود...",
+                modifier = Modifier.align(Alignment.Start),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         if (hiddenSubUnits.isNotEmpty()) {
             TextButton(
