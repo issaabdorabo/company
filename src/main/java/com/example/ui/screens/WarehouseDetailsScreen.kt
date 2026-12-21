@@ -1079,62 +1079,14 @@ fun WarehouseDetailsScreen(
                                     }
                                 }
                             },
-                            onUpdateCount = { stock, subUnit, newCount, currentRows ->
-                                val storedSubUnit = subUnit.takeUnless { it == "بدون وحدة" }.orEmpty()
-                                val difference = newCount - currentRows.size
-                                if (difference < 0) {
-                                    viewModel.checkPermission(
-                                        action = DeviceAction.ADJUST_STOCK,
-                                        warehouseIds = setOf(warehouse.id),
-                                        onDenied = { restrictedActionName = "تعديل رصيد الذخائر" }
-                                    ) {
-                                        val ids = currentRows
-                                            .sortedWith(compareByDescending<ItemUnitSerialRecord> { it.unitIndex }.thenByDescending { it.id })
-                                            .take(-difference)
-                                            .map { it.id }
-                                            .toSet()
-                                        viewModel.deleteSerialUnits(warehouse.id, stock.itemId, ids)
-                                    }
-                                } else if (difference > 0) {
-                                    viewModel.checkPermission(
-                                        action = DeviceAction.ADJUST_STOCK,
-                                        warehouseIds = setOf(warehouse.id),
-                                        onDenied = { restrictedActionName = "تعديل رصيد الذخائر" }
-                                    ) {
-                                        val beforeIds = serialRecords
-                                            .filter { it.warehouseId == warehouse.id && it.itemId == stock.itemId && !it.isExcluded && it.disbursedVoucherId == null }
-                                            .mapTo(mutableSetOf()) { it.id }
-                                        val newTotal = stock.currentStock + difference
-                                        viewModel.adjustWarehouseStock(
-                                            warehouseId = warehouse.id,
-                                            itemId = stock.itemId,
-                                            newQuantity = newTotal,
-                                            reasonNote = "تعديل عدد وحدات الذخائر للوحدة الفرعية ($subUnit)",
-                                            onDone = {
-                                                coroutineScope.launch {
-                                                    val afterRows = viewModel.getSerialsList(warehouse.id, stock.itemId)
-                                                    val generated = afterRows.filter { it.id !in beforeIds }
-                                                        .sortedBy { it.unitIndex }
-                                                        .take(difference)
-                                                        .toMutableList()
-                                                    val missing = difference - generated.size
-                                                    if (missing > 0) {
-                                                        val nextIndex = viewModel.getNextStartUnitIndex(warehouse.id, stock.itemId)
-                                                        repeat(missing) { offset ->
-                                                            generated += ItemUnitSerialRecord(
-                                                                warehouseId = warehouse.id,
-                                                                itemId = stock.itemId,
-                                                                unitIndex = nextIndex + offset,
-                                                                subUnit = storedSubUnit
-                                                            )
-                                                        }
-                                                    }
-                                                    viewModel.saveSerials(generated.map { it.copy(subUnit = storedSubUnit) })
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
+                            onUpdateCount = { stock, subUnit, newCount, _, onComplete ->
+                                viewModel.updateAmmunitionSubUnitCount(
+                                    warehouseId = warehouse.id,
+                                    itemId = stock.itemId,
+                                    subUnit = subUnit,
+                                    newCount = newCount,
+                                    onComplete = onComplete
+                                )
                             }
                         )
                     }
@@ -2321,7 +2273,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     onDeleteItems: (List<WarehouseItemStock>) -> Unit = {},
     onRestoreItems: (List<WarehouseItemStock>) -> Unit = {},
     onDeleteSubUnitColumn: (String, List<ItemUnitSerialRecord>, () -> Unit) -> Unit = { _, _, done -> done() },
-    onUpdateCount: (WarehouseItemStock, String, Int, List<ItemUnitSerialRecord>) -> Unit = { _, _, _, _ -> }
+    onUpdateCount: (WarehouseItemStock, String, Int, List<ItemUnitSerialRecord>, (Boolean) -> Unit) -> Unit = { _, _, _, _, onComplete -> onComplete(false) }
 ) {
     val activeRecords = remember(items, serialRecords, warehouseId, isExcluded) {
         val itemIds = items.map { it.itemId }.toSet()
@@ -2374,6 +2326,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     var pendingSubUnitDeletion by remember { mutableStateOf<Pair<String, List<ItemUnitSerialRecord>>?>(null) }
     var editingCount by remember { mutableStateOf<AmmunitionCountEdit?>(null) }
     var editingCountText by remember { mutableStateOf("") }
+    var isSavingCount by remember { mutableStateOf(false) }
 
     val visibleSubUnits = subUnits.filterNot { it in hiddenSubUnits }
     val availableColumnOptions = (configuredSubUnits + recordsForColumnActions.map { it.subUnit } + hiddenSubUnits)
@@ -2613,6 +2566,7 @@ private fun WarehouseAmmunitionSpreadsheet(
                             modifier = Modifier.width(cellWidths[subIndex + 2]).heightIn(min = 38.dp)
                                 .border(1.dp, tableBorder)
                                 .clickable(enabled = !isExcluded && canEditItemData) {
+                                    isSavingCount = false
                                     editingCount = AmmunitionCountEdit(
                                         stock = stock,
                                         subUnit = subUnit,
@@ -2749,7 +2703,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     editingCount?.let { edit ->
         val parsedCount = editingCountText.toIntOrNull()
         AlertDialog(
-            onDismissRequest = { editingCount = null },
+            onDismissRequest = { if (!isSavingCount) editingCount = null },
             title = { Text("تعديل عدد ${edit.subUnit} — ${edit.stock.itemName}") },
             text = {
                 OutlinedTextField(
@@ -2758,21 +2712,28 @@ private fun WarehouseAmmunitionSpreadsheet(
                     label = { Text("العدد") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    enabled = !isSavingCount,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
                 Button(
-                    enabled = parsedCount != null && parsedCount >= 0,
+                    enabled = parsedCount != null && parsedCount >= 0 && !isSavingCount,
                     onClick = {
                         val count = editingCountText.toIntOrNull() ?: return@Button
-                        onUpdateCount(edit.stock, edit.subUnit, count, edit.records)
-                        editingCount = null
+                        isSavingCount = true
+                        onUpdateCount(edit.stock, edit.subUnit, count, edit.records) { success ->
+                            isSavingCount = false
+                            if (success) editingCount = null
+                        }
                     }
-                ) { Text("حفظ العدد") }
+                ) { Text(if (isSavingCount) "جارٍ الحفظ..." else "حفظ العدد") }
             },
             dismissButton = {
-                TextButton(onClick = { editingCount = null }) { Text("إلغاء") }
+                TextButton(
+                    enabled = !isSavingCount,
+                    onClick = { editingCount = null }
+                ) { Text("إلغاء") }
             }
         )
     }
