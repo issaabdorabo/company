@@ -23,7 +23,7 @@ class SupabaseSyncWorker(
             SupabaseAuthClient.awaitInitialization()
             if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return Result.success()
             val app = applicationContext as InventoryApp
-            if (!app.preferencesManager.hasCompletedDemoInventoryCleanup()) return Result.retry()
+            if (!app.preferencesManager.hasCompletedLocalDatabaseStartupPreparation()) return Result.retry()
             app.supabaseSyncEngine.syncOnce()
         }.fold(
             onSuccess = { Result.success() },
