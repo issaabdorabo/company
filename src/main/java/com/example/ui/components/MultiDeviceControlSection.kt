@@ -1151,6 +1151,7 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("إظهار رقم السلاح في تقارير البشرية", current.showPersonnelWeaponNumberInReports) { enabled -> update { it.copy(showPersonnelWeaponNumberInReports = enabled) } }
                         PermissionSwitchRow("إظهار ملاحظة السلاح في تقارير البشرية", current.showPersonnelWeaponNoteInReports) { enabled -> update { it.copy(showPersonnelWeaponNoteInReports = enabled) } }
                         PermissionSwitchRow("إظهار مؤشر نسبة الجاهزية البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
+                        PermissionSwitchRow("إظهار زر عرض المنزل / الفعلي", current.showPersonnelHomeOnlyToggle) { enabled -> update { it.copy(showPersonnelHomeOnlyToggle = enabled) } }
                     PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
                             update { it.copy(restrictPersonnelMainUnits = enabled) }
                         }
