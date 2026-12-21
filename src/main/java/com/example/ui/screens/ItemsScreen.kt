@@ -2614,43 +2614,6 @@ private fun ItemFormDialog(
                     }
                 }
 
-                // Existing items may retain their serial-tracking setting; new catalogue items
-                // intentionally no longer expose the toggle.
-                if (initialItem != null) {
-                // Serial Numbers Tracking Toggle
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "هل الصنف يحتوي على أرقام تسلسلية؟",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = !hasSerialNumbers,
-                                onClick = { hasSerialNumbers = false },
-                                label = { Text("لا يحتوي", fontSize = 12.sp) },
-                                modifier = Modifier.testTag("item_has_serials_no")
-                            )
-                            FilterChip(
-                                selected = hasSerialNumbers,
-                                onClick = { hasSerialNumbers = true },
-                                label = { Text("نعم، يحتوي على أرقام تسلسلية", fontSize = 12.sp) },
-                                modifier = Modifier.testTag("item_has_serials_yes")
-                            )
-                        }
-                    }
-                }
-
-                }
-
                 // Reorder level and purchase price are ALWAYS editable
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
