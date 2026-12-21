@@ -1846,7 +1846,10 @@ class InventoryRepository(
                 (rows.size - excessRecordsDeleted).toDouble()
             )
 
-            val deletedCount = itemUnitSerialDao.deleteSerialsByIds(rows.map { it.id })
+            var deletedCount = 0
+            rows.map { it.id }.chunked(500).forEach { idBatch ->
+                deletedCount += itemUnitSerialDao.deleteSerialsByIds(idBatch)
+            }
             check(deletedCount == rows.size) {
                 "تغيرت سجلات الذخائر أثناء الحفظ؛ لم يكتمل تعديل العدد"
             }
@@ -4991,33 +4994,35 @@ class InventoryRepository(
     suspend fun exportSerialRecordsForCloud(recordIds: Set<Long>): List<CloudEntityUpsert> =
         withContext(Dispatchers.IO) {
             if (recordIds.isEmpty()) return@withContext emptyList()
-            itemUnitSerialDao.getSerialsByIds(recordIds.toList()).map { serial ->
-                CloudEntityUpsert(
-                    docId = "serial_${serial.id}",
-                    entityType = "serial",
-                    localId = serial.id,
-                    payload = mapOf(
-                        "id" to serial.id,
-                        "warehouseId" to serial.warehouseId,
-                        "itemId" to serial.itemId,
-                        "unitIndex" to serial.unitIndex,
-                        "serialNumber" to serial.serialNumber,
-                        "subUnit" to serial.subUnit,
-                        "status" to serial.status,
-                        "statusDate" to serial.statusDate,
-                        "fuelTypeOverride" to serial.fuelTypeOverride,
-                        "fuelTankCapacityOverride" to serial.fuelTankCapacityOverride,
-                        "notes" to serial.notes,
-                        "receiverNameOverride" to serial.receiverNameOverride,
-                        "inwardVoucherId" to serial.inwardVoucherId,
-                        "disbursedVoucherId" to serial.disbursedVoucherId,
-                        "updatedAt" to serial.updatedAt,
-                        "isExcluded" to serial.isExcluded,
-                        "exclusionDate" to serial.exclusionDate,
-                        "exclusionReason" to serial.exclusionReason,
-                        "exclusionAttachmentsJson" to serial.exclusionAttachmentsJson
+            recordIds.toList().chunked(500).flatMap { idBatch ->
+                itemUnitSerialDao.getSerialsByIds(idBatch).map { serial ->
+                    CloudEntityUpsert(
+                        docId = "serial_\${serial.id}",
+                        entityType = "serial",
+                        localId = serial.id,
+                        payload = mapOf(
+                            "id" to serial.id,
+                            "warehouseId" to serial.warehouseId,
+                            "itemId" to serial.itemId,
+                            "unitIndex" to serial.unitIndex,
+                            "serialNumber" to serial.serialNumber,
+                            "subUnit" to serial.subUnit,
+                            "status" to serial.status,
+                            "statusDate" to serial.statusDate,
+                            "fuelTypeOverride" to serial.fuelTypeOverride,
+                            "fuelTankCapacityOverride" to serial.fuelTankCapacityOverride,
+                            "notes" to serial.notes,
+                            "receiverNameOverride" to serial.receiverNameOverride,
+                            "inwardVoucherId" to serial.inwardVoucherId,
+                            "disbursedVoucherId" to serial.disbursedVoucherId,
+                            "updatedAt" to serial.updatedAt,
+                            "isExcluded" to serial.isExcluded,
+                            "exclusionDate" to serial.exclusionDate,
+                            "exclusionReason" to serial.exclusionReason,
+                            "exclusionAttachmentsJson" to serial.exclusionAttachmentsJson
+                        )
                     )
-                )
+                }
             }
         }
 
