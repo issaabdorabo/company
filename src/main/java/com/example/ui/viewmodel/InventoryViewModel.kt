@@ -116,8 +116,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 return
             }
             viewModelScope.launch {
+                awaitLocalDatabaseStartupReadiness()
                 runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
-                if (!SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+                if (preferences.hasCompletedLocalDatabaseStartupPreparation() &&
+                    !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()
+                ) {
                     SupabaseSyncWorker.requestImmediate(application)
                     pullFromMainOnce(silent = true)
                 }
@@ -296,6 +299,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun refreshSecurityDashboard() {
         if (!isMainDevice.value || _securityDashboardLoading.value || _isResolvingSecurityIssues.value) return
         viewModelScope.launch(Dispatchers.IO) {
+            awaitLocalDatabaseStartupReadiness()
             _securityDashboardLoading.value = true
             _securityDashboardError.value = null
             try {
@@ -332,6 +336,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun resolveSecurityIssues() {
         if (!isMainDevice.value || _isResolvingSecurityIssues.value || _securityDashboardLoading.value) return
         viewModelScope.launch(Dispatchers.IO) {
+            awaitLocalDatabaseStartupReadiness()
             _isResolvingSecurityIssues.value = true
             _securityDashboardLoading.value = true
             _securityDashboardError.value = null
@@ -560,6 +565,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         runCatching { connectivityManager?.registerDefaultNetworkCallback(connectivityCallback) }
         startMultiDeviceCoordinator()
         viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             delay(1_500L)
             runCatchingCancellable { repository.normalizeLegacySerialIdentifiers() }
                 .onSuccess { (repaired, fractional) ->
@@ -577,9 +583,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private suspend fun awaitLocalDatabaseStartupReadiness() {
+        // Room migrations, the one-time local cleanup, and lookup seeding must finish
+        // before Auth initialization or any cloud coordinator can touch inventory state.
+        while (!preferences.hasCompletedLocalDatabaseStartupPreparation()) {
+            delay(1_000L)
+        }
+    }
+
     private fun startMultiDeviceCoordinator() {
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
                 if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) {
@@ -600,6 +615,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         workspaceRealtimeJob?.cancel()
         workspaceRealtimeJob = viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
                 if (!preferences.hasCompletedLocalDatabaseStartupPreparation() ||
@@ -641,6 +657,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         deviceRevocationJob?.cancel()
         deviceRevocationJob = viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
                 if (!preferences.hasCompletedLocalDatabaseStartupPreparation() ||
@@ -673,6 +690,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         supabaseSyncJob?.cancel()
         supabaseSyncJob = viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             while (isActive) {
                 if (preferences.hasCompletedLocalDatabaseStartupPreparation() &&
@@ -706,7 +724,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         ).joinToString("|")
                         key !in knownAuditKeys
                     }
-                    if (newlyAddedLogs.isNotEmpty() && !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
+                    if (newlyAddedLogs.isNotEmpty() &&
+                        preferences.hasCompletedLocalDatabaseStartupPreparation() &&
+                        !SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()
+                    ) {
                         SupabaseSyncWorker.requestImmediate(getApplication())
                     }
                 }
@@ -2381,6 +2402,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     /** Refresh remote records and permissions when the user navigates between screens. */
     fun syncOnNavigation() {
         viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
             if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) return@launch
             pullFromMainOnce(silent = true)
@@ -2390,6 +2412,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     
 
     private suspend fun pullFromMainOnce(silent: Boolean) = subSyncMutex.withLock {
+        if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return@withLock
         val indicatorToken = if (!silent) beginSyncIndicator(
             "استغرقت المزامنة أكثر من 10 ثوانٍ؛ أخفينا مؤشر التحميل. تحقق من الإنترنت وDNS ثم أعد المحاولة."
         ) else null
@@ -2663,6 +2686,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     fun ensurePersonnelWarehouse() {
         if (!isMainDevice.value) return
         viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             personnelWarehouseMutex.withLock {
                 try {
                     if (!isMainDevice.value) return@withLock
@@ -5234,6 +5258,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun runLocalDatabaseCheck() {
         viewModelScope.launch {
+            awaitLocalDatabaseStartupReadiness()
             _isRunningDiagnostics.value = true
             try {
                 val checks = mutableListOf<DiagnosticCheckItem>()
@@ -6342,6 +6367,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun requestSerialCloudSync() {
+        if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return
         SupabaseSyncWorker.requestImmediate(getApplication())
         viewModelScope.launch {
             runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
