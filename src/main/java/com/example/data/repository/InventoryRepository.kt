@@ -57,6 +57,11 @@ data class SerialUnitReconciliationResult(
     val changed: Boolean
 )
 
+data class WarehouseStockAdjustmentResult(
+    val voucherId: Long?,
+    val previousQuantity: Double
+)
+
 internal data class SerialUnitDeletionPlan(
     val recordsToDelete: List<ItemUnitSerialRecord>,
     val excessRecordsToDelete: Int,
@@ -1344,10 +1349,39 @@ class InventoryRepository(
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي",
         voucherSupplierName: String = "تسوية جردية للمخزون"
-    ): Long? = withContext(Dispatchers.IO) {
+    ): Long? = adjustWarehouseStockAndReturnPreviousQuantity(
+        warehouseId = warehouseId,
+        itemId = itemId,
+        newQuantity = newQuantity,
+        reasonNote = reasonNote,
+        actorName = actorName,
+        actorDeviceName = actorDeviceName,
+        voucherSupplierName = voucherSupplierName
+    ).voucherId
+
+    /**
+     * Validate and commit a stock adjustment using one authoritative balance read
+     * inside the same Room transaction. The previous ViewModel path read the same
+     * balance once for validation and again inside the transaction.
+     */
+    suspend fun adjustWarehouseStockAndReturnPreviousQuantity(
+        warehouseId: Long,
+        itemId: Long,
+        newQuantity: Double,
+        reasonNote: String,
+        actorName: String = "",
+        actorDeviceName: String = "الجهاز الرئيسي",
+        voucherSupplierName: String = "تسوية جردية للمخزون",
+        preventSerialStockDecrease: Boolean = false
+    ): WarehouseStockAdjustmentResult = withContext(Dispatchers.IO) {
         database.withTransaction {
-            require(newQuantity >= 0.0) { "كمية الرصيد لا يمكن أن تكون سالبة" }
-            val currentStock = getWarehouseItemStockQty(warehouseId, itemId)
+            require(newQuantity.isFinite() && newQuantity >= 0.0) { "كمية الرصيد لا يمكن أن تكون سالبة" }
+            val currentStock = calculateWarehouseItemStock(warehouseId, itemId)
+            if (preventSerialStockDecrease) {
+                require(newQuantity + 0.0001 >= currentStock) {
+                    "لا يمكن تقليل رصيد الصنف الذي يحتوي على أرقام تسلسلية. احذف الوحدات المحددة من شاشة الترقيم أولاً."
+                }
+            }
             val item = itemDao.getItemById(itemId)
             val now = System.currentTimeMillis()
             // Use the same stable ID for the adjustment baseline and its display voucher.
@@ -1396,7 +1430,10 @@ class InventoryRepository(
                     )
                 )
             )
-            adjustmentId
+            WarehouseStockAdjustmentResult(
+                voucherId = adjustmentId,
+                previousQuantity = currentStock
+            )
         }
     }
 
