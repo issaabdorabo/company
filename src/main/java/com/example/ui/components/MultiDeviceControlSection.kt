@@ -119,6 +119,12 @@ fun MultiDeviceControlSection(
     val isSyncingNow by viewModel.isSyncingNow.collectAsState()
     val lastSyncAt by viewModel.lastSyncAt.collectAsState()
     val lastSyncError by viewModel.lastSyncError.collectAsState()
+    val displayLastSyncError = remember(lastSyncError) {
+        lastSyncError?.takeIf { it.isNotBlank() }?.let(ArabicErrorFormatter::translate)
+    }
+    val displayPairingError = remember(pairingError) {
+        pairingError?.takeIf { it.isNotBlank() }?.let(ArabicErrorFormatter::translate)
+    }
     val isCloudConnected by viewModel.isCloudConnected.collectAsState()
     val pairingLockedUntil by viewModel.pairingLockedUntil.collectAsState()
     val pendingAccountJoinRequests by viewModel.pendingAccountJoinRequests.collectAsState()
@@ -361,7 +367,7 @@ fun MultiDeviceControlSection(
                         }
                         if (!lastSyncError.isNullOrBlank()) {
                             Text(
-                                text = lastSyncError.orEmpty(),
+                                text = displayLastSyncError.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -591,7 +597,7 @@ fun MultiDeviceControlSection(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                pairingError.orEmpty(),
+                                displayPairingError.orEmpty(),
                                 color = DangerRed,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(10.dp)
@@ -644,7 +650,7 @@ fun MultiDeviceControlSection(
                             )
                             if (!lastSyncError.isNullOrBlank()) {
                                 Text(
-                                    text = ArabicErrorFormatter.translate(lastSyncError),
+                                    text = displayLastSyncError.orEmpty(),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = WarningOrange
                                 )
