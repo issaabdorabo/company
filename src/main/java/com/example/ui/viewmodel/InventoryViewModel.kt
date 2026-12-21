@@ -3482,18 +3482,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             val warehouseName = warehouses.value.find { it.id == warehouseId }?.name ?: "مخزن"
             val item = items.value.find { it.id == itemId }
             val itemName = item?.name ?: "صنف رقم $itemId"
-            val currentQuantity = repository.getWarehouseItemStockQty(warehouseId, itemId)
-            require(item?.hasSerialNumbers != true || newQuantity + 0.0001 >= currentQuantity) {
-                "لا يمكن تقليل رصيد الصنف الذي يحتوي على أرقام تسلسلية. احذف الوحدات المحددة من شاشة الترقيم أولاً."
-            }
-            val adjustmentVoucherId = repository.adjustWarehouseStock(
+            val adjustment = repository.adjustWarehouseStockAndReturnPreviousQuantity(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 newQuantity = newQuantity,
                 reasonNote = reasonNote,
                 actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                preventSerialStockDecrease = item?.hasSerialNumbers == true
             )
+            val currentQuantity = adjustment.previousQuantity
+            val adjustmentVoucherId = adjustment.voucherId
             // Keep serialized-unit records in step with the locally committed stock balance.
             // This is deliberately done before any cloud notification so offline stock increases
             // cannot leave the item with a higher balance but missing unit rows.
