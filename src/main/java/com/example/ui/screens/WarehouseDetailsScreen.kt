@@ -171,6 +171,7 @@ fun WarehouseDetailsScreen(
     val draftSerialUpdates = remember(warehouse.id) { mutableStateMapOf<Long, ItemUnitSerialRecord>() }
     var showUnsavedChangesDialog by remember(warehouse.id) { mutableStateOf(false) }
     var pendingExternalNavigation by remember(warehouse.id) { mutableStateOf<(() -> Unit)?>(null) }
+    var isSavingPendingSerialChanges by remember(warehouse.id) { mutableStateOf(false) }
     val hasPendingSerialChanges = draftSerialUpdates.isNotEmpty()
 
     fun continueRequestedWarehouseExit() {
@@ -180,15 +181,22 @@ fun WarehouseDetailsScreen(
     }
 
     fun savePendingSerialChanges(onSaved: () -> Unit = {}) {
+        if (isSavingPendingSerialChanges) return
         val pending = draftSerialUpdates.values.toList()
         if (pending.isEmpty()) {
             onSaved()
             return
         }
-        viewModel.saveSerials(pending) {
-            draftSerialUpdates.clear()
-            onSaved()
-        }
+        isSavingPendingSerialChanges = true
+        viewModel.saveSerials(
+            serials = pending,
+            onFailure = { isSavingPendingSerialChanges = false },
+            onDone = {
+                isSavingPendingSerialChanges = false
+                draftSerialUpdates.clear()
+                onSaved()
+            }
+        )
     }
 
     fun requestWarehouseExit() {
@@ -749,7 +757,7 @@ fun WarehouseDetailsScreen(
                 actions = {
                     IconButton(
                         onClick = { savePendingSerialChanges() },
-                        enabled = hasPendingSerialChanges
+                        enabled = hasPendingSerialChanges && !isSavingPendingSerialChanges
                     ) {
                         Icon(
                             Icons.Default.Save,
@@ -1104,24 +1112,33 @@ fun WarehouseDetailsScreen(
             title = { Text("توجد تعديلات غير محفوظة") },
             text = { Text("تم تعديل بيانات في جدول المخزن ولم تحفظها بعد. هل تريد حفظها قبل الرجوع أو الانتقال إلى شاشة أخرى؟") },
             confirmButton = {
-                Button(onClick = {
-                    savePendingSerialChanges {
-                        showUnsavedChangesDialog = false
-                        continueRequestedWarehouseExit()
+                Button(
+                    enabled = !isSavingPendingSerialChanges,
+                    onClick = {
+                        savePendingSerialChanges {
+                            showUnsavedChangesDialog = false
+                            continueRequestedWarehouseExit()
+                        }
                     }
-                }) { Text("حفظ والمتابعة") }
+                ) { Text(if (isSavingPendingSerialChanges) "جارٍ الحفظ..." else "حفظ والمتابعة") }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        draftSerialUpdates.clear()
-                        showUnsavedChangesDialog = false
-                        continueRequestedWarehouseExit()
-                    }) { Text("متابعة دون حفظ") }
-                    TextButton(onClick = {
-                        showUnsavedChangesDialog = false
-                        pendingExternalNavigation = null
-                    }) { Text("متابعة التعديل") }
+                    TextButton(
+                        enabled = !isSavingPendingSerialChanges,
+                        onClick = {
+                            draftSerialUpdates.clear()
+                            showUnsavedChangesDialog = false
+                            continueRequestedWarehouseExit()
+                        }
+                    ) { Text("متابعة دون حفظ") }
+                    TextButton(
+                        enabled = !isSavingPendingSerialChanges,
+                        onClick = {
+                            showUnsavedChangesDialog = false
+                            pendingExternalNavigation = null
+                        }
+                    ) { Text("متابعة التعديل") }
                 }
             }
         )
