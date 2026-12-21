@@ -3,6 +3,7 @@ package com.example.data.sync
 import com.example.data.cloud.CloudEntityRecord
 import com.example.data.cloud.CloudEntityUpsert
 import com.example.data.cloud.LinkedSubDevice
+import com.example.data.cloud.withVisibilityForGrantedActions
 import com.example.data.cloud.LocalServerStatus
 import com.example.data.model.OperationAuditLog
 import com.example.util.SecurityUtils
@@ -717,6 +718,7 @@ class LocalNetworkSyncServer(
             } else if (requestedWarehouseIds.isNotEmpty()) {
                 requestedWarehouseIds.all { warehouseId ->
                     val grant = slot.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+                        ?.withVisibilityForGrantedActions()
                     if (grant == null) {
                         legacyGlobalGrant && when (actionType) {
                             "INWARD" -> slot.canInward
