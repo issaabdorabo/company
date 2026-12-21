@@ -20,11 +20,13 @@ class CloudSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        if (FirebaseAuth.getInstance().currentUser == null) return Result.success()
         val app = applicationContext as InventoryApp
-        // WorkManager may restore a previously scheduled job before Application's
-        // one-time test-data cleanup finishes. Never upload the old demo stock.
+        // WorkManager can restore an old request before Application finishes the
+        // versioned local Room preparation. Do not initialize or run cloud sync yet.
+        if (!app.preferencesManager.hasCompletedLocalDatabaseStartupPreparation()) return Result.retry()
+        // Preserve the independent one-time guard against uploading demo inventory.
         if (!app.preferencesManager.hasCompletedDemoInventoryCleanup()) return Result.retry()
+        if (FirebaseAuth.getInstance().currentUser == null) return Result.success()
         return runCatching {
             app.cloudSyncEngine.syncOnce()
         }.fold(
