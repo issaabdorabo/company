@@ -660,6 +660,7 @@ interface ItemUnitSerialDao {
         SELECT DISTINCT warehouseId AS warehouseId, itemId AS itemId
         FROM item_unit_serials
         WHERE disbursedVoucherId IS NULL AND isExcluded = 0
+        ORDER BY warehouseId ASC, itemId ASC
     """)
     fun observeActiveSerialPairs(): Flow<List<WarehouseItemSerialPair>>
 
