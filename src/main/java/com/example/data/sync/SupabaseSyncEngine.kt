@@ -1321,6 +1321,36 @@ class SupabaseSyncEngine(
         val operations = cloud.listOperations(workspaceId)
         val auditRows = cloud.listAudit(workspaceId)
         val activeAuditOperationIds = auditRows.mapNotNull { it.operationId }.toSet()
+
+        // Keep audit deletion tombstones authoritative during history recovery.
+        // Without this filter, a deleted legacy audit row (which has no cloud marker
+        // in its local details) is removed by AUDIT_LOG_DELETE and then immediately
+        // imported again from operation_audit_logs below.
+        val deletedAuditOperationIds = linkedSetOf<String>()
+        val deletedAuditIds = linkedSetOf<String>()
+        val deletedAuditFingerprints = mutableListOf<OperationAuditLog>()
+        operations.forEach { operation ->
+            val payload = operation.payload
+            if ((payload["kind"] as? JsonPrimitive)?.contentOrNull != "AUDIT_LOG_DELETE") return@forEach
+            (payload["operationIds"] as? JsonArray).orEmpty().forEach { value ->
+                (value as? JsonPrimitive)?.contentOrNull?.let(deletedAuditOperationIds::add)
+            }
+            (payload["auditIds"] as? JsonArray).orEmpty().forEach { value ->
+                (value as? JsonPrimitive)?.contentOrNull?.let(deletedAuditIds::add)
+            }
+            (payload["fingerprints"] as? JsonArray).orEmpty().forEach { value ->
+                val row = value as? JsonObject ?: return@forEach
+                val timestamp = row["timestamp"]?.jsonPrimitive?.longOrNull ?: return@forEach
+                deletedAuditFingerprints += OperationAuditLog(
+                    timestamp = timestamp,
+                    actorName = row["actorName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    deviceName = row["deviceName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    operationType = row["operationType"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    title = row["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    details = row["details"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                )
+            }
+        }
         for (operation in operations) {
             val kind = (operation.payload["kind"] as? JsonPrimitive)?.contentOrNull
             // Do not replay historical audit operations whose server audit rows were deleted.
@@ -1363,6 +1393,17 @@ class SupabaseSyncEngine(
             val deviceLabel = (sourceOperation?.payload?.get("deviceName") as? JsonPrimitive)
                 ?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: audit.deviceName.ifBlank { "جهاز مرتبط" }
+            val wasDeleted = audit.id in deletedAuditIds ||
+                audit.operationId?.let { it in deletedAuditOperationIds } == true ||
+                deletedAuditFingerprints.any { deleted ->
+                    deleted.actorName == actorName &&
+                        deleted.deviceName == deviceLabel &&
+                        deleted.operationType == audit.operationType &&
+                        deleted.title == audit.title &&
+                        deleted.details.trim() == audit.details.trim() &&
+                        kotlin.math.abs(deleted.timestamp - timestamp) <= 180_000L
+                }
+            if (wasDeleted) continue
             val duplicateLocalLog = knownLogs.any { local ->
                 local.actorName == actorName &&
                     local.deviceName == deviceLabel &&
