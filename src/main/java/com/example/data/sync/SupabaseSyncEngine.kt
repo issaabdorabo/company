@@ -833,7 +833,7 @@ class SupabaseSyncEngine(
 
     suspend fun syncOnce(): SupabaseSyncResult = syncMutex.withLock {
         com.example.data.cloud.SupabaseAuthClient.awaitInitialization()
-        check(preferences.hasCompletedDemoInventoryCleanup()) {
+        check(preferences.hasCompletedLocalDatabaseStartupPreparation()) {
             "تم تأجيل المزامنة حتى اكتمال تهيئة قاعدة البيانات المحلية."
         }
         check(!com.example.data.cloud.SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank()) {
