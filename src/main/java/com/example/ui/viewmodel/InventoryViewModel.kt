@@ -2210,7 +2210,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 devicePermissions.value.warehousePermissions.filter { grant ->
                     grant.canView && when (cloudOperationType) {
                         "DELETE_DELETED_ROWS" -> grant.canDeleteDeletedItems
-                        "DELETE_DELETED_EXCLUDED_ROWS" -> grant.canDeleteDeletedExcludedItems
+                        "DELETE_DELETED_EXCLUDED_ROWS" -> false
                         "DELETE_EXCLUDED_ITEMS" -> grant.canDeleteExcludedItems
                         else -> true
                     }
