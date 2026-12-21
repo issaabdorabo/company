@@ -23,6 +23,8 @@ import com.example.data.model.WarehouseItemAssociation
 import com.example.data.model.WarehouseParty
 import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.AmmunitionSubUnitCount
+import com.example.data.model.WarehouseItemSerialPair
+import com.example.data.model.WarehouseItemSerialSummary
 import com.example.data.model.SerialSubUnit
 import com.example.data.model.OperationAuditLog
 import com.example.data.model.PersonnelRecord
@@ -622,6 +624,37 @@ interface ItemUnitSerialDao {
 
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     fun observeAllSerials(): Flow<List<ItemUnitSerialRecord>>
+
+    @Query("""
+        SELECT DISTINCT warehouseId AS warehouseId, itemId AS itemId
+        FROM item_unit_serials
+        WHERE disbursedVoucherId IS NULL AND isExcluded = 0
+    """)
+    fun observeActiveSerialPairs(): Flow<List<WarehouseItemSerialPair>>
+
+    @Query("""
+        SELECT
+            s.warehouseId AS warehouseId,
+            s.itemId AS itemId,
+            TRIM(s.subUnit) AS subUnit,
+            COALESCE(NULLIF(TRIM(s.status), ''), 'موجود') AS status,
+            s.isExcluded AS isExcluded,
+            COALESCE(NULLIF(TRIM(s.fuelTypeOverride), ''), '') AS fuelTypeOverride,
+            COUNT(*) AS totalCount,
+            COALESCE(SUM(COALESCE(s.fuelTankCapacityOverride, i.fuelTankCapacity, 0.0)), 0.0) AS fuelCapacityTotal
+        FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        WHERE s.disbursedVoucherId IS NULL
+        GROUP BY
+            s.warehouseId,
+            s.itemId,
+            TRIM(s.subUnit),
+            COALESCE(NULLIF(TRIM(s.status), ''), 'موجود'),
+            s.isExcluded,
+            COALESCE(NULLIF(TRIM(s.fuelTypeOverride), ''), '')
+        ORDER BY s.warehouseId ASC, s.itemId ASC, TRIM(s.subUnit) ASC
+    """)
+    fun observeWarehouseItemSerialSummaries(): Flow<List<WarehouseItemSerialSummary>>
 
     @Query("""
         SELECT s.* FROM item_unit_serials AS s
