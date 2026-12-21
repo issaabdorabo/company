@@ -2089,6 +2089,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
             ).show()
         }
     }
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -2390,6 +2391,7 @@ val personnelChartPdfLauncher = rememberLauncherForActivityResult(
             }
         }
     }
+}
 
 @Composable
 private fun PersonnelOutsideHealthCard(
@@ -3034,6 +3036,7 @@ private fun AnimatedWarehouseBarChartCard(
             }
         }
     }
+}
 }
 
 private fun writeWarehouseComparisonPdf(
