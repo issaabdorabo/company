@@ -504,7 +504,16 @@ class SupabaseSyncEngine(
         // Capture Room before waiting behind an in-flight cloud pull. Otherwise a
         // sync that already owns the mutex can merge an older cloud snapshot first
         // and the queued event would accidentally capture that rolled-back state.
-        val allRecords = repository.exportAllEntitiesForCloud()
+        val allRecords = if (
+            operationType in setOf("ADJUST_STOCK", "EDIT_SERIALS") &&
+            warehouseIds.isNotEmpty() &&
+            targetItemIds.isNotEmpty() &&
+            !includeSerialSubUnits
+        ) {
+            repository.exportScopedWarehouseItemsForCloud(warehouseIds, targetItemIds)
+        } else {
+            repository.exportAllEntitiesForCloud()
+        }
         outboxMutex.withLock {
         val vouchersById = allRecords.filter { it.entityType == "voucher" }.associateBy { it.localId }
         fun asLong(value: Any?): Long? = when (value) {
