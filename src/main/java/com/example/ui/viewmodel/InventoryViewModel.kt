@@ -78,6 +78,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.serialization.decodeFromString
@@ -6460,7 +6461,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         operationType: String = DeviceAction.EDIT_SERIALS.name,
         titleOverride: String? = null,
         detailsPrefix: String? = null
-    ) {
+    ): Unit = withContext(Dispatchers.IO) {
         if (changes.isEmpty()) return
         val serials = changes.map { it.after }
         val warehouseIds = serials.map { it.warehouseId }.toSet()
