@@ -4588,19 +4588,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val deletedSerialRowsByStockChange = mutableListOf<ItemUnitSerialRecord>()
                 deletedSerialRowsByStockChange += deletedInwardRows
                 if (!preserveStock && !isAdjustment) {
-                    val latestStock = repository.getCombinedStockStream().first()
-                    val catalogById = repository.allItems.first().associateBy { it.id }
+                    val catalogById = this@InventoryViewModel.items.value.associateBy { it.id }
                     val nonAmmunitionItems = itemIds.filter { itemId ->
                         catalogById[itemId]?.category?.trim()
-                            ?.equals("ذخائر", ignoreCase = true) != true
+                            ?.contains("ذخائر", ignoreCase = true) != true
                     }
                     scopedWarehouseIds.forEach { warehouseId ->
                         nonAmmunitionItems.forEach { itemId ->
-                            val expectedCount = latestStock.warehouseItemStocks
-                                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
-                                ?.currentStock
-                                ?.toInt()
-                                ?.coerceAtLeast(0) ?: 0
+                            val expectedCount = repository.getWarehouseItemStockQty(
+                                warehouseId = warehouseId,
+                                itemId = itemId
+                            ).toInt().coerceAtLeast(0)
                             val reconciliation = repository.ensureSerialUnitsForStock(
                                 warehouseId = warehouseId,
                                 itemId = itemId,
