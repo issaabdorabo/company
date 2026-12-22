@@ -2263,14 +2263,16 @@ fun ReportsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { showSupplierFilterDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
-                        ) {
-                            val count = selectedSuppliers.size
-                            Text(if (count == 0) "الموردون" else "الموردون ($count)", fontSize = 10.sp, maxLines = 1)
+                        if (selectedReportCategory != "AMMUNITION") {
+                            OutlinedButton(
+                                onClick = { showSupplierFilterDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
+                            ) {
+                                val count = selectedSuppliers.size
+                                Text(if (count == 0) "الموردون" else "الموردون ($count)", fontSize = 10.sp, maxLines = 1)
+                            }
                         }
                         if (selectedReportCategory == "AMMUNITION") {
                             Surface(
