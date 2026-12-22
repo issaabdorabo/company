@@ -4398,13 +4398,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (!isAdjustment &&
                     (voucher.voucherType == VoucherType.INWARD || voucher.voucherType == VoucherType.TRANSFER)
                 ) {
-                    val latestStock = repository.getCombinedStockStream().first()
                     val catalogById = repository.allItems.first().associateBy { it.id }
                     val affectedItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId })
                         .distinct()
                     val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
                         catalogById[itemId]?.category?.trim()
-                            ?.equals("ذخائر", ignoreCase = true) != true
+                            ?.contains("ذخائر", ignoreCase = true) != true
                     }
                     val affectedWarehouseIds = buildSet {
                         voucher.destinationWarehouseId?.let { add(it) }
@@ -4416,19 +4415,25 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             existing?.voucher?.destinationWarehouseId?.let { add(it) }
                         }
                     }
-                    affectedWarehouseIds.forEach { warehouseId ->
-                        nonAmmunitionItemIds.forEach { itemId ->
-                            val expectedCount = latestStock.warehouseItemStocks
-                                .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
-                                ?.currentStock
-                                ?.toInt()
-                                ?.coerceAtLeast(0) ?: 0
-                            val reconciliation = repository.ensureSerialUnitsForStock(
-                                warehouseId = warehouseId,
-                                itemId = itemId,
-                                expectedCount = expectedCount
-                            )
-                            serialRowsDeletedByStockChange += reconciliation.deletedRecords
+                    // Ammunition uses quantity batches and must never enter the
+                    // per-unit serial reconciliation path. Avoid even collecting the
+                    // full stock snapshot for ammunition-only receipts/transfers.
+                    if (nonAmmunitionItemIds.isNotEmpty()) {
+                        val latestStock = repository.getCombinedStockStream().first()
+                        affectedWarehouseIds.forEach { warehouseId ->
+                            nonAmmunitionItemIds.forEach { itemId ->
+                                val expectedCount = latestStock.warehouseItemStocks
+                                    .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+                                    ?.currentStock
+                                    ?.toInt()
+                                    ?.coerceAtLeast(0) ?: 0
+                                val reconciliation = repository.ensureSerialUnitsForStock(
+                                    warehouseId = warehouseId,
+                                    itemId = itemId,
+                                    expectedCount = expectedCount
+                                )
+                                serialRowsDeletedByStockChange += reconciliation.deletedRecords
+                            }
                         }
                     }
                 }
