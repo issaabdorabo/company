@@ -63,17 +63,30 @@ class InventoryApp : Application() {
             // main device. Firestore collaboration sync is disabled; Supabase is the only collaboration transport.
             runCatching {
                 SupabaseAuthClient.awaitInitialization()
-                if (SupabaseAuthClient.currentUserIdOrNull() != null &&
+                val currentUserId = SupabaseAuthClient.currentUserIdOrNull()
+                if (currentUserId != null &&
                     preferencesManager.deviceRoleFlow.first() == DeviceRole.MAIN
                 ) {
-                    cloudOperationRepository.ensureMainDeviceIdentity(
-                        preferences = preferencesManager,
-                        workspaceName = preferencesManager.orgNameFlow.first(),
-                        deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" ")
-                            .ifBlank { "Android Main Device" }
-                    )
+                    // Re-register only when the signed-in account changed or its local
+                    // workspace/device identity is incomplete. Repeating the two cloud
+                    // identity RPCs on every cold start added avoidable owner-only work.
+                    val savedUserId = preferencesManager.getSupabaseUserId()
+                    val savedWorkspaceId = preferencesManager.getSupabaseWorkspaceId()
+                    val savedDeviceId = preferencesManager.getSupabaseDeviceId()
+                    val identityNeedsRepair =
+                        savedUserId != currentUserId ||
+                            savedWorkspaceId.isBlank() ||
+                            savedDeviceId.isBlank()
+                    if (identityNeedsRepair) {
+                        cloudOperationRepository.ensureMainDeviceIdentity(
+                            preferences = preferencesManager,
+                            workspaceName = preferencesManager.orgNameFlow.first(),
+                            deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" ")
+                                .ifBlank { "Android Main Device" }
+                        )
+                    }
                 }
             }.onFailure { error ->
                 Log.w("InventoryApp", "Supabase identity initialization deferred", error)

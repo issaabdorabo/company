@@ -1531,17 +1531,32 @@ private fun AnimatedVoucherMovementDonutCard(
     animProgress: Float,
     onNavigateToTransactions: () -> Unit
 ) {
-    val inwardCount = snapshot.vouchers.count { it.voucher.voucherType == VoucherType.INWARD }
-    val transferCount = snapshot.vouchers.count { it.voucher.voucherType == VoucherType.TRANSFER }
-    val disburseCount = snapshot.vouchers.count { it.voucher.voucherType == VoucherType.DISBURSEMENT }
+    // Aggregate the full owner voucher history once per snapshot. Repeated filter()
+    // calls created three extra lists of voucher objects on each dashboard recomposition.
+    val movementTotals = remember(snapshot.vouchers) {
+        val counts = IntArray(3)
+        val quantities = DoubleArray(3)
+        snapshot.vouchers.forEach { voucherWithItems ->
+            val index = when (voucherWithItems.voucher.voucherType) {
+                VoucherType.INWARD -> 0
+                VoucherType.TRANSFER -> 1
+                VoucherType.DISBURSEMENT -> 2
+                else -> -1
+            }
+            if (index >= 0) {
+                counts[index]++
+                voucherWithItems.items.forEach { quantities[index] += it.quantity }
+            }
+        }
+        counts to quantities
+    }
+    val inwardCount = movementTotals.first[0]
+    val transferCount = movementTotals.first[1]
+    val disburseCount = movementTotals.first[2]
     val totalVouchers = (inwardCount + transferCount + disburseCount).coerceAtLeast(1)
-
-    val inwardQty = snapshot.vouchers.filter { it.voucher.voucherType == VoucherType.INWARD }
-        .sumOf { v -> v.items.sumOf { it.quantity } }
-    val transferQty = snapshot.vouchers.filter { it.voucher.voucherType == VoucherType.TRANSFER }
-        .sumOf { v -> v.items.sumOf { it.quantity } }
-    val disburseQty = snapshot.vouchers.filter { it.voucher.voucherType == VoucherType.DISBURSEMENT }
-        .sumOf { v -> v.items.sumOf { it.quantity } }
+    val inwardQty = movementTotals.second[0]
+    val transferQty = movementTotals.second[1]
+    val disburseQty = movementTotals.second[2]
 
     Card(
         modifier = Modifier
@@ -2693,7 +2708,6 @@ private fun AnimatedWarehouseBarChartCard(
     val barWidth = 28.dp
     val barGap = 5.dp
     val groupWidth = maxOf(94.dp, (chartWarehouses.size * (barWidth.value + barGap.value) + 18f).dp)
-    val contentWidth = groupWidth * chartItems.size.coerceAtLeast(1).toFloat()
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
 
     val pdfLauncher = rememberLauncherForActivityResult(
@@ -2962,85 +2976,90 @@ private fun AnimatedWarehouseBarChartCard(
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().height(chartContentHeight).horizontalScroll(rememberScrollState())
+                            // A single Row rendered every item and animated every bar at once.
+                            // LazyRow keeps only visible item groups composed for the full owner catalogue.
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().height(chartContentHeight),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Box(modifier = Modifier.width(contentWidth).height(chartContentHeight)) {
-                                    Canvas(
-                                        modifier = Modifier.fillMaxWidth().padding(top = valueLabelHeight).height(plotHeight)
+                                items(
+                                    items = chartItems,
+                                    key = { item -> item.id }
+                                ) { item ->
+                                    Column(
+                                        modifier = Modifier.width(groupWidth).height(chartContentHeight),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        for (tick in 0..4) {
-                                            val y = size.height * tick / 4f
-                                            drawLine(
-                                                color = gridColor,
-                                                start = Offset(0f, y),
-                                                end = Offset(size.width, y),
-                                                strokeWidth = 1.dp.toPx()
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        chartItems.forEach { item ->
-                                            Column(
-                                                modifier = Modifier.width(groupWidth).height(chartContentHeight),
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().height(chartRegionHeight)
+                                        ) {
+                                            Canvas(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .height(plotHeight)
                                             ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth().height(chartRegionHeight),
-                                                    horizontalArrangement = Arrangement.Center,
-                                                    verticalAlignment = Alignment.Bottom
-                                                ) {
-                                                    chartWarehouses.forEachIndexed { warehouseIndex, warehouse ->
-                                                        val quantity = quantitiesByPair[warehouse.id to item.id] ?: 0.0
-                                                        val ratio = (quantity / maximumQuantity).toFloat().coerceIn(0f, 1f)
-                                                        val animatedRatio by animateFloatAsState(
-                                                            targetValue = ratio * animProgress,
-                                                            animationSpec = tween(
-                                                                durationMillis = 850,
-                                                                delayMillis = (warehouseIndex * 45).coerceAtMost(350),
-                                                                easing = FastOutSlowInEasing
-                                                            ),
-                                                            label = "comparison_bar_${item.id}_${warehouse.id}"
-                                                        )
-                                                        val barColor = barPalette[warehouseIndex % barPalette.size]
-                                                        val quantityLabel = if (quantity % 1.0 == 0.0) "%.0f".format(quantity) else "%.1f".format(quantity)
-                                                        Box(modifier = Modifier.width(barWidth).height(chartRegionHeight)) {
-                                                            Box(
-                                                                modifier = Modifier.align(Alignment.BottomCenter).width(barWidth)
-                                                                    .height((plotHeight * animatedRatio).coerceAtLeast(2.dp))
-                                                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                                                    .background(Brush.verticalGradient(listOf(barColor, barColor.copy(alpha = 0.68f))))
-                                                            )
-                                                            Text(
-                                                                text = quantityLabel,
-                                                                modifier = Modifier.align(Alignment.TopCenter).offset(y = plotHeight * (1f - animatedRatio)),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Black,
-                                                                color = barColor,
-                                                                maxLines = 1
-                                                            )
-                                                        }
-                                                        if (warehouseIndex < chartWarehouses.lastIndex) Spacer(modifier = Modifier.width(barGap))
-                                                    }
+                                                for (tick in 0..4) {
+                                                    val y = size.height * tick / 4f
+                                                    drawLine(
+                                                        color = gridColor,
+                                                        start = Offset(0f, y),
+                                                        end = Offset(size.width, y),
+                                                        strokeWidth = 1.dp.toPx()
+                                                    )
                                                 }
-                                                Spacer(modifier = Modifier.height(5.dp))
-                                                Text(
-                                                    text = item.name,
-                                                    modifier = Modifier.fillMaxWidth().height(xLabelHeight - 5.dp).padding(horizontal = 3.dp),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    minLines = 2
-                                                )
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.Bottom
+                                            ) {
+                                                chartWarehouses.forEachIndexed { warehouseIndex, warehouse ->
+                                                    val quantity = quantitiesByPair[warehouse.id to item.id] ?: 0.0
+                                                    val ratio = (quantity / maximumQuantity).toFloat().coerceIn(0f, 1f)
+                                                    val animatedRatio by animateFloatAsState(
+                                                        targetValue = ratio * animProgress,
+                                                        animationSpec = tween(
+                                                            durationMillis = 850,
+                                                            delayMillis = (warehouseIndex * 45).coerceAtMost(350),
+                                                            easing = FastOutSlowInEasing
+                                                        ),
+                                                        label = "comparison_bar_${item.id}_${warehouse.id}"
+                                                    )
+                                                    val barColor = barPalette[warehouseIndex % barPalette.size]
+                                                    val quantityLabel = if (quantity % 1.0 == 0.0) "%.0f".format(quantity) else "%.1f".format(quantity)
+                                                    Box(modifier = Modifier.width(barWidth).height(chartRegionHeight)) {
+                                                        Box(
+                                                            modifier = Modifier.align(Alignment.BottomCenter).width(barWidth)
+                                                                .height((plotHeight * animatedRatio).coerceAtLeast(2.dp))
+                                                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                                                .background(Brush.verticalGradient(listOf(barColor, barColor.copy(alpha = 0.68f))))
+                                                        )
+                                                        Text(
+                                                            text = quantityLabel,
+                                                            modifier = Modifier.align(Alignment.TopCenter).offset(y = plotHeight * (1f - animatedRatio)),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            color = barColor,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                    if (warehouseIndex < chartWarehouses.lastIndex) Spacer(modifier = Modifier.width(barGap))
+                                                }
                                             }
                                         }
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Text(
+                                            text = item.name,
+                                            modifier = Modifier.fillMaxWidth().height(xLabelHeight - 5.dp).padding(horizontal = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            minLines = 2
+                                        )
                                     }
                                 }
                             }

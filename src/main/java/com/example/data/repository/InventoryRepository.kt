@@ -3590,147 +3590,173 @@ class InventoryRepository(
         adjustments: List<StockAdjustmentLog>,
         activeSerialPairs: Set<Pair<Long, Long>> = emptySet()
     ): StockSnapshot {
-        val warehouseItemStockMap = mutableMapOf<Pair<Long, Long>, Double>()
-        val latestAdjustmentByPair = adjustments
-            .groupBy { Pair(it.warehouseId, it.itemId) }
-            .mapValues { (_, rows) -> rows.maxByOrNull { it.adjustedAt }!! }
-
-        // Opening quantities are starting balances only until a manual count is recorded.
-        val firstWarehouseId = warehouses.firstOrNull()?.id
-        items.forEach { item ->
-            if (firstWarehouseId != null) {
-                val key = Pair(firstWarehouseId, item.id)
-                warehouseItemStockMap[key] = latestAdjustmentByPair[key]?.newQuantity ?: item.openingStock
+        // Keep one latest adjustment per pair without groupBy()'s temporary lists.
+        val latestAdjustmentByPair = HashMap<Pair<Long, Long>, StockAdjustmentLog>()
+        adjustments.forEach { adjustment ->
+            val key = adjustment.warehouseId to adjustment.itemId
+            val current = latestAdjustmentByPair[key]
+            if (current == null || adjustment.adjustedAt > current.adjustedAt) {
+                latestAdjustmentByPair[key] = adjustment
             }
         }
-        // A counted warehouse/item pair becomes an absolute new starting balance.
+
+        val warehouseItemStockMap = HashMap<Pair<Long, Long>, Double>()
+        val firstWarehouseId = warehouses.firstOrNull()?.id
+        if (firstWarehouseId != null) {
+            items.forEach { item ->
+                val key = firstWarehouseId to item.id
+                warehouseItemStockMap[key] =
+                    latestAdjustmentByPair[key]?.newQuantity ?: item.openingStock
+            }
+        }
         latestAdjustmentByPair.forEach { (key, adjustment) ->
             warehouseItemStockMap[key] = adjustment.newQuantity
         }
 
-        for (vWithItems in vouchers.sortedBy { it.voucher.createdAt }) {
+        // Movements are additive around a fixed latest-adjustment baseline. Their
+        // order does not change the final balance, so do not allocate a sorted copy
+        // of the full voucher history on every Room emission.
+        vouchers.forEach { vWithItems ->
             val voucher = vWithItems.voucher
-            // These records only make the adjustment visible in the Operations screen.
-            // The StockAdjustmentLog is the authoritative absolute balance.
-            if (voucher.isStockAdjustment) continue
+            if (voucher.isStockAdjustment) return@forEach
             val movementTime = if (voucher.createdAt > 0L) voucher.createdAt else voucher.date
 
-            for (line in vWithItems.items) {
+            vWithItems.items.forEach { line ->
                 val itemId = line.itemId
                 val quantity = line.quantity
+                fun addMovement(warehouseId: Long, delta: Double) {
+                    val key = warehouseId to itemId
+                    val baseline = latestAdjustmentByPair[key]
+                    if (baseline == null || movementTime > baseline.adjustedAt) {
+                        warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) + delta
+                    }
+                }
                 when (voucher.voucherType) {
-                    VoucherType.INWARD -> {
-                        val warehouseId = voucher.destinationWarehouseId
-                        if (warehouseId != null) {
-                            val key = Pair(warehouseId, itemId)
-                            val baseline = latestAdjustmentByPair[key]
-                            if (baseline == null || movementTime > baseline.adjustedAt) {
-                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) + quantity
-                            }
-                        }
+                    VoucherType.INWARD -> voucher.destinationWarehouseId?.let {
+                        addMovement(it, quantity)
                     }
                     VoucherType.TRANSFER -> {
-                        val sourceId = voucher.sourceWarehouseId
-                        if (sourceId != null) {
-                            val key = Pair(sourceId, itemId)
-                            val baseline = latestAdjustmentByPair[key]
-                            if (baseline == null || movementTime > baseline.adjustedAt) {
-                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) - quantity
-                            }
-                        }
-                        val destinationId = voucher.destinationWarehouseId
-                        if (destinationId != null) {
-                            val key = Pair(destinationId, itemId)
-                            val baseline = latestAdjustmentByPair[key]
-                            if (baseline == null || movementTime > baseline.adjustedAt) {
-                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) + quantity
-                            }
-                        }
+                        voucher.sourceWarehouseId?.let { addMovement(it, -quantity) }
+                        voucher.destinationWarehouseId?.let { addMovement(it, quantity) }
                     }
-                    VoucherType.DISBURSEMENT -> {
-                        val warehouseId = voucher.sourceWarehouseId
-                        if (warehouseId != null) {
-                            val key = Pair(warehouseId, itemId)
-                            val baseline = latestAdjustmentByPair[key]
-                            if (baseline == null || movementTime > baseline.adjustedAt) {
-                                warehouseItemStockMap[key] = (warehouseItemStockMap[key] ?: 0.0) - quantity
-                            }
-                        }
+                    VoucherType.DISBURSEMENT -> voucher.sourceWarehouseId?.let {
+                        addMovement(it, -quantity)
                     }
                 }
             }
         }
 
-        val removedPairs = associations.filter { it.isRemoved }
-            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
-        val activeMembershipPairs = associations.filterNot { it.isRemoved }
-            .mapTo(mutableSetOf()) { it.warehouseId to it.itemId }
-        val customMinStockMap = associations.associate { Pair(it.warehouseId, it.itemId) to it.customMinStock }
-        val warehouseItemStocks = mutableListOf<WarehouseItemStock>()
-        warehouses.forEach { warehouse ->
-            items.forEach { item ->
-                val pair = Pair(warehouse.id, item.id)
-                val stock = warehouseItemStockMap[pair] ?: 0.0
-                // Do not synthesize a zero-balance row for every catalogue item in
-                // every warehouse. A row exists only when the item is explicitly
-                // assigned to that warehouse, has an actual balance, or still has
-                // active unit records there. A removal tombstone always wins.
-                val hasRealWarehousePresence =
-                    pair in activeMembershipPairs || stock > 0.0001 || pair in activeSerialPairs
-                if (pair !in removedPairs && hasRealWarehousePresence) {
-                    val minLevel = customMinStockMap[pair] ?: item.minStockLevel
-                    warehouseItemStocks.add(
-                        WarehouseItemStock(
-                            warehouseId = warehouse.id,
-                            warehouseName = warehouse.name,
-                            itemId = item.id,
-                            itemName = item.name,
-                            itemUnit = item.unit,
-                            packageUnit = item.packageUnit,
-                            unitsPerPackage = item.unitsPerPackage,
-                            currentStock = stock,
-                            minStockLevel = minLevel,
-                            purchasePrice = item.purchasePrice,
-                            attachmentUri = item.attachmentUri,
-                            attachmentType = item.attachmentType,
-                            isLowStock = stock <= minLevel && stock > 0.0001,
-                            isOutOfStock = stock <= 0.0001,
-                            hasSerialNumbers = item.hasSerialNumbers,
-                            hasMediumUnit = item.hasMediumUnit,
-                            mediumUnit = item.mediumUnit,
-                            mediumUnitsPerLarge = item.mediumUnitsPerLarge,
-                            smallUnitsPerMedium = item.smallUnitsPerMedium,
-                            category = item.category,
-                            fuelType = item.fuelType,
-                            fuelTankCapacity = item.fuelTankCapacity
-                        )
-                    )
-                }
-            }
+        // Build only real warehouse/item pairs. The former warehouses × catalogue
+        // scan created a large number of temporary Pair objects on the owner's
+        // complete catalogue even though almost all pairs were discarded.
+        val removedPairs = HashSet<Pair<Long, Long>>()
+        val activeMembershipPairs = HashSet<Pair<Long, Long>>()
+        val customMinStockMap = HashMap<Pair<Long, Long>, Double>()
+        associations.forEach { association ->
+            val key = association.warehouseId to association.itemId
+            if (association.isRemoved) removedPairs += key else activeMembershipPairs += key
+            customMinStockMap[key] = association.customMinStock
         }
 
-        val stockRowsByWarehouse = warehouseItemStocks.groupBy { it.warehouseId }
-        val stockRowsByItem = warehouseItemStocks.groupBy { it.itemId }
-        val balancesByItem = warehouseItemStockMap.entries.groupBy { it.key.second }
-        val warehouseSummaries = warehouses.map { warehouse ->
-            val rows = stockRowsByWarehouse[warehouse.id].orEmpty()
-            WarehouseStockSummary(
+        val candidatePairs = LinkedHashSet<Pair<Long, Long>>()
+        candidatePairs.addAll(activeMembershipPairs)
+        candidatePairs.addAll(activeSerialPairs)
+        warehouseItemStockMap.forEach { (key, quantity) ->
+            if (quantity > 0.0001) candidatePairs += key
+        }
+        candidatePairs.removeAll(removedPairs)
+
+        val warehouseById = warehouses.associateBy { it.id }
+        val itemById = items.associateBy { it.id }
+        val warehouseOrder = warehouses.mapIndexed { index, warehouse -> warehouse.id to index }.toMap()
+        val itemOrder = items.mapIndexed { index, item -> item.id to index }.toMap()
+        val orderedPairs = candidatePairs
+            .asSequence()
+            .filter { it.first in warehouseById && it.second in itemById }
+            .sortedWith(
+                compareBy<Pair<Long, Long>>(
+                    { warehouseOrder[it.first] ?: Int.MAX_VALUE },
+                    { itemOrder[it.second] ?: Int.MAX_VALUE }
+                )
+            )
+            .toList()
+
+        val warehouseItemStocks = ArrayList<WarehouseItemStock>(orderedPairs.size)
+        orderedPairs.forEach { pair ->
+            val warehouse = warehouseById[pair.first] ?: return@forEach
+            val item = itemById[pair.second] ?: return@forEach
+            val stock = warehouseItemStockMap[pair] ?: 0.0
+            val minLevel = customMinStockMap[pair] ?: item.minStockLevel
+            warehouseItemStocks += WarehouseItemStock(
                 warehouseId = warehouse.id,
                 warehouseName = warehouse.name,
-                totalItemsCount = rows.count { it.currentStock > 0.0001 },
-                totalQuantity = rows.sumOf { it.currentStock },
-                totalValue = rows.sumOf { it.currentStock * it.purchasePrice },
-                lowStockCount = rows.count { it.isLowStock },
-                outOfStockCount = rows.count { it.isOutOfStock }
+                itemId = item.id,
+                itemName = item.name,
+                itemUnit = item.unit,
+                packageUnit = item.packageUnit,
+                unitsPerPackage = item.unitsPerPackage,
+                currentStock = stock,
+                minStockLevel = minLevel,
+                purchasePrice = item.purchasePrice,
+                attachmentUri = item.attachmentUri,
+                attachmentType = item.attachmentType,
+                isLowStock = stock <= minLevel && stock > 0.0001,
+                isOutOfStock = stock <= 0.0001,
+                hasSerialNumbers = item.hasSerialNumbers,
+                hasMediumUnit = item.hasMediumUnit,
+                mediumUnit = item.mediumUnit,
+                mediumUnitsPerLarge = item.mediumUnitsPerLarge,
+                smallUnitsPerMedium = item.smallUnitsPerMedium,
+                category = item.category,
+                fuelType = item.fuelType,
+                fuelTankCapacity = item.fuelTankCapacity
             )
         }
 
-        // Pre-group totals once; repeated per-item/per-warehouse filtering made every
-        // Room emission increasingly expensive as the catalogue and history grew.
+        data class WarehouseTotals(
+            var totalItemsCount: Int = 0,
+            var totalQuantity: Double = 0.0,
+            var totalValue: Double = 0.0,
+            var lowStockCount: Int = 0,
+            var outOfStockCount: Int = 0
+        )
+        val warehouseTotals = warehouses.associate { it.id to WarehouseTotals() }
+        val minimumByItem = HashMap<Long, Double>()
+        warehouseItemStocks.forEach { row ->
+            val totals = warehouseTotals[row.warehouseId]
+            if (totals != null) {
+                if (row.currentStock > 0.0001) totals.totalItemsCount++
+                totals.totalQuantity += row.currentStock
+                totals.totalValue += row.currentStock * row.purchasePrice
+                if (row.isLowStock) totals.lowStockCount++
+                if (row.isOutOfStock) totals.outOfStockCount++
+            }
+            minimumByItem[row.itemId] =
+                (minimumByItem[row.itemId] ?: 0.0) + row.minStockLevel
+        }
+
+        val warehouseSummaries = warehouses.map { warehouse ->
+            val totals = warehouseTotals[warehouse.id] ?: WarehouseTotals()
+            WarehouseStockSummary(
+                warehouseId = warehouse.id,
+                warehouseName = warehouse.name,
+                totalItemsCount = totals.totalItemsCount,
+                totalQuantity = totals.totalQuantity,
+                totalValue = totals.totalValue,
+                lowStockCount = totals.lowStockCount,
+                outOfStockCount = totals.outOfStockCount
+            )
+        }
+
+        // Aggregate balances directly instead of creating three more groupBy maps
+        // that each retained a list of references to the same stock rows.
+        val balanceByItem = HashMap<Long, Double>()
+        warehouseItemStockMap.forEach { (key, quantity) ->
+            balanceByItem[key.second] = (balanceByItem[key.second] ?: 0.0) + quantity
+        }
         val itemStockInfos = items.map { item ->
-            val stock = balancesByItem[item.id].orEmpty().sumOf { it.value }
-            val minimum = stockRowsByItem[item.id].orEmpty()
-                .sumOf { it.minStockLevel }.takeIf { it > 0.0 } ?: item.minStockLevel
+            val stock = balanceByItem[item.id] ?: 0.0
+            val minimum = minimumByItem[item.id]?.takeIf { it > 0.0 } ?: item.minStockLevel
             val outOfStock = stock <= 0.0001
             ItemStockInfo(
                 item = item,

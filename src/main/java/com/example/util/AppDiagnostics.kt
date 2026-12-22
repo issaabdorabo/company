@@ -176,7 +176,8 @@ object AppDiagnostics {
                 .filter {
                     it.reason == ApplicationExitInfo.REASON_ANR ||
                         it.reason == ApplicationExitInfo.REASON_CRASH ||
-                        it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+                        it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                        it.reason == ApplicationExitInfo.REASON_LOW_MEMORY
                 }
                 .maxByOrNull { it.timestamp }
                 ?: return
@@ -192,7 +193,12 @@ object AppDiagnostics {
                     context,
                     eventType = type,
                     severity = "CRITICAL",
-                    summary = "Android process exit reason ${latest.reason}"
+                    summary = when (latest.reason) {
+                        ApplicationExitInfo.REASON_LOW_MEMORY -> "Android stopped the app because the device was low on memory"
+                        ApplicationExitInfo.REASON_ANR -> "Android stopped the app after it became unresponsive"
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> "Android reported a native app crash"
+                        else -> "Android process exit reason ${latest.reason}"
+                    }
                 )
                 prefs.edit().putBoolean(marker, true).apply()
             }
