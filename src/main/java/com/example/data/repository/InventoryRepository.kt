@@ -2928,11 +2928,14 @@ class InventoryRepository(
      */
     private suspend fun prepareAmmunitionDisbursementItems(
         sourceWarehouseId: Long,
+        voucherId: Long,
         requestedItems: List<VoucherItem>
     ): List<VoucherItem> {
         val catalogueById = itemDao.getAllItemsList().associateBy { it.id }
         val reservedRecordIds = mutableSetOf<Long>()
+        val nextBatchUnitIndex = mutableMapOf<Long, Int>()
         val prepared = mutableListOf<VoucherItem>()
+        val now = System.currentTimeMillis()
 
         requestedItems.forEach { line ->
             val catalogueItem = catalogueById[line.itemId]
@@ -2951,35 +2954,23 @@ class InventoryRepository(
                 "كمية الذخائر للصنف (${line.itemName}) يجب أن تكون عدداً صحيحاً"
             }
             val expectedSubUnit = if (subUnitLabel.equals("بدون وحدة", ignoreCase = true)) "" else subUnitLabel
-            val activeRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(sourceWarehouseId, line.itemId)
-                .filter { record ->
-                    !record.isExcluded &&
-                        record.disbursedVoucherId == null &&
-                        record.subUnit.trim().equals(expectedSubUnit, ignoreCase = true)
-                }
+            val activeRecords = itemUnitSerialDao.getAmmunitionSerialsForSubUnit(
+                warehouseId = sourceWarehouseId,
+                itemIds = listOf(line.itemId),
+                subUnit = expectedSubUnit,
+                isExcluded = false
+            ).filter { it.disbursedVoucherId == null && it.quantity > 0 }
 
-            val selectedRecords = if ((line.sourceSerialRecordId ?: 0L) > 0L) {
+            if ((line.sourceSerialRecordId ?: 0L) > 0L) {
                 require(requestedCount == 1) {
                     "عند اختيار وحدة تسلسلية محددة يجب أن تكون كمية السطر وحدة واحدة فقط"
                 }
-                val selected = activeRecords.firstOrNull { it.id == line.sourceSerialRecordId }
-                    ?: throw IllegalStateException(
-                        "الوحدة المختارة للصنف (${line.itemName}) لم تعد متاحة في الفرعية (${subUnitLabel})"
-                    )
-                listOf(selected)
-            } else {
-                require(catalogueItem?.hasSerialNumbers != true) {
-                    "اختر الوحدة التسلسلية للصنف (${line.itemName}) قبل الصرف"
-                }
-                val candidates = activeRecords.filterNot { it.id in reservedRecordIds }
-                require(candidates.size >= requestedCount) {
-                    "الرصيد غير كافٍ في الفرعية (${subUnitLabel}) للصنف (${line.itemName}). المتاح: ${candidates.size}"
-                }
-                candidates.take(requestedCount)
-            }
-
-            selectedRecords.forEach { record ->
-                require(reservedRecordIds.add(record.id)) {
+                val selected = activeRecords.firstOrNull {
+                    it.id == line.sourceSerialRecordId && it.quantity == 1
+                } ?: throw IllegalStateException(
+                    "الوحدة المختارة للصنف (${line.itemName}) لم تعد متاحة في الفرعية (${subUnitLabel})"
+                )
+                require(reservedRecordIds.add(selected.id)) {
                     "تم اختيار الوحدة نفسها أكثر من مرة للصنف (${line.itemName})"
                 }
                 prepared += line.copy(
@@ -2988,15 +2979,79 @@ class InventoryRepository(
                     mediumQuantity = 0.0,
                     singleQuantity = 1.0,
                     quantity = 1.0,
-                    serialNumber = record.serialNumber,
-                    itemStatus = record.status,
-                    serialStatusDate = record.statusDate,
-                    serialFuelTypeOverride = record.fuelTypeOverride,
-                    serialFuelTankCapacityOverride = record.fuelTankCapacityOverride,
-                    sourceSerialRecordId = record.id,
-                    sourceUnitIndex = record.unitIndex,
+                    serialNumber = selected.serialNumber,
+                    itemStatus = selected.status,
+                    serialStatusDate = selected.statusDate,
+                    serialFuelTypeOverride = selected.fuelTypeOverride,
+                    serialFuelTankCapacityOverride = selected.fuelTankCapacityOverride,
+                    sourceSerialRecordId = selected.id,
+                    sourceUnitIndex = selected.unitIndex,
                     serialSubUnit = subUnitLabel
                 )
+                return@forEach
+            }
+
+            require(catalogueItem?.hasSerialNumbers != true) {
+                "اختر الوحدة التسلسلية للصنف (${line.itemName}) قبل الصرف"
+            }
+            var remaining = requestedCount
+            for (record in activeRecords) {
+                if (remaining <= 0) break
+                if (record.id in reservedRecordIds) continue
+                val available = record.quantity.coerceAtLeast(0)
+                if (available <= 0) continue
+                val taken = minOf(available, remaining)
+                val selectedBatch = if (taken == available) {
+                    record
+                } else {
+                    // Keep the unsent remainder in its original receipt batch and create
+                    // one new batch row for the amount assigned to this voucher.
+                    itemUnitSerialDao.insertOrUpdateSerial(
+                        record.copy(quantity = available - taken, updatedAt = now)
+                    )
+                    var nextIndex = nextBatchUnitIndex.getOrPut(line.itemId) {
+                        (itemUnitSerialDao.getMaxUnitIndex(sourceWarehouseId, line.itemId) ?: 0) + 1
+                    }
+                    val newBatch = record.copy(
+                        id = nextCloudSafeId(),
+                        unitIndex = nextIndex,
+                        quantity = taken,
+                        disbursedVoucherId = voucherId,
+                        updatedAt = now
+                    )
+                    nextBatchUnitIndex[line.itemId] = nextIndex + 1
+                    var pending = newBatch
+                    while (true) {
+                        val inserted = itemUnitSerialDao.insertSerialsIfAbsent(listOf(pending)).singleOrNull()
+                            ?: throw IllegalStateException("تعذر تجهيز كمية الذخائر لسند الصرف")
+                        if (inserted > 0L) break
+                        pending = pending.copy(id = nextCloudSafeId())
+                    }
+                    pending
+                }
+                require(reservedRecordIds.add(selectedBatch.id)) {
+                    "تم استخدام دفعة الذخائر نفسها أكثر من مرة في سند الصرف"
+                }
+                prepared += line.copy(
+                    id = 0L,
+                    packageQuantity = 0.0,
+                    mediumQuantity = 0.0,
+                    singleQuantity = taken.toDouble(),
+                    quantity = taken.toDouble(),
+                    serialNumber = selectedBatch.serialNumber,
+                    itemStatus = selectedBatch.status,
+                    serialStatusDate = selectedBatch.statusDate,
+                    serialFuelTypeOverride = selectedBatch.fuelTypeOverride,
+                    serialFuelTankCapacityOverride = selectedBatch.fuelTankCapacityOverride,
+                    sourceSerialRecordId = selectedBatch.id,
+                    sourceUnitIndex = selectedBatch.unitIndex,
+                    serialSubUnit = subUnitLabel
+                )
+                remaining -= taken
+            }
+            require(remaining == 0) {
+                val availableCount = activeRecords.sumOf { it.quantity.coerceAtLeast(0) }
+                "الرصيد غير كافٍ في الفرعية (${subUnitLabel}) للصنف (${line.itemName}). المتاح: $availableCount"
             }
         }
         return prepared
@@ -3039,9 +3094,8 @@ class InventoryRepository(
     }
 
     /**
-     * Ammunition is displayed as one item row with a count per sub-unit column.
-     * Keep those counts as stable serial rows and link them to their inward voucher
-     * so editing/deleting the receipt cannot leave duplicate or phantom ammunition.
+     * Ammunition is stored as one quantity batch per item/sub-unit/inward voucher.
+     * A quantity of 50 therefore creates one database row, not fifty serial rows.
      */
     private suspend fun createInwardAmmunitionSerialRows(
         voucherId: Long,
@@ -3049,16 +3103,14 @@ class InventoryRepository(
         voucherItems: List<VoucherItem>,
         allowedAdditionalSubUnits: List<String> = emptyList()
     ) {
-        val ammunitionItems = itemDao.getAllItemsList()
+        val ammunitionItemIds = itemDao.getAllItemsList()
             .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
-        val ammunitionItemIds = ammunitionItems.mapTo(mutableSetOf()) { it.id }
+            .mapTo(mutableSetOf()) { it.id }
         val inwardLines = voucherItems.filter { it.itemId in ammunitionItemIds }
         if (inwardLines.isEmpty()) return
 
         val configuredSubUnits = serialSubUnitDao.getAllList().map { it.name.trim() }
-        val currentTableSubUnits = itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
-            .filter { it.itemId in ammunitionItemIds }
-            .map { it.subUnit.trim() }
+        val currentTableSubUnits = itemUnitSerialDao.getAmmunitionSubUnitsForWarehouse(warehouseId)
         val allowedSubUnits = (configuredSubUnits + currentTableSubUnits + allowedAdditionalSubUnits.map { it.trim() })
             .filter { it.isNotBlank() }
             .toSet()
@@ -3079,41 +3131,43 @@ class InventoryRepository(
             }
         }
 
-        val reservedIds = itemUnitSerialDao.getAllSerialsList().mapTo(mutableSetOf()) { it.id }
-        fun allocateSerialId(): Long {
-            var candidate: Long
-            do {
-                candidate = nextCloudSafeId()
-            } while (candidate <= 0L || candidate in reservedIds)
-            reservedIds.add(candidate)
-            return candidate
-        }
-
         val now = System.currentTimeMillis()
-        val newRows = mutableListOf<ItemUnitSerialRecord>()
         val nextIndexByItem = mutableMapOf<Long, Int>()
-        inwardLines.groupBy { it.itemId to it.serialSubUnit.trim() }.forEach { (key, groupedLines) ->
-            var nextIndex = nextIndexByItem.getOrPut(key.first) {
-                (itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, key.first).maxOfOrNull { it.unitIndex } ?: 0) + 1
-            }
-            val count = groupedLines.sumOf { it.quantity.toInt() }
-            repeat(count) {
-                newRows.add(
-                    ItemUnitSerialRecord(
-                        id = allocateSerialId(),
-                        warehouseId = warehouseId,
-                        itemId = key.first,
-                        unitIndex = nextIndex++,
-                        subUnit = key.second,
-                        status = "موجود",
-                        inwardVoucherId = voucherId,
-                        updatedAt = now
-                    )
+        val newRows = inwardLines
+            .groupBy { it.itemId to it.serialSubUnit.trim() }
+            .map { (key, groupedLines) ->
+                val count = groupedLines.sumOf { kotlin.math.round(it.quantity).toLong() }
+                require(count in 1..Int.MAX_VALUE.toLong()) {
+                    "إجمالي كمية الذخائر للصنف (${groupedLines.first().itemName}) أكبر من الحد المسموح"
+                }
+                val index = nextIndexByItem.getOrPut(key.first) {
+                    (itemUnitSerialDao.getMaxUnitIndex(warehouseId, key.first) ?: 0) + 1
+                }
+                nextIndexByItem[key.first] = index + 1
+                ItemUnitSerialRecord(
+                    id = nextCloudSafeId(),
+                    warehouseId = warehouseId,
+                    itemId = key.first,
+                    unitIndex = index,
+                    subUnit = key.second,
+                    quantity = count.toInt(),
+                    status = "موجود",
+                    inwardVoucherId = voucherId,
+                    updatedAt = now
                 )
             }
-            nextIndexByItem[key.first] = nextIndex
+
+        // Batch insert one row per item/sub-unit. Retry only ID collisions.
+        var pendingRows = newRows
+        while (pendingRows.isNotEmpty()) {
+            val insertResults = itemUnitSerialDao.insertSerialsIfAbsent(pendingRows)
+            check(insertResults.size == pendingRows.size) {
+                "تعذر تأكيد حفظ دفعات الذخائر؛ أُلغيت عملية التوريد"
+            }
+            pendingRows = pendingRows.mapIndexedNotNull { index, row ->
+                if (insertResults[index] > 0L) null else row.copy(id = nextCloudSafeId())
+            }
         }
-        if (newRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(newRows)
     }
 
     // 9. Voucher Operations
@@ -3155,7 +3209,7 @@ class InventoryRepository(
                 VoucherType.DISBURSEMENT -> {
                     val sourceId = voucher.sourceWarehouseId
                         ?: throw IllegalArgumentException("يرجى اختيار مخزن الصرف")
-                    prepareAmmunitionDisbursementItems(sourceId, items)
+                    prepareAmmunitionDisbursementItems(sourceId, voucherId, items)
                 }
                 VoucherType.INWARD -> items
             }
