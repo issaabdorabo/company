@@ -6597,6 +6597,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         return repository.getAllSerialsForWarehouse(warehouseId)
     }
 
+    suspend fun getNonAmmunitionSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> =
+        repository.getNonAmmunitionSerialsForWarehouse(warehouseId)
+
     private data class CoordinatorState(
         val role: DeviceRole,
         val mainHostUrl: String,
