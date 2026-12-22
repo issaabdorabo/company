@@ -656,7 +656,7 @@ interface ItemUnitSerialDao {
     suspend fun getAllExcludedSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
 
     @Query("DELETE FROM item_unit_serials WHERE id = :id")
-    suspend fun deleteSerialById(id: Long)
+    suspend fun deleteSerialById(id: Long): Int
 
     @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId")
     suspend fun deleteSerialsForWarehouse(warehouseId: Long)
