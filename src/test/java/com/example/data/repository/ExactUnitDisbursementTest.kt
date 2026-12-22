@@ -1070,4 +1070,72 @@ class ExactUnitDisbursementTest {
         assertEquals(1215.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
     }
 
+
+    @Test
+    fun ammunitionTransferMovesOnlyRequestedBatchQuantityAndCancellationRestoresIt() = runBlocking {
+        val sourceId = repository.insertWarehouse(Warehouse(name = "مخزن مصدر الذخائر"))
+        val destinationId = repository.insertWarehouse(Warehouse(name = "مخزن مستلم الذخائر"))
+        val itemId = repository.insertItem(
+            Item(
+                name = "ذخيرة تحويل",
+                unit = "طلقة",
+                category = "ذخائر",
+                hasSerialNumbers = false
+            )
+        )
+        repository.insertSerialSubUnit("الكتيبة الثانية")
+
+        repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "AMMO-IN-TR-001",
+                voucherType = VoucherType.INWARD,
+                destinationWarehouseId = sourceId,
+                supplierName = "مورد"
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "ذخيرة تحويل",
+                    itemUnit = "طلقة",
+                    quantity = 100.0,
+                    singleQuantity = 100.0,
+                    serialSubUnit = "الكتيبة الثانية"
+                )
+            )
+        )
+
+        val transferId = repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "AMMO-TR-001",
+                voucherType = VoucherType.TRANSFER,
+                sourceWarehouseId = sourceId,
+                destinationWarehouseId = destinationId
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "ذخيرة تحويل",
+                    itemUnit = "طلقة",
+                    quantity = 60.0,
+                    singleQuantity = 60.0,
+                    serialSubUnit = "الكتيبة الثانية"
+                )
+            )
+        )
+
+        assertEquals(40, repository.getAmmunitionSubUnitCount(sourceId, itemId, "الكتيبة الثانية"))
+        assertEquals(60, repository.getAmmunitionSubUnitCount(destinationId, itemId, "الكتيبة الثانية"))
+        assertEquals(40.0, repository.getWarehouseItemStockQty(sourceId, itemId), 0.001)
+        assertEquals(60.0, repository.getWarehouseItemStockQty(destinationId, itemId), 0.001)
+
+        repository.deleteVoucher(transferId)
+
+        assertEquals(100, repository.getAmmunitionSubUnitCount(sourceId, itemId, "الكتيبة الثانية"))
+        assertEquals(0, repository.getAmmunitionSubUnitCount(destinationId, itemId, "الكتيبة الثانية"))
+        assertEquals(100.0, repository.getWarehouseItemStockQty(sourceId, itemId), 0.001)
+        assertEquals(0.0, repository.getWarehouseItemStockQty(destinationId, itemId), 0.001)
+    }
+
 }
