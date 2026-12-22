@@ -726,6 +726,17 @@ interface ItemUnitSerialDao {
     fun observeSerialsForWarehouses(warehouseIds: List<Long>): Flow<List<ItemUnitSerialRecord>>
 
     @Query("""
+        SELECT DISTINCT TRIM(s.subUnit)
+        FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        WHERE s.warehouseId = :warehouseId
+          AND LOWER(TRIM(i.category)) LIKE '%ذخائر%'
+          AND TRIM(s.subUnit) != ''
+        ORDER BY TRIM(s.subUnit) ASC
+    """)
+    suspend fun getAmmunitionSubUnitsForWarehouse(warehouseId: Long): List<String>
+
+    @Query("""
         SELECT
             s.itemId AS itemId,
             TRIM(s.subUnit) AS subUnit,
