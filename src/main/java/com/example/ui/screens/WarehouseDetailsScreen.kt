@@ -1658,57 +1658,59 @@ private fun WarehouseInventorySpreadsheet(
 
     val rows = remember(items, serialRecords, vouchers, warehouseId, isExcluded, draftSerialUpdates) {
         buildList {
-            items.distinctBy { it.itemId }.forEach { stock ->
-                val warehouseVouchers = vouchers.filter { wrapper ->
-                    wrapper.voucher.sourceWarehouseId == warehouseId ||
-                        wrapper.voucher.destinationWarehouseId == warehouseId
+            // Build indexes once. Filtering every voucher/serial list for every item and
+            // scanning every voucher line for every unit made the old builder quadratic.
+            val warehouseVouchers = vouchers.filter { wrapper ->
+                wrapper.voucher.sourceWarehouseId == warehouseId ||
+                    wrapper.voucher.destinationWarehouseId == warehouseId
+            }
+            val voucherLinesByItem = warehouseVouchers
+                .flatMap { wrapper -> wrapper.items.map { wrapper to it } }
+                .groupBy { it.second.itemId }
+            val latestLineByItem = voucherLinesByItem.mapValues { (_, lines) ->
+                lines.maxByOrNull { it.first.voucher.date }
+            }
+            val receiverCandidates = voucherLinesByItem.values.asSequence()
+                .flatten()
+                .filter { it.second.itemReceiverName.isNotBlank() }
+                .toList()
+            val receiverBySerialId = receiverCandidates
+                .mapNotNull { candidate ->
+                    candidate.second.sourceSerialRecordId?.let { it to candidate }
                 }
-                val latestLine = warehouseVouchers.asSequence()
-                    .flatMap { wrapper ->
-                        wrapper.items.asSequence()
-                            .filter { it.itemId == stock.itemId }
-                            .map { wrapper to it }
-                    }
-                    .maxByOrNull { it.first.voucher.date }
-                val latestVoucher = latestLine?.first?.voucher
-                val latestVoucherItem = latestLine?.second
-                val matchingSerials = serialRecords.filter {
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, candidates) -> candidates.maxByOrNull { it.first.voucher.date }!! }
+            val receiverByUnitIdentity = receiverCandidates
+                .mapNotNull { candidate ->
+                    val line = candidate.second
+                    val unitIndex = line.sourceUnitIndex ?: return@mapNotNull null
+                    Triple(line.itemId, unitIndex, line.serialNumber) to candidate
+                }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, candidates) -> candidates.maxByOrNull { it.first.voucher.date }!! }
+            val serialRecordsByItem = serialRecords.asSequence()
+                .filter {
                     it.warehouseId == warehouseId &&
-                        it.itemId == stock.itemId &&
                         it.isExcluded == isExcluded &&
                         it.disbursedVoucherId == null
-                }.map { draftSerialUpdates[it.id] ?: it }.sortedBy { it.unitIndex }
-                    .ifEmpty {
-                        if (!stock.hasSerialNumbers) emptyList()
-                        else (1..stock.currentStock.toInt().coerceAtLeast(0)).map { unitIndex ->
-                            val temporaryId = Long.MIN_VALUE + stock.itemId * 1_000_000L + unitIndex
-                            ItemUnitSerialRecord(
-                                id = temporaryId,
-                                warehouseId = warehouseId,
-                                itemId = stock.itemId,
-                                unitIndex = unitIndex,
-                                isExcluded = isExcluded
-                            )
-                        }
-                    }
+                }
+                .groupBy { it.itemId }
+
+            items.distinctBy { it.itemId }.forEach { stock ->
+                val latestLine = latestLineByItem[stock.itemId]
+                val latestVoucher = latestLine?.first?.voucher
+                val latestVoucherItem = latestLine?.second
+                val matchingSerials = serialRecordsByItem[stock.itemId].orEmpty()
+                    .map { draftSerialUpdates[it.id] ?: it }
+                    .sortedBy { it.unitIndex }
                 val isAmmunition = isAmmunitionWarehouseCategory(stock.category)
-                if (matchingSerials.isNotEmpty() &&
-                    (!isAmmunition || stock.hasSerialNumbers)
-                ) {
+
+                if (matchingSerials.isNotEmpty() && (!isAmmunition || stock.hasSerialNumbers)) {
+                    // Ammunition is represented by a single quantity row, never one row per round.
                     val visibleSerials = if (isAmmunition) matchingSerials.take(1) else matchingSerials
                     visibleSerials.forEach { serial ->
-                        val receiverLine = warehouseVouchers.asSequence()
-                            .flatMap { wrapper ->
-                                wrapper.items.asSequence()
-                                    .filter {
-                                        it.itemId == stock.itemId &&
-                                            (it.sourceSerialRecordId == serial.id ||
-                                                (it.sourceUnitIndex == serial.unitIndex && it.serialNumber == serial.serialNumber))
-                                    }
-                                    .map { wrapper to it }
-                            }
-                            .filter { it.second.itemReceiverName.isNotBlank() }
-                            .maxByOrNull { it.first.voucher.date }
+                        val receiverLine = receiverBySerialId[serial.id]
+                            ?: receiverByUnitIdentity[Triple(stock.itemId, serial.unitIndex, serial.serialNumber)]
                             ?: latestLine
                         add(
                             WarehouseSpreadsheetRow(
@@ -1735,32 +1737,30 @@ private fun WarehouseInventorySpreadsheet(
                         )
                     }
                 } else {
-                    // Non-ammunition stock is displayed as repeated item rows, one per unit.
-                    // Ammunition remains a single item row regardless of its balance.
-                    val displayedRowCount = if (isAmmunition) 1
-                        else stock.currentStock.toInt().coerceAtLeast(0)
-                    repeat(displayedRowCount) { rowOffset ->
-                        add(
-                            WarehouseSpreadsheetRow(
-                                stock = stock,
-                                serial = null,
-                                selectionKey = "item:${stock.itemId}:row:$rowOffset",
-                                sequence = rowOffset + 1,
-                                receiverName = latestVoucherItem?.itemReceiverName?.trim()
-                                    ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty(),
-                                fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
-                                fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
-                                fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
-                                fallbackNotes = if (rowOffset == 0) latestVoucherItem?.notes.orEmpty() else "",
-                                fuelType = stock.fuelType.ifBlank { "—" },
-                                tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty(),
-                                latestVoucherId = latestVoucher?.id,
-                                latestVoucherItemId = latestVoucherItem?.id,
-                                receiverVoucherId = latestVoucher?.id,
-                                receiverVoucherItemId = latestVoucherItem?.id
-                            )
+                    // Missing unit rows are generated asynchronously from the stock balance.
+                    // Do not allocate one temporary object per stock unit while Room catches up:
+                    // a large balance could otherwise allocate hundreds of thousands of rows.
+                    val receiverLine = latestLine
+                    add(
+                        WarehouseSpreadsheetRow(
+                            stock = stock,
+                            serial = null,
+                            selectionKey = "item:${stock.itemId}:pending",
+                            sequence = 1,
+                            receiverName = latestVoucherItem?.itemReceiverName?.trim()
+                                ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty(),
+                            fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
+                            fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
+                            fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
+                            fallbackNotes = latestVoucherItem?.notes.orEmpty(),
+                            fuelType = stock.fuelType.ifBlank { "—" },
+                            tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty(),
+                            latestVoucherId = latestVoucher?.id,
+                            latestVoucherItemId = latestVoucherItem?.id,
+                            receiverVoucherId = receiverLine?.first?.voucher?.id,
+                            receiverVoucherItemId = receiverLine?.second?.id
                         )
-                    }
+                    )
                 }
             }
         }
