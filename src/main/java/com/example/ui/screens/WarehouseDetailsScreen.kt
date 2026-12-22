@@ -1332,11 +1332,12 @@ fun WarehouseDetailsScreen(
 
     if (pendingWarehouseRowRestores.isNotEmpty()) {
         val restoreRows = pendingWarehouseRowRestores
+        val restoreQuantity = restoreRows.sumOf { it.quantity.coerceAtLeast(0) }
         AlertDialog(
             onDismissRequest = { pendingWarehouseRowRestores = emptyList() },
             title = { Text("تأكيد إعادة الوحدات إلى المخزون الفعلي") },
             text = {
-                Text("سيتم إعادة ${restoreRows.size} وحدة من المستبعدات إلى المخزون الفعلي وزيادة رصيد الصنف بالعدد نفسه. هل تريد المتابعة؟")
+                Text("سيتم إعادة $restoreQuantity وحدة من المستبعدات إلى المخزون الفعلي وزيادة رصيد الصنف بالعدد نفسه. هل تريد المتابعة؟")
             },
             confirmButton = {
                 Button(onClick = {
@@ -1357,7 +1358,7 @@ fun WarehouseDetailsScreen(
     }
 
     if (pendingWarehouseRowDeletions.isNotEmpty()) {
-        val selectedCount = pendingWarehouseRowDeletions.size
+        val selectedCount = pendingWarehouseRowDeletions.sumOf { it.quantity.coerceAtLeast(0) }
         val deletingExcludedRows = pendingWarehouseRowDeletions.all { it.isExcluded }
         SimpleConfirmDialog(
             title = if (deletingExcludedRows) {
@@ -1366,9 +1367,9 @@ fun WarehouseDetailsScreen(
                 "تأكيد حذف الصفوف المحددة"
             },
             message = if (deletingExcludedRows) {
-                "سيتم حذف $selectedCount صفاً محدداً فقط من قائمة المستبعدات. لن يتغير الرصيد الفعلي، وستبقى بقية صفوف الصنف كما هي."
+                "سيتم حذف $selectedCount وحدة محددة فقط من قائمة المستبعدات. لن يتغير الرصيد الفعلي، وستبقى بقية البيانات كما هي."
             } else {
-                "سيتم حذف $selectedCount صفاً محدداً فقط وخفض الرصيد بعدد الوحدات المحذوفة. لن تُحذف الصفوف الأخرى التي تحمل اسم الصنف نفسه."
+                "سيتم حذف $selectedCount وحدة محددة فقط وخفض الرصيد بالعدد نفسه. لن تُحذف بقية دفعات الصنف."
             },
             confirmButtonText = "تأكيد الحذف",
             isDestructive = true,
