@@ -2168,6 +2168,7 @@ class InventoryRepository(
                 check(actual.warehouseId == expected.warehouseId &&
                     actual.itemId == expected.itemId &&
                     actual.unitIndex == expected.unitIndex &&
+                    actual.quantity == expected.quantity &&
                     actual.serialNumber == expected.serialNumber &&
                     actual.subUnit == expected.subUnit &&
                     actual.status == expected.status &&
@@ -4074,6 +4075,7 @@ class InventoryRepository(
                 put("warehouseId", ser.warehouseId)
                 put("itemId", ser.itemId)
                 put("unitIndex", ser.unitIndex)
+                put("quantity", ser.quantity)
                 put("serialNumber", ser.serialNumber)
                 put("subUnit", ser.subUnit)
                 put("status", ser.status)
@@ -4563,6 +4565,7 @@ class InventoryRepository(
                                 warehouseId = obj.getLong("warehouseId"),
                                 itemId = obj.getLong("itemId"),
                                 unitIndex = obj.getInt("unitIndex"),
+                                quantity = obj.optInt("quantity", 1).coerceAtLeast(1),
                                 serialNumber = obj.optString("serialNumber", ""),
                                 subUnit = obj.optString("subUnit", ""),
                                 status = obj.optString("status", "موجود"),
@@ -5277,6 +5280,7 @@ class InventoryRepository(
                             "warehouseId" to serial.warehouseId,
                             "itemId" to serial.itemId,
                             "unitIndex" to serial.unitIndex,
+                            "quantity" to serial.quantity,
                             "serialNumber" to serial.serialNumber,
                             "subUnit" to serial.subUnit,
                             "status" to serial.status,
@@ -5374,6 +5378,7 @@ class InventoryRepository(
                                 "warehouseId" to serial.warehouseId,
                                 "itemId" to serial.itemId,
                                 "unitIndex" to serial.unitIndex,
+                                "quantity" to serial.quantity,
                                 "serialNumber" to serial.serialNumber,
                                 "subUnit" to serial.subUnit,
                                 "status" to serial.status,
@@ -5687,6 +5692,7 @@ class InventoryRepository(
                         "warehouseId" to ser.warehouseId,
                         "itemId" to ser.itemId,
                         "unitIndex" to ser.unitIndex,
+                        "quantity" to ser.quantity,
                         "serialNumber" to ser.serialNumber,
                         "subUnit" to ser.subUnit,
                         "status" to ser.status,
@@ -6137,6 +6143,7 @@ class InventoryRepository(
                                 warehouseId = wId,
                                 itemId = iId,
                                 unitIndex = asInt(p, "unitIndex", 1),
+                                quantity = asInt(p, "quantity", 1).coerceAtLeast(1),
                                 serialNumber = asStr(p, "serialNumber"),
                                 subUnit = asStr(p, "subUnit"),
                                 status = asStr(p, "status", "موجود"),
