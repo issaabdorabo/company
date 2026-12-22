@@ -2272,23 +2272,41 @@ fun ReportsScreen(
                             val count = selectedSuppliers.size
                             Text(if (count == 0) "الموردون" else "الموردون ($count)", fontSize = 10.sp, maxLines = 1)
                         }
-                        OutlinedButton(
-                            onClick = { showReceiverFilterDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
-                        ) {
-                            val count = selectedReceivers.size
-                            Text(if (count == 0) "المستلمون" else "المستلمون ($count)", fontSize = 10.sp, maxLines = 1)
+                        if (selectedReportCategory == "AMMUNITION") {
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    "الكمية",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { showReceiverFilterDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
+                            ) {
+                                val count = selectedReceivers.size
+                                Text(if (count == 0) "المستلمون" else "المستلمون ($count)", fontSize = 10.sp, maxLines = 1)
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { showDisburserFilterDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
-                        ) {
-                            val count = selectedDisbursers.size
-                            Text(if (count == 0) "الصارفون" else "الصارفون ($count)", fontSize = 10.sp, maxLines = 1)
+                        if (selectedReportCategory != "AMMUNITION") {
+                            OutlinedButton(
+                                onClick = { showDisburserFilterDialog = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)
+                            ) {
+                                val count = selectedDisbursers.size
+                                Text(if (count == 0) "الصارفون" else "الصارفون ($count)", fontSize = 10.sp, maxLines = 1)
+                            }
                         }
                     }
                 }
