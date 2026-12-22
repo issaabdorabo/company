@@ -2772,6 +2772,141 @@ class InventoryRepository(
                 warehouseItemAssociationDao.insertAssociation(association.copy(isRemoved = false))
             }
 
+            val isAmmunition = itemById[line.itemId]?.category?.trim()
+                ?.contains("ذخائر", ignoreCase = true) == true
+            if (isAmmunition) {
+                val subUnitLabel = line.serialSubUnit.trim()
+                require(subUnitLabel.isNotBlank()) {
+                    "اختر الوحدة الفرعية التي سيتم التحويل منها للصنف (${line.itemName})"
+                }
+                val normalizedSubUnit = subUnitLabel
+                    .takeUnless { it.equals("بدون وحدة", ignoreCase = true) }
+                    .orEmpty()
+                val roundedQuantity = kotlin.math.round(line.quantity)
+                require(
+                    line.quantity.isFinite() &&
+                        roundedQuantity >= 1.0 &&
+                        roundedQuantity <= Int.MAX_VALUE.toDouble() &&
+                        kotlin.math.abs(line.quantity - roundedQuantity) <= 0.0001
+                ) {
+                    "كمية الذخائر المحولة للصنف (${line.itemName}) يجب أن تكون عدداً صحيحاً"
+                }
+                val requestedCount = roundedQuantity.toInt()
+                val explicitBatchId = line.sourceSerialRecordId?.takeIf { it > 0L }
+
+                if (allowAlreadyAtDestination && explicitBatchId != null) {
+                    val alreadyMoved = itemUnitSerialDao.getSerialById(explicitBatchId)
+                    if (alreadyMoved?.warehouseId == destinationWarehouseId) {
+                        require(
+                            alreadyMoved.itemId == line.itemId &&
+                                alreadyMoved.subUnit.trim().equals(normalizedSubUnit, ignoreCase = true) &&
+                                alreadyMoved.quantity == requestedCount
+                        ) {
+                            "دفعة الذخائر المستلمة لا تطابق كمية أو وحدة سند التحويل"
+                        }
+                        normalized.add(
+                            line.copy(
+                                sourceUnitIndex = line.sourceUnitIndex ?: alreadyMoved.unitIndex,
+                                quantity = alreadyMoved.quantity.toDouble(),
+                                singleQuantity = alreadyMoved.quantity.toDouble()
+                            )
+                        )
+                        continue
+                    }
+                }
+
+                val activeBatches = itemUnitSerialDao.getAmmunitionSerialsForSubUnit(
+                    warehouseId = sourceWarehouseId,
+                    itemIds = listOf(line.itemId),
+                    subUnit = normalizedSubUnit,
+                    isExcluded = false
+                ).filter { it.disbursedVoucherId == null && it.quantity > 0 }
+                val sourceBatches = if (explicitBatchId != null) {
+                    activeBatches.filter { it.id == explicitBatchId }
+                } else {
+                    activeBatches
+                }
+                if (explicitBatchId != null && sourceBatches.isEmpty()) {
+                    throw IllegalStateException("دفعة الذخائر المحددة لم تعد موجودة في مخزن المصدر")
+                }
+
+                var remaining = requestedCount
+                val reservedForItem = reservedSerialIds.getOrPut(line.itemId) { mutableSetOf() }
+                var segmentIndex = 0
+                for (batch in sourceBatches) {
+                    if (remaining <= 0) break
+                    if (batch.id in reservedForItem) continue
+                    val available = batch.quantity.coerceAtLeast(0)
+                    if (available <= 0) continue
+                    val taken = minOf(available, remaining)
+                    val originalSourceIndex = batch.unitIndex
+                    val destinationIndex = nextIndex(destinationWarehouseId, line.itemId, destinationNextIndex)
+                    val destinationBatch = if (taken == available) {
+                        batch.copy(
+                            warehouseId = destinationWarehouseId,
+                            unitIndex = destinationIndex,
+                            disbursedVoucherId = null,
+                            updatedAt = updatedAt
+                        ).also { itemUnitSerialDao.insertOrUpdateSerial(it) }
+                    } else {
+                        itemUnitSerialDao.insertOrUpdateSerial(
+                            batch.copy(quantity = available - taken, updatedAt = updatedAt)
+                        )
+                        var pending = batch.copy(
+                            id = nextCloudSafeId(),
+                            warehouseId = destinationWarehouseId,
+                            unitIndex = destinationIndex,
+                            quantity = taken,
+                            disbursedVoucherId = null,
+                            updatedAt = updatedAt
+                        )
+                        while (true) {
+                            val inserted = itemUnitSerialDao.insertSerialsIfAbsent(listOf(pending)).singleOrNull()
+                                ?: throw IllegalStateException("تعذر حفظ دفعة الذخائر في المخزن المستلم")
+                            if (inserted > 0L) break
+                            pending = pending.copy(id = nextCloudSafeId())
+                        }
+                        pending
+                    }
+                    val persisted = itemUnitSerialDao.getSerialById(destinationBatch.id)
+                        ?: throw IllegalStateException("تعذر العثور على دفعة الذخائر في المخزن المستلم")
+                    check(
+                        persisted.warehouseId == destinationWarehouseId &&
+                            persisted.itemId == line.itemId &&
+                            persisted.quantity == taken &&
+                            persisted.subUnit.trim().equals(normalizedSubUnit, ignoreCase = true)
+                    ) {
+                        "لم يتم حفظ كمية الذخائر المحولة بالكامل"
+                    }
+                    reservedForItem.add(destinationBatch.id)
+                    normalized.add(
+                        line.copy(
+                            id = if (segmentIndex == 0) line.id else 0L,
+                            packageQuantity = 0.0,
+                            mediumQuantity = 0.0,
+                            singleQuantity = taken.toDouble(),
+                            quantity = taken.toDouble(),
+                            sourceSerialRecordId = destinationBatch.id,
+                            sourceUnitIndex = originalSourceIndex,
+                            serialNumber = persisted.serialNumber,
+                            itemStatus = persisted.status,
+                            serialSubUnit = subUnitLabel,
+                            serialStatusDate = persisted.statusDate,
+                            serialFuelTypeOverride = persisted.fuelTypeOverride,
+                            serialFuelTankCapacityOverride = persisted.fuelTankCapacityOverride,
+                            notes = persisted.notes
+                        )
+                    )
+                    segmentIndex++
+                    remaining -= taken
+                }
+                require(remaining == 0) {
+                    val availableCount = sourceBatches.sumOf { it.quantity.coerceAtLeast(0) }
+                    "الرصيد غير كافٍ في الفرعية ($normalizedSubUnit) للصنف (${line.itemName}). المتاح: $availableCount"
+                }
+                continue
+            }
+
             val isSerialized = itemById[line.itemId]?.hasSerialNumbers == true ||
                 (line.sourceSerialRecordId ?: 0L) > 0L
             if (!isSerialized) {
@@ -2907,7 +3042,7 @@ class InventoryRepository(
 
         // unitIndex is an ordinal within each warehouse, not the permanent unit identity.
         // Re-sequence both warehouses after moving selected records, preserving each ID.
-        items.asSequence()
+        normalized.asSequence()
             .filter { itemById[it.itemId]?.hasSerialNumbers == true || (it.sourceSerialRecordId ?: 0L) > 0L }
             .map { it.itemId }
             .distinct()
