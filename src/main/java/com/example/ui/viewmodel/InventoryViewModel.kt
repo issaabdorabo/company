@@ -6280,18 +6280,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun findChangedSerialRecords(serials: List<ItemUnitSerialRecord>): List<SerialRecordChange> {
         if (serials.isEmpty()) return emptyList()
-        val existingByWarehouseItem = serials
-            .map { it.warehouseId to it.itemId }
-            .distinct()
-            .associateWith { key ->
-                repository.getAllSerialsForWarehouseItem(key.first, key.second)
-                    .associateBy { it.id }
-            }
+        // Existing row IDs are globally unique. Read only the rows being edited rather
+        // than materializing every serial unit for each affected item on every save.
+        val existingById = repository.getSerialRecordsByIds(
+            serials.mapNotNull { it.id.takeIf { id -> id > 0L } }
+        ).associateBy { it.id }
         return serials.mapNotNull { candidate ->
             // A unit's database ID is its identity. Never match a new row or a missing ID
             // to another unit merely because the visible sequence number is the same.
-            val old = candidate.id.takeIf { it > 0L }
-                ?.let { id -> existingByWarehouseItem[candidate.warehouseId to candidate.itemId]?.get(id) }
+            val old = candidate.id.takeIf { it > 0L }?.let(existingById::get)
             val changed = old == null ||
                 old.unitIndex != candidate.unitIndex ||
                 old.quantity != candidate.quantity ||
@@ -6479,6 +6476,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             warehouseIds = warehouseIds,
             targetItemIds = itemIds,
             targetVoucherIds = emptySet(),
+            serialRecordsOverride = serials,
             title = title,
             details = details,
             actorName = actorName,
@@ -6528,12 +6526,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         viewModelScope.launch {
             try {
-                val saved = saveSerialsAndGet(serials)
-                val changed = findChangedSerialRecords(saved)
-                _userMessage.emit(
-                    if (changed.isEmpty()) "تم حفظ الأرقام المميزة والحالات بنجاح"
-                    else "تم حفظ الأرقام المميزة والحالات بنجاح"
-                )
+                saveSerialsAndGet(serials)
+                _userMessage.emit("تم حفظ الأرقام المميزة والحالات بنجاح")
                 onDone()
             } catch (cancelled: CancellationException) {
                 throw cancelled
