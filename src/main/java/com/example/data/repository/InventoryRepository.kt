@@ -3307,9 +3307,7 @@ class InventoryRepository(
         voucherItems: List<VoucherItem>,
         allowedAdditionalSubUnits: List<String> = emptyList()
     ) {
-        val ammunitionItemIds = itemDao.getAllItemsList()
-            .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
-            .mapTo(mutableSetOf()) { it.id }
+        val ammunitionItemIds = itemDao.getAmmunitionItemIds().toHashSet()
         val inwardLines = voucherItems.filter { it.itemId in ammunitionItemIds }
         if (inwardLines.isEmpty()) return
 
@@ -3427,12 +3425,10 @@ class InventoryRepository(
             if (voucher.voucherType == VoucherType.INWARD) {
                 val destinationId = voucher.destinationWarehouseId
                     ?: throw IllegalArgumentException("يرجى اختيار مخزن الاستلام")
-                val ammunitionItemIds = itemDao.getAllItemsList()
-                    .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
-                    .mapTo(mutableSetOf()) { it.id }
-                itemsWithVoucherId.map { it.itemId }.filter { it in ammunitionItemIds }.distinct().forEach { itemId ->
-                    val association = warehouseItemAssociationDao.getAllAssociationsList()
-                        .firstOrNull { it.warehouseId == destinationId && it.itemId == itemId }
+                val ammunitionItemIds = itemDao.getAmmunitionItemIds().toHashSet()
+                itemsWithVoucherId.asSequence().map { it.itemId }
+                    .filter { it in ammunitionItemIds }.distinct().forEach { itemId ->
+                    val association = warehouseItemAssociationDao.getAssociation(destinationId, itemId)
                     warehouseItemAssociationDao.insertAssociation(
                         (association ?: WarehouseItemAssociation(warehouseId = destinationId, itemId = itemId))
                             .copy(isRemoved = false)
