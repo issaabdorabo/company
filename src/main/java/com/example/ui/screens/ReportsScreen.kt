@@ -514,6 +514,12 @@ fun ReportsScreen(
             wasAmmunitionReport = false
         }
     }
+    val ammunitionOnlyCategorySelected = selectedItemCategories.size == 1 &&
+        selectedItemCategories.single().trim().contains("ذخائر", ignoreCase = true)
+    LaunchedEffect(ammunitionOnlyCategorySelected) {
+        // Ammunition reports use quantity batches, not individual readiness states.
+        if (ammunitionOnlyCategorySelected) selectedSerialStatuses.clear()
+    }
     val serialEnabledItemIds = allItems.filter { it.hasSerialNumbers }.map { it.id }.toSet()
     val reportSerialRecords = remember(reportSerialRecordsSource, reportWarehouseItemPairs) {
         reportSerialRecordsSource.filter { (it.warehouseId to it.itemId) in reportWarehouseItemPairs }
@@ -2182,39 +2188,55 @@ fun ReportsScreen(
                     if (selectedReportCategory != "AMMUNITION" &&
                         (serialEnabledItemIds.isNotEmpty() || reportSerialRecords.isNotEmpty())
                     ) {
-                        Text("فلاتر حالات صفوف الأصناف", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (ammunitionOnlyCategorySelected) "الكمية والوحدات الفرعية"
+                            else "فلاتر حالات صفوف الأصناف",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             contentPadding = PaddingValues(vertical = 2.dp)
                         ) {
-                            item {
-                                FilterChip(
-                                    selected = selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty(),
-                                    onClick = {
-                                        selectedSerialStatuses.clear()
-                                        selectedSerialSubUnits.clear()
-                                    },
-                                    label = { Text("كل الحالات والوحدات", fontSize = 10.sp, maxLines = 1) }
-                                )
-                            }
-                            items(serialStatusOptions) { status ->
-                                FilterChip(
-                                    selected = status in selectedSerialStatuses,
-                                    onClick = {
-                                        if (status in selectedSerialStatuses) {
-                                            selectedSerialStatuses.remove(status)
-                                        } else {
-                                            selectedSerialStatuses.add(status)
-                                            listOf(
-                                                ReportGenerator.ReportColumn.SERIAL_NUMBER,
-                                                ReportGenerator.ReportColumn.ITEM_STATUS,
-                                                ReportGenerator.ReportColumn.SUB_UNIT
-                                            ).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
-                                        }
-                                    },
-                                    label = { Text(status, fontSize = 10.sp, maxLines = 1) }
-                                )
+                            if (ammunitionOnlyCategorySelected) {
+                                item {
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = {},
+                                        enabled = false,
+                                        label = { Text("الكمية", fontSize = 10.sp, maxLines = 1) }
+                                    )
+                                }
+                            } else {
+                                item {
+                                    FilterChip(
+                                        selected = selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty(),
+                                        onClick = {
+                                            selectedSerialStatuses.clear()
+                                            selectedSerialSubUnits.clear()
+                                        },
+                                        label = { Text("كل الحالات والوحدات", fontSize = 10.sp, maxLines = 1) }
+                                    )
+                                }
+                                items(serialStatusOptions) { status ->
+                                    FilterChip(
+                                        selected = status in selectedSerialStatuses,
+                                        onClick = {
+                                            if (status in selectedSerialStatuses) {
+                                                selectedSerialStatuses.remove(status)
+                                            } else {
+                                                selectedSerialStatuses.add(status)
+                                                listOf(
+                                                    ReportGenerator.ReportColumn.SERIAL_NUMBER,
+                                                    ReportGenerator.ReportColumn.ITEM_STATUS,
+                                                    ReportGenerator.ReportColumn.SUB_UNIT
+                                                ).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
+                                            }
+                                        },
+                                        label = { Text(status, fontSize = 10.sp, maxLines = 1) }
+                                    )
+                                }
                             }
                             items(serialSubUnitOptions) { subUnit ->
                                 FilterChip(
