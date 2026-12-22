@@ -1512,24 +1512,45 @@ class InventoryRepository(
             )
 
             val storedSubUnit = subUnit.trim().takeUnless { it == "بدون وحدة" }.orEmpty()
-            val row = ItemUnitSerialRecord(
-                id = nextCloudSafeId(),
+            // Reuse the single adjustment-owned quantity row for this item/sub-unit.
+            // Receipt batches remain linked to their inward voucher and are never merged
+            // into this row, so editing a count cannot corrupt receipt deletion/restore.
+            val existingAdjustmentRow = itemUnitSerialDao.getAmmunitionSerialsForSubUnit(
                 warehouseId = warehouseId,
-                itemId = itemId,
-                unitIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1,
+                itemIds = listOf(itemId),
                 subUnit = storedSubUnit,
-                quantity = additionalUnits,
-                status = "موجود",
-                updatedAt = now
-            )
-            var pending = row
-            while (true) {
-                val inserted = itemUnitSerialDao.insertSerialsIfAbsent(listOf(pending)).singleOrNull()
-                    ?: throw IllegalStateException("تعذر تأكيد حفظ كمية الذخائر؛ أُلغيت العملية")
-                if (inserted > 0L) break
-                pending = pending.copy(id = nextCloudSafeId())
+                isExcluded = false
+            ).firstOrNull { it.disbursedVoucherId == null && it.inwardVoucherId == null }
+            val changedRow = if (existingAdjustmentRow != null) {
+                val mergedQuantity = existingAdjustmentRow.quantity.toLong() + additionalUnits.toLong()
+                require(mergedQuantity <= Int.MAX_VALUE) {
+                    "إجمالي كمية الذخائر أكبر من الحد المسموح"
+                }
+                existingAdjustmentRow.copy(
+                    quantity = mergedQuantity.toInt(),
+                    updatedAt = now
+                ).also { itemUnitSerialDao.insertOrUpdateSerial(it) }
+            } else {
+                val row = ItemUnitSerialRecord(
+                    id = nextCloudSafeId(),
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    unitIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1,
+                    subUnit = storedSubUnit,
+                    quantity = additionalUnits,
+                    status = "موجود",
+                    updatedAt = now
+                )
+                var pending = row
+                while (true) {
+                    val inserted = itemUnitSerialDao.insertSerialsIfAbsent(listOf(pending)).singleOrNull()
+                        ?: throw IllegalStateException("تعذر تأكيد حفظ كمية الذخائر؛ أُلغيت العملية")
+                    if (inserted > 0L) break
+                    pending = pending.copy(id = nextCloudSafeId())
+                }
+                pending
             }
-            adjustmentId to listOf(pending)
+            adjustmentId to listOf(changedRow)
         }
     }
 
