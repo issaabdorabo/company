@@ -72,6 +72,9 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE id = :id LIMIT 1")
     suspend fun getItemById(id: Long): Item?
 
+    @Query("SELECT id FROM items WHERE LOWER(TRIM(category)) LIKE '%ذخائر%'")
+    suspend fun getAmmunitionItemIds(): List<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(item: Item): Long
 
@@ -323,6 +326,9 @@ interface WarehouseItemAssociationDao {
 
     @Query("SELECT * FROM warehouse_items WHERE warehouseId IN (:warehouseIds) AND itemId IN (:itemIds)")
     suspend fun getAssociationsForWarehouseItems(warehouseIds: List<Long>, itemIds: List<Long>): List<WarehouseItemAssociation>
+
+    @Query("SELECT * FROM warehouse_items WHERE warehouseId = :warehouseId AND itemId = :itemId LIMIT 1")
+    suspend fun getAssociation(warehouseId: Long, itemId: Long): WarehouseItemAssociation?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAssociation(association: WarehouseItemAssociation)
