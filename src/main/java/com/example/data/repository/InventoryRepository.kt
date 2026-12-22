@@ -2624,9 +2624,10 @@ class InventoryRepository(
             require(selected.isNotEmpty() && selected.size == serialRecordIds.size) {
                 "تغيرت الوحدات المحددة؛ حدّث القائمة ثم أعد المحاولة"
             }
+            val selectedQuantity = selected.sumOf { it.quantity.coerceAtLeast(0) }.toDouble()
             val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
-            require(currentQuantity + 0.0001 >= selected.size.toDouble()) {
-                "الرصيد الفعلي لا يكفي لاستبعاد الوحدات المحددة"
+            require(currentQuantity + 0.0001 >= selectedQuantity) {
+                "الرصيد الفعلي لا يكفي لاستبعاد الكمية المحددة"
             }
             val now = System.currentTimeMillis()
             val excluded = selected.map { row ->
@@ -2643,8 +2644,8 @@ class InventoryRepository(
             val adjustmentId = adjustWarehouseStock(
                 warehouseId = warehouseId,
                 itemId = itemId,
-                newQuantity = (currentQuantity - selected.size).coerceAtLeast(0.0),
-                reasonNote = "استبعاد ${selected.size} وحدة إلى المستبعدات: ${exclusionReason.trim()}",
+                newQuantity = (currentQuantity - selectedQuantity).coerceAtLeast(0.0),
+                reasonNote = "استبعاد ${selectedQuantity.toInt()} وحدة إلى المستبعدات: ${exclusionReason.trim()}",
                 actorName = actorName,
                 actorDeviceName = actorDeviceName,
                 voucherSupplierName = "استبعاد إلى المستبعدات"
@@ -2688,6 +2689,7 @@ class InventoryRepository(
             require(conflictingNumber == null) {
                 "لا يمكن استعادة الرقم المميز ($conflictingNumber) لأنه مستخدم بالفعل للصنف نفسه في المخزن الفعلي. غيّر الرقم أو عالج التعارض أولاً."
             }
+            val restoreCount = selected.sumOf { it.quantity.coerceAtLeast(0) }
             val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
             val nextIndex = (itemUnitSerialDao.getMaxUnitIndex(warehouseId, itemId) ?: 0) + 1
             val now = System.currentTimeMillis()
@@ -2703,8 +2705,8 @@ class InventoryRepository(
             val adjustmentId = adjustWarehouseStock(
                 warehouseId = warehouseId,
                 itemId = itemId,
-                newQuantity = currentQuantity + restored.size,
-                reasonNote = "توريد ${restored.size} وحدة من المستبعدات إلى المخزون الفعلي",
+                newQuantity = currentQuantity + restoreCount,
+                reasonNote = "توريد $restoreCount وحدة من المستبعدات إلى المخزون الفعلي",
                 actorName = actorName,
                 actorDeviceName = actorDeviceName,
                 voucherSupplierName = "توريد من المستبعدات"
