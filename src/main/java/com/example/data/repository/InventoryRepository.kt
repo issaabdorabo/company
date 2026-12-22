@@ -144,7 +144,8 @@ data class SerialUnitDeletionResult(
     val excessRecordsDeleted: Int,
     val balanceReduced: Double,
     val retainedSelectedRecordIds: Set<Long>,
-    val changedRecords: List<ItemUnitSerialRecord> = emptyList()
+    val changedRecords: List<ItemUnitSerialRecord> = emptyList(),
+    val archiveRecords: List<ItemUnitSerialRecord> = deletedRecords
 )
 
 data class PersonnelImportResult(
@@ -1953,6 +1954,7 @@ class InventoryRepository(
             var remaining = unitsToRemove
             val deletedRows = mutableListOf<ItemUnitSerialRecord>()
             val changedRows = mutableListOf<ItemUnitSerialRecord>()
+            val archiveRows = mutableListOf<ItemUnitSerialRecord>()
             val now = System.currentTimeMillis()
             rows.forEach { record ->
                 if (remaining <= 0) return@forEach
@@ -1965,6 +1967,7 @@ class InventoryRepository(
                         "تغيرت سجلات الذخائر أثناء الحفظ؛ لم يكتمل تعديل العدد"
                     }
                     deletedRows += record
+                    archiveRows += record
                 } else {
                     val updated = record.copy(
                         quantity = currentBatchCount - taken,
@@ -1972,6 +1975,13 @@ class InventoryRepository(
                     )
                     itemUnitSerialDao.insertOrUpdateSerial(updated)
                     changedRows += updated
+                    // Keep the removed portion independently recoverable without
+                    // overwriting the smaller remaining batch on restore.
+                    archiveRows += record.copy(
+                        id = nextCloudSafeId(),
+                        quantity = taken,
+                        updatedAt = now
+                    )
                 }
                 remaining -= taken
             }
@@ -1999,7 +2009,8 @@ class InventoryRepository(
                 excessRecordsDeleted = excessRecordsDeleted,
                 balanceReduced = balanceReduction,
                 retainedSelectedRecordIds = emptySet(),
-                changedRecords = changedRows
+                changedRecords = changedRows,
+                archiveRecords = archiveRows
             )
         }
     }
