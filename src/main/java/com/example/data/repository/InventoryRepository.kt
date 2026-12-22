@@ -3651,7 +3651,7 @@ class InventoryRepository(
         // complete catalogue even though almost all pairs were discarded.
         val removedPairs = HashSet<Pair<Long, Long>>()
         val activeMembershipPairs = HashSet<Pair<Long, Long>>()
-        val customMinStockMap = HashMap<Pair<Long, Long>, Double>()
+        val customMinStockMap = HashMap<Pair<Long, Long>, Double?>()
         associations.forEach { association ->
             val key = association.warehouseId to association.itemId
             if (association.isRemoved) removedPairs += key else activeMembershipPairs += key
