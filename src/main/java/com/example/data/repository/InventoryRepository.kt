@@ -2413,6 +2413,11 @@ class InventoryRepository(
         itemUnitSerialDao.getAllSerialsForWarehouse(warehouseId)
     }
 
+    suspend fun getNonAmmunitionSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord> =
+        withContext(Dispatchers.IO) {
+            itemUnitSerialDao.getNonAmmunitionSerialsForWarehouse(warehouseId)
+        }
+
     suspend fun getExcludedSerialsList(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord> =
         withContext(Dispatchers.IO) { itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId) }
 
