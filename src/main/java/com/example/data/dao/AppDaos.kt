@@ -372,6 +372,9 @@ interface StockAdjustmentDao {
     @Query("SELECT * FROM stock_adjustments WHERE id IN (:ids)")
     suspend fun getLogsByIds(ids: List<Long>): List<StockAdjustmentLog>
 
+    @Query("SELECT * FROM stock_adjustments WHERE warehouseId IN (:warehouseIds) AND itemId IN (:itemIds) ORDER BY adjustedAt DESC")
+    suspend fun getLogsForWarehouseItems(warehouseIds: List<Long>, itemIds: List<Long>): List<StockAdjustmentLog>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: StockAdjustmentLog): Long
 
