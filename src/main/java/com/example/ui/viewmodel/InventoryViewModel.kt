@@ -4436,14 +4436,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     // per-unit serial reconciliation path. Avoid even collecting the
                     // full stock snapshot for ammunition-only receipts/transfers.
                     if (nonAmmunitionItemIds.isNotEmpty()) {
-                        val latestStock = repository.getCombinedStockStream().first()
                         affectedWarehouseIds.forEach { warehouseId ->
                             nonAmmunitionItemIds.forEach { itemId ->
-                                val expectedCount = latestStock.warehouseItemStocks
-                                    .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
-                                    ?.currentStock
-                                    ?.toInt()
-                                    ?.coerceAtLeast(0) ?: 0
+                                // Reconcile only the touched stock pair. Building the complete
+                                // combined-stock snapshot for every receipt/transfer scales with
+                                // the entire inventory and unnecessarily delays voucher saves.
+                                val expectedCount = repository.getWarehouseItemStockQty(
+                                    warehouseId = warehouseId,
+                                    itemId = itemId
+                                ).toInt().coerceAtLeast(0)
                                 val reconciliation = repository.ensureSerialUnitsForStock(
                                     warehouseId = warehouseId,
                                     itemId = itemId,
