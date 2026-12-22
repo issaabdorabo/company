@@ -4400,7 +4400,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 ) {
                     // Reuse the catalogue already observed by this ViewModel instead
                     // of reading the entire items table again after the receipt commits.
-                    val catalogById = items.value.associateBy { it.id }
+                    val catalogById = this@InventoryViewModel.items.value.associateBy { it.id }
                     val affectedItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId })
                         .distinct()
                     val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
