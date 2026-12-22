@@ -635,8 +635,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val excelImportProgress: StateFlow<Int?> = _excelImportProgress.asStateFlow()
 
     private var subSyncJob: Job? = null
-    private var ammunitionCloudSyncJob: Job? = null
     private var presenceHeartbeatJob: Job? = null
+    private val queuedCloudSyncLock = Any()
+    private var queuedCloudSyncJob: Job? = null
+    private var queuedCloudSyncRequested = false
     private var deviceRevocationJob: Job? = null
     private var workspaceRealtimeJob: Job? = null
     private val subSyncMutex = Mutex()
@@ -810,7 +812,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         workspaceRealtimeJob?.cancel()
         connectivitySyncJob?.cancel()
-        ammunitionCloudSyncJob?.cancel()
+        queuedCloudSyncJob?.cancel()
         super.onCleared()
         subSyncJob?.cancel()
         presenceHeartbeatJob?.cancel()
@@ -2590,6 +2592,46 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Single-flight foreground synchronization for local mutations.
+     * Rapid edits are collected into one run; edits queued while a run is active
+     * request one follow-up run instead of spawning an unbounded set of sync jobs.
+     */
+    private fun scheduleQueuedCloudSync(coalesceDelayMs: Long = 400L) {
+        SupabaseSyncWorker.requestImmediate(getApplication())
+        synchronized(queuedCloudSyncLock) {
+            queuedCloudSyncRequested = true
+            if (queuedCloudSyncJob?.isActive == true) return
+            queuedCloudSyncJob = viewModelScope.launch(Dispatchers.IO) {
+                while (true) {
+                    delay(coalesceDelayMs)
+                    synchronized(queuedCloudSyncLock) {
+                        // Every request up to this point has already persisted its outbox event.
+                        // The sync about to start will read all of them in one batch.
+                        queuedCloudSyncRequested = false
+                    }
+                    runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                        .onSuccess { _lastSyncError.value = null }
+                        .onFailure { error ->
+                            if (!isTransientCloudFailure(error)) {
+                                _lastSyncError.value =
+                                    "تم حفظ التغييرات محلياً ووضعها في طابور المزامنة: ${formatCloudSyncFailure(error)}"
+                            }
+                        }
+                    val runAgain = synchronized(queuedCloudSyncLock) {
+                        if (queuedCloudSyncRequested) {
+                            true
+                        } else {
+                            queuedCloudSyncJob = null
+                            false
+                        }
+                    }
+                    if (!runAgain) break
+                }
+            }
+        }
+    }
+
     private fun notifyAndPropagate(
         action: DeviceAction? = null,
         notificationTitle: String,
@@ -2719,16 +2761,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 endBusyOperation(busyToken)
             }
 
-            // WorkManager waits for connectivity; the foreground sync attempt is detached
-            // from the operation spinner because the local mutation and outbox are already safe.
-            SupabaseSyncWorker.requestImmediate(getApplication())
-            viewModelScope.launch {
-                runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                    .onSuccess { _lastSyncError.value = null }
-                    .onFailure { error ->
-                        _lastSyncError.value = "تم حفظ العملية محلياً، وستتم مزامنتها عبر الخدمة السحابية عند عودة الإنترنت: ${error.localizedMessage ?: "لا يوجد اتصال"}"
-                    }
-            }
+            // Coalesce bursts of row edits into one foreground sync. The durable outbox
+            // already contains the local changes and WorkManager covers offline/retry cases.
+            scheduleQueuedCloudSync()
         }
     }
 
@@ -2741,14 +2776,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         targetVoucherIds: Set<Long> = emptySet()
     ) {
         // Room remains the local source of truth; Supabase carries collaboration sync.
-        SupabaseSyncWorker.requestImmediate(getApplication())
-        viewModelScope.launch {
-            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                .onSuccess { _lastSyncError.value = null }
-                .onFailure { error ->
-                    _lastSyncError.value = "تم حفظ التغيير محلياً، وستتم مزامنته عبر الخدمة السحابية عند عودة الإنترنت: ${formatCloudSyncFailure(error)}"
-                }
-        }
+        scheduleQueuedCloudSync()
     }
 
     // The personnel warehouse is a reserved workspace module, created only by the owner.
@@ -3459,20 +3487,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun scheduleAmmunitionCloudSync() {
-        SupabaseSyncWorker.requestImmediate(getApplication())
-        // Coalesce consecutive edits in the same table into one background fallback.
-        // WorkManager remains responsible for retrying if the network is unavailable.
-        ammunitionCloudSyncJob?.cancel()
-        ammunitionCloudSyncJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(900L)
-            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                .onFailure { error ->
-                    if (!isTransientCloudFailure(error)) {
-                        _lastSyncError.value =
-                            "تم حفظ تعديل الذخائر محلياً ووضعه في طابور المزامنة: ${formatCloudSyncFailure(error)}"
-                    }
-                }
-        }
+        scheduleQueuedCloudSync(coalesceDelayMs = 900L)
     }
 
     // 3. Stock Adjustment inside Warehouse
@@ -6507,16 +6522,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun requestSerialCloudSync() {
-        viewModelScope.launch {
-            if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return@launch
-            SupabaseSyncWorker.requestImmediate(getApplication())
-            runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                .onSuccess { _lastSyncError.value = null }
-                .onFailure { error ->
-                    _lastSyncError.value =
-                        "تم حفظ بيانات الوحدة على الجهاز، وستبقى محفوظة للمزامنة: ${formatCloudSyncFailure(error)}"
-                }
-        }
+        if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return
+        scheduleQueuedCloudSync()
     }
 
     fun saveSerials(
