@@ -5513,7 +5513,8 @@ class InventoryRepository(
         warehouseIds: Set<Long>,
         itemIds: Set<Long>,
         serialRecordsOverride: List<ItemUnitSerialRecord>? = null,
-        targetAdjustmentIdsOverride: Set<Long>? = null
+        targetAdjustmentIdsOverride: Set<Long>? = null,
+        includeAdjustmentHistory: Boolean = true
     ): List<CloudEntityUpsert> = withContext(Dispatchers.IO) {
         if (warehouseIds.isEmpty() || itemIds.isEmpty()) return@withContext emptyList()
         val result = mutableListOf<CloudEntityUpsert>()
@@ -5539,9 +5540,13 @@ class InventoryRepository(
 
         val adjustmentRows = targetAdjustmentIdsOverride?.let { ids ->
             if (ids.isEmpty()) emptyList() else adjustmentDao.getLogsByIds(ids.toList())
-        } ?: warehouseIds.toList().chunked(400).flatMap { warehouseBatch ->
-            itemIds.toList().chunked(400).flatMap { itemBatch ->
-                adjustmentDao.getLogsForWarehouseItems(warehouseBatch, itemBatch)
+        } ?: if (!includeAdjustmentHistory) {
+            emptyList()
+        } else {
+            warehouseIds.toList().chunked(400).flatMap { warehouseBatch ->
+                itemIds.toList().chunked(400).flatMap { itemBatch ->
+                    adjustmentDao.getLogsForWarehouseItems(warehouseBatch, itemBatch)
+                }
             }
         }
         adjustmentRows.forEach { adjustment ->
