@@ -1042,7 +1042,35 @@ fun ReportsScreen(
                     // Row-managed warehouse items carry per-row status even when the
                     // catalogue's serial-number option is disabled. Prefer those rows
                     // whenever they exist so status values are not replaced by the balance.
-                    if (serialFiltersActive || itemHasSerialNumbers || activeUnitRows.isNotEmpty()) {
+                    val isAmmunitionStock = (itemCategoryById[stock.itemId] ?: stock.category)
+                        .trim().contains("ذخائر", ignoreCase = true)
+                    if (isAmmunitionStock) {
+                        // Ammunition is a quantity matrix: one report row per item/warehouse,
+                        // never one row per physical round or legacy serial batch.
+                        val subUnitQuantities = activeUnitRows
+                            .filter { it.disbursedVoucherId == null && !it.isExcluded }
+                            .groupBy { it.subUnit.trim().ifBlank { "بدون وحدة فرعية" } }
+                            .mapValues { (_, batches) -> batches.sumOf { it.quantity.coerceAtLeast(0) }.toDouble() }
+                        rows.add(
+                            ReportGenerator.ReportRowData(
+                                voucherNumber = "-",
+                                warehouseName = stock.warehouseName,
+                                itemName = stock.itemName,
+                                itemUnit = stock.itemUnit,
+                                beneficiaryName = "-",
+                                receiverName = itemCustodianName(stock.warehouseId, stock.itemId),
+                                disburserName = "-",
+                                voucherDate = "-",
+                                quantity = stock.currentStock,
+                                totalQuantity = stock.currentStock,
+                                minStockLevel = stock.minStockLevel,
+                                unitPrice = stock.purchasePrice,
+                                totalValue = stock.currentStock * stock.purchasePrice,
+                                warehouseQuantities = mapOf(stock.warehouseName to stock.currentStock),
+                                subUnitQuantities = subUnitQuantities
+                            )
+                        )
+                    } else if (serialFiltersActive || itemHasSerialNumbers || activeUnitRows.isNotEmpty()) {
                         val matchingSerials = activeUnitRows
                             .filter { matchesSerialFilter(stock.itemId, it.serialNumber, it.status, it.subUnit) }
                             .sortedBy { it.unitIndex }
@@ -1813,7 +1841,7 @@ fun ReportsScreen(
                     serial.subUnit.trim().ifBlank { "بدون وحدة فرعية" }
                 )
             }
-            .eachCount()
+            .fold(0) { total, serial -> total + serial.quantity.coerceAtLeast(0) }
         fun countUnits(itemId: Long?, column: Triple<String, Long?, String?>): Int =
             ammunitionCountsByItemWarehouseSubUnit.entries.sumOf { (key, count) ->
                 val matchesItem = itemId == null || key.first == itemId
@@ -2151,7 +2179,9 @@ fun ReportsScreen(
                         }
                     }
 
-                    if (serialEnabledItemIds.isNotEmpty() || reportSerialRecords.isNotEmpty()) {
+                    if (selectedReportCategory != "AMMUNITION" &&
+                        (serialEnabledItemIds.isNotEmpty() || reportSerialRecords.isNotEmpty())
+                    ) {
                         Text("فلاتر حالات صفوف الأصناف", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
