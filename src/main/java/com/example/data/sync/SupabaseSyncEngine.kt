@@ -515,7 +515,8 @@ class SupabaseSyncEngine(
                 warehouseIds = warehouseIds,
                 itemIds = targetItemIds,
                 serialRecordsOverride = serialRecordsOverride,
-                targetAdjustmentIdsOverride = targetAdjustmentIdsOverride
+                targetAdjustmentIdsOverride = targetAdjustmentIdsOverride,
+                includeAdjustmentHistory = operationType != "EDIT_SERIALS"
             )
         } else if (
             operationType in setOf("ADJUST_STOCK", "EDIT_SERIALS") &&
@@ -523,7 +524,11 @@ class SupabaseSyncEngine(
             targetItemIds.isNotEmpty() &&
             !includeSerialSubUnits
         ) {
-            repository.exportScopedWarehouseItemsForCloud(warehouseIds, targetItemIds)
+            repository.exportScopedWarehouseItemsForCloud(
+                warehouseIds,
+                targetItemIds,
+                includeAdjustmentHistory = operationType != "EDIT_SERIALS"
+            )
         } else {
             repository.exportAllEntitiesForCloud()
         }
