@@ -6197,8 +6197,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
                 )
-                val deletedCount = result.deletedRecords.size
-                val remainingCount = repository.getSerialsList(warehouseId, itemId).size
+                val deletedCount = result.deletedRecords.sumOf { it.quantity.coerceAtLeast(0) }
+                val remainingCount = repository.getSerialsList(warehouseId, itemId)
+                    .sumOf { it.quantity.coerceAtLeast(0) }
                 val balanceText = result.balanceReduced.toString().removeSuffix(".0")
                 val operationDetails = (if (result.excessRecordsDeleted > 0) {
                     "تم حذف $deletedCount سجل ترقيم زائد للصنف $itemName داخل $warehouseName دون تغيير الرصيد. " +
