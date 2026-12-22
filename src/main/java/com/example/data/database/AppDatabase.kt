@@ -85,7 +85,7 @@ class DatabaseConverters {
         PersonnelRecord::class,
         PersonnelLookupOption::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = false
 )
 @TypeConverters(DatabaseConverters::class)
@@ -511,6 +511,97 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "item_unit_serials", "quantity")) {
+                    db.execSQL(
+                        "ALTER TABLE `item_unit_serials` " +
+                            "ADD COLUMN `quantity` INTEGER NOT NULL DEFAULT 1"
+                    )
+                }
+                // Compress legacy ammunition rows that contain no unique serial number.
+                // Keep one durable batch row per identical source/status group and retain
+                // its voucher links, excluded state, metadata, and total physical quantity.
+                db.execSQL("""
+                    CREATE TEMP TABLE `ammo_serial_batch_groups` AS
+                    SELECT
+                        MIN(s.id) AS keepId,
+                        s.warehouseId AS warehouseId,
+                        s.itemId AS itemId,
+                        s.subUnit AS subUnit,
+                        s.status AS status,
+                        s.statusDate AS statusDate,
+                        s.fuelTypeOverride AS fuelTypeOverride,
+                        s.fuelTankCapacityOverride AS fuelTankCapacityOverride,
+                        s.notes AS notes,
+                        s.disbursedVoucherId AS disbursedVoucherId,
+                        s.isExcluded AS isExcluded,
+                        s.exclusionDate AS exclusionDate,
+                        s.exclusionReason AS exclusionReason,
+                        s.exclusionAttachmentsJson AS exclusionAttachmentsJson,
+                        s.receiverNameOverride AS receiverNameOverride,
+                        s.inwardVoucherId AS inwardVoucherId,
+                        SUM(s.quantity) AS totalQuantity,
+                        MIN(s.unitIndex) AS firstUnitIndex,
+                        MAX(s.updatedAt) AS latestUpdatedAt
+                    FROM item_unit_serials AS s
+                    INNER JOIN items AS i ON i.id = s.itemId
+                    WHERE LOWER(TRIM(i.category)) LIKE '%ذخائر%'
+                      AND TRIM(s.serialNumber) = ''
+                    GROUP BY
+                        s.warehouseId,
+                        s.itemId,
+                        s.subUnit,
+                        s.status,
+                        s.statusDate,
+                        s.fuelTypeOverride,
+                        s.fuelTankCapacityOverride,
+                        s.notes,
+                        s.disbursedVoucherId,
+                        s.isExcluded,
+                        s.exclusionDate,
+                        s.exclusionReason,
+                        s.exclusionAttachmentsJson,
+                        s.receiverNameOverride,
+                        s.inwardVoucherId
+                    HAVING COUNT(*) > 1
+                """.trimIndent())
+                db.execSQL("""
+                    UPDATE item_unit_serials
+                    SET
+                        quantity = (SELECT totalQuantity FROM ammo_serial_batch_groups WHERE keepId = item_unit_serials.id),
+                        unitIndex = (SELECT firstUnitIndex FROM ammo_serial_batch_groups WHERE keepId = item_unit_serials.id),
+                        updatedAt = (SELECT latestUpdatedAt FROM ammo_serial_batch_groups WHERE keepId = item_unit_serials.id)
+                    WHERE id IN (SELECT keepId FROM ammo_serial_batch_groups)
+                """.trimIndent())
+                db.execSQL("""
+                    DELETE FROM item_unit_serials
+                    WHERE id IN (
+                        SELECT s.id
+                        FROM item_unit_serials AS s
+                        INNER JOIN ammo_serial_batch_groups AS g
+                            ON s.warehouseId = g.warehouseId
+                            AND s.itemId = g.itemId
+                            AND s.subUnit IS g.subUnit
+                            AND s.status IS g.status
+                            AND s.statusDate IS g.statusDate
+                            AND s.fuelTypeOverride IS g.fuelTypeOverride
+                            AND s.fuelTankCapacityOverride IS g.fuelTankCapacityOverride
+                            AND s.notes IS g.notes
+                            AND s.disbursedVoucherId IS g.disbursedVoucherId
+                            AND s.isExcluded = g.isExcluded
+                            AND s.exclusionDate IS g.exclusionDate
+                            AND s.exclusionReason IS g.exclusionReason
+                            AND s.exclusionAttachmentsJson IS g.exclusionAttachmentsJson
+                            AND s.receiverNameOverride IS g.receiverNameOverride
+                            AND s.inwardVoucherId IS g.inwardVoucherId
+                        WHERE s.id <> g.keepId
+                    )
+                """.trimIndent())
+                db.execSQL("DROP TABLE IF EXISTS ammo_serial_batch_groups")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -541,7 +632,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_20_21,
                         MIGRATION_21_22,
                         MIGRATION_22_23,
-                        MIGRATION_23_24
+                        MIGRATION_23_24,
+                        MIGRATION_24_25
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
