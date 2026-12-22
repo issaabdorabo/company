@@ -3371,16 +3371,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             )
                             deletedRecords = deletion.deletedRecords
                             changedSerialRecords = deletion.changedRecords
+                            val archiveRecords = deletion.archiveRecords
                             adjustmentVoucherId = deletion.adjustmentVoucherId
                             val balanceText = deletion.balanceReduced.toString().removeSuffix(".0")
                             operationDetails = "تم تعديل كمية ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من $previousCount إلى $newCount. تم تخفيض الرصيد بمقدار $balanceText."
-                            auditDetails = if (deletedRecords.isNotEmpty()) {
+                            auditDetails = if (archiveRecords.isNotEmpty()) {
                                 buildDeletedSerialArchiveDetails(
                                     archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
                                     targetSection = "ACTIVE",
                                     restoreQuantity = deletion.balanceReduced,
                                     message = operationDetails,
-                                    records = deletedRecords,
+                                    records = archiveRecords,
                                     warehouseIdOverride = warehouseId,
                                     itemIdOverride = itemId
                                 )
@@ -3399,7 +3400,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             OperationAuditLog(
                                 actorName = actorName,
                                 deviceName = actorDevice,
-                                operationType = if (deletedRecords.isEmpty()) "ADJUST_STOCK" else "DELETED_WAREHOUSE_SERIAL_ROWS",
+                                operationType = if (archiveRecords.isEmpty()) "ADJUST_STOCK" else "DELETED_WAREHOUSE_SERIAL_ROWS",
                                 title = title,
                                 details = auditDetails
                             )
@@ -3419,7 +3420,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                         if (difference < 0 || !voucherQueued) {
                             app.supabaseSyncEngine.enqueueAuditOperation(
-                                operationType = if (deletedRecords.isEmpty()) DeviceAction.ADJUST_STOCK.name else "DELETED_WAREHOUSE_SERIAL_ROWS",
+                                operationType = if (archiveRecordsOrEmpty(deletedRecords).isEmpty()) DeviceAction.ADJUST_STOCK.name else "DELETED_WAREHOUSE_SERIAL_ROWS",
                                 warehouseIds = setOf(warehouseId),
                                 title = title,
                                 details = auditDetails,
