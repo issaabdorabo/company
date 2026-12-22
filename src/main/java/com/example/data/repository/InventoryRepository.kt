@@ -2391,6 +2391,35 @@ class InventoryRepository(
             }
 
             val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
+            val catalogueItem = itemDao.getItemById(itemId)
+            if (catalogueItem?.category?.contains("ذخائر", ignoreCase = true) == true) {
+                // A selected ammunition row is a quantity batch, not one physical round.
+                val removedQuantity = selectedRows.sumOf { it.quantity.coerceAtLeast(0) }.toDouble()
+                val balanceReduction = minOf(currentQuantity.coerceAtLeast(0.0), removedQuantity)
+                selectedRows.forEach { row ->
+                    check(itemUnitSerialDao.deleteSerialById(row.id) == 1) {
+                        "تغيرت دفعة الذخائر أثناء الحذف؛ حدّث الجدول ثم أعد المحاولة"
+                    }
+                }
+                val adjustmentId = if (balanceReduction > 0.0001) {
+                    adjustWarehouseStock(
+                        warehouseId = warehouseId,
+                        itemId = itemId,
+                        newQuantity = (currentQuantity - balanceReduction).coerceAtLeast(0.0),
+                        reasonNote = reasonNote,
+                        actorName = actorName,
+                        actorDeviceName = actorDeviceName
+                    )
+                } else null
+                return@withTransaction SerialUnitDeletionResult(
+                    deletedRecords = selectedRows,
+                    adjustmentVoucherId = adjustmentId,
+                    excessRecordsDeleted = (removedQuantity - balanceReduction).toInt().coerceAtLeast(0),
+                    balanceReduced = balanceReduction,
+                    retainedSelectedRecordIds = emptySet(),
+                    archiveRecords = selectedRows
+                )
+            }
             val deletionPlan = planSerialUnitDeletion(activeRows, serialRecordIds, currentQuantity)
             require(deletionPlan.recordsToDelete.isNotEmpty()) {
                 "لم يتم العثور على سجلات زائدة أو وحدات صالحة للحذف ضمن التحديد الحالي"
