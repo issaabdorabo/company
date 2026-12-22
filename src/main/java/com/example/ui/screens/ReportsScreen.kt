@@ -83,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.ItemUnitSerialRecord
 import com.example.data.model.VoucherType
 import com.example.data.model.Warehouse
 import com.google.firebase.auth.FirebaseAuth
