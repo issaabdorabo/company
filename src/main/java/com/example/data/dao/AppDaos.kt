@@ -569,6 +569,15 @@ interface ItemUnitSerialDao {
     suspend fun getAllSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
 
     @Query("""
+        SELECT s.* FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        WHERE s.warehouseId = :warehouseId
+          AND LOWER(TRIM(i.category)) NOT LIKE '%ذخائر%'
+        ORDER BY s.itemId ASC, s.unitIndex ASC, s.id ASC
+    """)
+    suspend fun getNonAmmunitionSerialsForWarehouse(warehouseId: Long): List<ItemUnitSerialRecord>
+
+    @Query("""
         SELECT * FROM item_unit_serials
         WHERE warehouseId = :warehouseId
           AND itemId IN (:itemIds)
