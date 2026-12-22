@@ -1882,6 +1882,14 @@ class InventoryRepository(
         itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
     }
 
+    /** Load only edited serial rows; table-wide reads made one-cell saves scale with inventory size. */
+    suspend fun getSerialRecordsByIds(ids: Collection<Long>): List<ItemUnitSerialRecord> =
+        withContext(Dispatchers.IO) {
+            ids.asSequence().filter { it > 0L }.distinct().toList()
+                .chunked(400)
+                .flatMap { batch -> itemUnitSerialDao.getSerialsByIds(batch) }
+        }
+
     fun observeAmmunitionSubUnitCounts(
         warehouseId: Long,
         itemIds: Collection<Long>
@@ -5531,8 +5539,10 @@ class InventoryRepository(
 
         val adjustmentRows = targetAdjustmentIdsOverride?.let { ids ->
             if (ids.isEmpty()) emptyList() else adjustmentDao.getLogsByIds(ids.toList())
-        } ?: adjustmentDao.getAllLogs().filter {
-            it.warehouseId in warehouseIds && it.itemId in itemIds
+        } ?: warehouseIds.toList().chunked(400).flatMap { warehouseBatch ->
+            itemIds.toList().chunked(400).flatMap { itemBatch ->
+                adjustmentDao.getLogsForWarehouseItems(warehouseBatch, itemBatch)
+            }
         }
         adjustmentRows.forEach { adjustment ->
                 result.add(
