@@ -620,6 +620,26 @@ interface ItemUnitSerialDao {
     @Query("SELECT * FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId ORDER BY unitIndex ASC, id ASC")
     suspend fun getAllSerialsForWarehouseItem(warehouseId: Long, itemId: Long): List<ItemUnitSerialRecord>
 
+    @Query("""
+        SELECT COALESCE(SUM(s.quantity), 0)
+        FROM item_unit_serials AS s
+        INNER JOIN items AS i ON i.id = s.itemId
+        WHERE s.warehouseId = :warehouseId
+          AND s.itemId = :itemId
+          AND s.disbursedVoucherId IS NULL
+          AND s.isExcluded = 0
+          AND LOWER(TRIM(i.category)) LIKE '%ذخائر%'
+          AND (
+            (:subUnit = '' AND TRIM(s.subUnit) = '')
+            OR LOWER(TRIM(s.subUnit)) = LOWER(TRIM(:subUnit))
+          )
+    """)
+    suspend fun getAmmunitionQuantityForSubUnit(
+        warehouseId: Long,
+        itemId: Long,
+        subUnit: String
+    ): Int
+
     @Query("DELETE FROM item_unit_serials WHERE warehouseId = :warehouseId AND itemId = :itemId")
     suspend fun deleteAllSerialsForWarehouseItem(warehouseId: Long, itemId: Long)
 
@@ -672,8 +692,8 @@ interface ItemUnitSerialDao {
             COALESCE(NULLIF(TRIM(s.status), ''), 'موجود') AS status,
             s.isExcluded AS isExcluded,
             COALESCE(NULLIF(TRIM(s.fuelTypeOverride), ''), '') AS fuelTypeOverride,
-            COUNT(*) AS totalCount,
-            COALESCE(SUM(COALESCE(s.fuelTankCapacityOverride, i.fuelTankCapacity, 0.0)), 0.0) AS fuelCapacityTotal
+            SUM(s.quantity) AS totalCount,
+            COALESCE(SUM(s.quantity * COALESCE(s.fuelTankCapacityOverride, i.fuelTankCapacity, 0.0)), 0.0) AS fuelCapacityTotal
         FROM item_unit_serials AS s
         INNER JOIN items AS i ON i.id = s.itemId
         WHERE s.disbursedVoucherId IS NULL
@@ -710,7 +730,7 @@ interface ItemUnitSerialDao {
             s.itemId AS itemId,
             TRIM(s.subUnit) AS subUnit,
             s.isExcluded AS isExcluded,
-            COUNT(*) AS totalCount
+            SUM(s.quantity) AS totalCount
         FROM item_unit_serials AS s
         INNER JOIN items AS i ON i.id = s.itemId
         WHERE s.warehouseId = :warehouseId
