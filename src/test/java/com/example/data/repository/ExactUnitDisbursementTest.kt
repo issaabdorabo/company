@@ -976,4 +976,98 @@ class ExactUnitDisbursementTest {
         assertEquals(1.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
     }
 
+
+    @Test
+    fun ammunitionReceiptsAndEditsUseQuantityBatchesNotOneRowPerRound() = runBlocking {
+        val warehouseId = repository.insertWarehouse(
+            Warehouse(name = "مخزن الذخائر", managerName = "أمين الذخائر")
+        )
+        val itemId = repository.insertItem(
+            Item(
+                name = "ذخيرة اختبار",
+                unit = "طلقة",
+                category = "ذخائر",
+                hasSerialNumbers = false
+            )
+        )
+        repository.insertSerialSubUnit("الكتيبة الأولى")
+
+        repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "AMMO-IN-001",
+                voucherType = VoucherType.INWARD,
+                destinationWarehouseId = warehouseId,
+                supplierName = "مورد الذخائر"
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "ذخيرة اختبار",
+                    itemUnit = "طلقة",
+                    quantity = 1200.0,
+                    singleQuantity = 1200.0,
+                    serialSubUnit = "الكتيبة الأولى"
+                )
+            )
+        )
+
+        val afterReceipt = repository.getSerialsList(warehouseId, itemId)
+        assertEquals("التوريد يجب أن ينشئ دفعة واحدة مهما كانت الكمية", 1, afterReceipt.size)
+        assertEquals(1200, afterReceipt.single().quantity)
+        assertEquals(1200, repository.getAmmunitionSubUnitCount(warehouseId, itemId, "الكتيبة الأولى"))
+
+        val increase = repository.increaseAmmunitionSubUnitCount(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            subUnit = "الكتيبة الأولى",
+            additionalUnits = 25,
+            reasonNote = "زيادة اختبار"
+        )
+        assertEquals(1, increase.second.size)
+        assertEquals(25, increase.second.single().quantity)
+
+        val decrease = repository.deleteAmmunitionSubUnitUnitsAndReduceStock(
+            warehouseId = warehouseId,
+            itemId = itemId,
+            subUnit = "الكتيبة الأولى",
+            unitsToRemove = 10,
+            reasonNote = "تخفيض اختبار"
+        )
+        assertTrue(decrease.deletedRecords.isEmpty())
+        assertEquals(1, decrease.changedRecords.size)
+        assertEquals(15, decrease.changedRecords.single().quantity)
+        assertEquals(1215, repository.getAmmunitionSubUnitCount(warehouseId, itemId, "الكتيبة الأولى"))
+
+        val disbursementId = repository.saveVoucherWithItems(
+            Voucher(
+                voucherNumber = "AMMO-OUT-001",
+                voucherType = VoucherType.DISBURSEMENT,
+                sourceWarehouseId = warehouseId,
+                beneficiaryName = "الوحدة المستفيدة",
+                disburserName = "أمين الذخائر"
+            ),
+            listOf(
+                VoucherItem(
+                    voucherId = 0L,
+                    itemId = itemId,
+                    itemName = "ذخيرة اختبار",
+                    itemUnit = "طلقة",
+                    quantity = 1000.0,
+                    singleQuantity = 1000.0,
+                    serialSubUnit = "الكتيبة الأولى"
+                )
+            )
+        )
+
+        val activeAfterDisbursement = repository.getSerialsList(warehouseId, itemId)
+        assertEquals(215, activeAfterDisbursement.sumOf { it.quantity })
+        assertEquals(215.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+
+        repository.deleteVoucher(disbursementId)
+        val restored = repository.getSerialsList(warehouseId, itemId)
+        assertEquals(1215, restored.sumOf { it.quantity })
+        assertEquals(1215.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
+    }
+
 }
