@@ -1358,7 +1358,7 @@ fun WarehouseDetailsScreen(
     }
 
     if (pendingWarehouseRowDeletions.isNotEmpty()) {
-        val selectedCount = pendingWarehouseRowDeletions.sumOf { it.quantity.coerceAtLeast(0) }
+        val selectedCount = pendingWarehouseRowDeletions.size
         val deletingExcludedRows = pendingWarehouseRowDeletions.all { it.isExcluded }
         SimpleConfirmDialog(
             title = if (deletingExcludedRows) {
