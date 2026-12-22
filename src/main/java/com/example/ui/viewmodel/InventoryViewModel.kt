@@ -4398,7 +4398,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (!isAdjustment &&
                     (voucher.voucherType == VoucherType.INWARD || voucher.voucherType == VoucherType.TRANSFER)
                 ) {
-                    val catalogById = repository.allItems.first().associateBy { it.id }
+                    // Reuse the catalogue already observed by this ViewModel instead
+                    // of reading the entire items table again after the receipt commits.
+                    val catalogById = items.value.associateBy { it.id }
                     val affectedItemIds = (items.map { it.itemId } + existing?.items.orEmpty().map { it.itemId })
                         .distinct()
                     val nonAmmunitionItemIds = affectedItemIds.filter { itemId ->
