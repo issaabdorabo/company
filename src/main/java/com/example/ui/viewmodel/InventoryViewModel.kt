@@ -3341,6 +3341,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         val title = "تعديل عدد الذخائر: $itemName"
                         var deletedRecords: List<ItemUnitSerialRecord> = emptyList()
                         var changedSerialRecords: List<ItemUnitSerialRecord> = emptyList()
+                        var archiveRecords: List<ItemUnitSerialRecord> = emptyList()
                         var adjustmentVoucherId: Long? = null
                         val operationDetails: String
                         val auditDetails: String
@@ -3371,7 +3372,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             )
                             deletedRecords = deletion.deletedRecords
                             changedSerialRecords = deletion.changedRecords
-                            val archiveRecords = deletion.archiveRecords
+                            archiveRecords = deletion.archiveRecords
                             adjustmentVoucherId = deletion.adjustmentVoucherId
                             val balanceText = deletion.balanceReduced.toString().removeSuffix(".0")
                             operationDetails = "تم تعديل كمية ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من $previousCount إلى $newCount. تم تخفيض الرصيد بمقدار $balanceText."
@@ -3420,7 +3421,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                         if (difference < 0 || !voucherQueued) {
                             app.supabaseSyncEngine.enqueueAuditOperation(
-                                operationType = if (archiveRecordsOrEmpty(deletedRecords).isEmpty()) DeviceAction.ADJUST_STOCK.name else "DELETED_WAREHOUSE_SERIAL_ROWS",
+                                operationType = if (archiveRecords.isEmpty()) DeviceAction.ADJUST_STOCK.name else "DELETED_WAREHOUSE_SERIAL_ROWS",
                                 warehouseIds = setOf(warehouseId),
                                 title = title,
                                 details = auditDetails,
