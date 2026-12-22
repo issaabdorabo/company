@@ -5850,13 +5850,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             changes = changes,
                             operationType = "EXCLUDE_SERIALS",
                             titleOverride = "استبعاد وحدات: $itemName",
-                            detailsPrefix = "تم نقل ${changes.size} وحدة إلى المستبعدات"
+                            detailsPrefix = "تم نقل ${changes.sumOf { it.after.quantity.coerceAtLeast(0) }} وحدة إلى المستبعدات"
                         )
                     }
                     changedRows to generatedAdjustmentId
                 }
                 requestSerialCloudSync()
-                val details = "تم استبعاد ${excluded.size} وحدة من الصنف $itemName في $warehouseName بتاريخ $exclusionDate. السبب: $exclusionReason"
+                val excludedQuantity = excluded.sumOf { it.quantity.coerceAtLeast(0) }
+                val details = "تم استبعاد $excludedQuantity وحدة من الصنف $itemName في $warehouseName بتاريخ $exclusionDate. السبب: $exclusionReason"
                 val voucherQueued = adjustmentId?.let {
                     queueGeneratedStockVoucher(
                         voucherId = it,
@@ -5873,7 +5874,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseIds = setOf(warehouseId),
                     targetItemIds = setOf(itemId)
                 )
-                _userMessage.emit("تم نقل ${excluded.size} وحدة إلى المستبعدات وتحديث رصيد المخزن")
+                _userMessage.emit("تم نقل $excludedQuantity وحدة إلى المستبعدات وتحديث رصيد المخزن")
                 onDone(excluded)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -5916,13 +5917,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             changes = changes,
                             operationType = "RESTORE_EXCLUDED_ITEMS",
                             titleOverride = "إعادة وحدات إلى الفعلي: $itemName",
-                            detailsPrefix = "تمت إعادة ${changes.size} وحدة إلى المخزون الفعلي"
+                            detailsPrefix = "تمت إعادة ${changes.sumOf { it.after.quantity.coerceAtLeast(0) }} وحدة إلى المخزون الفعلي"
                         )
                     }
                     changedRows to generatedAdjustmentId
                 }
                 requestSerialCloudSync()
-                val details = "تمت إعادة ${restored.size} وحدة من المستبعدات إلى الفعلي في الصنف $itemName داخل $warehouseName"
+                val restoredQuantity = restored.sumOf { it.quantity.coerceAtLeast(0) }
+                val details = "تمت إعادة $restoredQuantity وحدة من المستبعدات إلى الفعلي في الصنف $itemName داخل $warehouseName"
                 val voucherQueued = adjustmentId?.let {
                     queueGeneratedStockVoucher(
                         voucherId = it,
@@ -5939,7 +5941,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehouseIds = setOf(warehouseId),
                     targetItemIds = setOf(itemId)
                 )
-                _userMessage.emit("تمت إعادة ${restored.size} وحدة إلى الفعلي وتحديث رصيد المخزن")
+                _userMessage.emit("تمت إعادة $restoredQuantity وحدة إلى الفعلي وتحديث رصيد المخزن")
                 onDone(restored)
             } catch (cancelled: CancellationException) {
                 throw cancelled
