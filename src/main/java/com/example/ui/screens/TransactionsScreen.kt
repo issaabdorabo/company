@@ -1045,7 +1045,8 @@ fun TransactionsScreen(
             onDismissRequest = { pendingExcludedDeleteRows = emptyList() },
             title = { Text("تأكيد حذف الوحدات المستبعدة") },
             text = {
-                Text("سيتم حذف ${pendingExcludedDeleteRows.size} وحدة من قائمة المستبعدات نهائياً، دون تغيير رصيد المخزون الفعلي.")
+                val deleteQuantity = pendingExcludedDeleteRows.sumOf { it.quantity.coerceAtLeast(0) }
+                Text("سيتم حذف $deleteQuantity وحدة من قائمة المستبعدات نهائياً، دون تغيير رصيد المخزون الفعلي.")
             },
             confirmButton = {
                 Button(
@@ -1072,7 +1073,8 @@ fun TransactionsScreen(
             onDismissRequest = { pendingExcludedRestoreRows = emptyList() },
             title = { Text("تأكيد إعادة الوحدات للفعلي") },
             text = {
-                Text("سيتم إعادة ${pendingExcludedRestoreRows.size} وحدة من المستبعدات إلى المخزون الفعلي مع زيادة الرصيد. سيرفض التطبيق الإعادة إذا كان الصنف نفسه والرقم المميز نفسه موجوداً بالفعل.")
+                val restoreQuantity = pendingExcludedRestoreRows.sumOf { it.quantity.coerceAtLeast(0) }
+                Text("سيتم إعادة $restoreQuantity وحدة من المستبعدات إلى المخزون الفعلي مع زيادة الرصيد. سيرفض التطبيق الإعادة إذا كان الرقم المميز نفسه مستخدماً بالفعل.")
             },
             confirmButton = {
                 Button(onClick = {
