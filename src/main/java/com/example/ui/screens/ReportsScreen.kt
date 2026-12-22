@@ -527,8 +527,9 @@ fun ReportsScreen(
     val reportSerialRecordsByPair = remember(reportSerialRecords) {
         reportSerialRecords.groupBy { it.warehouseId to it.itemId }
     }
-    val serialStatusOptions = remember(itemStatuses, reportSerialRecords) {
-        (itemStatuses.map { it.name } + reportSerialRecords.map { it.status })
+    val serialStatusOptions = remember(itemStatuses, reportSerialRecords, ammunitionOnlyCategorySelected) {
+        if (ammunitionOnlyCategorySelected) emptyList()
+        else (itemStatuses.map { it.name } + reportSerialRecords.map { it.status })
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinctBy(::normalizeReportStatusKey)
@@ -2185,7 +2186,7 @@ fun ReportsScreen(
                         }
                     }
 
-                    if (selectedReportCategory != "AMMUNITION" &&
+                    if (selectedReportCategory != "AMMUNITION" && !ammunitionOnlyCategorySelected &&
                         (serialEnabledItemIds.isNotEmpty() || reportSerialRecords.isNotEmpty())
                     ) {
                         Text(
@@ -2263,7 +2264,7 @@ fun ReportsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (selectedReportCategory != "AMMUNITION") {
+                        if (selectedReportCategory != "AMMUNITION" && !ammunitionOnlyCategorySelected) {
                             OutlinedButton(
                                 onClick = { showSupplierFilterDialog = true },
                                 modifier = Modifier.weight(1f),
@@ -2274,7 +2275,7 @@ fun ReportsScreen(
                                 Text(if (count == 0) "الموردون" else "الموردون ($count)", fontSize = 10.sp, maxLines = 1)
                             }
                         }
-                        if (selectedReportCategory == "AMMUNITION") {
+                        if (selectedReportCategory == "AMMUNITION" || ammunitionOnlyCategorySelected) {
                             Surface(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(8.dp),
@@ -2299,7 +2300,7 @@ fun ReportsScreen(
                                 Text(if (count == 0) "المستلمون" else "المستلمون ($count)", fontSize = 10.sp, maxLines = 1)
                             }
                         }
-                        if (selectedReportCategory != "AMMUNITION") {
+                        if (selectedReportCategory != "AMMUNITION" && !ammunitionOnlyCategorySelected) {
                             OutlinedButton(
                                 onClick = { showDisburserFilterDialog = true },
                                 modifier = Modifier.weight(1f),
