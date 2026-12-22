@@ -6462,7 +6462,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         titleOverride: String? = null,
         detailsPrefix: String? = null
     ): Unit = withContext(Dispatchers.IO) {
-        if (changes.isEmpty()) return
+        if (changes.isEmpty()) return@withContext
         val serials = changes.map { it.after }
         val warehouseIds = serials.map { it.warehouseId }.toSet()
         val itemIds = serials.map { it.itemId }.toSet()
