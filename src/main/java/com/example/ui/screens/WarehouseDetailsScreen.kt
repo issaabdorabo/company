@@ -286,13 +286,14 @@ fun WarehouseDetailsScreen(
         }
     }
     val warehouseItemsListState = rememberLazyListState()
-    val warehouseTableScrollState = rememberScrollState()
+    val warehouseTableScrollState = rememberLazyListState()
     var showItemsReturnToTop by remember { mutableStateOf(false) }
     LaunchedEffect(warehouseItemsListState, warehouseTableScrollState) {
         snapshotFlow {
             warehouseItemsListState.firstVisibleItemIndex > 0 ||
                 warehouseItemsListState.firstVisibleItemScrollOffset > 0 ||
-                warehouseTableScrollState.value > 0
+                warehouseTableScrollState.firstVisibleItemIndex > 0 ||
+                warehouseTableScrollState.firstVisibleItemScrollOffset > 0
         }.collectLatest { showItemsReturnToTop = it }
     }
     var sortByStock by remember { mutableStateOf(false) } // false = alphabetical, true = by stock descending
@@ -778,7 +779,7 @@ fun WarehouseDetailsScreen(
                     onClick = {
                         coroutineScope.launch {
                             warehouseItemsListState.animateScrollToItem(0)
-                            warehouseTableScrollState.animateScrollTo(0)
+                            warehouseTableScrollState.animateScrollToItem(0)
                         }
                     },
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1622,7 +1623,7 @@ private fun WarehouseInventorySpreadsheet(
     serialRecords: List<ItemUnitSerialRecord>,
     vouchers: List<VoucherWithItems>,
     isExcluded: Boolean,
-    verticalScrollState: androidx.compose.foundation.ScrollState,
+    verticalScrollState: androidx.compose.foundation.lazy.LazyListState,
     itemStatuses: List<String>,
     subUnits: List<String>,
     draftSerialUpdates: Map<Long, ItemUnitSerialRecord>,
@@ -2026,11 +2027,14 @@ private fun WarehouseInventorySpreadsheet(
                         }
                     }
                 }
-                Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                        .verticalScroll(verticalScrollState)
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    state = verticalScrollState
                 ) {
-                    visibleRows.forEachIndexed { visibleIndex, row ->
+                    itemsIndexed(
+                        items = visibleRows,
+                        key = { _, row -> row.selectionKey }
+                    ) { visibleIndex, row ->
                         val selected = row.selectionKey in selectedRowKeys
                         Row(
                             modifier = Modifier.fillMaxWidth()
