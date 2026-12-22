@@ -6522,8 +6522,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun requestSerialCloudSync() {
-        if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return
-        scheduleQueuedCloudSync()
+        viewModelScope.launch {
+            if (!preferences.hasCompletedLocalDatabaseStartupPreparation()) return@launch
+            scheduleQueuedCloudSync()
+        }
     }
 
     fun saveSerials(
