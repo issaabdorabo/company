@@ -6036,6 +6036,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     put("warehouseId", row.warehouseId)
                     put("itemId", row.itemId)
                     put("unitIndex", row.unitIndex)
+                    put("quantity", row.quantity)
                     put("serialNumber", row.serialNumber)
                     put("subUnit", row.subUnit)
                     put("status", row.status)
@@ -6069,6 +6070,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 warehouseId = row.optLong("warehouseId"),
                 itemId = row.optLong("itemId"),
                 unitIndex = row.optInt("unitIndex"),
+                quantity = row.optInt("quantity", 1).coerceAtLeast(1),
                 serialNumber = row.optString("serialNumber"),
                 subUnit = row.optString("subUnit"),
                 status = row.optString("status", "موجود"),
@@ -6278,6 +6280,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 ?.let { id -> existingByWarehouseItem[candidate.warehouseId to candidate.itemId]?.get(id) }
             val changed = old == null ||
                 old.unitIndex != candidate.unitIndex ||
+                old.quantity != candidate.quantity ||
                 old.serialNumber != candidate.serialNumber ||
                 old.subUnit != candidate.subUnit ||
                 old.status != candidate.status ||
