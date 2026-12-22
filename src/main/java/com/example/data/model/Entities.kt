@@ -340,8 +340,9 @@ data class ItemUnitSerialRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val warehouseId: Long,
     val itemId: Long,
-    val unitIndex: Int, // 1, 2, 3...
+    val unitIndex: Int, // 1, 2, 3...; batch rows may represent multiple units
     val serialNumber: String = "",
+    @ColumnInfo(defaultValue = "1") val quantity: Int = 1,
     val subUnit: String = "",
     val status: String = "موجود", // موجود، مفقود، مدمر، عاطل
     val statusDate: String = "",
