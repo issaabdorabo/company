@@ -492,18 +492,24 @@ internal fun WarehouseMatrixReportDialog(
     val categoryDesignKey = remember(category) { "design_" + matrixCategoryKey(category) }
     // "موجود" is a legacy default option. Keep it available in historical serial
     // data, but do not offer it as a selectable report state.
-    val selectableStatuses = remember(statuses) {
-        val derivedKeys = MATRIX_DERIVED_STATUSES.map(::normalizeReportStatusKey).toSet()
-        val removedDefaultKey = normalizeReportStatusKey(MATRIX_REMOVED_DEFAULT_STATUS)
-        val regularStatuses = statuses.map { it.trim() }
-            .filter { it.isNotBlank() }
-            .filterNot {
-                val key = normalizeReportStatusKey(it)
-                key == removedDefaultKey || key in derivedKeys
-            }
-            .distinctBy(::normalizeReportStatusKey)
-            .sorted()
-        listOf(MATRIX_RECEIVED_STATUS) + regularStatuses + MATRIX_OUTSIDE_READINESS_STATUS
+    val isAmmunitionCategory = category.trim().contains("ذخائر", ignoreCase = true)
+    val selectableStatuses = remember(statuses, category) {
+        if (isAmmunitionCategory) {
+            // Ammunition has a quantity column, not serial readiness/status columns.
+            listOf(MATRIX_RECEIVED_STATUS)
+        } else {
+            val derivedKeys = MATRIX_DERIVED_STATUSES.map(::normalizeReportStatusKey).toSet()
+            val removedDefaultKey = normalizeReportStatusKey(MATRIX_REMOVED_DEFAULT_STATUS)
+            val regularStatuses = statuses.map { it.trim() }
+                .filter { it.isNotBlank() }
+                .filterNot {
+                    val key = normalizeReportStatusKey(it)
+                    key == removedDefaultKey || key in derivedKeys
+                }
+                .distinctBy(::normalizeReportStatusKey)
+                .sorted()
+            listOf(MATRIX_RECEIVED_STATUS) + regularStatuses + MATRIX_OUTSIDE_READINESS_STATUS
+        }
     }
     val savedStatusOrder = remember(selectableStatuses, category) {
         statusOrderPrefs.getString("order_" + matrixCategoryKey(category), "").orEmpty()
@@ -731,17 +737,23 @@ internal fun WarehouseMatrixReportDialog(
     }
     // Keep the calculated summary states pinned: "المستلم" is always first
     // and "خارج الجاهزية" is always last, regardless of saved/custom ordering.
-    val chosenStatuses = buildList {
-        if (MATRIX_RECEIVED_STATUS in selectedStatuses) add(MATRIX_RECEIVED_STATUS)
-        addAll(
-            statusOrder.filter {
-                it in selectableStatuses &&
-                    it in selectedStatuses &&
-                    it !in MATRIX_DERIVED_STATUSES
-            }
-        )
-        if (MATRIX_OUTSIDE_READINESS_STATUS in selectedStatuses) add(MATRIX_OUTSIDE_READINESS_STATUS)
-    }.distinct()
+    val chosenStatuses = if (isAmmunitionCategory) {
+        listOf(MATRIX_RECEIVED_STATUS)
+    } else {
+        buildList {
+            if (MATRIX_RECEIVED_STATUS in selectedStatuses) add(MATRIX_RECEIVED_STATUS)
+            addAll(
+                statusOrder.filter {
+                    it in selectableStatuses &&
+                        it in selectedStatuses &&
+                        it !in MATRIX_DERIVED_STATUSES
+                }
+            )
+            if (MATRIX_OUTSIDE_READINESS_STATUS in selectedStatuses) add(MATRIX_OUTSIDE_READINESS_STATUS)
+        }.distinct()
+    }
+    fun displayMatrixStatus(status: String): String =
+        if (isAmmunitionCategory && status == MATRIX_RECEIVED_STATUS) "الكمية" else status
     val chosenItems = items.filter { it.category.ifBlank { "عام" } == category }
     val stockByPair = stocks.associateBy { it.warehouseId to it.itemId }
     val rows = remember(chosenItems, chosenWarehouses, chosenStatuses, serials, stocks, onlyItemsWithStock) {
@@ -759,23 +771,21 @@ internal fun WarehouseMatrixReportDialog(
                 // aggregate balance only for legacy items without unit-row details.
                 val hasUnitRows = activeSerials.isNotEmpty()
                 val receivedCount = if (hasUnitRows) {
-                    activeSerials.size.toDouble()
+                    activeSerials.sumOf { it.quantity.coerceAtLeast(0).toDouble() }
                 } else {
                     (stock?.currentStock ?: 0.0).coerceAtLeast(0.0)
                 }
-                val readyCount = countReportRowsForStatus(
-                    activeSerials.map { it.status },
-                    MATRIX_READY_STATUS
-                ).toDouble()
+                val readyCount = activeSerials.asSequence()
+                    .filter { reportStatusMatches(it.status, MATRIX_READY_STATUS) }
+                    .sumOf { it.quantity.coerceAtLeast(0).toDouble() }
                 val counts = chosenStatuses.associateWith { status ->
                     when {
                         reportStatusMatches(status, MATRIX_RECEIVED_STATUS) -> receivedCount
                         reportStatusMatches(status, MATRIX_OUTSIDE_READINESS_STATUS) ->
                             (receivedCount - readyCount).coerceAtLeast(0.0)
-                        else -> countReportRowsForStatus(
-                            activeSerials.map { it.status },
-                            status
-                        ).toDouble()
+                        else -> activeSerials.asSequence()
+                            .filter { reportStatusMatches(it.status, status) }
+                            .sumOf { it.quantity.coerceAtLeast(0).toDouble() }
                     }
                 }
                 warehouse.id to counts
@@ -808,8 +818,8 @@ internal fun WarehouseMatrixReportDialog(
     val headers = buildList {
         add("م")
         add("اسم الصنف")
-        chosenWarehouses.forEach { warehouse -> chosenStatuses.forEach { status -> add(warehouse.name + " — " + status) } }
-        chosenStatuses.forEach { add("الإجمالي — " + it) }
+        chosenWarehouses.forEach { warehouse -> chosenStatuses.forEach { status -> add(warehouse.name + " — " + displayMatrixStatus(status)) } }
+        chosenStatuses.forEach { add("الإجمالي — " + displayMatrixStatus(it)) }
     }
     val groupHeaderRow = MutableList(headers.size) { "" }.apply {
         this[0] = "م"
@@ -820,11 +830,11 @@ internal fun WarehouseMatrixReportDialog(
     val statusHeaderRow = MutableList(headers.size) { "" }.apply {
         chosenWarehouses.forEachIndexed { warehouseIndex, _ ->
             chosenStatuses.forEachIndexed { statusIndex, status ->
-                this[2 + warehouseIndex * chosenStatuses.size + statusIndex] = status
+                this[2 + warehouseIndex * chosenStatuses.size + statusIndex] = displayMatrixStatus(status)
             }
         }
         chosenStatuses.forEachIndexed { statusIndex, status ->
-            this[totalStartColumn + statusIndex] = status
+            this[totalStartColumn + statusIndex] = displayMatrixStatus(status)
         }
     }
     val matrixHeaderRows = listOf(groupHeaderRow, statusHeaderRow)
@@ -1198,7 +1208,11 @@ internal fun WarehouseMatrixReportDialog(
                                     }
                                 }
                             }
-                            Text("الحالات المختارة (" + chosenStatuses.size + ")", fontWeight = FontWeight.Bold)
+                            Text(
+                                (if (isAmmunitionCategory) "أعمدة الكمية المختارة (" else "الحالات المختارة (") +
+                                    chosenStatuses.size + ")",
+                                fontWeight = FontWeight.Bold
+                            )
                             OutlinedButton(onClick = { showStatusChoices = !showStatusChoices }) {
                                 Text(if (showStatusChoices) "إخفاء الحالات" else "اختيار الحالات")
                             }
@@ -1217,7 +1231,7 @@ internal fun WarehouseMatrixReportDialog(
                                                 }
                                             )
                                             Text(
-                                                status,
+                                                displayMatrixStatus(status),
                                                 modifier = Modifier.padding(start = 8.dp).combinedClickable(
                                                     onClick = {
                                                         if (status in selectedStatuses) selectedStatuses.remove(status)
