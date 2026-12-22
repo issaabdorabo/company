@@ -294,13 +294,15 @@ fun TransactionsScreen(
                     whitelist == null || category in whitelist
                 }
             }
-            val isAmmunitionCountAdjustment = voucher.isStockAdjustment &&
-                voucher.notes.contains("تعديل رصيد:", ignoreCase = true) &&
-                voucher.notes.contains("الذخائر", ignoreCase = true) &&
-                voucher.notes.contains("الوحدة الفرعية", ignoreCase = true)
-            // Ammunition count edits remain in the Operation Log; do not duplicate
-            // them as separate voucher cards in the Transactions list.
-            if (visibleLines.isEmpty() || isAmmunitionCountAdjustment) null
+            val isAmmunitionStockAdjustment = voucher.isStockAdjustment &&
+                visibleLines.any { line ->
+                    (categoryByItemId[line.itemId] ?: "عام").trim()
+                        .contains("ذخائر", ignoreCase = true)
+                }
+            // All ammunition quantity edits are represented in the Operation Log.
+            // Keep the ordinary receipt/disbursement vouchers, but do not duplicate
+            // generated ammunition adjustment cards in the transaction list.
+            if (visibleLines.isEmpty() || isAmmunitionStockAdjustment) null
             else original.copy(items = visibleLines)
         }.filter { vWithItems ->
             val v = vWithItems.voucher
