@@ -527,7 +527,8 @@ class SupabaseSyncEngine(
         } else {
             repository.exportAllEntitiesForCloud()
         }
-        outboxMutex.withLock {
+        withContext(Dispatchers.IO) {
+            outboxMutex.withLock {
         val vouchersById = allRecords.filter { it.entityType == "voucher" }.associateBy { it.localId }
         fun asLong(value: Any?): Long? = when (value) {
             is Number -> value.toLong()
@@ -806,6 +807,7 @@ class SupabaseSyncEngine(
                 .put("createdAt", System.currentTimeMillis())
         )
         writeQueue(queue)
+            }
         }
     }
 
@@ -815,7 +817,8 @@ class SupabaseSyncEngine(
         payload: JSONObject,
         title: String,
         details: String
-    ) = outboxMutex.withLock {
+    ) = withContext(Dispatchers.IO) {
+        outboxMutex.withLock {
         require(warehouseIds.isNotEmpty()) { "لا يمكن مزامنة عملية من دون مخزن محدد" }
         val queue = readQueue()
         val eventId = UUID.randomUUID().toString()
@@ -830,6 +833,7 @@ class SupabaseSyncEngine(
                 .put("createdAt", System.currentTimeMillis())
         )
         writeQueue(queue)
+        }
     }
 
     /** Frequent lightweight foreground heartbeat, separate from the heavier sync batch. */
@@ -2017,12 +2021,15 @@ class SupabaseSyncEngine(
     suspend fun <T> withLocalSerialMutation(block: suspend () -> T): T =
         localSerialMutationMutex.withLock { block() }
 
-    private suspend fun appendQueueEvent(event: JSONObject): JSONArray = outboxMutex.withLock {
-        val current = readQueue()
-        current.put(event)
-        writeQueue(current)
-        JSONArray(current.toString())
-    }
+    private suspend fun appendQueueEvent(event: JSONObject): JSONArray =
+        withContext(Dispatchers.IO) {
+            outboxMutex.withLock {
+                val current = readQueue()
+                current.put(event)
+                writeQueue(current)
+                JSONArray(current.toString())
+            }
+        }
 
     /**
      * Replace only events that were present in the supplied base snapshot. Any outbox
