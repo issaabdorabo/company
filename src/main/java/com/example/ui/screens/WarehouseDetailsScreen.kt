@@ -3424,7 +3424,9 @@ private fun WarehouseReportExportDialog(
     var allSerialsList by remember { mutableStateOf<List<ItemUnitSerialRecord>>(emptyList()) }
 
     LaunchedEffect(warehouse.id) {
-        allSerialsList = viewModel.getAllSerialsForWarehouse(warehouse.id)
+        // Detailed inventory reports intentionally exclude ammunition. Fetch only the
+        // serial rows needed by detailed non-ammunition templates.
+        allSerialsList = viewModel.getNonAmmunitionSerialsForWarehouse(warehouse.id)
     }
 
     val allAvailableStatuses = remember(allSerialsList) {
@@ -3483,9 +3485,12 @@ private fun WarehouseReportExportDialog(
             }
         } else {
             val rows = mutableListOf<ReportGenerator.ReportRowData>()
+            val detailedItems = activeItems.filterNot { item ->
+                isAmmunitionWarehouseCategory(itemCategoryById[item.itemId] ?: item.category)
+            }
             val serialsMap = allSerialsList.groupBy { it.itemId }
 
-            activeItems.forEach { itm ->
+            detailedItems.forEach { itm ->
                 val itemSerials = serialsMap[itm.itemId].orEmpty()
                 if (itemSerials.isEmpty()) {
                     // Do not synthesize one UI row per stock unit when there are no
