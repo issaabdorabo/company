@@ -3142,7 +3142,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     if (batchStillHasRows) emptyList()
                     else {
-                        val expectedNote = "استبعاد ${batchRows.size} وحدة إلى المستبعدات: $reason"
+                        val batchQuantity = batchRows.sumOf { it.quantity.coerceAtLeast(0) }
+                        val expectedNote = "استبعاد $batchQuantity وحدة إلى المستبعدات: $reason"
                         exclusionVoucherCandidates.filter { row ->
                             kotlin.math.abs(row.voucher.createdAt - updatedAt) <= 120_000L &&
                                 row.voucher.notes.contains(expectedNote, ignoreCase = true)
@@ -3169,7 +3170,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
-            val details = "تم حذف ${deleted.size} وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
+            val deletedQuantity = deleted.sumOf { it.quantity.coerceAtLeast(0) }
+            val details = "تم حذف $deletedQuantity وحدة مستبعدة للصنف ($itemName) من ($warehouseName) فقط، دون تغيير رصيد الصنف الفعلي أو حذفه من المخزن" +
                 operationContext.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
             val archiveDetails = buildDeletedSerialArchiveDetails(
                 archiveType = "DELETED_EXCLUDED_SERIAL_ROWS",
