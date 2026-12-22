@@ -3370,18 +3370,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 actorDeviceName = actorDevice
                             )
                             deletedRecords = deletion.deletedRecords
+                            changedSerialRecords = deletion.changedRecords
                             adjustmentVoucherId = deletion.adjustmentVoucherId
                             val balanceText = deletion.balanceReduced.toString().removeSuffix(".0")
-                            operationDetails = "تم تعديل ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من $previousCount إلى $newCount. تم حذف ${deletedRecords.size} صف، وتخفيض الرصيد بمقدار $balanceText."
-                            auditDetails = buildDeletedSerialArchiveDetails(
-                                archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
-                                targetSection = "ACTIVE",
-                                restoreQuantity = deletion.balanceReduced,
-                                message = operationDetails,
-                                records = deletedRecords,
-                                warehouseIdOverride = warehouseId,
-                                itemIdOverride = itemId
-                            )
+                            operationDetails = "تم تعديل كمية ذخائر الصنف ($itemName) في ($warehouseName) للوحدة الفرعية (${subUnit.ifBlank { "بدون وحدة" }}) من $previousCount إلى $newCount. تم تخفيض الرصيد بمقدار $balanceText."
+                            auditDetails = if (deletedRecords.isNotEmpty()) {
+                                buildDeletedSerialArchiveDetails(
+                                    archiveType = "DELETED_WAREHOUSE_SERIAL_ROWS",
+                                    targetSection = "ACTIVE",
+                                    restoreQuantity = deletion.balanceReduced,
+                                    message = operationDetails,
+                                    records = deletedRecords,
+                                    warehouseIdOverride = warehouseId,
+                                    itemIdOverride = itemId
+                                )
+                            } else {
+                                operationDetails
+                            }
                         }
 
                         val voucherQueued = queueGeneratedStockVoucher(
