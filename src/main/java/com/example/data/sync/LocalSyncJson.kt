@@ -164,7 +164,7 @@ object LocalSyncJson {
                         showPersonnelOutsideRateOnDashboard = g.optBoolean("showPersonnelOutsideRateOnDashboard", true),
                         showPersonnelHomeOnlyToggle = g.optBoolean("showPersonnelHomeOnlyToggle", true),
                         canViewPrivateReportTemplates = g.optBoolean("canViewPrivateReportTemplates", false),
-                        canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false)
+                        canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false),
                          canTransferMainOwnership = g.optBoolean("canTransferMainOwnership", false)
                     ))
                 }
