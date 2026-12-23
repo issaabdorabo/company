@@ -37,11 +37,23 @@ object LocalSyncJson {
                     put("canExcludeSerialUnits", grant.canExcludeSerialUnits)
                     put("canRestoreExcludedItems", grant.canRestoreExcludedItems)
                     put("canDeleteExcludedItems", grant.canDeleteExcludedItems)
+                     put("canRestoreDeletedItems", grant.canRestoreDeletedItems)
+                     put("canDeleteDeletedItems", grant.canDeleteDeletedItems)
+                     put("canRestoreDeletedExcludedItems", grant.canRestoreDeletedExcludedItems)
+                     put("canDeleteDeletedExcludedItems", grant.canDeleteDeletedExcludedItems)
                     put("canAdjust", grant.canAdjust)
                     put("canReports", grant.canReports)
                     put("canEdit", grant.canEdit)
                     put("canEditInventory", grant.canEditInventory)
                     put("canDeleteItem", grant.canDeleteItem)
+                     put("canAddItem", grant.canAddItem)
+                     put("canDeleteWarehouse", grant.canDeleteWarehouse)
+                     put("canAddPersonnel", grant.canAddPersonnel)
+                     put("canEditPersonnelArming", grant.canEditPersonnelArming)
+                     put("canCorrectPersonnelExcel", grant.canCorrectPersonnelExcel)
+                     put("canCorrectPersonnelArmingExcel", grant.canCorrectPersonnelArmingExcel)
+                     put("canSavePersonnelReports", grant.canSavePersonnelReports)
+                     put("canSavePersonnelArmingReports", grant.canSavePersonnelArmingReports)
                     put("canEditIssueVoucher", grant.canEditIssueVoucher)
                     put("canDeleteIssueVoucher", grant.canDeleteIssueVoucher)
                     put("canEditSupplyVoucher", grant.canEditSupplyVoucher)
@@ -62,10 +74,12 @@ object LocalSyncJson {
                     put("showPersonnelWeaponNoteInEditor", grant.showPersonnelWeaponNoteInEditor)
                     put("showPersonnelArmedStatusInReports", grant.showPersonnelArmedStatusInReports)
                     put("showPersonnelWeaponNumberInReports", grant.showPersonnelWeaponNumberInReports)
+                     put("showPersonnelWeaponNoteInReports", grant.showPersonnelWeaponNoteInReports)
                     put("showPersonnelOutsideRateOnDashboard", grant.showPersonnelOutsideRateOnDashboard)
                     put("showPersonnelHomeOnlyToggle", grant.showPersonnelHomeOnlyToggle)
                     put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
+                     put("canTransferMainOwnership", grant.canTransferMainOwnership)
                 })
             }
         })
@@ -105,11 +119,23 @@ object LocalSyncJson {
                         canExcludeSerialUnits = g.optBoolean("canExcludeSerialUnits", false),
                         canRestoreExcludedItems = g.optBoolean("canRestoreExcludedItems", false),
                         canDeleteExcludedItems = g.optBoolean("canDeleteExcludedItems", false),
+                         canRestoreDeletedItems = g.optBoolean("canRestoreDeletedItems", false),
+                         canDeleteDeletedItems = g.optBoolean("canDeleteDeletedItems", false),
+                         canRestoreDeletedExcludedItems = g.optBoolean("canRestoreDeletedExcludedItems", false),
+                         canDeleteDeletedExcludedItems = g.optBoolean("canDeleteDeletedExcludedItems", false),
                         canAdjust = g.optBoolean("canAdjust", false),
                         canReports = g.optBoolean("canReports", false),
                         canEdit = g.optBoolean("canEdit", false),
                         canEditInventory = g.optBoolean("canEditInventory", g.optBoolean("canEdit", false)),
                         canDeleteItem = g.optBoolean("canDeleteItem", g.optBoolean("canEdit", false)),
+                         canAddItem = g.optBoolean("canAddItem", false),
+                         canDeleteWarehouse = g.optBoolean("canDeleteWarehouse", false),
+                         canAddPersonnel = g.optBoolean("canAddPersonnel", false),
+                         canEditPersonnelArming = g.optBoolean("canEditPersonnelArming", false),
+                         canCorrectPersonnelExcel = g.optBoolean("canCorrectPersonnelExcel", false),
+                         canCorrectPersonnelArmingExcel = g.optBoolean("canCorrectPersonnelArmingExcel", false),
+                         canSavePersonnelReports = g.optBoolean("canSavePersonnelReports", false),
+                         canSavePersonnelArmingReports = g.optBoolean("canSavePersonnelArmingReports", false),
                         canEditIssueVoucher = g.optBoolean("canEditIssueVoucher", false),
                         canDeleteIssueVoucher = g.optBoolean("canDeleteIssueVoucher", false),
                         canEditSupplyVoucher = g.optBoolean("canEditSupplyVoucher", false),
@@ -134,10 +160,12 @@ object LocalSyncJson {
                         showPersonnelWeaponNoteInEditor = g.optBoolean("showPersonnelWeaponNoteInEditor", true),
                         showPersonnelArmedStatusInReports = g.optBoolean("showPersonnelArmedStatusInReports", true),
                         showPersonnelWeaponNumberInReports = g.optBoolean("showPersonnelWeaponNumberInReports", true),
+                         showPersonnelWeaponNoteInReports = g.optBoolean("showPersonnelWeaponNoteInReports", true),
                         showPersonnelOutsideRateOnDashboard = g.optBoolean("showPersonnelOutsideRateOnDashboard", true),
                         showPersonnelHomeOnlyToggle = g.optBoolean("showPersonnelHomeOnlyToggle", true),
                         canViewPrivateReportTemplates = g.optBoolean("canViewPrivateReportTemplates", false),
                         canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false)
+                         canTransferMainOwnership = g.optBoolean("canTransferMainOwnership", false)
                     ))
                 }
             }

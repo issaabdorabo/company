@@ -913,6 +913,7 @@ class UserPreferencesManager(private val context: Context) {
                     showPersonnelWeaponNumberInReports = obj.optBoolean("showPersonnelWeaponNumberInReports", true),
                     showPersonnelWeaponNoteInReports = obj.optBoolean("showPersonnelWeaponNoteInReports", true),
                     showPersonnelOutsideRateOnDashboard = obj.optBoolean("showPersonnelOutsideRateOnDashboard", true),
+                    showPersonnelHomeOnlyToggle = obj.optBoolean("showPersonnelHomeOnlyToggle", true),
                     canViewPersonnelDetailedModel = obj.optBoolean("canViewPersonnelDetailedModel", false),
                     canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false)
                 ))

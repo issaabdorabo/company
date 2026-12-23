@@ -644,6 +644,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var workspaceRealtimeJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
+    private val linkedSubDevicePermissionMutex = Mutex()
     private val personnelWarehouseMutex = Mutex()
 
     init {
@@ -2006,12 +2007,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
                 put("canViewPersonnelDetailedModel", kotlinx.serialization.json.JsonPrimitive(grant.canViewPersonnelDetailedModel))
                 put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
+                // Voucher-history permissions are warehouse-scoped and were already written above.
+                // Do not overwrite them with legacy global flags, which are intentionally disabled.
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
-                put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditIssueVoucher))
-                put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteIssueVoucher))
-                put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canEditSupplyVoucher))
-                put("canDeleteSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteSupplyVoucher))
                 put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(permissions.canEditCatalogItems))
                 put("canManageUnitsAndCategories", kotlinx.serialization.json.JsonPrimitive(permissions.canManageUnitsAndCategories))
                 put("canBackup", kotlinx.serialization.json.JsonPrimitive(permissions.canBackup))
@@ -2039,6 +2038,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canManageUnitsAndCategories: Boolean = false
     ) {
         viewModelScope.launch {
+            linkedSubDevicePermissionMutex.withLock {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
             val knownWarehouses = repository.allWarehouses.first()
             val safeWarehousePermissions = warehousePermissions.map { grant ->
@@ -2089,6 +2089,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 preferences.incrementSyncRevision()
                 _userMessage.emit("تم تحديث صلاحيات ${updated.deviceName} سحابياً")
+            }
             }
         }
     }
