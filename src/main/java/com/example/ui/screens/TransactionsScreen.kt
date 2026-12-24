@@ -2083,3 +2083,52 @@ private fun SingleVoucherExportDialog(
         }
     )
 }
+
+@Composable
+private fun ExcelImportOperationCard(log: OperationAuditLog) {
+    var expanded by remember(log.id) { mutableStateOf(true) }
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("excel_import_operation_card_${log.id}"),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.TableChart,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("استيراد ملف Excel", fontWeight = FontWeight.Bold)
+                    Text(
+                        SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "إخفاء التفاصيل" else "عرض التفاصيل")
+                }
+            }
+            Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                log.details.ifBlank { "اكتمل استيراد ملف Excel دون تفاصيل إضافية." },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "المستخدم: ${log.actorName.ifBlank { "مستخدم غير محدد" }} • الجهاز: ${log.deviceName.ifBlank { "غير محدد" }}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
