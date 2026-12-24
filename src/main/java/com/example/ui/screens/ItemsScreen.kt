@@ -1332,11 +1332,12 @@ fun ItemsScreen(
                         coroutineScope.launch {
                             var imported = 0
                             val resultIssues = preview.issues.toMutableList()
+                            val successfulGroupSummaries = mutableListOf<String>()
+                            val successfulWarehouseIds = linkedSetOf<Long>()
+                            val successfulItemIds = linkedSetOf<Long>()
                             val groups = preview.importableRows.groupBy { it.warehouse.id to it.item.id }.values.toList()
                             val totalRows = preview.importableRows.size.coerceAtLeast(1)
                             var processedRows = 0
-                            val importedWarehouseIds = groups.map { it.first().warehouse.id }.toSet()
-                            val importedItemIds = groups.map { it.first().item.id }.toSet()
                             try {
                                 groups.forEach { group ->
                                     val first = group.first()
@@ -1353,7 +1354,7 @@ fun ItemsScreen(
                                         )
                                     }
                                     try {
-                                        imported += viewModel.importSerialUnitDetails(
+                                        val importedFromGroup = viewModel.importSerialUnitDetails(
                                             first.warehouse.id,
                                             first.item.id,
                                             details,
@@ -1363,6 +1364,13 @@ fun ItemsScreen(
                                                 serialExcelImportProgress = (estimatedProcessed * 100 / totalRows).coerceIn(0, 100)
                                             }
                                         ).size
+                                        imported += importedFromGroup
+                                        if (importedFromGroup > 0) {
+                                            successfulWarehouseIds += first.warehouse.id
+                                            successfulItemIds += first.item.id
+                                            successfulGroupSummaries +=
+                                                "${first.item.name} — ${first.warehouse.name}: ${importedFromGroup} وحدة"
+                                        }
                                     } catch (error: Exception) {
                                         resultIssues += first.item.name + " / " + first.warehouse.name + ": " + (error.localizedMessage ?: "تعذر استيراد هذه المجموعة")
                                     } finally {
@@ -1371,13 +1379,28 @@ fun ItemsScreen(
                                     }
                                 }
                                 serialExcelImportProgress = 100
-                                delay(250L)
-                                viewModel.notifyExcelImportCompleted(
-                                    notificationTitle = "انتهاء استيراد ملف Excel",
-                                    notificationDetails = "انتهى استيراد ملف Excel: تم استيراد $imported وحدة بنجاح، وتعذر استيراد ${resultIssues.size} صف أو مجموعة.",
-                                    warehouseIds = importedWarehouseIds,
-                                    targetItemIds = importedItemIds
-                                )
+                                if (imported > 0) {
+                                    delay(250L)
+                                    val detailsSummary = buildString {
+                                        append("إجمالي الوحدات المستوردة بنجاح: $imported وحدة. ")
+                                        append("تفاصيل الأصناف والمخازن: ")
+                                        append(successfulGroupSummaries.joinToString("؛ "))
+                                        append(". الصفوف المتجاهلة: ${preview.ignoredRows}.")
+                                        if (resultIssues.isNotEmpty()) {
+                                            append(" تعذر استيراد ${resultIssues.size} صف أو مجموعة: ")
+                                            append(resultIssues.joinToString("؛ "))
+                                        }
+                                    }
+                                    // One shared audit event represents the whole workbook import.
+                                    // Individual stock-adjustment vouchers remain synced as data,
+                                    // but are grouped out of the visible transaction cards.
+                                    viewModel.notifyExcelImportCompleted(
+                                        notificationTitle = "استيراد ملف Excel — ${successfulGroupSummaries.size} مجموعة",
+                                        notificationDetails = detailsSummary,
+                                        warehouseIds = successfulWarehouseIds,
+                                        targetItemIds = successfulItemIds
+                                    )
+                                }
                             } finally {
                                 serialExcelImportProgress = null
                                 isImportingSerialExcel = false
