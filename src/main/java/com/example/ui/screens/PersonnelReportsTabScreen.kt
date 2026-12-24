@@ -187,10 +187,18 @@ fun PersonnelReportsTabScreen(
     val userName by viewModel.userName.collectAsState()
     val organizationName by viewModel.orgName.collectAsState()
 
-    val personnelWarehouse = remember(snapshotWarehouses) {
-        snapshotWarehouses.firstOrNull {
-            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
-        }
+    val personnelWarehouse = remember(snapshotWarehouses, allRecords, allOptions) {
+        snapshotWarehouses
+            .asSequence()
+            .filter { it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) }
+            .maxWithOrNull(
+                compareBy<Warehouse>(
+                    { warehouse -> allRecords.count { it.warehouseId == warehouse.id } },
+                    { warehouse -> allOptions.count { it.warehouseId == warehouse.id } },
+                    { it.createdAt },
+                    { it.id }
+                )
+            )
     }
     val warehouseGrant = remember(devicePermissions, personnelWarehouse?.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
