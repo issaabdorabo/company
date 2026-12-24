@@ -1812,10 +1812,18 @@ class SupabaseSyncEngine(
             }
         }
 
-    private fun cloudRowUpdatedAt(row: com.example.data.cloud.SupabaseCloudEntityRow): Long =
-        row.updatedAt?.let { value ->
-            runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
-        } ?: (row.payload["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0L
+    private fun cloudRowUpdatedAt(row: com.example.data.cloud.SupabaseCloudEntityRow): Long {
+        val payloadTimestamp = when (val value = row.payload["updatedAt"]) {
+            is JsonPrimitive -> value.longOrNull
+                ?: value.contentOrNull?.toLongOrNull()
+            else -> null
+        }
+        return payloadTimestamp
+            ?: row.updatedAt?.let { value ->
+                runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+            }
+            ?: 0L
+    }
 
     /**
      * Repairs the main device when an older build already acknowledged personnel
