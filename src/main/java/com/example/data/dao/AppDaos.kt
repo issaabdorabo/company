@@ -731,10 +731,17 @@ interface ItemUnitSerialDao {
         SELECT s.* FROM item_unit_serials AS s
         INNER JOIN items AS i ON i.id = s.itemId
         WHERE s.warehouseId = :warehouseId
+          AND s.itemId IN (:itemIds)
+          AND s.disbursedVoucherId IS NULL
+          AND s.isExcluded = :isExcluded
           AND LOWER(TRIM(i.category)) NOT LIKE '%ذخائر%'
         ORDER BY s.itemId ASC, s.unitIndex ASC
     """)
-    fun observeSerialsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>>
+    fun observeSerialsForWarehouseItems(
+        warehouseId: Long,
+        itemIds: List<Long>,
+        isExcluded: Boolean
+    ): Flow<List<ItemUnitSerialRecord>>
 
     @Query("""
         SELECT * FROM item_unit_serials
