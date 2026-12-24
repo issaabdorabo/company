@@ -197,9 +197,28 @@ class InventoryRepository(
     val allPersonnelLookupOptions: Flow<List<PersonnelLookupOption>> = personnelLookupOptionDao.getAll()
 
     suspend fun ensurePersonnelWarehouse(): Long = withContext(Dispatchers.IO) {
-        val existing = warehouseDao.getAllWarehousesList().firstOrNull {
-            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
-        }
+        // Older linked installations could create more than one local "البشرية"
+        // warehouse when their local IDs differed. Always open the populated copy,
+        // not the first alphabetically returned empty placeholder.
+        val candidates = warehouseDao.getAllWarehousesList()
+            .filter { it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) }
+        val existing = candidates
+            .map { warehouse ->
+                Triple(
+                    warehouse,
+                    personnelRecordDao.getForWarehouseList(warehouse.id).size,
+                    personnelLookupOptionDao.getForWarehouseList(warehouse.id).size
+                )
+            }
+            .maxWithOrNull(
+                compareBy<Triple<Warehouse, Int, Int>>(
+                    { it.second },
+                    { it.third },
+                    { it.first.createdAt },
+                    { it.first.id }
+                )
+            )
+            ?.first
         val warehouseId = existing?.id ?: warehouseDao.insertWarehouse(
             Warehouse(
                 name = PERSONNEL_WAREHOUSE_NAME,
