@@ -252,45 +252,91 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
     if (showToPicker) { val state = rememberDatePickerState(initialSelectedDateMillis = toDate ?: System.currentTimeMillis()); DatePickerDialog(onDismissRequest = { showToPicker = false }, confirmButton = { TextButton(onClick = { toDate = state.selectedDateMillis; showToPicker = false }) { Text("تحديد") } }, dismissButton = { TextButton(onClick = { showToPicker = false }) { Text("إلغاء") } }) { DatePicker(state = state) } }
 }
 
-private fun operationTypeLabel(type: String): String = when (type.trim().uppercase(Locale.ROOT)) {
-    "ALL" -> "الكل"
-    "INWARD", "SUPPLY", "SUPPLY_VOUCHER", "ADD_SUPPLY_VOUCHER" -> "توريد"
-    "DISBURSEMENT", "ISSUE", "ISSUE_VOUCHER", "ADD_ISSUE_VOUCHER" -> "صرف"
-    "DISBURSE_OR_TRANSFER" -> "صرف / تحويل"
-    "TRANSFER", "WAREHOUSE_TRANSFER" -> "تحويل مخزني"
-    "ADJUST_STOCK", "EDIT_INVENTORY" -> "تعديل المخزون"
-    "EXCLUDE_SERIAL_UNITS" -> "نقل وحدات إلى المستبعدات"
-    "RESTORE_EXCLUDED_ITEMS" -> "إعادة وحدات من المستبعدات"
-    "DELETE_EXCLUDED_ITEMS" -> "حذف وحدات مستبعدة نهائياً"
-    "DELETE_OPERATION_LOGS" -> "حذف سجلات عمليات من جهاز فرعي"
-    "EDIT_OR_DELETE" -> "تعديل / حذف بيانات عامة"
-    "EDIT_SERIALS" -> "تعديل بيانات وحدة"
-    "DELETE_ITEM" -> "حذف صنف"
-    "ADD_ITEM" -> "إضافة صنف"
-    "EDIT_ITEM" -> "تعديل صنف"
-    "EDIT_ISSUE_VOUCHER" -> "تعديل أمر صرف"
-    "DELETE_ISSUE_VOUCHER" -> "حذف أمر صرف"
-    "EDIT_SUPPLY_VOUCHER" -> "تعديل أمر توريد"
-    "DELETE_SUPPLY_VOUCHER" -> "حذف أمر توريد"
-    "ADD_OR_MANAGE_CATALOG", "MANAGE_CATALOG" -> "إدارة دليل الأصناف"
-    "ADD_CATEGORY" -> "إضافة فئة"
-    "EDIT_CATEGORY" -> "تعديل فئة"
-    "DELETE_CATEGORY" -> "حذف فئة"
-    "ADD_UNIT" -> "إضافة وحدة قياس"
-    "EDIT_UNIT" -> "تعديل وحدة قياس"
-    "DELETE_UNIT" -> "حذف وحدة قياس"
-    "MANAGE_UNITS_AND_CATEGORIES" -> "إدارة الفئات ووحدات القياس"
-    "VIEW_REPORTS" -> "تقارير"
-    "BACKUP_RESTORE" -> "نسخ احتياطي واستعادة"
-    "PAIR", "PAIR_DEVICE" -> "ربط جهاز"
-    "UNLINK" -> "فك ارتباط جهاز"
-    "KICK_DEVICE" -> "طرد جهاز"
-    "GENERAL", "AUDIT_LOG" -> "عملية عامة"
-    else -> when {
-        type.contains("DELETE", true) -> "حذف بيانات"
-        type.contains("EDIT", true) || type.contains("UPDATE", true) -> "تعديل بيانات"
-        type.contains("ADD", true) || type.contains("CREATE", true) -> "إضافة بيانات"
-        type.isBlank() -> "غير محدد"
-        else -> "عملية أخرى"
+private fun operationTypeLabel(type: String): String {
+    val normalized = type.trim().uppercase(Locale.ROOT)
+    return when (normalized) {
+        "ALL" -> "الكل"
+        "INWARD", "SUPPLY", "SUPPLY_VOUCHER", "ADD_SUPPLY_VOUCHER" -> "توريد"
+        "DISBURSEMENT", "ISSUE", "ISSUE_VOUCHER", "ADD_ISSUE_VOUCHER" -> "صرف"
+        "DISBURSE_OR_TRANSFER" -> "صرف / تحويل"
+        "TRANSFER", "WAREHOUSE_TRANSFER" -> "تحويل مخزني"
+        "ADJUST_STOCK", "EDIT_INVENTORY" -> "تعديل المخزون"
+        "EXCEL_IMPORT" -> "استيراد ملف Excel"
+        "ADD_ITEM_TO_WAREHOUSE" -> "إضافة صنف إلى مخزن"
+        "REMOVE_ITEM_FROM_WAREHOUSE" -> "حذف صنف من مخزن"
+        "EXCLUDE_SERIAL_UNITS", "EXCLUDE_SERIALS" -> "نقل وحدات إلى المستبعدات"
+        "RESTORE_EXCLUDED_ITEMS" -> "إعادة وحدات من المستبعدات"
+        "DELETE_EXCLUDED_ITEMS", "DELETED_EXCLUDED_SERIAL_ROWS" -> "حذف وحدات مستبعدة نهائياً"
+        "RESTORE_DELETED_ROWS" -> "استعادة صفوف المخزون المحذوفة"
+        "DELETE_DELETED_ROWS" -> "حذف سجلات المخزون المحذوفة نهائياً"
+        "RESTORE_DELETED_EXCLUDED_ROWS" -> "استعادة صفوف المستبعدات المحذوفة"
+        "DELETE_DELETED_EXCLUDED_ROWS" -> "حذف سجلات المستبعدات المحذوفة نهائياً"
+        "DELETED_WAREHOUSE_ITEM_ROW" -> "حذف صف صنف من جدول المخزن"
+        "DELETED_WAREHOUSE_SERIAL_ROWS" -> "حذف وحدات من جدول ترقيم المخزون"
+        "DELETE_OPERATION_LOGS" -> "حذف سجلات العمليات"
+        "DELETE_WAREHOUSE" -> "حذف مخزن"
+        "DELETE_DEVICE" -> "حذف جهاز مرتبط"
+        "KICK_DEVICE" -> "إيقاف جهاز مرتبط"
+        "UNLINK" -> "فك ارتباط جهاز"
+        "EDIT_OR_DELETE" -> "تعديل / حذف بيانات عامة"
+        "EDIT_SERIALS" -> "تعديل بيانات الوحدات"
+        "DELETE_ITEM" -> "حذف صنف من دليل الأصناف"
+        "ADD_ITEM" -> "إضافة صنف إلى الدليل"
+        "EDIT_ITEM" -> "تعديل بيانات صنف في الدليل"
+        "EDIT_ISSUE_VOUCHER" -> "تعديل أمر صرف"
+        "DELETE_ISSUE_VOUCHER" -> "حذف أمر صرف"
+        "EDIT_SUPPLY_VOUCHER" -> "تعديل أمر توريد"
+        "DELETE_SUPPLY_VOUCHER" -> "حذف أمر توريد"
+        "ADD_OR_MANAGE_CATALOG", "MANAGE_CATALOG" -> "إدارة دليل الأصناف"
+        "ADD_CATEGORY" -> "إضافة فئة"
+        "EDIT_CATEGORY" -> "تعديل فئة"
+        "DELETE_CATEGORY" -> "حذف فئة"
+        "ADD_UNIT" -> "إضافة وحدة قياس"
+        "EDIT_UNIT" -> "تعديل وحدة قياس"
+        "DELETE_UNIT" -> "حذف وحدة قياس"
+        "MANAGE_UNITS_AND_CATEGORIES" -> "إدارة الفئات ووحدات القياس"
+        "ADD_PERSONNEL" -> "إضافة أفراد إلى البشرية"
+        "EDIT_PERSONNEL" -> "تعديل بيانات الفرد"
+        "EDIT_PERSONNEL_WITH_ARMING" -> "تعديل بيانات الفرد والتسليح"
+        "EDIT_PERSONNEL_ARMING_ONLY" -> "تعديل بيانات تسليح الفرد"
+        "DELETE_PERSONNEL" -> "حذف أفراد من البشرية"
+        "CORRECT_PERSONNEL_EXCEL" -> "تصحيح بيانات البشرية من Excel"
+        "CORRECT_PERSONNEL_ARMING_EXCEL" -> "تصحيح بيانات التسليح من Excel"
+        "CORRECT_PERSONNEL_EXCEL_WITH_ARMING" -> "تصحيح بيانات البشرية والتسليح من Excel"
+        "SAVE_PERSONNEL_REPORT" -> "حفظ تقرير البشرية"
+        "SAVE_PERSONNEL_ARMING_REPORT" -> "حفظ تقرير التسليح"
+        "VIEW_REPORTS" -> "عرض التقارير"
+        "BACKUP_RESTORE" -> "نسخ احتياطي واستعادة"
+        "PAIR", "PAIR_DEVICE" -> "ربط جهاز"
+        "GENERAL", "AUDIT_LOG" -> "عملية عامة"
+        else -> {
+            // Unknown operation types still receive a distinctive label rather than
+            // collapsing every deletion/edit into the same generic tab title.
+            val detail = normalized
+                .removePrefix("DELETE_").removePrefix("EDIT_").removePrefix("UPDATE_")
+                .replace("PERSONNEL", "البشرية")
+                .replace("WAREHOUSE", "المخزن")
+                .replace("ITEM", "الصنف")
+                .replace("SERIAL", "الوحدة")
+                .replace("VOUCHER", "السند")
+                .replace("EXCLUDED", "المستبعد")
+                .replace("ARCHIVE", "الأرشيف")
+                .replace("DEVICE", "الجهاز")
+                .replace("LOGS", "السجلات")
+                .replace("ROW", "الصف")
+                .replace("UNIT", "الوحدة")
+                .replace("CATEGORY", "الفئة")
+                .replace("REPORT", "التقرير")
+                .replace('_', ' ')
+                .lowercase(Locale.ROOT)
+                .trim()
+            when {
+                normalized.contains("DELETE") -> "حذف $detail"
+                normalized.contains("EDIT") || normalized.contains("UPDATE") -> "تعديل $detail"
+                normalized.contains("ADD") || normalized.contains("CREATE") -> "إضافة $detail"
+                normalized.isBlank() -> "عملية غير محددة"
+                else -> "عملية أخرى: $detail"
+            }
+        }
     }
 }
