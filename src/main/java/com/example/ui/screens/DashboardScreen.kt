@@ -137,6 +137,24 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun selectPersonnelWarehouse(
+    warehouses: List<Warehouse>,
+    personnelRecords: List<PersonnelRecord>,
+    personnelLookupOptions: List<PersonnelLookupOption>
+): Warehouse? {
+    return warehouses
+        .asSequence()
+        .filter { it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) }
+        .maxWithOrNull(
+            compareBy<Warehouse>(
+                { warehouse -> personnelRecords.count { it.warehouseId == warehouse.id } },
+                { warehouse -> personnelLookupOptions.count { it.warehouseId == warehouse.id } },
+                { it.createdAt },
+                { it.id }
+            )
+        )
+}
+
 @Composable
 fun DashboardScreen(
     snapshot: StockSnapshot?,
@@ -188,10 +206,8 @@ fun DashboardScreen(
     }
     var selectedComparisonTab by remember { mutableStateOf(0) }
 
-    val personnelWarehouseId = remember(snapshot.warehouses) {
-        snapshot.warehouses.firstOrNull {
-            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
-        }?.id
+    val personnelWarehouseId = remember(snapshot.warehouses, personnelRecords, personnelLookupOptions) {
+        selectPersonnelWarehouse(snapshot.warehouses, personnelRecords, personnelLookupOptions)?.id
     }
     val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouseId) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouseId }
@@ -1974,10 +1990,8 @@ private fun PersonnelComparisonCard(
     onAuthorizePersonnelReportExport: (Long, () -> Unit) -> Unit,
     onNavigateToWarehouses: () -> Unit
 ) {
-    val personnelWarehouse = remember(snapshot.warehouses) {
-        snapshot.warehouses.firstOrNull {
-            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
-        }
+    val personnelWarehouse = remember(snapshot.warehouses, personnelRecords, personnelLookupOptions) {
+        selectPersonnelWarehouse(snapshot.warehouses, personnelRecords, personnelLookupOptions)
     }
     val personnelWarehouseGrant = remember(devicePermissions, personnelWarehouse?.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == personnelWarehouse?.id }
@@ -2456,10 +2470,8 @@ private fun PersonnelOutsideHealthCard(
     personnelRecords: List<PersonnelRecord>,
     personnelLookupOptions: List<PersonnelLookupOption>
 ) {
-    val warehouseId = remember(snapshot.warehouses) {
-        snapshot.warehouses.firstOrNull {
-            it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
-        }?.id
+    val warehouseId = remember(snapshot.warehouses, personnelRecords, personnelLookupOptions) {
+        selectPersonnelWarehouse(snapshot.warehouses, personnelRecords, personnelLookupOptions)?.id
     }
     if (warehouseId == null) return
 
