@@ -299,10 +299,12 @@ fun TransactionsScreen(
                     (categoryByItemId[line.itemId] ?: "عام").trim()
                         .contains("ذخائر", ignoreCase = true)
                 }
-            // All ammunition quantity edits are represented in the Operation Log.
-            // Keep the ordinary receipt/disbursement vouchers, but do not duplicate
-            // generated ammunition adjustment cards in the transaction list.
-            if (visibleLines.isEmpty() || isAmmunitionStockAdjustment) null
+            val isExcelSerialImportAdjustment = voucher.isStockAdjustment &&
+                voucher.notes.contains("استيراد تفاصيل الوحدات من ملف Excel", ignoreCase = true)
+            // Import adjustments remain in the database and sync outbox, but are
+            // represented by one batch card below instead of one card per item.
+            // Ammunition quantity adjustments are also shown through operation logs.
+            if (visibleLines.isEmpty() || isAmmunitionStockAdjustment || isExcelSerialImportAdjustment) null
             else original.copy(items = visibleLines)
         }.filter { vWithItems ->
             val v = vWithItems.voucher
@@ -328,9 +330,36 @@ fun TransactionsScreen(
         }.sortedByDescending { it.voucher.createdAt }
     }
 
-    // Keep the newest operation visible automatically whenever a new voucher arrives.
-    LaunchedEffect(vouchers.firstOrNull()?.voucher?.id, filteredVouchers.size) {
-        if (filteredVouchers.isNotEmpty()) transactionListState.animateScrollToItem(0)
+    val filteredExcelImportLogs = remember(
+        operationAuditLogs, selectedSpecialTab, selectedTypeFilter, selectedWarehouseFilterId,
+        selectedDeviceFilter, searchQuery, warehouses
+    ) {
+        if (selectedSpecialTab != null || selectedTypeFilter != null) {
+            emptyList()
+        } else {
+            val selectedWarehouseName = selectedWarehouseFilterId?.let { id ->
+                warehouses.firstOrNull { it.id == id }?.name
+            }
+            operationAuditLogs.filter { log ->
+                log.operationType.equals("EXCEL_IMPORT", ignoreCase = true) &&
+                    (selectedWarehouseFilterId == null ||
+                        (!selectedWarehouseName.isNullOrBlank() && log.details.contains(selectedWarehouseName, true))) &&
+                    (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
+                    (searchQuery.isBlank() || log.title.contains(searchQuery, true) || log.details.contains(searchQuery, true))
+            }.sortedByDescending { it.timestamp }
+        }
+    }
+
+    // Keep the newest operation visible automatically whenever a voucher or import arrives.
+    LaunchedEffect(
+        vouchers.firstOrNull()?.voucher?.id,
+        filteredVouchers.size,
+        filteredExcelImportLogs.firstOrNull()?.id,
+        filteredExcelImportLogs.size
+    ) {
+        if (filteredVouchers.isNotEmpty() || filteredExcelImportLogs.isNotEmpty()) {
+            transactionListState.animateScrollToItem(0)
+        }
     }
 
     Scaffold { padding ->
@@ -725,7 +754,7 @@ fun TransactionsScreen(
                         }
                     }
                 }
-            } else if (filteredVouchers.isEmpty()) {
+            } else if (filteredVouchers.isEmpty() && filteredExcelImportLogs.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize().weight(1f),
                     contentAlignment = Alignment.Center
@@ -744,6 +773,9 @@ fun TransactionsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
+                    items(filteredExcelImportLogs, key = { "excel-import-${it.id}" }) { log ->
+                        ExcelImportOperationCard(log)
+                    }
                     items(filteredVouchers, key = { it.voucher.id }) { vWithItems ->
                         val ammunitionDetails = remember(
                             vWithItems, categoryByItemId, serialRecords, vouchers
