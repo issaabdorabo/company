@@ -145,7 +145,8 @@ data class SupabaseCloudEntityRow(
     @SerialName("local_id") val localId: Long,
     val payload: JsonObject,
     @SerialName("is_deleted") val isDeleted: Boolean = false,
-    @SerialName("warehouse_id") val warehouseId: String? = null
+    @SerialName("warehouse_id") val warehouseId: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null
 )
 
 @Serializable
@@ -612,6 +613,68 @@ class SupabaseOperationRepository {
         while (true) {
             val page = client.postgrest["cloud_entity_records"].select {
                 filter { eq("workspace_id", workspaceId) }
+                order("document_id", Order.ASCENDING)
+                order("warehouse_id", Order.ASCENDING)
+                range(offset, offset + pageSize - 1L)
+            }.decodeList<SupabaseCloudEntityRow>()
+            result += page
+            if (page.size.toLong() < pageSize) break
+            offset += page.size.toLong()
+        }
+        return result
+    }
+
+    /**
+     * Reads only entity rows changed at or after a server operation timestamp.
+     * Snapshot receipts contain metadata, not the actual entity bodies, so peers
+     * must hydrate this small delta before acknowledging those receipts. This
+     * avoids downloading the entire serial/ammunition catalogue on every sync.
+     */
+    suspend fun listCloudEntityRecordsUpdatedSince(
+        workspaceId: String,
+        updatedAfter: String
+    ): List<SupabaseCloudEntityRow> {
+        require(workspaceId.isNotBlank() && updatedAfter.isNotBlank()) {
+            "بيانات نطاق مزامنة السجلات غير مكتملة"
+        }
+        val result = mutableListOf<SupabaseCloudEntityRow>()
+        val pageSize = 500L
+        var offset = 0L
+        while (true) {
+            val page = client.postgrest["cloud_entity_records"].select {
+                filter {
+                    eq("workspace_id", workspaceId)
+                    gte("updated_at", updatedAfter)
+                }
+                order("updated_at", Order.ASCENDING)
+                order("document_id", Order.ASCENDING)
+                order("warehouse_id", Order.ASCENDING)
+                range(offset, offset + pageSize - 1L)
+            }.decodeList<SupabaseCloudEntityRow>()
+            result += page
+            if (page.size.toLong() < pageSize) break
+            offset += page.size.toLong()
+        }
+        return result
+    }
+
+    /** Reads one entity family for a bounded one-time repair/bootstrap. */
+    suspend fun listCloudEntityRecordsByType(
+        workspaceId: String,
+        entityType: String
+    ): List<SupabaseCloudEntityRow> {
+        require(workspaceId.isNotBlank() && entityType.isNotBlank()) {
+            "بيانات نوع السجلات السحابية غير مكتملة"
+        }
+        val result = mutableListOf<SupabaseCloudEntityRow>()
+        val pageSize = 500L
+        var offset = 0L
+        while (true) {
+            val page = client.postgrest["cloud_entity_records"].select {
+                filter {
+                    eq("workspace_id", workspaceId)
+                    eq("entity_type", entityType)
+                }
                 order("document_id", Order.ASCENDING)
                 order("warehouse_id", Order.ASCENDING)
                 range(offset, offset + pageSize - 1L)
