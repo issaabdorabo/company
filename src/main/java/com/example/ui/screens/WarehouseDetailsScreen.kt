@@ -550,16 +550,31 @@ fun WarehouseDetailsScreen(
     // The complete unit history remains safely stored in Room.
     val warehouseSerialRecords by warehouseSerialRecordsFlow.collectAsState(initial = emptyList())
 
-    LaunchedEffect(warehouse.id, selectedCategoryFilter, showExcludedSection, editableRowTargets, warehouseSerialRecords) {
-        if (showExcludedSection || selectedCategoryFilter == null || editableRowTargets.isEmpty()) return@LaunchedEffect
+    var lastSerialReconciliationSignature by remember(warehouse.id) {
+        mutableStateOf<String?>(null)
+    }
+    val serialReconciliationSignature = remember(
+        warehouse.id, selectedCategoryFilter, showExcludedSection, editableRowTargets
+    ) {
+        "${warehouse.id}|$selectedCategoryFilter|$showExcludedSection|$editableRowTargets"
+    }
+    LaunchedEffect(serialReconciliationSignature, warehouseSerialRecords) {
+        if (showExcludedSection || selectedCategoryFilter == null ||
+            editableRowTargets.isEmpty() ||
+            lastSerialReconciliationSignature == serialReconciliationSignature
+        ) return@LaunchedEffect
+
+        lastSerialReconciliationSignature = serialReconciliationSignature
         val existingCountByItem = warehouseSerialRecords.groupingBy { it.itemId }.eachCount()
         var remainingBudget = 1_200
         val safeTargets = mutableListOf<Pair<Long, Int>>()
         editableRowTargets.forEach { (itemId, expectedCount) ->
-            val missingRows = (expectedCount - (existingCountByItem[itemId] ?: 0)).coerceAtLeast(0)
-            // A high-volume item must never cause an unbounded row allocation while
-            // the user is simply navigating into a warehouse.
-            if (missingRows <= remainingBudget) {
+            val existingCount = existingCountByItem[itemId] ?: 0
+            val missingRows = (expectedCount - existingCount).coerceAtLeast(0)
+            // Do not materialize a massive batch of unit objects during navigation.
+            // Items that exceed the budget keep their current Room rows and are not
+            // truncated or deleted; they can be reconciled by a targeted stock edit.
+            if (expectedCount <= 1_200 && existingCount <= 1_200 && missingRows <= remainingBudget) {
                 safeTargets += itemId to expectedCount
                 remainingBudget -= missingRows
             }
