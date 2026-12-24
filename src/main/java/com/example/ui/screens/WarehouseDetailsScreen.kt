@@ -436,11 +436,7 @@ fun WarehouseDetailsScreen(
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val suppliers by viewModel.suppliers.collectAsState()
     val parties by viewModel.parties.collectAsState()
-    val warehouseSerialRecordsFlow = remember(viewModel, warehouse.id) {
-        viewModel.observeSerialRecordsForWarehouse(warehouse.id)
-    }
-    // Detailed serial rows exclude ammunition; ammunition is observed as SQL aggregates below.
-    val warehouseSerialRecords by warehouseSerialRecordsFlow.collectAsState(initial = emptyList())
+    val warehouseItemSerialSummaries by viewModel.warehouseItemSerialSummaries.collectAsState()
     val permittedAmmunitionItemIds = remember(allCatalogItems) {
         allCatalogItems.asSequence()
             .filter { isAmmunitionWarehouseCategory(it.category) }
@@ -453,71 +449,38 @@ fun WarehouseDetailsScreen(
     }
     val ammunitionSubUnitCounts by ammunitionSummaryFlow.collectAsState(initial = emptyList())
 
-    val editableRowTargets = remember(rawItemsInWarehouse, categoryByItemId) {
-        rawItemsInWarehouse
+    // Reconcile only the category currently visible. Reconciling every category
+    // as soon as a warehouse opens used to allocate a Room row for every unit in
+    // every item at once, which could exhaust the main device's heap.
+    val editableRowTargets = remember(
+        rawItemsInWarehouse, categoryByItemId, selectedCategoryFilter, showExcludedSection
+    ) {
+        if (showExcludedSection || selectedCategoryFilter == null) emptyList()
+        else rawItemsInWarehouse.asSequence()
             .filter { stock ->
                 stock.currentStock > 0.0001 &&
+                    (categoryByItemId[stock.itemId] ?: stock.category.ifBlank { "عام" }) == selectedCategoryFilter &&
                     !isAmmunitionWarehouseCategory(categoryByItemId[stock.itemId] ?: stock.category)
             }
             .map { it.itemId to it.currentStock.toInt().coerceAtLeast(1) }
-    }
-    var lastReconciledRowTargets by remember(warehouse.id) {
-        mutableStateOf<Map<Long, Int>?>(null)
-    }
-    LaunchedEffect(warehouse.id, editableRowTargets) {
-        val currentTargets = editableRowTargets.toMap()
-        val previousTargets = lastReconciledRowTargets
-        val changedTargets = if (previousTargets == null) {
-            currentTargets.toList()
-        } else {
-            buildList {
-                currentTargets.forEach { (itemId, count) ->
-                    if (previousTargets[itemId] != count) add(itemId to count)
-                }
-                previousTargets.keys
-                    .filterNot { it in currentTargets }
-                    .forEach { removedItemId -> add(removedItemId to 0) }
-            }
-        }
-        lastReconciledRowTargets = currentTargets
-        if (changedTargets.isNotEmpty()) {
-            viewModel.ensureSerialUnitsForWarehouseStock(
-                warehouseId = warehouse.id,
-                expectedCounts = changedTargets
-            )
-        }
+            .toList()
     }
 
-    val excludedSerialsForWarehouse = remember(warehouseSerialRecords) {
-        warehouseSerialRecords.filter { it.isExcluded && it.disbursedVoucherId == null }
-    }
-    val activeAmmunitionItemIds = remember(ammunitionSubUnitCounts) {
-        ammunitionSubUnitCounts.asSequence()
-            .filter { !it.isExcluded && it.totalCount > 0 }
+    // Compact SQL summaries provide counts for every category without loading
+    // excluded/disbursed entity rows into memory just to draw warehouse cards.
+    val activeSerialItemIds = remember(warehouseItemSerialSummaries, warehouse.id) {
+        warehouseItemSerialSummaries.asSequence()
+            .filter { it.warehouseId == warehouse.id && !it.isExcluded && it.totalCount > 0 }
             .map { it.itemId }
             .toSet()
     }
-    val excludedAmmunitionCountsByItem = remember(ammunitionSubUnitCounts) {
-        ammunitionSubUnitCounts.asSequence()
-            .filter { it.isExcluded && it.totalCount > 0 }
+    val excludedCountsByItem = remember(warehouseItemSerialSummaries, warehouse.id) {
+        warehouseItemSerialSummaries.asSequence()
+            .filter { it.warehouseId == warehouse.id && it.isExcluded && it.totalCount > 0 }
             .groupingBy { it.itemId }
             .fold(0) { total, row -> total + row.totalCount }
     }
-    // Excluded ammunition rows stay aggregated; regular serial rows stay detailed.
-    val excludedCountsByItem = remember(excludedSerialsForWarehouse, excludedAmmunitionCountsByItem) {
-        val counts = excludedSerialsForWarehouse.groupingBy { it.itemId }.eachCount().toMutableMap()
-        excludedAmmunitionCountsByItem.forEach { (itemId, count) ->
-            counts[itemId] = (counts[itemId] ?: 0) + count
-        }
-        counts
-    }
     val excludedItemIds = remember(excludedCountsByItem) { excludedCountsByItem.keys }
-    val activeSerialItemIds = remember(warehouseSerialRecords, activeAmmunitionItemIds) {
-        warehouseSerialRecords.asSequence()
-            .filter { !it.isExcluded && it.disbursedVoucherId == null }
-            .map { it.itemId }
-            .toSet() + activeAmmunitionItemIds
-    }
     // Construct excluded cards from compact counts. Don't keep one Kotlin object per ammo unit.
     val excludedWarehouseItems = remember(
         excludedCountsByItem, rawItemsInWarehouse, allCatalogItems, warehouse.id, warehouse.name
@@ -559,6 +522,56 @@ fun WarehouseDetailsScreen(
             )
         }
     }
+    val selectedSectionItemIds = remember(
+        rawItemsInWarehouse, excludedWarehouseItems, categoryByItemId,
+        selectedCategoryFilter, showExcludedSection
+    ) {
+        if (selectedCategoryFilter == null) emptyList()
+        else {
+            val source = if (showExcludedSection) excludedWarehouseItems else rawItemsInWarehouse
+            source.asSequence()
+                .filter { (categoryByItemId[it.itemId] ?: it.category.ifBlank { "عام" }) == selectedCategoryFilter }
+                .filterNot { isAmmunitionWarehouseCategory(categoryByItemId[it.itemId] ?: it.category) }
+                .map { it.itemId }
+                .distinct()
+                .toList()
+        }
+    }
+    val warehouseSerialRecordsFlow = remember(
+        viewModel, warehouse.id, selectedSectionItemIds, showExcludedSection
+    ) {
+        viewModel.observeSerialRecordsForWarehouse(
+            warehouseId = warehouse.id,
+            itemIds = selectedSectionItemIds,
+            isExcluded = showExcludedSection
+        )
+    }
+    // Only live rows from the selected category/section are kept in memory.
+    // The complete unit history remains safely stored in Room.
+    val warehouseSerialRecords by warehouseSerialRecordsFlow.collectAsState(initial = emptyList())
+
+    LaunchedEffect(warehouse.id, selectedCategoryFilter, showExcludedSection, editableRowTargets, warehouseSerialRecords) {
+        if (showExcludedSection || selectedCategoryFilter == null || editableRowTargets.isEmpty()) return@LaunchedEffect
+        val existingCountByItem = warehouseSerialRecords.groupingBy { it.itemId }.eachCount()
+        var remainingBudget = 1_200
+        val safeTargets = mutableListOf<Pair<Long, Int>>()
+        editableRowTargets.forEach { (itemId, expectedCount) ->
+            val missingRows = (expectedCount - (existingCountByItem[itemId] ?: 0)).coerceAtLeast(0)
+            // A high-volume item must never cause an unbounded row allocation while
+            // the user is simply navigating into a warehouse.
+            if (missingRows <= remainingBudget) {
+                safeTargets += itemId to expectedCount
+                remainingBudget -= missingRows
+            }
+        }
+        if (safeTargets.isNotEmpty()) {
+            viewModel.ensureSerialUnitsForWarehouseStock(
+                warehouseId = warehouse.id,
+                expectedCounts = safeTargets
+            )
+        }
+    }
+
     val categoryCounts = remember(
         rawItemsInWarehouse, excludedWarehouseItems, categoryByItemId, showExcludedSection,
         excludedItemIds, activeSerialItemIds
