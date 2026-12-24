@@ -101,6 +101,7 @@ fun WarehousesScreen(
     val isMainDevice by viewModel.isMainDevice.collectAsState()
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allPersonnelRecords by viewModel.personnelRecords.collectAsState()
+    val allPersonnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
     LaunchedEffect(isMainDevice) {
         if (isMainDevice) viewModel.ensurePersonnelWarehouse()
     }
@@ -151,8 +152,30 @@ fun WarehousesScreen(
         if (globalWarehouseVisibility) warehouses.map { it.id }.toSet()
         else devicePermissions.warehousePermissions.filter { it.canView }.map { it.warehouseId }.toSet()
     }
-    val visibleWarehouses = remember(warehouses, visibleWarehouseIds) {
-        warehouses.filter { it.id in visibleWarehouseIds }
+    val canonicalPersonnelWarehouseId = remember(
+        warehouses, visibleWarehouseIds, allPersonnelRecords, allPersonnelLookupOptions
+    ) {
+        warehouses
+            .asSequence()
+            .filter { it.id in visibleWarehouseIds }
+            .filter { it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) }
+            .maxWithOrNull(
+                compareBy<Warehouse>(
+                    { warehouse -> allPersonnelRecords.count { it.warehouseId == warehouse.id } },
+                    { warehouse -> allPersonnelLookupOptions.count { it.warehouseId == warehouse.id } },
+                    { it.createdAt },
+                    { it.id }
+                )
+            )?.id
+    }
+    // Legacy cloud workspaces can contain duplicate reserved personnel warehouse
+    // mappings. Show one populated card and keep all historical rows untouched.
+    val visibleWarehouses = remember(warehouses, visibleWarehouseIds, canonicalPersonnelWarehouseId) {
+        warehouses.filter { warehouse ->
+            warehouse.id in visibleWarehouseIds &&
+                (!warehouse.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) ||
+                    warehouse.id == canonicalPersonnelWarehouseId)
+        }
     }
     LaunchedEffect(visibleWarehouseIds) {
         selectedWarehouseForDetails?.let { selected ->
@@ -160,6 +183,14 @@ fun WarehousesScreen(
         }
         warehouseForDirectItemAdd?.let { selected ->
             if (selected.id !in visibleWarehouseIds) warehouseForDirectItemAdd = null
+        }
+    }
+    LaunchedEffect(canonicalPersonnelWarehouseId, warehouses) {
+        val selected = selectedWarehouseForDetails
+        if (selected?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true &&
+            canonicalPersonnelWarehouseId != null && selected.id != canonicalPersonnelWarehouseId
+        ) {
+            selectedWarehouseForDetails = warehouses.firstOrNull { it.id == canonicalPersonnelWarehouseId }
         }
     }
     val filteredWarehouses = remember(visibleWarehouses, searchQuery, warehouseSort, snapshot) {
