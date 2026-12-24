@@ -929,8 +929,9 @@ private fun SubDeviceManagementCard(
     onReactivate: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var canBackup by remember(slot.id) { mutableStateOf(slot.canBackup) }
-    var canViewAll by remember(slot.id) { mutableStateOf(slot.canViewAllWarehouses) }
+    var canAddItems by remember(slot.id, slot.canAddItems) { mutableStateOf(slot.canAddItems) }
+    var canBackup by remember(slot.id, slot.canBackup) { mutableStateOf(slot.canBackup) }
+    var canViewAll by remember(slot.id, slot.canViewAllWarehouses) { mutableStateOf(slot.canViewAllWarehouses) }
     var grants by remember(slot.id, slot.warehousePermissions, warehouses) {
         mutableStateOf(
             slot.warehousePermissions.filter { grant ->
@@ -951,13 +952,30 @@ private fun SubDeviceManagementCard(
             }
         )
     }
-    var editCatalogItems by remember(slot.id) { mutableStateOf(slot.canEditCatalogItems) }
-    var deleteItem by remember(slot.id) { mutableStateOf(slot.canDeleteItem) }
-    var editGeneral by remember(slot.id) { mutableStateOf(slot.canEditDelete) }
-    var manageUnitsAndCategories by remember(slot.id) { mutableStateOf(slot.canManageUnitsAndCategories) }
+    var editCatalogItems by remember(slot.id, slot.canEditCatalogItems) { mutableStateOf(slot.canEditCatalogItems) }
+    var deleteItem by remember(slot.id, slot.canDeleteItem) { mutableStateOf(slot.canDeleteItem) }
+    var editGeneral by remember(slot.id, slot.canEditDelete) { mutableStateOf(slot.canEditDelete) }
+    var manageUnitsAndCategories by remember(slot.id, slot.canManageUnitsAndCategories) { mutableStateOf(slot.canManageUnitsAndCategories) }
     var expanded by remember(slot.id) { mutableStateOf(false) }
-    val publish: () -> Unit = {
-        onUpdatePermissions(slot.canAddItems, false, false, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories)
+
+    // Publish the exact immutable snapshot produced by the switch that changed.
+    // This avoids reading an older Compose state snapshot when two switches are
+    // changed quickly, and prevents one permission update from replacing another.
+    fun publish(
+        nextGrants: List<WarehousePermission> = grants,
+        nextCanAddItems: Boolean = canAddItems,
+        nextCanBackup: Boolean = canBackup,
+        nextCanViewAll: Boolean = canViewAll,
+        nextDeleteItem: Boolean = deleteItem,
+        nextEditCatalogItems: Boolean = editCatalogItems,
+        nextEditGeneral: Boolean = editGeneral,
+        nextManageUnitsAndCategories: Boolean = manageUnitsAndCategories
+    ) {
+        onUpdatePermissions(
+            nextCanAddItems, false, false, nextEditGeneral, nextCanBackup, nextCanViewAll,
+            nextGrants, false, nextDeleteItem, false, false, false, false,
+            nextEditCatalogItems, nextManageUnitsAndCategories
+        )
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -1011,21 +1029,21 @@ private fun SubDeviceManagementCard(
                 }
             }
             if (expanded && !slot.isKicked) {
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", slot.canAddItems) { onUpdatePermissions(it, false, false, editGeneral, canBackup, canViewAll, grants, false, deleteItem, false, false, false, false, editCatalogItems, manageUnitsAndCategories) }
-                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { editCatalogItems = it; publish() }
-                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories) { manageUnitsAndCategories = it; publish() }
-                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral) { editGeneral = it; publish() }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
+                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
+                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories) { enabled -> manageUnitsAndCategories = enabled; publish(nextManageUnitsAndCategories = enabled) }
+                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral) { enabled -> editGeneral = enabled; publish(nextEditGeneral = enabled) }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem) { deleteItem = it; publish() }
-                PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup) { canBackup = it; publish() }
+                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem) { enabled -> deleteItem = enabled; publish(nextDeleteItem = enabled) }
+                PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
                 WarehousePermissionsEditor(
                     warehouses = warehouses,
                     itemCategories = itemCategories,
                     personnelMainUnits = personnelMainUnits,
                     allWarehouses = canViewAll,
                     grants = grants,
-                    onAllWarehousesChange = { canViewAll = it; publish() },
-                    onGrantsChange = { grants = it; publish() }
+                    onAllWarehousesChange = { enabled -> canViewAll = enabled; publish(nextCanViewAll = enabled) },
+                    onGrantsChange = { updatedGrants -> grants = updatedGrants; publish(nextGrants = updatedGrants) }
                 )
             }
         }
@@ -1066,15 +1084,19 @@ private fun WarehousePermissionsEditor(
                 if (warehouseExpanded) {
                     if (!allWarehouses) {
                         PermissionSwitchRow("إظهار هذا المخزن", current.canView) { enabled ->
-                            val updated = current.copy(canView = enabled)
+                            val latest = grants.firstOrNull { it.warehouseId == warehouse.id } ?: current
+                            val updated = latest.copy(canView = enabled)
                             onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                         }
                     }
                     val visible = allWarehouses || current.canView
                     fun update(transform: (WarehousePermission) -> WarehousePermission) {
-                        val transformed = transform(current)
+                        // Always transform the latest row for this warehouse, not a
+                        // stale value captured by a previous composition.
+                        val latest = grants.firstOrNull { it.warehouseId == warehouse.id } ?: current
+                        val transformed = transform(latest)
                         val updated = transformed.copy(
-                            canView = visible,
+                            canView = allWarehouses || latest.canView,
                             canRestoreExcludedItems = if (isPersonnelWarehouse) false else transformed.canRestoreExcludedItems,
                             canDeleteExcludedItems = if (isPersonnelWarehouse) false else transformed.canDeleteExcludedItems,
                             canRestoreDeletedItems = if (isPersonnelWarehouse) false else transformed.canRestoreDeletedItems,
