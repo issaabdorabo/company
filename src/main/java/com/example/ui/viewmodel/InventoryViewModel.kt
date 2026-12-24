@@ -2708,7 +2708,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     OperationAuditLog(
                         actorName = actorName,
                         deviceName = actorDevice,
-                        operationType = action?.name ?: "GENERAL",
+                        operationType = auditOperationTypeOverride ?: action?.name ?: "GENERAL",
                         title = resolvedNotificationTitle,
                         details = resolvedNotificationDetails
                     )
@@ -6455,7 +6455,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             notificationTitle = notificationTitle,
             notificationDetails = notificationDetails,
             warehouseIds = warehouseIds,
-            targetItemIds = targetItemIds
+            targetItemIds = targetItemIds,
+            auditOperationTypeOverride = "EXCEL_IMPORT"
         )
     }
 
