@@ -685,6 +685,9 @@ interface ItemUnitSerialDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSerialsIfAbsent(serials: List<ItemUnitSerialRecord>): List<Long>
 
+    @Query("SELECT * FROM item_unit_serials WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getSerialsBatchAfterId(afterId: Long, limit: Int): List<ItemUnitSerialRecord>
+
     @Query("SELECT * FROM item_unit_serials ORDER BY warehouseId, itemId, unitIndex ASC")
     suspend fun getAllSerialsList(): List<ItemUnitSerialRecord>
 
