@@ -210,6 +210,18 @@ fun MainApp(viewModel: InventoryViewModel) {
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val personnelRecords by viewModel.personnelRecords.collectAsState()
     val personnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
+    val dashboardPersonnelWarehouseId = remember(stockSnapshot?.warehouses, personnelRecords, personnelLookupOptions) {
+        stockSnapshot?.warehouses
+            ?.filter { it.name.trim().equals("البشرية", ignoreCase = true) }
+            ?.maxWithOrNull(
+                compareBy(
+                    { warehouse -> personnelRecords.count { it.warehouseId == warehouse.id } },
+                    { warehouse -> personnelLookupOptions.count { it.warehouseId == warehouse.id } },
+                    { it.createdAt },
+                    { it.id }
+                )
+            )?.id
+    }
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
     val currentDeviceName by viewModel.deviceName.collectAsState()
     var showOperationLoading by remember { mutableStateOf(false) }
@@ -545,8 +557,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     personnelRecords = personnelRecords,
                                     personnelLookupOptions = personnelLookupOptions,
                                     canSavePersonnelReports = isMainDevice || devicePermissions.warehousePermissions.any { grant ->
-                                        grant.canSavePersonnelReports && grant.warehouseId == stockSnapshot?.warehouses
-                                            ?.firstOrNull { it.name.trim().equals("البشرية", ignoreCase = true) }?.id
+                                        grant.canSavePersonnelReports && grant.warehouseId == dashboardPersonnelWarehouseId
                                     },
                                     onAuthorizePersonnelReportExport = { warehouseId, onAllowed ->
                                         viewModel.authorizePersonnelReportExport(
