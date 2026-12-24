@@ -850,6 +850,11 @@ class SupabaseSyncEngine(
         if (deviceId.isNotBlank() && workspaceId.isNotBlank()) {
             ensureSubDeviceStillAuthorized(workspaceId, deviceId)
             cloud.heartbeatDevice(deviceId, appState)
+            // Keep the owner's linked-device cards fresh even when no inventory
+            // operation is waiting; heartbeat runs independently every 30 seconds.
+            if (preferences.deviceRoleFlow.first() == DeviceRole.MAIN) {
+                refreshMainDevicePresence(workspaceId)
+            }
         }
     }
 
@@ -1281,34 +1286,77 @@ class SupabaseSyncEngine(
             )
         }
 
-        // Ordinary synchronization is receipt/event-driven. Do not download the complete
-        // cloud_entity_records table on every connection or wake-up: it includes every
-        // ammunition serial row in the workspace and grows with physical stock quantities.
-        // New/re-linked secondary devices still receive one full bootstrap in
-        // importInitialSubDeviceSnapshot(); ongoing edits are applied from the durable
-        // pending-operation receipts below, then acknowledged only after Room commit.
-
-
-        // Apply each delivery independently. One incompatible old event must not
-        // block later valid warehouse, item, voucher and audit changes from syncing.
-        // Only events durably applied to Room are acknowledged; failed ones stay pending.
-        val successfullyAppliedOperationIds = mutableListOf<String>()
+        // A previous app version acknowledged snapshot receipts without pulling their
+        // cloud_entity_records. Repair the human-resources warehouse once (only those
+        // three small entity families; never fetch the full serial/ammunition catalogue).
         var firstIncomingFailure: Exception? = null
-        for (event in pendingAtStart) {
+        if (role == DeviceRole.MAIN) {
             try {
-                applyIncomingEvent(event)
-                successfullyAppliedOperationIds += event.operationId
-                downloaded++
+                importMainPersonnelBaselineIfNeeded(workspaceId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (firstIncomingFailure == null) firstIncomingFailure = error
+                firstIncomingFailure = error
             }
         }
-        if (successfullyAppliedOperationIds.isNotEmpty()) {
-            cloud.acknowledgeOperationsReceived(
-                operationIds = successfullyAppliedOperationIds,
-                deviceId = deviceId
+
+        // Snapshot receipts contain only a hash/count in stock_operations. Pull the
+        // corresponding cloud_entity_records delta before acknowledging them. Use the
+        // server operation timestamp so only rows changed in that upload are fetched.
+        // Re-query after each acknowledged page; this drains queues larger than 500
+        // without a 15-minute wait between pages or downloading unchanged serial rows.
+        var pendingBatch = pendingAtStart
+        var incomingBatches = 0
+        while (pendingBatch.isNotEmpty() && incomingBatches < 20) {
+            val snapshotEvents = pendingBatch.filter { event ->
+                event.payload.containsKey("records_hash") ||
+                    event.payload.containsKey("entity_record_count")
+            }
+            var snapshotMergeFailure: Exception? = null
+            if (snapshotEvents.isNotEmpty()) {
+                try {
+                    mergeChangedCloudEntityRows(workspaceId, snapshotEvents, role)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    snapshotMergeFailure = error
+                    if (firstIncomingFailure == null) firstIncomingFailure = error
+                }
+            }
+
+            // Apply each delivery independently. One incompatible legacy event must
+            // not block later valid operations; a failed snapshot remains unacknowledged.
+            val successfullyAppliedOperationIds = mutableListOf<String>()
+            for (event in pendingBatch) {
+                val isSnapshotDelivery = event.payload.containsKey("records_hash") ||
+                    event.payload.containsKey("entity_record_count")
+                if (isSnapshotDelivery && snapshotMergeFailure != null) continue
+                try {
+                    applyIncomingEvent(event)
+                    successfullyAppliedOperationIds += event.operationId
+                    downloaded++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (firstIncomingFailure == null) firstIncomingFailure = error
+                }
+            }
+            if (successfullyAppliedOperationIds.isNotEmpty()) {
+                cloud.acknowledgeOperationsReceived(
+                    operationIds = successfullyAppliedOperationIds,
+                    deviceId = deviceId
+                )
+            }
+
+            // A short page means the queue is drained. If a permanently incompatible
+            // event remains, the next sync can retry it without spinning in this pass.
+            if (pendingBatch.size < 500 || successfullyAppliedOperationIds.isEmpty()) break
+            pendingBatch = cloud.listPendingOperations(deviceId, limit = 500)
+            incomingBatches++
+        }
+        if (incomingBatches >= 20 && pendingBatch.size >= 500 && firstIncomingFailure == null) {
+            firstIncomingFailure = IllegalStateException(
+                "ما زالت هناك عمليات مزامنة كثيرة معلّقة؛ أُنجزت 20 دفعة وسيُستكمل الباقي في المزامنة التالية."
             )
         }
 
@@ -1727,6 +1775,282 @@ class SupabaseSyncEngine(
         if (!temp.renameTo(hashFile)) {
             hashFile.writeText(hash)
             temp.delete()
+        }
+    }
+
+    private fun personnelWarehouseAliasFile(workspaceId: String): File =
+        File(appContext.noBackupFilesDir, "supabase-personnel-warehouse-$workspaceId.json")
+
+    private fun readPersonnelWarehouseAliases(workspaceId: String): Pair<Long, Set<Long>>? {
+        val file = personnelWarehouseAliasFile(workspaceId)
+        if (!file.exists()) return null
+        return runCatching {
+            val json = JSONObject(file.readText())
+            val canonicalId = json.optLong("canonicalWarehouseId", 0L)
+            val ids = json.optJSONArray("warehouseIds") ?: JSONArray()
+            val aliases = buildSet {
+                for (index in 0 until ids.length()) {
+                    val id = ids.optLong(index, 0L)
+                    if (id > 0L) add(id)
+                }
+                if (canonicalId > 0L) add(canonicalId)
+            }
+            if (canonicalId > 0L && aliases.isNotEmpty()) canonicalId to aliases else null
+        }.getOrNull()
+    }
+
+    private fun cloudJsonPayload(row: com.example.data.cloud.SupabaseCloudEntityRow): Map<String, Any?> =
+        row.payload.mapValues { (_, value) ->
+            when {
+                value is JsonPrimitive && value.isString -> value.content
+                value is JsonPrimitive -> value.booleanOrNull
+                    ?: value.longOrNull
+                    ?: value.doubleOrNull
+                    ?: value.content
+                else -> value.toString()
+            }
+        }
+
+    private fun cloudRowUpdatedAt(row: com.example.data.cloud.SupabaseCloudEntityRow): Long =
+        row.updatedAt?.let { value ->
+            runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+        } ?: (row.payload["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0L
+
+    /**
+     * Repairs the main device when an older build already acknowledged personnel
+     * snapshot receipts without importing their rows. It reads only warehouse,
+     * personnel and personnel_option records and consolidates duplicate copies of
+     * the reserved "البشرية" warehouse by latest person update timestamp.
+     */
+    private suspend fun importMainPersonnelBaselineIfNeeded(workspaceId: String) {
+        val configFile = personnelWarehouseAliasFile(workspaceId)
+        if (configFile.exists()) return
+        if (outboxMutex.withLock { readQueue().length() > 0 }) return
+
+        val warehouseRows = cloud.listCloudEntityRecordsByType(workspaceId, "warehouse")
+            .filter { !it.isDeleted &&
+                (it.payload["name"] as? JsonPrimitive)?.contentOrNull
+                    ?.trim()?.equals("البشرية", ignoreCase = true) == true
+            }
+        if (warehouseRows.isEmpty()) return
+
+        val warehouseIds = warehouseRows.map { it.localId }.toSet()
+        val people = cloud.listCloudEntityRecordsByType(workspaceId, "personnel")
+            .filter { !it.isDeleted &&
+                ((it.payload["warehouseId"] as? JsonPrimitive)?.longOrNull ?: 0L) in warehouseIds
+            }
+        val options = cloud.listCloudEntityRecordsByType(workspaceId, "personnel_option")
+            .filter { !it.isDeleted &&
+                ((it.payload["warehouseId"] as? JsonPrimitive)?.longOrNull ?: 0L) in warehouseIds
+            }
+        if (people.isEmpty() && options.isEmpty()) return
+
+        val peopleCountByWarehouse = warehouseIds.associateWith { warehouseId ->
+            people.asSequence()
+                .filter { (it.payload["warehouseId"] as? JsonPrimitive)?.longOrNull == warehouseId }
+                .mapNotNull { (it.payload["personNumber"] as? JsonPrimitive)?.contentOrNull }
+                .map { it.trim().uppercase() }
+                .filter { it.isNotBlank() }
+                .toSet()
+                .size
+        }
+        val optionCountByWarehouse = warehouseIds.associateWith { warehouseId ->
+            options.count { (it.payload["warehouseId"] as? JsonPrimitive)?.longOrNull == warehouseId }
+        }
+        val canonicalWarehouseId = warehouseIds.maxWithOrNull(
+            compareBy<Long>(
+                { peopleCountByWarehouse[it] ?: 0 },
+                { optionCountByWarehouse[it] ?: 0 },
+                { it }
+            )
+        ) ?: return
+
+        val selectedPeople = people
+            .filter { (it.payload["personNumber"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true }
+            .groupBy { (it.payload["personNumber"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim().uppercase() }
+            .values
+            .mapNotNull { versions ->
+                versions.maxWithOrNull(
+                    compareBy<com.example.data.cloud.SupabaseCloudEntityRow>(
+                        { cloudRowUpdatedAt(it) },
+                        { if ((it.payload["warehouseId"] as? JsonPrimitive)?.longOrNull == canonicalWarehouseId) 1 else 0 }
+                    )
+                )
+            }
+            .groupBy { it.localId }
+            .values
+            .mapNotNull { versions -> versions.maxByOrNull(::cloudRowUpdatedAt) }
+
+        val selectedOptions = options
+            .groupBy {
+                val type = (it.payload["optionType"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim().uppercase()
+                val name = (it.payload["name"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim().uppercase()
+                "$type|$name"
+            }
+            .values
+            .mapNotNull { versions ->
+                versions.maxWithOrNull(
+                    compareBy<com.example.data.cloud.SupabaseCloudEntityRow>(
+                        { (it.payload["createdAt"] as? JsonPrimitive)?.longOrNull ?: cloudRowUpdatedAt(it) },
+                        { if ((it.payload["warehouseId"] as? JsonPrimitive)?.longOrNull == canonicalWarehouseId) 1 else 0 }
+                    )
+                )
+            }
+            .groupBy { it.localId }
+            .values
+            .mapNotNull { versions -> versions.maxByOrNull(::cloudRowUpdatedAt) }
+
+        val canonicalWarehouse = warehouseRows
+            .filter { it.localId == canonicalWarehouseId }
+            .maxByOrNull(::cloudRowUpdatedAt)
+            ?: return
+        val records = buildList {
+            add(
+                CloudEntityRecord(
+                    id = canonicalWarehouse.documentId,
+                    workspaceId = canonicalWarehouse.workspaceId,
+                    entityType = "warehouse",
+                    localId = canonicalWarehouse.localId,
+                    payload = cloudJsonPayload(canonicalWarehouse),
+                    isDeleted = false
+                )
+            )
+            selectedPeople.forEach { row ->
+                val payload = cloudJsonPayload(row).toMutableMap()
+                payload["warehouseId"] = canonicalWarehouseId
+                add(
+                    CloudEntityRecord(
+                        id = row.documentId,
+                        workspaceId = row.workspaceId,
+                        entityType = row.entityType,
+                        localId = row.localId,
+                        payload = payload
+                    )
+                )
+            }
+            selectedOptions.forEach { row ->
+                val payload = cloudJsonPayload(row).toMutableMap()
+                payload["warehouseId"] = canonicalWarehouseId
+                add(
+                    CloudEntityRecord(
+                        id = row.documentId,
+                        workspaceId = row.workspaceId,
+                        entityType = row.entityType,
+                        localId = row.localId,
+                        payload = payload
+                    )
+                )
+            }
+        }
+
+        repository.mergeDatabaseFromCloudEntities(records)
+        val config = JSONObject()
+            .put("canonicalWarehouseId", canonicalWarehouseId)
+            .put("warehouseIds", JSONArray().also { array ->
+                warehouseIds.sorted().forEach { array.put(it) }
+            })
+        val temp = File(configFile.parentFile, configFile.name + ".tmp")
+        temp.writeText(config.toString())
+        if (!temp.renameTo(configFile)) {
+            configFile.writeText(config.toString())
+            temp.delete()
+        }
+    }
+
+    /**
+     * Hydrates entity snapshot receipts from only the records changed by that upload.
+     * Rows are deduplicated by entity identity; person data from legacy duplicate
+     * "البشرية" warehouse IDs is redirected to the canonical populated local warehouse.
+     */
+    private suspend fun mergeChangedCloudEntityRows(
+        workspaceId: String,
+        events: List<com.example.data.cloud.SupabasePendingStockOperation>,
+        role: DeviceRole
+    ) {
+        val oldestOperationAt = events.mapNotNull { event ->
+            runCatching { Instant.parse(event.createdAt) }.getOrNull()
+        }.minOrNull() ?: throw IllegalStateException("تاريخ عملية المزامنة غير صالح")
+        val updatedAfter = oldestOperationAt.minusSeconds(5).toString()
+        val rows = cloud.listCloudEntityRecordsUpdatedSince(workspaceId, updatedAfter)
+        if (rows.isEmpty() && events.any { (it.payload["entity_record_count"] as? JsonPrimitive)?.intOrNull?.let { count -> count > 0 } == true }) {
+            throw IllegalStateException("وصل إيصال تحديث البيانات دون سجلات سحابية قابلة للقراءة؛ لم يتم تأكيد استلامه.")
+        }
+
+        val personnelAliases = if (role == DeviceRole.MAIN) {
+            readPersonnelWarehouseAliases(workspaceId)
+        } else null
+
+        val normalizedRows = rows.map { row ->
+            val payload = cloudJsonPayload(row).toMutableMap()
+            if (row.entityType == "personnel" || row.entityType == "personnel_option") {
+                val sourceWarehouseId = when (val value = payload["warehouseId"]) {
+                    is Number -> value.toLong()
+                    is String -> value.toLongOrNull() ?: 0L
+                    else -> 0L
+                }
+                val (canonicalId, aliases) = personnelAliases ?: (0L to emptySet())
+                if (canonicalId > 0L && sourceWarehouseId in aliases) {
+                    payload["warehouseId"] = canonicalId
+                }
+            }
+            row to payload
+        }
+
+        val grouped = normalizedRows.groupBy { it.first.entityType to it.first.localId }
+        val records = buildList {
+            grouped.values.forEach { versions ->
+                // Preserve tombstones so a deletion in any legacy scope wins over a stale copy.
+                versions.filter { it.first.isDeleted }.forEach { (row, payload) ->
+                    add(
+                        CloudEntityRecord(
+                            id = row.documentId,
+                            workspaceId = row.workspaceId,
+                            entityType = row.entityType,
+                            localId = row.localId,
+                            payload = payload,
+                            isDeleted = true
+                        )
+                    )
+                }
+                val newestLive = versions.filterNot { it.first.isDeleted }
+                    .maxByOrNull { cloudRowUpdatedAt(it.first) }
+                if (newestLive != null) {
+                    val (row, payload) = newestLive
+                    add(
+                        CloudEntityRecord(
+                            id = row.documentId,
+                            workspaceId = row.workspaceId,
+                            entityType = row.entityType,
+                            localId = row.localId,
+                            payload = payload
+                        )
+                    )
+                }
+            }
+        }
+
+        // If two IDs represent the same employee number in legacy warehouse copies,
+        // keep the newest version, then let Room update the one canonical record.
+        val normalizedRecords = records.filter { it.entityType != "personnel" }
+            .toMutableList()
+        records.filter { it.entityType == "personnel" }
+            .groupBy {
+                (it.payload["personNumber"] as? String)?.trim()?.uppercase().orEmpty()
+            }
+            .values
+            .forEach { versions ->
+                val newest = versions.maxByOrNull {
+                    (it.payload["updatedAt"] as? Number)?.toLong()
+                        ?: (it.payload["updatedAt"] as? String)?.toLongOrNull()
+                        ?: 0L
+                }
+                if (newest != null && (newest.payload["personNumber"] as? String).orEmpty().isNotBlank()) {
+                    normalizedRecords += newest
+                }
+            }
+
+        if (normalizedRecords.isNotEmpty()) {
+            repository.mergeDatabaseFromCloudEntities(normalizedRecords)
         }
     }
 
