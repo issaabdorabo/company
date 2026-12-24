@@ -1881,8 +1881,28 @@ class InventoryRepository(
         return itemUnitSerialDao.getSerialsForWarehouseItem(warehouseId, itemId)
     }
 
-    fun observeSerialRecordsForWarehouse(warehouseId: Long): Flow<List<ItemUnitSerialRecord>> =
-        itemUnitSerialDao.observeSerialsForWarehouse(warehouseId)
+    /**
+     * Observe only the active section and selected category. A warehouse can contain
+     * a long history of disbursed/excluded unit rows; materializing that entire history
+     * every time the screen opens caused unnecessary memory pressure on the owner device.
+     */
+    fun observeSerialRecordsForWarehouse(
+        warehouseId: Long,
+        itemIds: Collection<Long>,
+        isExcluded: Boolean
+    ): Flow<List<ItemUnitSerialRecord>> {
+        val batches = itemIds.asSequence().filter { it > 0L }.distinct().toList().chunked(300)
+        if (batches.isEmpty()) return emptyFlow()
+        return combine(batches.map { batch ->
+            itemUnitSerialDao.observeSerialsForWarehouseItems(
+                warehouseId = warehouseId,
+                itemIds = batch,
+                isExcluded = isExcluded
+            )
+        }) { batchResults ->
+            batchResults.flatMap { it }
+        }
+    }
 
     fun observeSerialRecordsForWarehouses(warehouseIds: Collection<Long>): Flow<List<ItemUnitSerialRecord>> {
         val batches = warehouseIds.distinct().chunked(500)
