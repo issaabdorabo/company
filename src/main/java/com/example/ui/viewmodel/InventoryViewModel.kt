@@ -588,8 +588,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         repository.observeWarehouseItemSerialSummaries()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun observeSerialRecordsForWarehouse(warehouseId: Long): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
-        repository.observeSerialRecordsForWarehouse(warehouseId)
+    fun observeSerialRecordsForWarehouse(
+        warehouseId: Long,
+        itemIds: Collection<Long>,
+        isExcluded: Boolean
+    ): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
+        repository.observeSerialRecordsForWarehouse(warehouseId, itemIds, isExcluded)
 
     fun observeSerialRecordsForWarehouses(warehouseIds: Collection<Long>): kotlinx.coroutines.flow.Flow<List<ItemUnitSerialRecord>> =
         repository.observeSerialRecordsForWarehouses(warehouseIds)
