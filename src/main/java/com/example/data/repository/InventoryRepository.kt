@@ -2120,7 +2120,11 @@ class InventoryRepository(
      * Returns Pair(repairedRows, fractionalRowsNeedingManualReview).
      */
     suspend fun normalizeLegacySerialIdentifiers(): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val all = itemUnitSerialDao.getAllSerialsList()
+        // Keyset paging keeps startup memory bounded even when the serial table has
+        // grown very large. Updating serialNumber does not change the primary key,
+        // so continuing from the last ID cannot skip or repeat a row.
+        val batchSize = 300
+        var afterId = Long.MIN_VALUE
         var repaired = 0
         var fractional = 0
         val now = System.currentTimeMillis()
@@ -2136,32 +2140,38 @@ class InventoryRepository(
                 )
             }
         }
-        all.forEach { record ->
-            val raw = record.serialNumber.trim()
-            val normalized = normalizeDigits(raw)
-            if (normalized.isBlank() || normalized.matches(Regex("[0-9]+"))) {
-                if (normalized != record.serialNumber) {
-                    itemUnitSerialDao.updateSerialNumberById(record.id, normalized, now)
-                    repaired++
+        while (true) {
+            val batch = itemUnitSerialDao.getSerialsBatchAfterId(afterId, batchSize)
+            if (batch.isEmpty()) break
+            batch.forEach { record ->
+                val raw = record.serialNumber.trim()
+                val normalized = normalizeDigits(raw)
+                if (normalized.isBlank() || normalized.matches(Regex("[0-9]+"))) {
+                    if (normalized != record.serialNumber) {
+                        itemUnitSerialDao.updateSerialNumberById(record.id, normalized, now)
+                        repaired++
+                    }
+                    return@forEach
                 }
-                return@forEach
-            }
-            val decimalIntegerPart = Regex("^([0-9]+)\\.0+$").matchEntire(normalized)?.groupValues?.get(1)
-            val numeric = runCatching { java.math.BigDecimal(normalized) }.getOrNull() ?: return@forEach
-            if (numeric.signum() < 0) return@forEach
-            val exact = numeric.stripTrailingZeros()
-            if (decimalIntegerPart != null || exact.scale() <= 0) {
-                // Preserve leading zeros when an Excel text cell carries them (e.g. 00123.0).
-                val canonical = decimalIntegerPart
-                    ?: runCatching { exact.toBigIntegerExact().toString() }.getOrNull()
-                    ?: return@forEach
-                if (canonical != record.serialNumber) {
-                    itemUnitSerialDao.updateSerialNumberById(record.id, canonical, now)
-                    repaired++
+                val decimalIntegerPart = Regex("^([0-9]+)\\.0+$").matchEntire(normalized)?.groupValues?.get(1)
+                val numeric = runCatching { java.math.BigDecimal(normalized) }.getOrNull() ?: return@forEach
+                if (numeric.signum() < 0) return@forEach
+                val exact = numeric.stripTrailingZeros()
+                if (decimalIntegerPart != null || exact.scale() <= 0) {
+                    // Preserve leading zeros when an Excel text cell carries them (e.g. 00123.0).
+                    val canonical = decimalIntegerPart
+                        ?: runCatching { exact.toBigIntegerExact().toString() }.getOrNull()
+                        ?: return@forEach
+                    if (canonical != record.serialNumber) {
+                        itemUnitSerialDao.updateSerialNumberById(record.id, canonical, now)
+                        repaired++
+                    }
+                } else {
+                    fractional++
                 }
-            } else {
-                fractional++
             }
+            afterId = batch.last().id
+            if (batch.size < batchSize) break
         }
         repaired to fractional
     }
