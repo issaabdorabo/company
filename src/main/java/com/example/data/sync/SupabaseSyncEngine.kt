@@ -1406,6 +1406,7 @@ class SupabaseSyncEngine(
         // sub-device grants after applying deletion receipts, and reconcile the owner's
         // cached permission cards against the remaining local warehouses.
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
+        if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
 
         firstIncomingFailure?.let { error ->
             throw IllegalStateException(

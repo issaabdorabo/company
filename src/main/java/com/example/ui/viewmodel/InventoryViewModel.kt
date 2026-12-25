@@ -2648,7 +2648,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         queuedCloudSyncRequested = false
                     }
                     runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                        .onSuccess { _lastSyncError.value = null }
+                        .onSuccess {
+                            _lastSyncError.value = null
+                            _isCloudConnected.value = true
+                        }
                         .onFailure { error ->
                             if (!isTransientCloudFailure(error)) {
                                 _lastSyncError.value =
