@@ -5690,6 +5690,31 @@ class InventoryRepository(
         result
     }
 
+    suspend fun exportScopedWarehousesForCloud(warehouseIds: Set<Long>): List<CloudEntityUpsert> =
+        withContext(Dispatchers.IO) {
+            if (warehouseIds.isEmpty()) return@withContext emptyList()
+            warehouseDao.getAllWarehousesList()
+                .asSequence()
+                .filter { it.id in warehouseIds }
+                .map { warehouse ->
+                    CloudEntityUpsert(
+                        docId = "warehouse_${warehouse.id}",
+                        entityType = "warehouse",
+                        localId = warehouse.id,
+                        payload = mapOf(
+                            "id" to warehouse.id,
+                            "name" to warehouse.name,
+                            "location" to warehouse.location,
+                            "managerName" to warehouse.managerName,
+                            "phone" to warehouse.phone,
+                            "notes" to warehouse.notes,
+                            "createdAt" to warehouse.createdAt
+                        )
+                    )
+                }
+                .toList()
+        }
+
     suspend fun exportAllEntitiesForCloud(): List<CloudEntityUpsert> = withContext(Dispatchers.IO) {
         val result = mutableListOf<CloudEntityUpsert>()
 

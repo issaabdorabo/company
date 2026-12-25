@@ -509,29 +509,45 @@ class SupabaseSyncEngine(
         // Capture Room before waiting behind an in-flight cloud pull. Otherwise a
         // sync that already owns the mutex can merge an older cloud snapshot first
         // and the queued event would accidentally capture that rolled-back state.
-        val allRecords = if (
-            serialRecordsOverride != null || targetAdjustmentIdsOverride != null
-        ) {
-            repository.exportScopedWarehouseItemsForCloud(
-                warehouseIds = warehouseIds,
-                itemIds = targetItemIds,
-                serialRecordsOverride = serialRecordsOverride,
-                targetAdjustmentIdsOverride = targetAdjustmentIdsOverride,
-                includeAdjustmentHistory = operationType != "EDIT_SERIALS"
-            )
-        } else if (
-            operationType in setOf("ADJUST_STOCK", "EDIT_SERIALS") &&
+        val globalCatalogSnapshot = operationType in setOf(
+            "ADD_OR_MANAGE_CATALOG",
+            "EDIT_CATALOG_ITEMS",
+            "DELETE_ITEM",
+            "MANAGE_UNITS_AND_CATEGORIES"
+        )
+        val allRecords = when {
+            serialRecordsOverride != null || targetAdjustmentIdsOverride != null ->
+                repository.exportScopedWarehouseItemsForCloud(
+                    warehouseIds = warehouseIds,
+                    itemIds = targetItemIds,
+                    serialRecordsOverride = serialRecordsOverride,
+                    targetAdjustmentIdsOverride = targetAdjustmentIdsOverride,
+                    includeAdjustmentHistory = operationType != "EDIT_SERIALS"
+                )
+
+            // Warehouse deletion is represented by an explicit tombstone below;
+            // exporting every unrelated inventory row before filtering it is wasteful.
+            operationType == "DELETE_WAREHOUSE" -> emptyList()
+
+            // Normal warehouse edits only need the selected items in the selected stores.
             warehouseIds.isNotEmpty() &&
-            targetItemIds.isNotEmpty() &&
-            !includeSerialSubUnits
-        ) {
-            repository.exportScopedWarehouseItemsForCloud(
-                warehouseIds,
-                targetItemIds,
-                includeAdjustmentHistory = operationType != "EDIT_SERIALS"
-            )
-        } else {
-            repository.exportAllEntitiesForCloud()
+                targetItemIds.isNotEmpty() &&
+                !includeSerialSubUnits &&
+                !globalCatalogSnapshot ->
+                repository.exportScopedWarehouseItemsForCloud(
+                    warehouseIds,
+                    targetItemIds,
+                    includeAdjustmentHistory = operationType != "EDIT_SERIALS"
+                )
+
+            // Editing/creating a warehouse requires only its own warehouse row.
+            warehouseIds.isNotEmpty() &&
+                targetItemIds.isEmpty() &&
+                !includeSerialSubUnits &&
+                operationType in setOf("EDIT_OR_DELETE", "ADD_OR_MANAGE_CATALOG") ->
+                repository.exportScopedWarehousesForCloud(warehouseIds)
+
+            else -> repository.exportAllEntitiesForCloud()
         }
         withContext(Dispatchers.IO) {
             outboxMutex.withLock {
@@ -1385,7 +1401,6 @@ class SupabaseSyncEngine(
         // sub-device grants after applying deletion receipts, and reconcile the owner's
         // cached permission cards against the remaining local warehouses.
         if (role == DeviceRole.SUB) refreshSubDevicePermissions(workspaceId)
-        if (role == DeviceRole.MAIN) refreshMainDevicePresence(workspaceId)
 
         firstIncomingFailure?.let { error ->
             throw IllegalStateException(
@@ -1980,7 +1995,15 @@ class SupabaseSyncEngine(
             runCatching { Instant.parse(event.createdAt) }.getOrNull()
         }.minOrNull() ?: throw IllegalStateException("تاريخ عملية المزامنة غير صالح")
         val updatedAfter = oldestOperationAt.minusSeconds(5).toString()
-        val rows = cloud.listCloudEntityRecordsUpdatedSince(workspaceId, updatedAfter)
+        val affectedWarehouseIds = events
+            .flatMap { it.warehouseIds }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val rows = cloud.listCloudEntityRecordsUpdatedSince(
+            workspaceId = workspaceId,
+            updatedAfter = updatedAfter,
+            warehouseIds = affectedWarehouseIds
+        )
         if (rows.isEmpty() && events.any { (it.payload["entity_record_count"] as? JsonPrimitive)?.intOrNull?.let { count -> count > 0 } == true }) {
             throw IllegalStateException("وصل إيصال تحديث البيانات دون سجلات سحابية قابلة للقراءة؛ لم يتم تأكيد استلامه.")
         }

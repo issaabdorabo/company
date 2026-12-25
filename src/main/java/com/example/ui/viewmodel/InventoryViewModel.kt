@@ -648,6 +648,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var workspaceRealtimeJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
+    private val cloudPermissionVerificationMutex = Mutex()
+    private val cloudPermissionVerificationLock = Any()
+    private val cloudPermissionVerifiedAt = mutableMapOf<String, Long>()
     private val linkedSubDevicePermissionMutex = Mutex()
     private val personnelWarehouseMutex = Mutex()
 
@@ -718,20 +721,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 try {
                     app.supabaseSyncEngine.observeWorkspaceOperations {
-                        // The Realtime insert is only a wake-up signal. syncOnce fetches
-                        // operations addressed to this exact device and applies them
-                        // idempotently before acknowledging delivery.
-                        runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
-                            .onSuccess {
-                                _lastSyncError.value = null
-                                _isCloudConnected.value = true
-                            }
-                            .onFailure { error ->
-                                val message = error.localizedMessage.orEmpty()
-                                if (message.isNotBlank()) {
-                                    _lastSyncError.value = formatCloudSyncFailure(error)
-                                }
-                            }
+                        // Multiple row changes in one warehouse operation must collapse
+                        // into one pull. The coalesced worker still drains every receipt
+                        // idempotently and schedules a follow-up only if new events arrive.
+                        scheduleQueuedCloudSync(coalesceDelayMs = 700L)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1049,6 +1042,42 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    private suspend fun verifySupabaseWarehousePermissionCached(
+        action: DeviceAction,
+        warehouseIds: Set<Long>
+    ) {
+        if (warehouseIds.isEmpty()) return
+        val cacheKey = listOf(
+            preferences.getSupabaseWorkspaceId(),
+            preferences.getSupabaseDeviceId(),
+            action.name,
+            warehouseIds.sorted().joinToString(",")
+        ).joinToString("|")
+
+        fun hasFreshVerification(): Boolean = synchronized(cloudPermissionVerificationLock) {
+            val verifiedAt = cloudPermissionVerifiedAt[cacheKey] ?: return@synchronized false
+            val age = System.currentTimeMillis() - verifiedAt
+            if (age in 0L..30_000L) {
+                true
+            } else {
+                cloudPermissionVerifiedAt.remove(cacheKey)
+                false
+            }
+        }
+
+        if (hasFreshVerification()) return
+        cloudPermissionVerificationMutex.withLock {
+            if (hasFreshVerification()) return@withLock
+            verifySupabaseWarehousePermission(action, warehouseIds)
+            synchronized(cloudPermissionVerificationLock) {
+                val cutoff = System.currentTimeMillis() - 120_000L
+                cloudPermissionVerifiedAt.entries.removeAll { it.value < cutoff }
+                if (cloudPermissionVerifiedAt.size >= 256) cloudPermissionVerifiedAt.clear()
+                cloudPermissionVerifiedAt[cacheKey] = System.currentTimeMillis()
+            }
+        }
+    }
+
     private fun hasValidatedInternetConnection(): Boolean {
         val activeNetwork = connectivityManager?.activeNetwork ?: return false
         val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
@@ -1130,7 +1159,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         // Linked devices still verify the exact server-side grant before mutation.
                         try {
                             val cloudVerified = withTimeoutOrNull(2_500L) {
-                                verifySupabaseWarehousePermission(action, warehouseIds)
+                                verifySupabaseWarehousePermissionCached(action, warehouseIds)
                                 true
                             }
                             if (cloudVerified == null) {

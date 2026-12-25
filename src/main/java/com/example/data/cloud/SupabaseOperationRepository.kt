@@ -2,6 +2,7 @@ package com.example.data.cloud
 
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import com.example.data.preferences.UserPreferencesManager
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -632,11 +633,13 @@ class SupabaseOperationRepository {
      */
     suspend fun listCloudEntityRecordsUpdatedSince(
         workspaceId: String,
-        updatedAfter: String
+        updatedAfter: String,
+        warehouseIds: Collection<String> = emptyList()
     ): List<SupabaseCloudEntityRow> {
         require(workspaceId.isNotBlank() && updatedAfter.isNotBlank()) {
             "بيانات نطاق مزامنة السجلات غير مكتملة"
         }
+        val scopedWarehouseIds = warehouseIds.map(String::trim).filter { it.isNotBlank() }.distinct()
         val result = mutableListOf<SupabaseCloudEntityRow>()
         val pageSize = 500L
         var offset = 0L
@@ -645,6 +648,17 @@ class SupabaseOperationRepository {
                 filter {
                     eq("workspace_id", workspaceId)
                     gte("updated_at", updatedAfter)
+                    if (scopedWarehouseIds.isNotEmpty()) {
+                        // Preserve global catalogue rows while excluding unrelated warehouses.
+                        or {
+                            isIn("warehouse_id", scopedWarehouseIds)
+                            filter(
+                                column = "warehouse_id",
+                                operator = FilterOperator.IS,
+                                value = null
+                            )
+                        }
+                    }
                 }
                 order("updated_at", Order.ASCENDING)
                 order("document_id", Order.ASCENDING)
