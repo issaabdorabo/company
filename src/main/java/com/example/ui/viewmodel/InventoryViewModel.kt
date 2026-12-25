@@ -1048,6 +1048,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         if (warehouseIds.isEmpty()) return
         val cacheKey = listOf(
+            SupabaseAuthClient.currentUserIdOrNull().orEmpty(),
             preferences.getSupabaseWorkspaceId(),
             preferences.getSupabaseDeviceId(),
             action.name,
