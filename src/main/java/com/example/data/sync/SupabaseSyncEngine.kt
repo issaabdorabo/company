@@ -525,9 +525,14 @@ class SupabaseSyncEngine(
                     includeAdjustmentHistory = operationType != "EDIT_SERIALS"
                 )
 
-            // Warehouse deletion is represented by an explicit tombstone below;
-            // exporting every unrelated inventory row before filtering it is wasteful.
-            operationType == "DELETE_WAREHOUSE" -> emptyList()
+            // Deletes are represented by explicit tombstones below; no full export is needed.
+            operationType in setOf("DELETE_WAREHOUSE", "DELETE_ITEM") -> emptyList()
+
+            // A catalogue edit for selected items publishes only those item rows.
+            operationType in setOf("ADD_OR_MANAGE_CATALOG", "EDIT_CATALOG_ITEMS") &&
+                targetItemIds.isNotEmpty() &&
+                !includeSerialSubUnits ->
+                repository.exportCatalogItemsForCloud(targetItemIds)
 
             // Normal warehouse edits only need the selected items in the selected stores.
             warehouseIds.isNotEmpty() &&
@@ -540,11 +545,11 @@ class SupabaseSyncEngine(
                     includeAdjustmentHistory = operationType != "EDIT_SERIALS"
                 )
 
-            // Editing/creating a warehouse requires only its own warehouse row.
+            // Editing a warehouse requires only its own warehouse row.
             warehouseIds.isNotEmpty() &&
                 targetItemIds.isEmpty() &&
                 !includeSerialSubUnits &&
-                operationType in setOf("EDIT_OR_DELETE", "ADD_OR_MANAGE_CATALOG") ->
+                operationType == "EDIT_OR_DELETE" ->
                 repository.exportScopedWarehousesForCloud(warehouseIds)
 
             else -> repository.exportAllEntitiesForCloud()

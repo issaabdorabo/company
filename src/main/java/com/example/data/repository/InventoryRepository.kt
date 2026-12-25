@@ -5690,6 +5690,45 @@ class InventoryRepository(
         result
     }
 
+    suspend fun exportCatalogItemsForCloud(itemIds: Set<Long>): List<CloudEntityUpsert> =
+        withContext(Dispatchers.IO) {
+            if (itemIds.isEmpty()) return@withContext emptyList()
+            val result = mutableListOf<CloudEntityUpsert>()
+            itemIds.distinct().forEach { itemId ->
+                val item = itemDao.getItemById(itemId) ?: return@forEach
+                result += CloudEntityUpsert(
+                    docId = "item_${item.id}",
+                    entityType = "item",
+                    localId = item.id,
+                    payload = mapOf(
+                        "id" to item.id,
+                        "name" to item.name,
+                        "barcode" to item.barcode,
+                        "unit" to item.unit,
+                        "packageUnit" to item.packageUnit,
+                        "unitsPerPackage" to item.unitsPerPackage,
+                        "hasMediumUnit" to item.hasMediumUnit,
+                        "mediumUnit" to item.mediumUnit,
+                        "mediumUnitsPerLarge" to item.mediumUnitsPerLarge,
+                        "smallUnitsPerMedium" to item.smallUnitsPerMedium,
+                        "openingStock" to item.openingStock,
+                        "category" to item.category,
+                        "minStockLevel" to item.minStockLevel,
+                        "purchasePrice" to item.purchasePrice,
+                        "salePrice" to item.salePrice,
+                        "notes" to item.notes,
+                        "attachmentType" to item.attachmentType,
+                        "createdAt" to item.createdAt,
+                        "smallerUnitCapacity" to item.smallerUnitCapacity,
+                        "hasSerialNumbers" to item.hasSerialNumbers,
+                        "fuelType" to item.fuelType,
+                        "fuelTankCapacity" to item.fuelTankCapacity
+                    )
+                )
+            }
+            result
+        }
+
     suspend fun exportScopedWarehousesForCloud(warehouseIds: Set<Long>): List<CloudEntityUpsert> =
         withContext(Dispatchers.IO) {
             if (warehouseIds.isEmpty()) return@withContext emptyList()
