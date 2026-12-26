@@ -161,6 +161,23 @@ data class SupabaseWarehousePermissionRow(
 class SupabaseOperationRepository {
     private val client get() = SupabaseAuthClient.client
 
+    suspend fun registerDevicePushToken(
+        workspaceId: String,
+        deviceId: String,
+        fcmToken: String
+    ): Boolean {
+        require(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
+            "هوية مساحة العمل أو الجهاز غير مكتملة لتسجيل الإشعارات"
+        }
+        require(fcmToken.length in 50..4096) { "رمز إشعارات الجهاز غير صالح" }
+        val args = buildJsonObject {
+            put("p_workspace", JsonPrimitive(workspaceId))
+            put("p_device", JsonPrimitive(deviceId))
+            put("p_fcm_token", JsonPrimitive(fcmToken))
+        }
+        return client.postgrest.rpc("register_device_push_token", args).decodeAs<Boolean>()
+    }
+
     /**
      * Creates or restores the authenticated owner's workspace and registers this
      * installation as a cloud device. Both RPCs are idempotent for the same user

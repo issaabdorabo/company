@@ -2731,33 +2731,35 @@ private fun WarehouseAmmunitionSpreadsheet(
                         }
                     }
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.width(cellWidths[0] + cellWidths[1]).heightIn(min = 40.dp)
-                        .background(totalFill).border(1.dp, tableBorder).padding(6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("الإجمالي", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-                visibleSubUnits.forEach { subUnit ->
-                    val normalizedSubUnit = subUnit.trim().takeUnless {
-                        it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
-                    }.orEmpty()
-                    val count = ammunitionTotalsBySubUnit[normalizedSubUnit] ?: 0
+            item(key = "ammunition-total-row") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        modifier = Modifier.width(112.dp).heightIn(min = 40.dp)
+                        modifier = Modifier.width(cellWidths[0] + cellWidths[1]).heightIn(min = 40.dp)
                             .background(totalFill).border(1.dp, tableBorder).padding(6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            count.toString(),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
+                        Text("الإجمالي", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    visibleSubUnits.forEach { subUnit ->
+                        val normalizedSubUnit = subUnit.trim().takeUnless {
+                            it.isBlank() || it.equals("بدون وحدة", ignoreCase = true)
+                        }.orEmpty()
+                        val count = ammunitionTotalsBySubUnit[normalizedSubUnit] ?: 0
+                        Box(
+                            modifier = Modifier.width(112.dp).heightIn(min = 40.dp)
+                                .background(totalFill).border(1.dp, tableBorder).padding(6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                count.toString(),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
                 }
+            }
             }
         }
     }

@@ -109,6 +109,7 @@ dependencies {
   implementation("com.google.firebase:firebase-auth")
   implementation("com.google.firebase:firebase-firestore")
   implementation("com.google.firebase:firebase-crashlytics")
+  implementation("com.google.firebase:firebase-messaging")
   implementation("androidx.work:work-runtime-ktx:2.10.1")
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)

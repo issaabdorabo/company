@@ -17,6 +17,11 @@ import com.example.data.sync.SupabaseSyncEngine
 import com.example.data.sync.SupabaseSyncWorker
 import com.example.data.sync.DailyGoogleDriveBackupWorker
 import com.example.util.AppDiagnostics
+import com.example.util.AppNotificationManager
+import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,10 +37,48 @@ class InventoryApp : Application() {
     val cloudOperationRepository by lazy { SupabaseOperationRepository() }
     val cloudSyncEngine by lazy { FirebaseCloudSyncEngine(this, repository, preferencesManager) }
     val supabaseSyncEngine by lazy { SupabaseSyncEngine(this, repository, preferencesManager, cloudOperationRepository) }
+    private val pushTokenRegistrationMutex = Mutex()
+
+    /**
+     * Register this installation with the workspace's server-side push router.
+     * This runs independently so local inventory work never waits for FCM.
+     */
+    fun registerPushTokenAsync(tokenOverride: String? = null) {
+        applicationScope.launch {
+            pushTokenRegistrationMutex.withLock {
+                runCatching {
+                    if (!preferencesManager.hasCompletedLocalDatabaseStartupPreparation()) return@withLock
+                    SupabaseAuthClient.awaitInitialization()
+                    val userId = SupabaseAuthClient.currentUserIdOrNull() ?: return@withLock
+                    val workspaceId = preferencesManager.getSupabaseWorkspaceId()
+                    val deviceId = preferencesManager.getSupabaseDeviceId()
+                    if (workspaceId.isBlank() || deviceId.isBlank()) return@withLock
+
+                    val token = tokenOverride?.takeIf { it.isNotBlank() }
+                        ?: FirebaseMessaging.getInstance().token.await()
+                    if (token.isBlank()) return@withLock
+
+                    val registrationKey = listOf(userId, workspaceId, deviceId, token).joinToString("|")
+                    val registrationPrefs = getSharedPreferences("push_token_registration", MODE_PRIVATE)
+                    if (registrationPrefs.getString("registered_key", null) == registrationKey) return@withLock
+
+                    cloudOperationRepository.registerDevicePushToken(
+                        workspaceId = workspaceId,
+                        deviceId = deviceId,
+                        fcmToken = token
+                    )
+                    registrationPrefs.edit().putString("registered_key", registrationKey).apply()
+                }.onFailure { error ->
+                    Log.w("InventoryApp", "تعذر تسجيل رمز إشعارات الجهاز؛ ستتم إعادة المحاولة مع المزامنة", error)
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         AppDiagnostics.initialize(this)
+        AppNotificationManager(this).ensureChannelsCreated()
         // Remove only the known test stock data once on each installation. Master
         // records and Google Drive backups are deliberately preserved. Run cleanup
         // before scheduling cloud sync so deleted demo vouchers cannot be re-uploaded.
@@ -91,6 +134,9 @@ class InventoryApp : Application() {
             }.onFailure { error ->
                 Log.w("InventoryApp", "Supabase identity initialization deferred", error)
             }
+            // Existing paired devices register now. Newly paired devices register
+            // on their first sync once their workspace identity becomes available.
+            registerPushTokenAsync()
 
             runCatching {
                 AppDiagnostics.flushPending(

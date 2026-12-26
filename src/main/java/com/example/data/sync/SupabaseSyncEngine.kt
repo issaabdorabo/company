@@ -894,6 +894,9 @@ class SupabaseSyncEngine(
         check(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
             "هوية جهاز Supabase غير مكتملة. أعد تسجيل الدخول أو اعتماد طلب الربط."
         }
+        // Register (or refresh) this installation's push token after its workspace
+        // identity is ready. The request runs independently and never delays inventory sync.
+        (appContext as? com.example.InventoryApp)?.registerPushTokenAsync()
 
         var uploaded = 0
         var downloaded = 0
