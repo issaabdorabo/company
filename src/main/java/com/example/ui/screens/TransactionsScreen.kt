@@ -203,6 +203,46 @@ fun TransactionsScreen(
             .associate { it.warehouseId to it.visibleItemCategories.toSet() }
     }
     val categoryByItemId = remember(items) { items.associate { it.id to it.category.ifBlank { "عام" } } }
+    val isTransactionOwner = isMainDevice || devicePermissions.isMainDevice
+    val hasLegacyGlobalWarehouseAccess = devicePermissions.canViewAllWarehouses &&
+        devicePermissions.warehousePermissions.isEmpty()
+    val transactionGrantsByWarehouse = remember(devicePermissions) {
+        devicePermissions.warehousePermissions.associateBy { it.warehouseId }
+    }
+    val warehouseItemIdsByWarehouse = remember(snapshot?.warehouseItemStocks, serialRecords) {
+        buildMap<Long, Set<Long>> {
+            val grouped = linkedMapOf<Long, MutableSet<Long>>()
+            snapshot?.warehouseItemStocks.orEmpty().forEach { row ->
+                grouped.getOrPut(row.warehouseId) { linkedSetOf() }.add(row.itemId)
+            }
+            serialRecords.forEach { row ->
+                grouped.getOrPut(row.warehouseId) { linkedSetOf() }.add(row.itemId)
+            }
+            grouped.forEach { (warehouseId, ids) -> put(warehouseId, ids.toSet()) }
+        }
+    }
+    val warehouseCategoriesByWarehouse = remember(warehouseItemIdsByWarehouse, categoryByItemId) {
+        warehouseItemIdsByWarehouse.mapValues { (_, itemIds) ->
+            itemIds.mapNotNull { categoryByItemId[it] }
+                .map { normalizeTransactionCategory(it) }
+                .toSet()
+        }
+    }
+    fun normalizeTransactionCategory(value: String): String =
+        value.trim().replace("ـ", "").replace("الذخائر", "ذخائر", ignoreCase = true)
+
+    fun canViewTransactionItemInWarehouse(warehouseId: Long, itemId: Long): Boolean {
+        if (isTransactionOwner) return true
+        val category = categoryByItemId[itemId] ?: "عام"
+        if (itemId !in warehouseItemIdsByWarehouse[warehouseId].orEmpty()) return false
+        if (hasLegacyGlobalWarehouseAccess) return true
+        val grant = transactionGrantsByWarehouse[warehouseId] ?: return false
+        return grant.canView && (
+            !grant.restrictItemCategories || grant.visibleItemCategories.any {
+                normalizeTransactionCategory(it).equals(normalizeTransactionCategory(category), ignoreCase = true)
+            }
+        )
+    }
     val activeTransactionDeviceNames = linkedDevices
         .filter { it.isClaimed && !it.isKicked }
         .map { it.deviceName.trim() }
@@ -222,7 +262,11 @@ fun TransactionsScreen(
     }
     fun archiveWarehouseId(log: OperationAuditLog): Long? {
         val payload = runCatching { JSONObject(log.details) }.getOrNull()
-        payload?.optLong("warehouseId", -1L)?.takeIf { it > 0L }?.let { return it }
+        val encodedId = payload?.optLong(
+            "warehouseId",
+            payload.optLong("warehouseIdOverride", payload.optLong("warehouseLocalId", -1L))
+        ) ?: -1L
+        if (encodedId > 0L) return encodedId
         return warehouses.firstOrNull { warehouse ->
             warehouse.name.isNotBlank() &&
                 (log.title.contains(warehouse.name, ignoreCase = true) ||
@@ -231,6 +275,47 @@ fun TransactionsScreen(
     }
     fun isPersonnelWarehouse(warehouseId: Long): Boolean =
         warehouses.any { it.id == warehouseId && it.name.trim().equals("البشرية", ignoreCase = true) }
+
+    fun canViewTransactionLog(log: OperationAuditLog): Boolean {
+        if (isTransactionOwner) return true
+        val warehouseId = archiveWarehouseId(log) ?: return false
+        val grant = transactionGrantsByWarehouse[warehouseId]
+        if (grant?.canView != true && !hasLegacyGlobalWarehouseAccess) return false
+        val searchableText = log.title + " " + log.details
+        if (isPersonnelWarehouse(warehouseId) &&
+            (log.operationType.contains("PERSONNEL", true) || searchableText.contains("البشرية", true))
+        ) return true
+
+        val referencedItems = items.filter { item ->
+            item.name.isNotBlank() && searchableText.contains(item.name, ignoreCase = true)
+        }
+        val referencedCategories = linkedSetOf<String>().apply {
+            referencedItems.mapTo(this) { it.category.trim().ifBlank { "عام" } }
+            items.map { it.category.trim().ifBlank { "عام" } }
+                .distinct()
+                .filterTo(this) { category ->
+                    category.isNotBlank() && searchableText.contains(category, ignoreCase = true)
+                }
+            if (searchableText.contains("ذخائر", ignoreCase = true)) add("ذخائر")
+        }
+
+        if (referencedItems.isNotEmpty()) {
+            return referencedItems.all { item ->
+                canViewTransactionItemInWarehouse(warehouseId, item.id)
+            }
+        }
+        if (referencedCategories.isNotEmpty()) {
+            return referencedCategories.all { category ->
+                normalizeTransactionCategory(category) in warehouseCategoriesByWarehouse[warehouseId].orEmpty() &&
+                    (hasLegacyGlobalWarehouseAccess || grant?.let { permission ->
+                        !permission.restrictItemCategories || permission.visibleItemCategories.any {
+                            normalizeTransactionCategory(it).equals(normalizeTransactionCategory(category), true)
+                        }
+                    } == true)
+            }
+        }
+        return grant?.restrictItemCategories != true || hasLegacyGlobalWarehouseAccess
+    }
 
     fun canRestoreExcludedWarehouse(warehouseId: Long): Boolean {
         if (isMainDevice || devicePermissions.isMainDevice) return true
@@ -299,29 +384,35 @@ fun TransactionsScreen(
     val filteredVouchers = remember(
         vouchers, selectedTypeFilter, selectedWarehouseFilterId, selectedDeviceFilter,
         searchQuery, isMainDevice, currentDeviceName, devicePermissions,
-        allowedCategoriesByWarehouse, categoryByItemId, selectedSpecialTab
+        allowedCategoriesByWarehouse, categoryByItemId, selectedSpecialTab,
+        warehouseItemIdsByWarehouse, transactionGrantsByWarehouse, serialRecords
     ) {
         if (selectedSpecialTab != null) return@remember emptyList()
         vouchers.mapNotNull { original ->
             val voucher = original.voucher
-            val involvedWarehouseIds = if (selectedWarehouseFilterId != null) {
-                listOfNotNull(selectedWarehouseFilterId)
+            val requiredWarehouseIds = when {
+                voucher.isStockAdjustment -> listOfNotNull(
+                    voucher.destinationWarehouseId,
+                    voucher.sourceWarehouseId
+                ).distinct()
+                voucher.voucherType == VoucherType.INWARD -> listOfNotNull(voucher.destinationWarehouseId)
+                voucher.voucherType == VoucherType.DISBURSEMENT -> listOfNotNull(voucher.sourceWarehouseId)
+                else -> listOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId).distinct()
+            }
+            val matchesSelectedWarehouse = selectedWarehouseFilterId == null ||
+                selectedWarehouseFilterId in requiredWarehouseIds
+            val warehouseScopeAllowed = isTransactionOwner || hasLegacyGlobalWarehouseAccess ||
+                (requiredWarehouseIds.isNotEmpty() && requiredWarehouseIds.all { warehouseId ->
+                    transactionGrantsByWarehouse[warehouseId]?.canView == true
+                })
+            val visibleLines = if (!matchesSelectedWarehouse || !warehouseScopeAllowed) {
+                emptyList()
             } else {
-                listOfNotNull(voucher.sourceWarehouseId, voucher.destinationWarehouseId).filter { it > 0L }.distinct()
-            }
-            val legacyGlobalWarehouseAccess = devicePermissions.canViewAllWarehouses &&
-                devicePermissions.warehousePermissions.isEmpty()
-            val accessibleWarehouseIds = involvedWarehouseIds.filter { warehouseId ->
-                legacyGlobalWarehouseAccess ||
-                    isMainDevice ||
-                    devicePermissions.isMainDevice ||
-                    devicePermissions.warehousePermissions.any { it.warehouseId == warehouseId && it.canView }
-            }
-            val visibleLines = original.items.filter { line ->
-                val category = categoryByItemId[line.itemId] ?: "عام"
-                accessibleWarehouseIds.any { warehouseId ->
-                    val whitelist = allowedCategoriesByWarehouse[warehouseId]
-                    whitelist == null || category in whitelist
+                original.items.filter { line ->
+                    isTransactionOwner || requiredWarehouseIds.isNotEmpty() &&
+                        requiredWarehouseIds.all { warehouseId ->
+                            canViewTransactionItemInWarehouse(warehouseId, line.itemId)
+                        }
                 }
             }
             val isAmmunitionStockAdjustment = voucher.isStockAdjustment &&
@@ -371,7 +462,8 @@ fun TransactionsScreen(
                 warehouses.firstOrNull { it.id == id }?.name
             }
             operationAuditLogs.filter { log ->
-                log.operationType.equals("EXCEL_IMPORT", ignoreCase = true) &&
+                canViewTransactionLog(log) &&
+                    log.operationType.equals("EXCEL_IMPORT", ignoreCase = true) &&
                     (selectedWarehouseFilterId == null ||
                         (!selectedWarehouseName.isNullOrBlank() && log.details.contains(selectedWarehouseName, true))) &&
                     (selectedDeviceFilter == null || resolveTransactionDeviceName(log.deviceName) == selectedDeviceFilter) &&
@@ -473,7 +565,7 @@ fun TransactionsScreen(
                     FilterChip(
                         selected = selectedTypeFilter == null && selectedSpecialTab == null,
                         onClick = { selectedTypeFilter = null; selectedSpecialTab = null },
-                        label = { Text("الكل (${vouchers.size})") }
+                        label = { Text("الكل (${filteredVouchers.size})") }
                     )
                 }
                 item {
@@ -537,20 +629,22 @@ fun TransactionsScreen(
                 val specialVisibleWarehouseNames = specialVisibleWarehouses.map { it.name }
                 val excludedRows = serialRecords
                     .filter { it.warehouseId in specialVisibleWarehouseIds }
+                    .filter { canViewTransactionItemInWarehouse(it.warehouseId, it.itemId) }
                     .filter { it.isExcluded && it.disbursedVoucherId == null }
                     .filter { selectedWarehouseFilterId == null || it.warehouseId == selectedWarehouseFilterId }
                     .filter { searchQuery.isBlank() || it.serialNumber.contains(searchQuery, true) ||
                         (items.firstOrNull { item -> item.id == it.itemId }?.name.orEmpty().contains(searchQuery, true)) }
                     .sortedWith(compareBy({ it.warehouseId }, { it.itemId }, { it.unitIndex }))
                 val deletedLogs = operationAuditLogs.filter { log ->
-                    val belongsToVisibleWarehouse = isMainDevice || devicePermissions.isMainDevice ||
-                        canViewAllSpecialWarehouses || specialVisibleWarehouseNames.any { name ->
+                    val logWarehouseId = archiveWarehouseId(log)
+                    val belongsToVisibleWarehouse = canViewTransactionLog(log) &&
+                        (isTransactionOwner || canViewAllSpecialWarehouses ||
+                            logWarehouseId in specialVisibleWarehouseIds)
+                    val matchesSelectedWarehouse = selectedWarehouseFilterId == null ||
+                        logWarehouseId == selectedWarehouseFilterId ||
+                        specialVisibleWarehouseNames.any { name ->
                             log.details.contains(name, true) || log.title.contains(name, true)
                         }
-                    val matchesSelectedWarehouse = selectedWarehouseFilterId == null ||
-                        specialVisibleWarehouses.firstOrNull { it.id == selectedWarehouseFilterId }?.let { warehouse ->
-                            log.details.contains(warehouse.name, true) || log.title.contains(warehouse.name, true)
-                        } == true
                     selectedSpecialTab == "DELETED" && (log.operationType in setOf(
                         "DELETED_WAREHOUSE_ITEM_ROW", "DELETED_WAREHOUSE_SERIAL_ROWS", "DELETE_ITEM", "REMOVE_ITEM_FROM_WAREHOUSE"
                     ) || log.title.contains("حذف نهائي لصنف", true) ||

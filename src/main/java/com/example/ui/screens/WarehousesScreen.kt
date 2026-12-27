@@ -551,17 +551,18 @@ private fun WarehouseCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Badges row: Total Units, Active items, Reorder needed, Out of stock
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceAround
-            ) {
+            // Keep the personnel readiness indicators; hide stock metrics on other warehouse cards.
+            if (isPersonnelWarehouse) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.SpaceAround
+                ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         if (isPersonnelWarehouse) "إجمالي الأفراد" else "إجمالي الرصيد",
@@ -603,26 +604,15 @@ private fun WarehouseCard(
                         } else if (lowStockCount > 0) WarningOrange else SuccessGreen
                     )
                 }
-                if (isPersonnelWarehouse) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("نسبة الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "$personnelOutsidePercent%",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (personnelOutsidePercent > 0) DangerRed else SuccessGreen
-                        )
-                    }
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("أصناف نفدت", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "$outOfStockCount صنف",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (outOfStockCount > 0) DangerRed else SuccessGreen
-                        )
-                    }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("نسبة الخارج", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "$personnelOutsidePercent%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (personnelOutsidePercent > 0) DangerRed else SuccessGreen
+                    )
+                }
                 }
             }
         }

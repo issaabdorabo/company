@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.OperationAuditLog
 import com.example.data.repository.StockSnapshot
 import com.example.ui.viewmodel.InventoryViewModel
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,26 +64,173 @@ fun AuditLogScreen(
     currentDeviceName: String = "",
     snapshot: StockSnapshot? = null
 ) {
-    // Keep category-specific log tabs aligned with the linked device's granted warehouse access.
+    // A sub-device may only see audit records for warehouses it can view and
+    // categories that are both present in that warehouse and included in its grant.
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allWarehouses = snapshot?.warehouses.orEmpty()
-    val personnelWarehouseId = remember(allWarehouses) {
-        allWarehouses.firstOrNull { it.name.trim().equals("البشرية", ignoreCase = true) }?.id
-    }
+    val allItems = snapshot?.items.orEmpty()
     val isOwner = isMainDevice || devicePermissions.isMainDevice
-    val canViewPersonnelLogs = isOwner || (
-        personnelWarehouseId != null &&
-            devicePermissions.warehousePermissions.any {
-                it.warehouseId == personnelWarehouseId && it.canView
+    val legacyGlobalWarehouseAccess = devicePermissions.canViewAllWarehouses &&
+        devicePermissions.warehousePermissions.isEmpty()
+    val grantsByWarehouse = remember(devicePermissions) {
+        devicePermissions.warehousePermissions.associateBy { it.warehouseId }
+    }
+    val itemCategories = remember(allItems) {
+        allItems.associate { it.id to it.category.trim().ifBlank { "عام" } }
+    }
+    val itemIdsByWarehouse = remember(snapshot?.warehouseItemStocks) {
+        snapshot?.warehouseItemStocks.orEmpty()
+            .groupBy { it.warehouseId }
+            .mapValues { (_, rows) -> rows.map { it.itemId }.toSet() }
+    }
+    val categoriesByWarehouse = remember(snapshot?.warehouseItemStocks, itemCategories) {
+        snapshot?.warehouseItemStocks.orEmpty()
+            .groupBy { it.warehouseId }
+            .mapValues { (_, rows) ->
+                rows.mapNotNull { itemCategories[it.itemId] }
+                    .map(::normalizeAuditCategory)
+                    .toSet()
             }
-        )
-    val canViewAmmunitionLogs = isOwner ||
-        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
-        devicePermissions.warehousePermissions.any { grant ->
-            grant.canView && (
-                !grant.restrictItemCategories ||
-                    grant.visibleItemCategories.any { it.trim().equals("ذخائر", ignoreCase = true) }
-                )
+    }
+    val personnelWarehouseIds = remember(allWarehouses) {
+        allWarehouses.filter { it.name.trim().equals("البشرية", ignoreCase = true) }
+            .map { it.id }.toSet()
+    }
+    val ammunitionWarehouseIds = remember(categoriesByWarehouse) {
+        categoriesByWarehouse.filterValues { categories ->
+            categories.any { it.contains("ذخائر", ignoreCase = true) }
+        }.keys
+    }
+    fun normalizeAuditCategory(value: String): String =
+        value.trim().replace("ـ", "").replace("الذخائر", "ذخائر", ignoreCase = true)
+
+    fun categoryAllowedForWarehouse(warehouseId: Long, category: String): Boolean {
+        val grant = grantsByWarehouse[warehouseId] ?: return legacyGlobalWarehouseAccess
+        if (!grant.canView) return false
+        return !grant.restrictItemCategories || grant.visibleItemCategories.any {
+            normalizeAuditCategory(it).equals(normalizeAuditCategory(category), ignoreCase = true)
+        }
+    }
+
+    fun isPersonnelLog(log: OperationAuditLog): Boolean {
+        val type = log.operationType.uppercase(Locale.ROOT)
+        return type.contains("PERSONNEL") ||
+            log.title.contains("البشرية", true) ||
+            log.title.contains("الفرد", true) ||
+            log.details.contains("البشرية", true)
+    }
+
+    fun isAmmunitionLog(log: OperationAuditLog): Boolean {
+        val type = log.operationType.uppercase(Locale.ROOT)
+        return type.contains("AMMUNITION") ||
+            log.title.contains("ذخائر", ignoreCase = true) ||
+            log.details.contains("ذخائر", ignoreCase = true)
+    }
+
+    fun addNumericIds(value: Any?, target: MutableSet<Long>) {
+        when (value) {
+            is Number -> value.toLong().takeIf { it > 0L }?.let(target::add)
+            is String -> value.toLongOrNull()?.takeIf { it > 0L }?.let(target::add)
+            is JSONArray -> for (index in 0 until value.length()) addNumericIds(value.opt(index), target)
+        }
+    }
+
+    fun collectLogMetadata(
+        value: Any?,
+        warehouseIds: MutableSet<Long>,
+        itemIds: MutableSet<Long>,
+        categories: MutableSet<String>
+    ) {
+        when (value) {
+            is JSONObject -> {
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val child = value.opt(key)
+                    when (key.lowercase(Locale.ROOT)) {
+                        "warehouseid", "warehouseidoverride", "warehouselocalid",
+                        "sourcewarehouseid", "destinationwarehouseid" ->
+                            addNumericIds(child, warehouseIds)
+                        "warehouseids", "warehouselocalids" ->
+                            addNumericIds(child, warehouseIds)
+                        "itemid", "itemlocalid" ->
+                            addNumericIds(child, itemIds)
+                        "itemids" ->
+                            addNumericIds(child, itemIds)
+                        "category", "categoryname", "itemcategory", "itemcategoryname" ->
+                            child?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(categories::add)
+                    }
+                    collectLogMetadata(child, warehouseIds, itemIds, categories)
+                }
+            }
+            is JSONArray -> for (index in 0 until value.length()) {
+                collectLogMetadata(value.opt(index), warehouseIds, itemIds, categories)
+            }
+        }
+    }
+
+    fun resolveLogScope(log: OperationAuditLog): Triple<Set<Long>, Set<Long>, Set<String>> {
+        val warehouseIds = linkedSetOf<Long>()
+        val itemIds = linkedSetOf<Long>()
+        val categories = linkedSetOf<String>()
+        runCatching { JSONObject(log.details) }.getOrNull()?.let {
+            collectLogMetadata(it, warehouseIds, itemIds, categories)
+        }
+        val searchableText = log.title + " " + log.details
+        allWarehouses.forEach { warehouse ->
+            if (warehouse.name.isNotBlank() && searchableText.contains(warehouse.name, ignoreCase = true)) {
+                warehouseIds += warehouse.id
+            }
+        }
+        allItems.asSequence()
+            .filter { it.name.isNotBlank() && searchableText.contains(it.name, ignoreCase = true) }
+            .forEach { item ->
+                itemIds += item.id
+                categories += item.category.trim().ifBlank { "عام" }
+            }
+        if (isAmmunitionLog(log)) categories += "ذخائر"
+        return Triple(warehouseIds, itemIds, categories)
+    }
+
+    fun canViewAuditLog(log: OperationAuditLog): Boolean {
+        if (isOwner) return true
+        val (warehouseIds, itemIds, categories) = resolveLogScope(log)
+        if (warehouseIds.isEmpty()) return false
+
+        return warehouseIds.all { warehouseId ->
+            val grant = grantsByWarehouse[warehouseId]
+            if (grant?.canView != true && !legacyGlobalWarehouseAccess) {
+                false
+            } else if (isPersonnelLog(log) && warehouseId in personnelWarehouseIds) {
+                true
+            } else if (itemIds.isNotEmpty()) {
+                itemIds.all { itemId ->
+                    itemId in itemIdsByWarehouse[warehouseId].orEmpty() &&
+                        categoryAllowedForWarehouse(
+                            warehouseId,
+                            itemCategories[itemId] ?: "عام"
+                        )
+                }
+            } else if (categories.isNotEmpty()) {
+                categories.all { category ->
+                    normalizeAuditCategory(category) in categoriesByWarehouse[warehouseId].orEmpty() &&
+                        categoryAllowedForWarehouse(warehouseId, category)
+                }
+            } else {
+                // When category restrictions are enabled, an unclassified historical
+                // event must be hidden rather than exposing an unknown category.
+                grant?.restrictItemCategories != true || legacyGlobalWarehouseAccess
+            }
+        }
+    }
+
+    val canViewPersonnelLogs = isOwner || personnelWarehouseIds.any { warehouseId ->
+        grantsByWarehouse[warehouseId]?.canView == true
+    }
+    val canViewAmmunitionLogs = isOwner || (
+        legacyGlobalWarehouseAccess && ammunitionWarehouseIds.isNotEmpty()
+        ) || ammunitionWarehouseIds.any { warehouseId ->
+            categoryAllowedForWarehouse(warehouseId, "ذخائر")
         }
 
     val storedLogs by viewModel.operationAuditLogs.collectAsState()
@@ -91,6 +240,12 @@ fun AuditLogScreen(
                 (log.operationType.equals("EDIT_SERIALS", ignoreCase = true) &&
                     log.title.contains("مراجعة تسوية ترقيم الصنف", ignoreCase = true))
         }
+    }
+    val permissionFilteredLogs = remember(
+        logs, isOwner, devicePermissions, allWarehouses, allItems,
+        itemIdsByWarehouse, categoriesByWarehouse
+    ) {
+        if (isOwner) logs else logs.filter(::canViewAuditLog)
     }
     val linkedDevices by viewModel.linkedSubDevices.collectAsState()
     var search by remember { mutableStateOf("") }
@@ -105,23 +260,14 @@ fun AuditLogScreen(
     var showToPicker by remember { mutableStateOf(false) }
     val dateTimeFormat = remember { SimpleDateFormat("yyyy/MM/dd • HH:mm:ss", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()) }
-    fun belongsToPersonnelSection(log: OperationAuditLog): Boolean {
-        val type = log.operationType.uppercase(Locale.ROOT)
-        return type.contains("PERSONNEL") ||
-            log.title.contains("البشرية", true) ||
-            log.title.contains("الفرد", true) ||
-            log.details.contains("البشرية", true)
+    val personnelLogs = remember(permissionFilteredLogs) {
+        permissionFilteredLogs.filter(::isPersonnelLog)
     }
-    fun belongsToAmmunitionSection(log: OperationAuditLog): Boolean {
-        val type = log.operationType.uppercase(Locale.ROOT)
-        return type.contains("AMMUNITION") ||
-            log.title.contains("ذخائر", ignoreCase = true) ||
-            log.details.contains("ذخائر", ignoreCase = true)
+    val ammunitionLogs = remember(permissionFilteredLogs) {
+        permissionFilteredLogs.filter(::isAmmunitionLog)
     }
-    val personnelLogs = remember(logs) { logs.filter(::belongsToPersonnelSection) }
-    val ammunitionLogs = remember(logs) { logs.filter(::belongsToAmmunitionSection) }
-    val warehouseLogs = remember(logs) {
-        logs.filterNot { belongsToPersonnelSection(it) || belongsToAmmunitionSection(it) }
+    val warehouseLogs = remember(permissionFilteredLogs) {
+        permissionFilteredLogs.filterNot { isPersonnelLog(it) || isAmmunitionLog(it) }
     }
     LaunchedEffect(canViewPersonnelLogs, canViewAmmunitionLogs) {
         if (selectedSection == "PERSONNEL" && !canViewPersonnelLogs ||

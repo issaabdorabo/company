@@ -4521,11 +4521,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     val syncActorName = userName.value.ifBlank { "مستخدم التطبيق" }
                     val syncDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
 
-                    // A transfer moves the exact serial row in Room before the voucher
-                    // event is created. Queue the destination serial snapshot first so
-                    // linked devices have its ID and all metadata before they replay the
-                    // VOUCHER_UPSERT event. Otherwise they may move a stale local copy.
-                    if (voucher.voucherType == VoucherType.TRANSFER || voucher.voucherType == VoucherType.INWARD) {
+                    // Inward, transfer, and disbursement all mutate the serial/batch rows
+                    // that define warehouse stock. Publish the post-save row state first,
+                    // then publish the voucher so every linked device applies the same
+                    // quantities and stable source-row IDs in the same order.
+                    if (voucher.voucherType == VoucherType.TRANSFER ||
+                        voucher.voucherType == VoucherType.INWARD ||
+                        voucher.voucherType == VoucherType.DISBURSEMENT) {
                         app.supabaseSyncEngine.enqueueEntitySnapshot(
                             operationType = eventAction.name,
                             warehouseIds = warehouseIds,

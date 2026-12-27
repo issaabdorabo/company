@@ -105,6 +105,35 @@ class AmmunitionVoucherSummaryTest {
         assertEquals(6.0, result.resultingQuantity, 0.0001)
     }
 
+    @Test
+    fun disbursementSummaryCountsBatchQuantitiesInsteadOfDatabaseRows() {
+        val voucher = Voucher(
+            id = 77L,
+            voucherNumber = "OUT-77",
+            voucherType = VoucherType.DISBURSEMENT,
+            sourceWarehouseId = 5L,
+            createdAt = 100L
+        )
+        val records = listOf(
+            record(id = 1L, quantity = 7),
+            record(id = 2L, disbursedVoucherId = voucher.id, quantity = 5)
+        )
+        val allVouchers = listOf(
+            voucherWithItems(voucher, line(quantity = 5.0))
+        )
+
+        val result = buildAmmunitionVoucherLineSummaries(
+            voucher = voucher,
+            lineItems = allVouchers.single().items,
+            serialRecords = records,
+            allVouchers = allVouchers
+        ).single()
+
+        assertEquals(12.0, result.previousQuantity, 0.0001)
+        assertEquals(5.0, result.transactionQuantity, 0.0001)
+        assertEquals(7.0, result.resultingQuantity, 0.0001)
+    }
+
     private fun line(quantity: Double, notes: String = "") = VoucherItem(
         voucherId = 10L,
         itemId = 7L,
@@ -121,12 +150,14 @@ class AmmunitionVoucherSummaryTest {
     private fun record(
         id: Long,
         inwardVoucherId: Long? = null,
-        disbursedVoucherId: Long? = null
+        disbursedVoucherId: Long? = null,
+        quantity: Int = 1
     ) = ItemUnitSerialRecord(
         id = id,
         warehouseId = 5L,
         itemId = 7L,
         unitIndex = id.toInt(),
+        quantity = quantity,
         subUnit = "الفئة أ",
         inwardVoucherId = inwardVoucherId,
         disbursedVoucherId = disbursedVoucherId

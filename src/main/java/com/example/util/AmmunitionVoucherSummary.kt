@@ -52,7 +52,12 @@ internal fun buildAmmunitionVoucherLineSummaries(
                     !record.isExcluded
             }
 
-            val activeNow = matchingRecords.count { it.disbursedVoucherId == null }.toDouble()
+            // Ammunition is stored in quantity batches; one row can represent many rounds.
+            val activeNow = matchingRecords
+                .asSequence()
+                .filter { it.disbursedVoucherId == null }
+                .sumOf { it.quantity.coerceAtLeast(0) }
+                .toDouble()
             fun laterQuantity(
                 type: VoucherType,
                 sourceId: Long?,
