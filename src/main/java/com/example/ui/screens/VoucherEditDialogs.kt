@@ -77,6 +77,7 @@ import com.example.data.dao.VoucherWithItems
 import com.example.data.model.Beneficiary
 import com.example.data.model.Item
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.AmmunitionSubUnitCount
 import com.example.data.model.Supplier
 import com.example.data.model.Voucher
 import com.example.data.model.VoucherItem
@@ -109,6 +110,7 @@ fun VoucherFormDialog(
     stockMap: Map<Pair<Long, Long>, Double> = emptyMap(),
     allowedCategoriesByWarehouse: Map<Long, Set<String>> = emptyMap(),
     serialRecords: List<ItemUnitSerialRecord> = emptyList(),
+    ammunitionSubUnitCountsByWarehouse: Map<Long, List<AmmunitionSubUnitCount>> = emptyMap(),
     configuredSubUnits: List<String> = emptyList(),
     preselectedLineItems: List<VoucherItem>? = null,
     onAddNewBeneficiary: ((Beneficiary, (Long) -> Unit) -> Unit)? = null,
@@ -654,6 +656,13 @@ fun VoucherFormDialog(
                                 (!isAmmunitionLine || it.serialSubUnit == lineItem.serialSubUnit)
                         }
                         .sumOf { it.quantity }
+                    val currentAmmunitionSummary = sourceWarehouseId
+                        ?.let { ammunitionSubUnitCountsByWarehouse[it] }
+                    val originalAmmunitionQuantitiesBySubUnit = initialVoucherWithItems?.items
+                        ?.filter { it.itemId == lineItem.itemId }
+                        ?.groupBy { it.serialSubUnit.trim().ifBlank { "بدون وحدة" } }
+                        ?.mapValues { (_, lines) -> lines.sumOf { it.quantity } }
+                        .orEmpty()
 
                     DualUnitLineItemEditor(
                         index = index,
@@ -665,6 +674,8 @@ fun VoucherFormDialog(
                         currentVoucherId = initialV?.id,
                         serialRecords = serialRecords,
                         configuredSubUnits = configuredSubUnits,
+                        ammunitionSubUnitSummary = currentAmmunitionSummary,
+                        originalAmmunitionQuantitiesBySubUnit = originalAmmunitionQuantitiesBySubUnit,
                         selectedItemLabel = lineItem.itemName,
                         availableStock = availableStock,
                         totalRequestedForItem = totalRequestedForItem,
@@ -869,16 +880,37 @@ fun VoucherFormDialog(
                         val requestedBySubUnit = ammunitionLines.groupBy { it.itemId to it.serialSubUnit.trim() }
                         for ((key, groupedLines) in requestedBySubUnit) {
                             val storedSubUnit = if (key.second.equals("بدون وحدة", ignoreCase = true)) "" else key.second
-                            val availableInSubUnit = serialRecords.count { record ->
-                                record.warehouseId == sourceWarehouseId &&
-                                    record.itemId == key.first &&
-                                    !record.isExcluded &&
-                                    (record.disbursedVoucherId == null || record.disbursedVoucherId == initialV?.id) &&
-                                    record.subUnit.trim().equals(storedSubUnit, ignoreCase = true)
-                            }
+                            val normalizedSubUnit = key.second.trim().ifBlank { "بدون وحدة" }
+                            val availableInSubUnit = sourceWarehouseId
+                                ?.let { ammunitionSubUnitCountsByWarehouse[it] }
+                                ?.let { summaryRows ->
+                                    summaryRows.asSequence()
+                                        .filter { summary ->
+                                            summary.itemId == key.first &&
+                                                !summary.isExcluded &&
+                                                summary.subUnit.trim().ifBlank { "بدون وحدة" } == normalizedSubUnit
+                                        }
+                                        .sumOf { it.totalCount.coerceAtLeast(0) }
+                                        .toDouble()
+                                        .plus(
+                                            initialVoucherWithItems?.items.orEmpty()
+                                                .filter { original ->
+                                                    original.itemId == key.first &&
+                                                        original.serialSubUnit.trim().ifBlank { "بدون وحدة" } == normalizedSubUnit
+                                                }
+                                                .sumOf { it.quantity }
+                                        )
+                                }
+                                ?: serialRecords.count { record ->
+                                    record.warehouseId == sourceWarehouseId &&
+                                        record.itemId == key.first &&
+                                        !record.isExcluded &&
+                                        (record.disbursedVoucherId == null || record.disbursedVoucherId == initialV?.id) &&
+                                        record.subUnit.trim().ifBlank { "بدون وحدة" } == normalizedSubUnit
+                                }.toDouble()
                             val requestedInSubUnit = groupedLines.sumOf { it.quantity }
                             if (requestedInSubUnit > availableInSubUnit + 0.0001) {
-                                errorMessage = "الرصيد غير كافٍ في الفرعية (${key.second}) للصنف (${groupedLines.first().itemName}). المتاح: $availableInSubUnit"
+                                errorMessage = "الرصيد غير كافٍ في الفرعية (${key.second}) للصنف (${groupedLines.first().itemName}). المتاح: ${availableInSubUnit.toInt()}"
                                 return@Button
                             }
                         }
@@ -1087,6 +1119,8 @@ private fun DualUnitLineItemEditor(
     currentVoucherId: Long?,
     serialRecords: List<ItemUnitSerialRecord>,
     configuredSubUnits: List<String>,
+    ammunitionSubUnitSummary: List<AmmunitionSubUnitCount>? = null,
+    originalAmmunitionQuantitiesBySubUnit: Map<String, Double> = emptyMap(),
     selectedItemLabel: String,
     availableStock: Double?,
     totalRequestedForItem: Double = item.quantity,
@@ -1128,14 +1162,33 @@ private fun DualUnitLineItemEditor(
                 (record.disbursedVoucherId == null || record.disbursedVoucherId == currentVoucherId)
         }
     }
-    val ammunitionSubUnitCounts = remember(ammunitionSubUnitRecords) {
+    val serialAmmunitionSubUnitCounts = remember(ammunitionSubUnitRecords) {
         ammunitionSubUnitRecords.groupingBy {
             it.subUnit.trim().ifBlank { "بدون وحدة" }
         }.eachCount()
     }
-    val availableAmmunitionSubUnits = remember(configuredSubUnits, ammunitionSubUnitCounts) {
-        (configuredSubUnits.map { it.trim() } + ammunitionSubUnitCounts.keys)
-            .filter { it.isNotBlank() && (ammunitionSubUnitCounts[it] ?: 0) > 0 }
+    val summaryAmmunitionSubUnitCounts = remember(ammunitionSubUnitSummary, item.itemId) {
+        ammunitionSubUnitSummary.orEmpty()
+            .asSequence()
+            .filter { it.itemId == item.itemId && !it.isExcluded }
+            .groupBy { it.subUnit.trim().ifBlank { "بدون وحدة" } }
+            .mapValues { (_, rows) -> rows.sumOf { it.totalCount.coerceAtLeast(0) } }
+    }
+    val ammunitionSubUnitCounts = if (ammunitionSubUnitSummary != null) {
+        summaryAmmunitionSubUnitCounts
+    } else {
+        serialAmmunitionSubUnitCounts
+    }
+    val availableAmmunitionSubUnits = remember(
+        configuredSubUnits, ammunitionSubUnitCounts, originalAmmunitionQuantitiesBySubUnit
+    ) {
+        (configuredSubUnits.map { it.trim() } + ammunitionSubUnitCounts.keys +
+            originalAmmunitionQuantitiesBySubUnit.keys)
+            .filter { subUnit ->
+                subUnit.isNotBlank() &&
+                    ((ammunitionSubUnitCounts[subUnit] ?: 0).toDouble() +
+                        (originalAmmunitionQuantitiesBySubUnit[subUnit] ?: 0.0)) > 0.0
+            }
             .distinct()
             .sorted()
     }
@@ -1161,8 +1214,10 @@ private fun DualUnitLineItemEditor(
         serialChoices.firstOrNull { it.id == selectedId }
     }
     val effectiveAvailableStock = if (isAmmunitionDisbursementLine) {
-        item.serialSubUnit.takeIf { it.isNotBlank() }
-            ?.let { (ammunitionSubUnitCounts[it] ?: 0).toDouble() } ?: 0.0
+        item.serialSubUnit.takeIf { it.isNotBlank() }?.let { selectedSubUnit ->
+            (ammunitionSubUnitCounts[selectedSubUnit] ?: 0).toDouble() +
+                (originalAmmunitionQuantitiesBySubUnit[selectedSubUnit] ?: 0.0)
+        } ?: 0.0
     } else availableStock
     var serialMenuExpanded by remember(item.itemId) { mutableStateOf(false) }
     val packageUnit = selectedItemCatalog?.packageUnit ?: item.packageUnit.ifBlank { "صندوق" }
@@ -1468,7 +1523,10 @@ private fun DualUnitLineItemEditor(
                                         )
                                     },
                                     label = {
-                                        Text("$subUnitName (${ammunitionSubUnitCounts[subUnitName] ?: 0})", fontSize = 11.sp)
+                                        Text(
+                                            "$subUnitName (${((ammunitionSubUnitCounts[subUnitName] ?: 0).toDouble() + (originalAmmunitionQuantitiesBySubUnit[subUnitName] ?: 0.0)).toInt()})",
+                                            fontSize = 11.sp
+                                        )
                                     }
                                 )
                             }
@@ -1476,7 +1534,7 @@ private fun DualUnitLineItemEditor(
                     }
                     if (item.serialSubUnit.isNotBlank()) {
                         Text(
-                            "المتاح في الفرعية (${item.serialSubUnit}): ${ammunitionSubUnitCounts[item.serialSubUnit] ?: 0} $singleUnit",
+                            "المتاح في الفرعية (${item.serialSubUnit}): ${effectiveAvailableStock?.toInt() ?: 0} $singleUnit",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
