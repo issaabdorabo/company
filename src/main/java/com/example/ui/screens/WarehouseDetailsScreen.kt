@@ -858,45 +858,16 @@ fun WarehouseDetailsScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
-            // Responsive action layout: two rows on narrow phones, one row on wider screens.
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-            ) {
-                val compactActions = maxWidth < 560.dp
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (canAddItemToWarehouse && !showExcludedSection) {
-                        WarehouseHeaderActionButton(
-                            label = "إضافة صنف",
-                            icon = Icons.Default.Add,
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            testTag = "warehouse_add_item_btn",
-                            compact = true,
-                            modifier = Modifier.weight(1f),
-                            onClick = openWarehouseAddItem
-                        )
-                    }
-                    if (!showExcludedSection && canDisburseFromWarehouse &&
-                        selectedCategoryFilter.equals("ذخائر", ignoreCase = true)) {
-                        WarehouseHeaderActionButton(
-                            label = "أمر الصرف",
-                            icon = Icons.Default.ArrowUpward,
-                            containerColor = WarningOrange,
-                            testTag = "warehouse_ammunition_disbursement_btn",
-                            compact = true,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                disbursementCategoryFilter = "ذخائر"
-                                openWarehouseDisbursement()
-                            }
-                        )
-                    }
-                }
+            if (canAddItemToWarehouse && !showExcludedSection) {
+                WarehouseHeaderActionButton(
+                    label = "إضافة صنف",
+                    icon = Icons.Default.Add,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    testTag = "warehouse_add_item_btn",
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    onClick = openWarehouseAddItem
+                )
             }
 
             TabRow(selectedTabIndex = if (showExcludedSection && canShowExcludedTab) 1 else 0) {
