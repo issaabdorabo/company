@@ -285,13 +285,13 @@ fun WarehouseDetailsScreen(
             serialScreenShowsExcluded = false
         }
     }
-    val warehouseItemsListState = rememberLazyListState()
+    val warehouseAmmunitionListState = rememberLazyListState()
     val warehouseTableScrollState = rememberLazyListState()
     var showItemsReturnToTop by remember { mutableStateOf(false) }
-    LaunchedEffect(warehouseItemsListState, warehouseTableScrollState) {
+    LaunchedEffect(warehouseAmmunitionListState, warehouseTableScrollState) {
         snapshotFlow {
-            warehouseItemsListState.firstVisibleItemIndex > 0 ||
-                warehouseItemsListState.firstVisibleItemScrollOffset > 0 ||
+            warehouseAmmunitionListState.firstVisibleItemIndex > 0 ||
+                warehouseAmmunitionListState.firstVisibleItemScrollOffset > 0 ||
                 warehouseTableScrollState.firstVisibleItemIndex > 0 ||
                 warehouseTableScrollState.firstVisibleItemScrollOffset > 0
         }.collectLatest { showItemsReturnToTop = it }
@@ -806,7 +806,7 @@ fun WarehouseDetailsScreen(
                 FloatingActionButton(
                     onClick = {
                         coroutineScope.launch {
-                            warehouseItemsListState.animateScrollToItem(0)
+                            warehouseAmmunitionListState.animateScrollToItem(0)
                             warehouseTableScrollState.animateScrollToItem(0)
                         }
                     },
@@ -914,7 +914,8 @@ fun WarehouseDetailsScreen(
                 }
             }
             LaunchedEffect(showExcludedSection) {
-                warehouseItemsListState.scrollToItem(0)
+                warehouseAmmunitionListState.scrollToItem(0)
+                warehouseTableScrollState.scrollToItem(0)
             }
             // Search Bar & Sort Toggle
             Row(
@@ -1111,6 +1112,7 @@ fun WarehouseDetailsScreen(
                             columnSummaryItems = (if (showExcludedSection) excludedWarehouseItems else rawItemsInWarehouse)
                                 .filter { isAmmunitionWarehouseCategory(categoryByItemId[it.itemId] ?: it.category) },
                             modifier = Modifier.fillMaxWidth().weight(1f),
+                            verticalScrollState = warehouseAmmunitionListState,
                             canManageColumns = !showExcludedSection && canEditInventory,
                             canEditItemData = !showExcludedSection && canEditInventory,
                             canAddItems = !showExcludedSection && canAddItemToWarehouse,
@@ -2367,6 +2369,7 @@ private fun WarehouseAmmunitionSpreadsheet(
     configuredSubUnits: List<String>,
     columnSummaryItems: List<WarehouseItemStock> = items,
     modifier: Modifier = Modifier,
+    verticalScrollState: androidx.compose.foundation.lazy.LazyListState,
     onAddItem: () -> Unit = {},
     canManageColumns: Boolean = true,
     canEditItemData: Boolean = true,
@@ -2617,7 +2620,10 @@ private fun WarehouseAmmunitionSpreadsheet(
                     }
                 }
             }
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                state = verticalScrollState
+            ) {
                 if (orderedItems.isEmpty()) {
                     item(key = "empty-ammunition-table") {
                         Row(
