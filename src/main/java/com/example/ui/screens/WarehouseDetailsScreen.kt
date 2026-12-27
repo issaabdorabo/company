@@ -811,9 +811,8 @@ fun WarehouseDetailsScreen(
                         }
                     },
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.testTag("warehouse_return_to_top_btn")
-                ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول سطر في الجدول") }
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) { Icon(Icons.Default.ArrowUpward, contentDescription = "العودة إلى أول صنف") }
             }
         },
         topBar = {
@@ -1464,7 +1463,6 @@ fun WarehouseDetailsScreen(
                 stockMap = snapshot?.stockMap ?: emptyMap(),
                 allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
                 serialRecords = warehouseSerialRecords,
-                ammunitionSubUnitCountsByWarehouse = mapOf(warehouse.id to ammunitionSubUnitCounts),
                 configuredSubUnits = viewModel.serialSubUnits.collectAsState().value.map { it.name },
                 onAddNewBeneficiary = { ben, onDone ->
                     viewModel.saveBeneficiary(ben, onDone)

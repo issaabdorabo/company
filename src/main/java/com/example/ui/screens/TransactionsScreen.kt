@@ -157,6 +157,8 @@ fun TransactionsScreen(
     val serialRecords by viewModel.serialRecords.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val configuredSubUnits by viewModel.serialSubUnits.collectAsState()
+    val warehouses = snapshot?.warehouses ?: emptyList()
+    val items = snapshot?.items ?: emptyList()
     // Live ammunition stock grouped by warehouse and subunit, so the operation
     // voucher editor always shows the actual available quantity for its source.
     val ammunitionItemIds = remember(items) {
@@ -184,8 +186,6 @@ fun TransactionsScreen(
     val ammunitionSubUnitCountsByWarehouse by ammunitionSummaryFlow.collectAsState(
         initial = emptyMap()
     )
-    val warehouses = snapshot?.warehouses ?: emptyList()
-    val items = snapshot?.items ?: emptyList()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
     val suppliers by viewModel.suppliers.collectAsState()
     val parties by viewModel.parties.collectAsState()
