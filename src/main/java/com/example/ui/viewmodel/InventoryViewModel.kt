@@ -646,6 +646,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var queuedCloudSyncRequested = false
     private var deviceRevocationJob: Job? = null
     private var workspaceRealtimeJob: Job? = null
+    private var foregroundCollaborationSyncJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
     private val cloudPermissionVerificationMutex = Mutex()
@@ -810,6 +811,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         workspaceRealtimeJob?.cancel()
+        foregroundCollaborationSyncJob?.cancel()
         connectivitySyncJob?.cancel()
         queuedCloudSyncJob?.cancel()
         super.onCleared()
@@ -2508,6 +2510,51 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Foreground reconciliation complements Realtime. It stops when the app leaves
+     * the foreground and reuses the authenticated, idempotent outbox/receipt sync.
+     */
+    fun setForegroundCollaborationSyncEnabled(enabled: Boolean) {
+        if (!enabled) {
+            foregroundCollaborationSyncJob?.cancel()
+            foregroundCollaborationSyncJob = null
+            return
+        }
+        if (foregroundCollaborationSyncJob?.isActive == true) return
+
+        foregroundCollaborationSyncJob = viewModelScope.launch(Dispatchers.IO) {
+            awaitLocalDatabaseStartupReadiness()
+            runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
+            while (isActive) {
+                val userId = SupabaseAuthClient.currentUserIdOrNull()
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                val deviceId = preferences.getSupabaseDeviceId()
+                if (
+                    preferences.hasCompletedLocalDatabaseStartupPreparation() &&
+                    !userId.isNullOrBlank() &&
+                    workspaceId.isNotBlank() &&
+                    deviceId.isNotBlank() &&
+                    hasValidatedInternetConnection()
+                ) {
+                    try {
+                        app.supabaseSyncEngine.syncOnce()
+                        _lastSyncError.value = null
+                        _isCloudConnected.value = true
+                        preferences.updateLastSync(preferences.lastAppliedRevisionFlow.first() + 1L)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        _isCloudConnected.value = false
+                        if (!isTransientCloudFailure(error)) {
+                            _lastSyncError.value = formatCloudSyncFailure(error)
+                        }
+                    }
+                }
+                delay(12_000L)
+            }
+        }
+    }
+
     /** Refresh remote records and permissions when the user navigates between screens. */
     fun syncOnNavigation() {
         viewModelScope.launch {
@@ -2791,7 +2838,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             title = resolvedNotificationTitle,
                             details = auditDetailsOverride ?: resolvedNotificationDetails,
                             actorName = actorName,
-                            deviceName = actorDevice
+                            deviceName = actorDevice,
+                            scopeItemIds = targetItemIds
                         )
                     }.onFailure { error ->
                         _lastSyncError.value = "تم حفظ سجل العملية محلياً، وتعذر وضع إشعارها في طابور المزامنة السحابية: ${error.localizedMessage}"
@@ -4691,7 +4739,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                         deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
                         preserveStock = preserveStock,
-                        stockBaselines = preservedBaselines
+                        stockBaselines = preservedBaselines,
+                        scopeItemIds = itemIds
                     )
                     SupabaseSyncWorker.requestImmediate(getApplication())
                 }.onFailure { syncError ->

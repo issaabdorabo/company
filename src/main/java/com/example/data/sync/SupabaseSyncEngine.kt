@@ -308,6 +308,9 @@ class SupabaseSyncEngine(
                 client.realtime.connect()
                 channel.subscribe(blockUntilSubscribed = true)
                 roleChannel.subscribe(blockUntilSubscribed = true)
+                // Catch up any operation that committed while the socket was offline
+                // or before the subscriptions became active.
+                onRemoteChange("realtime-connected")
                 operationEvents.await()
                 roleEvents.await()
             }
@@ -349,6 +352,9 @@ class SupabaseSyncEngine(
             .put("kind", "VOUCHER_UPSERT")
             .put("voucher", voucherToJson(voucher))
             .put("items", JSONArray().also { array -> snapshot.items.forEach { array.put(voucherItemToJson(it)) } })
+            .put("scopeItemIds", JSONArray().also { ids ->
+                snapshot.items.map { it.itemId }.distinct().forEach(ids::put)
+            })
             .put("auditTitle", title)
             .put("auditDetails", details)
             .put("actorName", actorName)
@@ -373,7 +379,8 @@ class SupabaseSyncEngine(
         actorName: String,
         deviceName: String,
         preserveStock: Boolean = false,
-        stockBaselines: List<StockAdjustmentLog> = emptyList()
+        stockBaselines: List<StockAdjustmentLog> = emptyList(),
+        scopeItemIds: Set<Long> = emptySet()
     ) {
         enqueue(
             operationType = operationType,
@@ -382,6 +389,9 @@ class SupabaseSyncEngine(
                 .put("kind", "VOUCHER_DELETE")
                 .put("voucherId", voucherId)
                 .put("preserveStock", preserveStock)
+                .put("scopeItemIds", JSONArray().also { ids ->
+                    scopeItemIds.distinct().forEach(ids::put)
+                })
                 .put("stockBaselines", JSONArray().also { array ->
                     stockBaselines.forEach { baseline ->
                         array.put(
@@ -412,10 +422,12 @@ class SupabaseSyncEngine(
         title: String,
         details: String,
         actorName: String,
-        deviceName: String
+        deviceName: String,
+        scopeItemIds: Set<Long> = emptySet()
     ) {
         val payload = JSONObject()
             .put("kind", "AUDIT_LOG")
+            .put("scopeItemIds", JSONArray().also { ids -> scopeItemIds.distinct().forEach(ids::put) })
             .put("auditTitle", title)
             .put("auditDetails", details)
             .put("actorName", actorName)

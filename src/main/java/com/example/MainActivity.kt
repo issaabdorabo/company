@@ -10,6 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -199,6 +202,27 @@ fun MainApp(viewModel: InventoryViewModel) {
     val isSyncingNow by viewModel.isSyncingNow.collectAsState()
     val lastSyncError by viewModel.lastSyncError.collectAsState()
     val lastSyncAt by viewModel.lastSyncAt.collectAsState()
+
+    // Realtime is the fast path. While the Activity is visible, run a short
+    // authenticated reconciliation loop to recover missed socket events.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setForegroundCollaborationSyncEnabled(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setForegroundCollaborationSyncEnabled(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            viewModel.setForegroundCollaborationSyncEnabled(true)
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.setForegroundCollaborationSyncEnabled(false)
+        }
+    }
     val securityDashboard by viewModel.securityDashboard.collectAsState()
     val securityDashboardLoading by viewModel.securityDashboardLoading.collectAsState()
     val isResolvingSecurityIssues by viewModel.isResolvingSecurityIssues.collectAsState()
