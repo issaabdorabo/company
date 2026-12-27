@@ -78,6 +78,9 @@ fun AuditLogScreen(
     val itemCategories = remember(allItems) {
         allItems.associate { it.id to it.category.trim().ifBlank { "عام" } }
     }
+    fun normalizeAuditCategory(value: String): String =
+        value.trim().replace("ـ", "").replace("الذخائر", "ذخائر", ignoreCase = true)
+
     val itemIdsByWarehouse = remember(snapshot?.warehouseItemStocks) {
         snapshot?.warehouseItemStocks.orEmpty()
             .groupBy { it.warehouseId }
@@ -101,9 +104,6 @@ fun AuditLogScreen(
             categories.any { it.contains("ذخائر", ignoreCase = true) }
         }.keys
     }
-    fun normalizeAuditCategory(value: String): String =
-        value.trim().replace("ـ", "").replace("الذخائر", "ذخائر", ignoreCase = true)
-
     fun categoryAllowedForWarehouse(warehouseId: Long, category: String): Boolean {
         val grant = grantsByWarehouse[warehouseId] ?: return legacyGlobalWarehouseAccess
         if (!grant.canView) return false

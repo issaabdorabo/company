@@ -221,6 +221,9 @@ fun TransactionsScreen(
             grouped.forEach { (warehouseId, ids) -> put(warehouseId, ids.toSet()) }
         }
     }
+    fun normalizeTransactionCategory(value: String): String =
+        value.trim().replace("ـ", "").replace("الذخائر", "ذخائر", ignoreCase = true)
+
     val warehouseCategoriesByWarehouse = remember(warehouseItemIdsByWarehouse, categoryByItemId) {
         warehouseItemIdsByWarehouse.mapValues { (_, itemIds) ->
             itemIds.mapNotNull { categoryByItemId[it] }
@@ -228,9 +231,6 @@ fun TransactionsScreen(
                 .toSet()
         }
     }
-    fun normalizeTransactionCategory(value: String): String =
-        value.trim().replace("ـ", "").replace("الذخائر", "ذخائر", ignoreCase = true)
-
     fun canViewTransactionItemInWarehouse(warehouseId: Long, itemId: Long): Boolean {
         if (isTransactionOwner) return true
         val category = categoryByItemId[itemId] ?: "عام"
