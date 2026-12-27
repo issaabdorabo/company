@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.OperationAuditLog
+import com.example.data.repository.StockSnapshot
 import com.example.ui.viewmodel.InventoryViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -54,9 +56,34 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, currentDeviceName: String = "") {
-    // The audit log is shared workspace history. Both owner and linked
-    // secondary devices see operations from every active device.
+fun AuditLogScreen(
+    viewModel: InventoryViewModel,
+    isMainDevice: Boolean = true,
+    currentDeviceName: String = "",
+    snapshot: StockSnapshot? = null
+) {
+    // Keep category-specific log tabs aligned with the linked device's granted warehouse access.
+    val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val allWarehouses = snapshot?.warehouses.orEmpty()
+    val personnelWarehouseId = remember(allWarehouses) {
+        allWarehouses.firstOrNull { it.name.trim().equals("البشرية", ignoreCase = true) }?.id
+    }
+    val isOwner = isMainDevice || devicePermissions.isMainDevice
+    val canViewPersonnelLogs = isOwner || (
+        personnelWarehouseId != null &&
+            devicePermissions.warehousePermissions.any {
+                it.warehouseId == personnelWarehouseId && it.canView
+            }
+        )
+    val canViewAmmunitionLogs = isOwner ||
+        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
+        devicePermissions.warehousePermissions.any { grant ->
+            grant.canView && (
+                !grant.restrictItemCategories ||
+                    grant.visibleItemCategories.any { it.trim().equals("ذخائر", ignoreCase = true) }
+                )
+        }
+
     val storedLogs by viewModel.operationAuditLogs.collectAsState()
     val logs = remember(storedLogs) {
         storedLogs.filterNot { log ->
@@ -85,9 +112,31 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
             log.title.contains("الفرد", true) ||
             log.details.contains("البشرية", true)
     }
+    fun belongsToAmmunitionSection(log: OperationAuditLog): Boolean {
+        val type = log.operationType.uppercase(Locale.ROOT)
+        return type.contains("AMMUNITION") ||
+            log.title.contains("ذخائر", ignoreCase = true) ||
+            log.details.contains("ذخائر", ignoreCase = true)
+    }
     val personnelLogs = remember(logs) { logs.filter(::belongsToPersonnelSection) }
-    val warehouseLogs = remember(logs) { logs.filterNot(::belongsToPersonnelSection) }
-    val sectionLogs = if (selectedSection == "PERSONNEL") personnelLogs else warehouseLogs
+    val ammunitionLogs = remember(logs) { logs.filter(::belongsToAmmunitionSection) }
+    val warehouseLogs = remember(logs) {
+        logs.filterNot { belongsToPersonnelSection(it) || belongsToAmmunitionSection(it) }
+    }
+    LaunchedEffect(canViewPersonnelLogs, canViewAmmunitionLogs) {
+        if (selectedSection == "PERSONNEL" && !canViewPersonnelLogs ||
+            selectedSection == "AMMUNITION" && !canViewAmmunitionLogs
+        ) {
+            selectedSection = "WAREHOUSES"
+            typeFilter = "ALL"
+            selectedIds.clear()
+        }
+    }
+    val sectionLogs = when (selectedSection) {
+        "PERSONNEL" -> if (canViewPersonnelLogs) personnelLogs else emptyList()
+        "AMMUNITION" -> if (canViewAmmunitionLogs) ammunitionLogs else emptyList()
+        else -> warehouseLogs
+    }
     val types = remember(sectionLogs) { sectionLogs.map { it.operationType }.filter { it.isNotBlank() }.distinct().sorted() }
     // Use only the stable label saved in the linked-device slot when the account
     // was paired. actorName is the app user's profile name and is never a device label.
@@ -133,20 +182,39 @@ fun AuditLogScreen(viewModel: InventoryViewModel, isMainDevice: Boolean = true, 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             FilterChip(
-                                selected = selectedSection == "PERSONNEL",
-                                onClick = { selectedSection = "PERSONNEL"; typeFilter = "ALL"; selectedIds.clear() },
-                                label = { Text("البشرية (${personnelLogs.size})") }
-                            )
-                        }
-                        item {
-                            FilterChip(
                                 selected = selectedSection == "WAREHOUSES",
                                 onClick = { selectedSection = "WAREHOUSES"; typeFilter = "ALL"; selectedIds.clear() },
                                 label = { Text("المخازن (${warehouseLogs.size})") }
                             )
                         }
+                        if (canViewAmmunitionLogs) {
+                            item {
+                                FilterChip(
+                                    selected = selectedSection == "AMMUNITION",
+                                    onClick = { selectedSection = "AMMUNITION"; typeFilter = "ALL"; selectedIds.clear() },
+                                    label = { Text("الذخائر (${ammunitionLogs.size})") }
+                                )
+                            }
+                        }
+                        if (canViewPersonnelLogs) {
+                            item {
+                                FilterChip(
+                                    selected = selectedSection == "PERSONNEL",
+                                    onClick = { selectedSection = "PERSONNEL"; typeFilter = "ALL"; selectedIds.clear() },
+                                    label = { Text("البشرية (${personnelLogs.size})") }
+                                )
+                            }
+                        }
                     }
-                    Text(if (selectedSection == "PERSONNEL") "تبويبات البشرية" else "تبويبات المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        when (selectedSection) {
+                            "PERSONNEL" -> "تبويبات البشرية"
+                            "AMMUNITION" -> "تبويبات الذخائر"
+                            else -> "تبويبات المخازن"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item { FilterChip(selected = typeFilter == "ALL", onClick = { typeFilter = "ALL" }, label = { Text("الكل") }) }
                         items(types) { type -> FilterChip(selected = typeFilter == type, onClick = { typeFilter = type }, label = { Text(operationTypeLabel(type)) }) }
