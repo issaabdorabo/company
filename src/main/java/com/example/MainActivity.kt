@@ -362,7 +362,8 @@ fun MainApp(viewModel: InventoryViewModel) {
                             },
                             navigationIcon = {
                                 val syncReady = FirebaseAuth.getInstance().currentUser != null &&
-                                    ((isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) || isSubConnected)
+                                    ((isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) ||
+                                        (isSubConnected && isCloudConnected && lastSyncError.isNullOrBlank()))
                                 IconButton(
                                     onClick = { navigateTo(AppNavDestination.DEVICES) },
                                     modifier = Modifier.testTag("top_bar_sync_status_btn")
@@ -445,8 +446,10 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     "⏳ لم يتم التحقق من الاتصال السحابي"
                                 isMainDevice ->
                                     "⚠️ سجّل الدخول بحساب Google"
-                                isSubConnected ->
+                                isSubConnected && isCloudConnected && lastSyncError.isNullOrBlank() ->
                                     "🔗 مرتبط بالخدمة السحابية"
+                                isSubConnected ->
+                                    "⚠️ غير مرتبط بالخدمة السحابية"
                                 else ->
                                     "⚠️ بانتظار موافقة الربط"
                             }
@@ -459,7 +462,8 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 textAlign = TextAlign.End,
                                 fontWeight = FontWeight.Medium,
                                 color = if (
-                                    (isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) || isSubConnected
+                                    (isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) ||
+                                        (isSubConnected && isCloudConnected && lastSyncError.isNullOrBlank())
                                 ) SuccessGreen else WarningOrange
                             )
                         }

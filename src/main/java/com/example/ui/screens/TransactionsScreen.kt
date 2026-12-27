@@ -262,10 +262,12 @@ fun TransactionsScreen(
     }
     fun archiveWarehouseId(log: OperationAuditLog): Long? {
         val payload = runCatching { JSONObject(log.details) }.getOrNull()
-        val encodedId = payload?.optLong(
-            "warehouseId",
-            payload.optLong("warehouseIdOverride", payload.optLong("warehouseLocalId", -1L))
-        ) ?: -1L
+        val encodedId = payload?.let {
+            it.optLong(
+                "warehouseId",
+                it.optLong("warehouseIdOverride", it.optLong("warehouseLocalId", -1L))
+            )
+        } ?: -1L
         if (encodedId > 0L) return encodedId
         return warehouses.firstOrNull { warehouse ->
             warehouse.name.isNotBlank() &&
