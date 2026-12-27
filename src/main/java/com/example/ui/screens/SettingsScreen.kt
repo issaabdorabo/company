@@ -370,15 +370,6 @@ fun SettingsScreen(
                 )
             }
 
-        } else {
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("النسخ الاحتياطي والتصدير غير متاح", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                        Text("لم يمنحك المستخدم الرئيسي صلاحية النسخ الاحتياطي المحلي أو السحابي أو تصدير واستيراد JSON.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
         }
 
         // 3. User & Organization Identity Profile
