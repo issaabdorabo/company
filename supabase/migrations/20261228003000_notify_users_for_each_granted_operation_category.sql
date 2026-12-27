@@ -50,7 +50,7 @@ BEGIN
     'private.operation_notification_recipient_allowed(uuid,uuid,uuid[],jsonb,jsonb)'::regprocedure
   );
   v_start := strpos(v_def, '    -- If category restriction is active and the event has no resolvable item');
-  v_end := strpos(v_def, '    RETURN true;', v_start);
+  v_end := v_start + strpos(substr(v_def, v_start), '    RETURN true;') - 1;
   IF v_start > 0 AND v_end > v_start THEN
     v_end := v_end + length('    RETURN true;');
     v_def := substr(v_def, 1, v_start - 1) || v_new || substr(v_def, v_end);
