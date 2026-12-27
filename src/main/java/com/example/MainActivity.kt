@@ -632,7 +632,12 @@ fun MainApp(viewModel: InventoryViewModel) {
                                     onOpenPersonnelReports = { personnelReportsTab = true },
                                     onShowInventoryReports = { personnelReportsTab = false }
                                 )
-                                AppNavDestination.AUDIT_LOG -> AuditLogScreen(viewModel = viewModel, isMainDevice = isMainDevice, currentDeviceName = currentDeviceName)
+                                AppNavDestination.AUDIT_LOG -> AuditLogScreen(
+                                    viewModel = viewModel,
+                                    isMainDevice = isMainDevice,
+                                    currentDeviceName = currentDeviceName,
+                                    snapshot = stockSnapshot
+                                )
                                 AppNavDestination.SETTINGS -> SettingsScreen(
                                     viewModel = viewModel
                                 )
