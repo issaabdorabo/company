@@ -65,24 +65,31 @@ fun AuditLogScreen(
     // Keep category-specific log tabs aligned with the linked device's granted warehouse access.
     val devicePermissions by viewModel.devicePermissions.collectAsState()
     val allWarehouses = snapshot?.warehouses.orEmpty()
-    val personnelWarehouseId = remember(allWarehouses) {
-        allWarehouses.firstOrNull { it.name.trim().equals("البشرية", ignoreCase = true) }?.id
+    val personnelWarehouseIds = remember(allWarehouses) {
+        allWarehouses.filter { it.name.trim().equals("البشرية", ignoreCase = true) }
+            .mapTo(mutableSetOf()) { it.id }
     }
     val isOwner = isMainDevice || devicePermissions.isMainDevice
-    val canViewPersonnelLogs = isOwner || (
-        personnelWarehouseId != null &&
-            devicePermissions.warehousePermissions.any {
-                it.warehouseId == personnelWarehouseId && it.canView
-            }
-        )
-    val canViewAmmunitionLogs = isOwner ||
-        (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
+    val hasLegacyGlobalWarehouseView = devicePermissions.canViewAllWarehouses &&
+        devicePermissions.warehousePermissions.isEmpty()
+    val canViewPersonnelLogs = isOwner || hasLegacyGlobalWarehouseView ||
+        devicePermissions.warehousePermissions.any { grant ->
+            grant.canView && grant.warehouseId in personnelWarehouseIds
+        }
+    val canViewAmmunitionLogs = isOwner || hasLegacyGlobalWarehouseView ||
         devicePermissions.warehousePermissions.any { grant ->
             grant.canView && (
                 !grant.restrictItemCategories ||
                     grant.visibleItemCategories.any { it.trim().equals("ذخائر", ignoreCase = true) }
                 )
         }
+    val ammunitionItemNames = remember(snapshot?.items) {
+        snapshot?.items.orEmpty()
+            .filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+            .map { it.name.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
 
     val storedLogs by viewModel.operationAuditLogs.collectAsState()
     val logs = remember(storedLogs) {
@@ -113,14 +120,17 @@ fun AuditLogScreen(
             log.details.contains("البشرية", true)
     }
     fun belongsToAmmunitionSection(log: OperationAuditLog): Boolean {
-        val type = log.operationType.uppercase(Locale.ROOT)
+        val type = log.operationType.trim().uppercase(Locale.ROOT)
+        val searchableText = "${log.title} ${log.details}"
         return type.contains("AMMUNITION") ||
-            log.title.contains("ذخائر", ignoreCase = true) ||
-            log.details.contains("ذخائر", ignoreCase = true)
+            searchableText.contains("ذخائر", ignoreCase = true) ||
+            ammunitionItemNames.any { itemName ->
+                searchableText.contains(itemName, ignoreCase = true)
+            }
     }
     val personnelLogs = remember(logs) { logs.filter(::belongsToPersonnelSection) }
-    val ammunitionLogs = remember(logs) { logs.filter(::belongsToAmmunitionSection) }
-    val warehouseLogs = remember(logs) {
+    val ammunitionLogs = remember(logs, ammunitionItemNames) { logs.filter(::belongsToAmmunitionSection) }
+    val warehouseLogs = remember(logs, ammunitionItemNames) {
         logs.filterNot { belongsToPersonnelSection(it) || belongsToAmmunitionSection(it) }
     }
     LaunchedEffect(canViewPersonnelLogs, canViewAmmunitionLogs) {

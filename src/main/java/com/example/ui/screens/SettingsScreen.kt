@@ -118,6 +118,7 @@ fun SettingsScreen(
     var showAccountSignIn by remember { mutableStateOf(false) }
     var accountEmail by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser?.email.orEmpty()) }
     val devicePermissions by viewModel.devicePermissions.collectAsState()
+    val isMainDevice by viewModel.isMainDevice.collectAsState()
     val backups by viewModel.backups.collectAsState()
     val diagnosticsReport by viewModel.diagnosticsReport.collectAsState()
     val isRunningDiagnostics by viewModel.isRunningDiagnostics.collectAsState()
@@ -312,7 +313,7 @@ fun SettingsScreen(
             }
         }
 
-        if (devicePermissions.isMainDevice || devicePermissions.canBackup) {
+        if (isMainDevice || devicePermissions.isMainDevice) {
             // 2. Simplified Cloud Sync & Authentication Card (Phone Account Picker + Google Drive consent)
             item {
                 CloudSyncAndAuthCard(

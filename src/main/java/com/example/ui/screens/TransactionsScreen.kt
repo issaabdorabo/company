@@ -83,6 +83,7 @@ import com.example.data.dao.VoucherWithItems
 import com.example.data.model.VoucherType
 import com.example.data.model.Voucher
 import com.example.data.model.ItemUnitSerialRecord
+import com.example.data.model.AmmunitionSubUnitCount
 import com.example.data.model.OperationAuditLog
 import org.json.JSONObject
 import com.example.data.model.Warehouse
@@ -102,6 +103,8 @@ import com.example.util.buildAmmunitionVoucherLineSummaries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -154,6 +157,33 @@ fun TransactionsScreen(
     val serialRecords by viewModel.serialRecords.collectAsState()
     val operationAuditLogs by viewModel.operationAuditLogs.collectAsState()
     val configuredSubUnits by viewModel.serialSubUnits.collectAsState()
+    // Live ammunition stock grouped by warehouse and subunit, so the operation
+    // voucher editor always shows the actual available quantity for its source.
+    val ammunitionItemIds = remember(items) {
+        items.filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
+            .map { it.id }
+            .distinct()
+    }
+    val ammunitionSummarySources = remember(viewModel, warehouses, ammunitionItemIds) {
+        if (ammunitionItemIds.isEmpty()) emptyList()
+        else warehouses.map { warehouse ->
+            warehouse.id to viewModel.observeAmmunitionSubUnitCounts(warehouse.id, ammunitionItemIds)
+        }
+    }
+    val ammunitionSummaryFlow = remember(ammunitionSummarySources) {
+        if (ammunitionSummarySources.isEmpty()) {
+            flowOf(emptyMap<Long, List<AmmunitionSubUnitCount>>())
+        } else {
+            combine(ammunitionSummarySources.map { it.second }) { summaries ->
+                ammunitionSummarySources.mapIndexed { index, source ->
+                    source.first to summaries[index]
+                }.toMap()
+            }
+        }
+    }
+    val ammunitionSubUnitCountsByWarehouse by ammunitionSummaryFlow.collectAsState(
+        initial = emptyMap()
+    )
     val warehouses = snapshot?.warehouses ?: emptyList()
     val items = snapshot?.items ?: emptyList()
     val beneficiaries by viewModel.beneficiaries.collectAsState()
@@ -886,6 +916,7 @@ fun TransactionsScreen(
             stockMap = stockMap,
             allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
+            ammunitionSubUnitCountsByWarehouse = ammunitionSubUnitCountsByWarehouse,
             configuredSubUnits = configuredSubUnits.map { it.name },
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
@@ -919,6 +950,7 @@ fun TransactionsScreen(
             stockMap = stockMap,
             allowedCategoriesByWarehouse = allowedCategoriesByWarehouse,
             serialRecords = serialRecords,
+            ammunitionSubUnitCountsByWarehouse = ammunitionSubUnitCountsByWarehouse,
             configuredSubUnits = configuredSubUnits.map { it.name },
             onAddNewBeneficiary = { ben, onDone -> viewModel.saveBeneficiary(ben, onDone) },
             onAddNewSupplier = { supp, onDone -> viewModel.saveSupplier(supp, onDone) },
