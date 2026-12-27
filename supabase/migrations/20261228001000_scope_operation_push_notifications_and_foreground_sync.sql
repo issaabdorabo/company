@@ -14,6 +14,7 @@ SET search_path = ''
 AS $function$
 DECLARE
     v_owner uuid;
+    v_scope_warehouse_ids uuid[];
     v_item_ids bigint[];
     v_categories text[];
 BEGIN
@@ -28,7 +29,18 @@ BEGIN
         RETURN true;
     END IF;
 
-    IF COALESCE(cardinality(p_warehouse_ids), 0) = 0 THEN
+    IF COALESCE(cardinality(p_warehouse_ids), 0) > 0 THEN
+        v_scope_warehouse_ids := p_warehouse_ids;
+    ELSE
+        -- Global catalogue events are checked against the recipient's viewable stores.
+        SELECT array_agg(DISTINCT wm.warehouse_id)
+          INTO v_scope_warehouse_ids
+          FROM public.warehouse_memberships wm
+         WHERE wm.user_id = p_recipient
+           AND COALESCE((wm.permissions ->> 'canView')::boolean, false);
+    END IF;
+
+    IF COALESCE(cardinality(v_scope_warehouse_ids), 0) = 0 THEN
         RETURN false;
     END IF;
 
@@ -36,7 +48,7 @@ BEGIN
     -- involved warehouse rather than treating one matching grant as sufficient.
     IF EXISTS (
         SELECT 1
-          FROM unnest(p_warehouse_ids) AS affected(warehouse_id)
+          FROM unnest(v_scope_warehouse_ids) AS affected(warehouse_id)
          WHERE NOT EXISTS (
             SELECT 1
               FROM public.warehouse_memberships wm
@@ -120,7 +132,7 @@ BEGIN
         SELECT 1
           FROM public.warehouse_memberships wm
          WHERE wm.user_id = p_recipient
-           AND wm.warehouse_id = ANY(p_warehouse_ids)
+           AND wm.warehouse_id = ANY(v_scope_warehouse_ids)
            AND COALESCE((wm.permissions ->> 'restrictItemCategories')::boolean, false)
            AND COALESCE(cardinality(v_categories), 0) = 0
     ) THEN
@@ -131,7 +143,7 @@ BEGIN
         SELECT 1
           FROM public.warehouse_memberships wm
          WHERE wm.user_id = p_recipient
-           AND wm.warehouse_id = ANY(p_warehouse_ids)
+           AND wm.warehouse_id = ANY(v_scope_warehouse_ids)
            AND COALESCE((wm.permissions ->> 'restrictItemCategories')::boolean, false)
            AND EXISTS (
                SELECT 1
@@ -164,14 +176,19 @@ DECLARE
     v_def text;
     v_old text := $old$
   INSERT INTO public.user_notifications(
-    workspace_id,recipient_user_id,notification_type,title,body,related_operation_id
+    workspace_id,
+    recipient_user_id,
+    notification_type,
+    title,
+    body,
+    related_operation_id
   )
-  SELECT DISTINCT p_workspace,wm.user_id,'STOCK_OPERATION',
-         coalesce(p_title,''),coalesce(p_details,''),v_op.id
+  SELECT DISTINCT p_workspace, wm.user_id, 'STOCK_OPERATION',
+         coalesce(p_title, ''), coalesce(p_details, ''), v_op.id
   FROM public.warehouse_memberships wm
-  WHERE wm.warehouse_id=ANY(p_warehouse_ids)
-    AND wm.user_id<>auth.uid()
-    AND coalesce((wm.permissions ->> 'canView')::boolean,false);
+  WHERE wm.warehouse_id = ANY(p_warehouse_ids)
+    AND wm.user_id <> auth.uid()
+    AND coalesce((wm.permissions ->> 'canView')::boolean, false);
 $old$;
     v_new text := $new$
   INSERT INTO public.user_notifications(
@@ -210,7 +227,7 @@ DECLARE
     v_def text;
     v_old text := $old$
     INSERT INTO public.user_notifications(
-      workspace_id,recipient_user_id,notification_type,title,body,related_operation_id
+      workspace_id, recipient_user_id, notification_type, title, body, related_operation_id
     )
     SELECT DISTINCT p_workspace, recipients.user_id, 'CLOUD_STOCK_OPERATION',
            COALESCE(p_title, 'تحديث مخزني'),
@@ -256,6 +273,59 @@ BEGIN
         EXECUTE replace(v_def, v_old, v_new);
     ELSIF position('private.operation_notification_recipient_allowed' IN v_def) = 0 THEN
         RAISE EXCEPTION 'Could not patch push_cloud_entity_snapshot notification recipient filter';
+    END IF;
+END;
+$migration$;
+
+-- Workspace-wide catalogue updates must follow category grants too.
+DO $migration$
+DECLARE
+    v_def text;
+    v_old text := $old$
+      INSERT INTO public.user_notifications(
+        workspace_id, recipient_user_id, notification_type, title, body, related_operation_id
+      )
+      SELECT p_workspace, m.user_id, 'CLOUD_DATA_UPDATED',
+             COALESCE(p_title, 'تحديث بيانات سحابية'),
+             COALESCE(p_details, ''), v_operation_id
+      FROM public.workspace_members m
+      WHERE m.workspace_id = p_workspace
+        AND m.is_active
+        AND m.user_id <> auth.uid()
+        AND (
+          m.role = 'OWNER'
+          OR EXISTS (
+            SELECT 1
+            FROM public.warehouse_memberships wm
+            JOIN public.warehouses w ON w.id = wm.warehouse_id
+            WHERE w.workspace_id = p_workspace
+              AND wm.user_id = m.user_id
+              AND COALESCE((wm.permissions ->> 'canView')::boolean, false)
+          )
+        );
+$old$;
+    v_new text := $new$
+      INSERT INTO public.user_notifications(
+        workspace_id, recipient_user_id, notification_type, title, body, related_operation_id
+      )
+      SELECT p_workspace, m.user_id, 'CLOUD_DATA_UPDATED',
+             COALESCE(p_title, 'تحديث بيانات سحابية'),
+             COALESCE(p_details, ''), v_operation_id
+      FROM public.workspace_members m
+      WHERE m.workspace_id = p_workspace
+        AND m.is_active
+        AND m.user_id <> auth.uid()
+        AND private.operation_notification_recipient_allowed(
+            p_workspace, m.user_id, '{}'::uuid[], '{}'::jsonb,
+            COALESCE(p_records, '[]'::jsonb)
+        );
+$new$;
+BEGIN
+    v_def := pg_get_functiondef('public.push_cloud_entity_snapshot(uuid,uuid,uuid,text,uuid[],text,text,jsonb)'::regprocedure);
+    IF position(v_old IN v_def) > 0 THEN
+        EXECUTE replace(v_def, v_old, v_new);
+    ELSIF position('private.operation_notification_recipient_allowed' IN v_def) = 0 THEN
+        RAISE EXCEPTION 'Could not patch workspace-wide catalogue notification recipients';
     END IF;
 END;
 $migration$;
