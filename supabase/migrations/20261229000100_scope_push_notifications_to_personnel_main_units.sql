@@ -1,5 +1,5 @@
 -- Keep the existing warehouse and item-category recipient checks, then add
--- main-unit visibility for Human Resources operations.
+-- main-unit visibility for Human Resources operation records.
 ALTER FUNCTION private.operation_notification_recipient_allowed(uuid, uuid, uuid[], jsonb, jsonb)
   RENAME TO operation_notification_recipient_category_allowed;
 
@@ -18,9 +18,6 @@ SET search_path TO ''
 AS $function$
 DECLARE
   v_scope_warehouse_ids uuid[];
-  v_personnel_units text[];
-  v_has_personnel boolean := false;
-  v_has_unit_restriction boolean := false;
 BEGIN
   IF NOT private.operation_notification_recipient_category_allowed(
     p_workspace, p_recipient, p_warehouse_ids, p_payload, p_records
@@ -28,19 +25,16 @@ BEGIN
     RETURN false;
   END IF;
 
-  v_has_personnel :=
-    COALESCE(jsonb_typeof(COALESCE(p_payload, '{}'::jsonb) -> 'personnelMainUnits') = 'array', false)
-    OR NULLIF(trim(COALESCE(p_payload, '{}'::jsonb) ->> 'mainUnit', '')) IS NOT NULL
-    OR EXISTS (
-      SELECT 1
-        FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(COALESCE(p_records, '[]'::jsonb)) = 'array'
-               THEN COALESCE(p_records, '[]'::jsonb)
-               ELSE '[]'::jsonb END
-        ) AS personnel_record
-       WHERE personnel_record ->> 'entity_type' = 'personnel'
-    );
-  IF NOT v_has_personnel THEN
+  -- Ordinary stock/catalogue events are already fully checked by the original helper.
+  IF NOT EXISTS (
+    SELECT 1
+      FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(COALESCE(p_records, '[]'::jsonb)) = 'array'
+             THEN COALESCE(p_records, '[]'::jsonb)
+             ELSE '[]'::jsonb END
+      ) AS row_entry(value)
+     WHERE row_entry.value ->> 'entity_type' = 'personnel'
+  ) THEN
     RETURN true;
   END IF;
 
@@ -60,77 +54,47 @@ BEGIN
     RETURN false;
   END IF;
 
-  SELECT EXISTS (
+  -- Unrestricted Human Resources viewers pass. Restricted viewers must have
+  -- at least one affected personnel row in one of their permitted main units.
+  IF NOT EXISTS (
     SELECT 1
       FROM public.warehouse_memberships wm
      WHERE wm.user_id = p_recipient
        AND wm.warehouse_id = ANY(v_scope_warehouse_ids)
        AND COALESCE((wm.permissions ->> 'canView')::boolean, false)
        AND COALESCE((wm.permissions ->> 'restrictPersonnelMainUnits')::boolean, false)
-  )
-  INTO v_has_unit_restriction;
-
-  IF NOT v_has_unit_restriction THEN
+  ) THEN
     RETURN true;
   END IF;
 
-  SELECT array_agg(DISTINCT regexp_replace(
-           lower(trim(replace(unit_value, 'ـ', ''))),
-           '\s+', ' ', 'g'
-         ))
-    INTO v_personnel_units
-    FROM (
-      SELECT value #>> '{}' AS unit_value
-        FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(COALESCE(p_payload, '{}'::jsonb) -> 'personnelMainUnits') = 'array'
-               THEN COALESCE(p_payload, '{}'::jsonb) -> 'personnelMainUnits'
-               ELSE '[]'::jsonb END
-        ) AS value
-      UNION ALL
-      SELECT COALESCE(personnel_record -> 'payload' ->> 'mainUnit', personnel_record -> 'payload' ->> 'main_unit')
-        FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(COALESCE(p_records, '[]'::jsonb)) = 'array'
-               THEN COALESCE(p_records, '[]'::jsonb)
-               ELSE '[]'::jsonb END
-        ) AS personnel_record
-       WHERE personnel_record ->> 'entity_type' = 'personnel'
-      UNION ALL
-      SELECT COALESCE(
-        COALESCE(p_payload, '{}'::jsonb) ->> 'mainUnit',
-        COALESCE(p_payload, '{}'::jsonb) ->> 'main_unit'
-      )
-    ) AS unit_values
-   WHERE NULLIF(trim(unit_value), '') IS NOT NULL;
-
-  -- An event with no identifiable main unit must not leak to a unit-restricted user.
-  IF COALESCE(cardinality(v_personnel_units), 0) = 0 THEN
-    RETURN false;
-  END IF;
-
-  -- At least one affected personnel unit must be among the units granted in
-  -- an affected warehouse. Text sent to restricted recipients is redacted below.
   RETURN EXISTS (
     SELECT 1
       FROM public.warehouse_memberships wm
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(COALESCE(p_records, '[]'::jsonb)) = 'array'
+             THEN COALESCE(p_records, '[]'::jsonb)
+             ELSE '[]'::jsonb END
+      ) AS row_entry(value)
+      CROSS JOIN LATERAL jsonb_array_elements_text(
+        CASE
+          WHEN jsonb_typeof(wm.permissions -> 'visiblePersonnelMainUnits') = 'array'
+          THEN wm.permissions -> 'visiblePersonnelMainUnits'
+          ELSE '[]'::jsonb
+        END
+      ) AS allowed(unit_name)
      WHERE wm.user_id = p_recipient
        AND wm.warehouse_id = ANY(v_scope_warehouse_ids)
        AND COALESCE((wm.permissions ->> 'canView')::boolean, false)
        AND COALESCE((wm.permissions ->> 'restrictPersonnelMainUnits')::boolean, false)
-       AND EXISTS (
-         SELECT 1
-           FROM unnest(v_personnel_units) AS affected(unit_name)
-           CROSS JOIN LATERAL jsonb_array_elements_text(
-             CASE
-               WHEN jsonb_typeof(wm.permissions -> 'visiblePersonnelMainUnits') = 'array'
-               THEN wm.permissions -> 'visiblePersonnelMainUnits'
-               ELSE '[]'::jsonb
-             END
-           ) AS allowed(unit_name)
-          WHERE regexp_replace(
-                  lower(trim(replace(allowed.unit_name, 'ـ', ''))),
-                  '\s+', ' ', 'g'
-                ) = affected.unit_name
-       )
+       AND row_entry.value ->> 'entity_type' = 'personnel'
+       AND NULLIF(trim(row_entry.value -> 'payload' ->> 'mainUnit'), '') IS NOT NULL
+       AND regexp_replace(
+             lower(trim(replace(row_entry.value -> 'payload' ->> 'mainUnit', 'ـ', ''))),
+             '[[:space:]]+', ' ', 'g'
+           ) = regexp_replace(
+             lower(trim(replace(allowed.unit_name, 'ـ', ''))),
+             '[[:space:]]+', ' ', 'g'
+           )
   );
 END;
 $function$;
