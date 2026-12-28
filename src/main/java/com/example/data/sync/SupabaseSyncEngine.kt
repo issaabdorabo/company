@@ -2147,6 +2147,23 @@ class SupabaseSyncEngine(
 
     private suspend fun refreshSubDevicePermissions(workspaceId: String) {
         val rows = cloud.getMyWarehousePermissions(workspaceId)
+        // Permission rows are the server-authoritative list of warehouses granted to
+        // this device. Older linked installations can have a valid membership row but
+        // be missing the corresponding local warehouse entity (notably "البشرية").
+        // Recreate only those missing warehouse cards from the safe name/ID returned
+        // with the grant; normal canView filtering below still controls their visibility.
+        val knownWarehouseIds = repository.allWarehouses.first().mapTo(mutableSetOf()) { it.id }
+        val missingGrantedWarehouses = rows.filter { it.localId > 0L && it.localId !in knownWarehouseIds }
+            .map { row ->
+                CloudEntityRecord(
+                    entityType = "warehouse",
+                    localId = row.localId,
+                    payload = mapOf("id" to row.localId, "name" to row.warehouseName)
+                )
+            }
+        if (missingGrantedWarehouses.isNotEmpty()) {
+            repository.mergeDatabaseFromCloudEntities(missingGrantedWarehouses)
+        }
         fun flag(row: com.example.data.cloud.SupabaseWarehousePermissionRow, key: String, default: Boolean = false): Boolean =
             row.permissions[key]?.toString()?.trim('"')?.toBooleanStrictOrNull() ?: default
         fun stringList(row: com.example.data.cloud.SupabaseWarehousePermissionRow, key: String): List<String> =
