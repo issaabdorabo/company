@@ -1,4 +1,5 @@
--- Harden HR notification unit parsing.
+-- Harden HR notification unit parsing and main-unit option changes.
+CREATE OR REPLACE FUNCTION private.operation_notification_recipient_allowed(
   p_workspace uuid,
   p_recipient uuid,
   p_warehouse_ids uuid[],
