@@ -18,6 +18,7 @@ DECLARE
   v_warehouse uuid;
   v_permissions jsonb;
   v_actor_permissions jsonb;
+  v_actor_grants jsonb;
   v_manageable_warehouse_ids uuid[];
   v_is_owner boolean;
   v_count integer := 0;
@@ -69,6 +70,16 @@ BEGIN
     RAISE EXCEPTION 'GRANTS_MUST_BE_ARRAY';
   END IF;
 
+  -- When a delegated manager edits their own grants, preserve a server-side
+  -- snapshot of their current authority before the replacement deletes any rows.
+  IF NOT v_is_owner AND p_user = auth.uid() THEN
+    SELECT COALESCE(jsonb_object_agg(wm.warehouse_id::text, wm.permissions), '{}'::jsonb)
+      INTO v_actor_grants
+      FROM public.warehouse_memberships wm
+     WHERE wm.user_id = auth.uid()
+       AND wm.warehouse_id = ANY(v_manageable_warehouse_ids);
+  END IF;
+
   -- Owners replace every grant. A delegated manager replaces only the grants
   -- in their delegated warehouse scope, preserving all other memberships.
   IF v_is_owner THEN
@@ -105,13 +116,17 @@ BEGIN
         RAISE EXCEPTION 'WAREHOUSE_PERMISSION_MANAGEMENT_SCOPE_DENIED';
       END IF;
 
-      SELECT wm.permissions
-        INTO v_actor_permissions
-        FROM public.warehouse_memberships wm
-       WHERE wm.warehouse_id = v_warehouse
-         AND wm.user_id = auth.uid()
-         AND COALESCE((wm.permissions ->> 'canView')::boolean, false)
-         AND COALESCE((wm.permissions ->> 'canManageSubDevicePermissions')::boolean, false);
+      IF p_user = auth.uid() THEN
+        v_actor_permissions := v_actor_grants -> v_warehouse::text;
+      ELSE
+        SELECT wm.permissions
+          INTO v_actor_permissions
+          FROM public.warehouse_memberships wm
+         WHERE wm.warehouse_id = v_warehouse
+           AND wm.user_id = auth.uid()
+           AND COALESCE((wm.permissions ->> 'canView')::boolean, false)
+           AND COALESCE((wm.permissions ->> 'canManageSubDevicePermissions')::boolean, false);
+      END IF;
 
       IF v_actor_permissions IS NULL THEN
         RAISE EXCEPTION 'PERMISSION_MANAGEMENT_NOT_GRANTED_FOR_WAREHOUSE';
@@ -255,7 +270,10 @@ BEGIN
   FROM public.workspace_members member
   WHERE member.workspace_id = p_workspace
     AND member.is_active
-    AND (COALESCE(member.role, '') <> 'OWNER' OR member.user_id = auth.uid())
+    AND (
+      (v_is_owner AND COALESCE(member.role, '') <> 'OWNER')
+      OR NOT v_is_owner
+    )
   ORDER BY member.user_id;
 
 END;
