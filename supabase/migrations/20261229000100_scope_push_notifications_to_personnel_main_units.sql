@@ -37,8 +37,8 @@ BEGIN
           CASE WHEN jsonb_typeof(COALESCE(p_records, '[]'::jsonb)) = 'array'
                THEN COALESCE(p_records, '[]'::jsonb)
                ELSE '[]'::jsonb END
-        ) AS record
-       WHERE record ->> 'entity_type' = 'personnel'
+        ) AS personnel_record
+       WHERE personnel_record ->> 'entity_type' = 'personnel'
     );
   IF NOT v_has_personnel THEN
     RETURN true;
@@ -87,13 +87,13 @@ BEGIN
                ELSE '[]'::jsonb END
         ) AS value
       UNION ALL
-      SELECT COALESCE(record -> 'payload' ->> 'mainUnit', record -> 'payload' ->> 'main_unit')
+      SELECT COALESCE(personnel_record -> 'payload' ->> 'mainUnit', personnel_record -> 'payload' ->> 'main_unit')
         FROM jsonb_array_elements(
           CASE WHEN jsonb_typeof(COALESCE(p_records, '[]'::jsonb)) = 'array'
                THEN COALESCE(p_records, '[]'::jsonb)
                ELSE '[]'::jsonb END
-        ) AS record
-       WHERE record ->> 'entity_type' = 'personnel'
+        ) AS personnel_record
+       WHERE personnel_record ->> 'entity_type' = 'personnel'
       UNION ALL
       SELECT COALESCE(
         COALESCE(p_payload, '{}'::jsonb) ->> 'mainUnit',
