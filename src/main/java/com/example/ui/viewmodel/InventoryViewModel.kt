@@ -730,6 +730,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         if (source == "warehouse-permissions-change" && isMainDevice.value) {
                             scheduleManagedWorkspacePermissionRefresh()
                         } else {
+                            if (source == "realtime-connected" && isMainDevice.value) {
+                                // Rebuild the owner-side grant cards after a reconnect as well;
+                                // permission changes may have happened while this device was offline.
+                                scheduleManagedWorkspacePermissionRefresh()
+                            }
                             // Multiple row changes in one warehouse operation must collapse
                             // into one pull. The coalesced worker still drains every receipt
                             // idempotently and schedules a follow-up only if new events arrive.
