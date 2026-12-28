@@ -650,6 +650,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private var queuedCloudSyncRequested = false
     private var deviceRevocationJob: Job? = null
     private var workspaceRealtimeJob: Job? = null
+    private var managedWorkspacePermissionRefreshJob: Job? = null
     private var foregroundCollaborationSyncJob: Job? = null
     private val subSyncMutex = Mutex()
     private val mainFirebaseRefreshMutex = Mutex()
@@ -725,11 +726,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     continue
                 }
                 try {
-                    app.supabaseSyncEngine.observeWorkspaceOperations {
-                        // Multiple row changes in one warehouse operation must collapse
-                        // into one pull. The coalesced worker still drains every receipt
-                        // idempotently and schedules a follow-up only if new events arrive.
-                        scheduleQueuedCloudSync(coalesceDelayMs = 700L)
+                    app.supabaseSyncEngine.observeWorkspaceOperations { source ->
+                        if (source == "warehouse-permissions-change" && isMainDevice.value) {
+                            scheduleManagedWorkspacePermissionRefresh()
+                        } else {
+                            // Multiple row changes in one warehouse operation must collapse
+                            // into one pull. The coalesced worker still drains every receipt
+                            // idempotently and schedules a follow-up only if new events arrive.
+                            scheduleQueuedCloudSync(coalesceDelayMs = 700L)
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -815,6 +820,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         workspaceRealtimeJob?.cancel()
+        managedWorkspacePermissionRefreshJob?.cancel()
         foregroundCollaborationSyncJob?.cancel()
         connectivitySyncJob?.cancel()
         queuedCloudSyncJob?.cancel()
@@ -2819,6 +2825,16 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
      * Rapid edits are collected into one run; edits queued while a run is active
      * request one follow-up run instead of spawning an unbounded set of sync jobs.
      */
+    private fun scheduleManagedWorkspacePermissionRefresh() {
+        managedWorkspacePermissionRefreshJob?.cancel()
+        managedWorkspacePermissionRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+            // Coalesce the DELETE + INSERT burst from one permissions save into one
+            // owner-side refresh of all linked sub-user grant cards.
+            delay(700L)
+            if (isMainDevice.value) refreshManagedWorkspaceMembers()
+        }
+    }
+
     private fun scheduleQueuedCloudSync(coalesceDelayMs: Long = 400L) {
         SupabaseSyncWorker.requestImmediate(getApplication())
         synchronized(queuedCloudSyncLock) {

@@ -271,6 +271,7 @@ class SupabaseSyncEngine(
         val client = com.example.data.cloud.SupabaseAuthClient.client
         val channel = client.realtime.channel("workspace-stock-operations-$deviceId")
         val roleChannel = client.realtime.channel("workspace-role-changes-$deviceId")
+        val permissionChannel = client.realtime.channel("workspace-warehouse-permissions-$deviceId")
         // This supabase-kt version does not expose the Realtime filter setter.
         // RLS limits rows sent to the authenticated member; verify workspace and
         // source device again before using an insert as a sync wake-up signal.
@@ -281,6 +282,18 @@ class SupabaseSyncEngine(
         // members_read RLS. It wakes the old owner immediately after an atomic role swap.
         val membershipChanges = roleChannel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
             table = "workspace_members"
+        }
+        // Owners are allowed by RLS to observe all grants in their workspace;
+        // secondary accounts can observe only their own membership rows. Any
+        // insert/delete/update wakes a scoped permission refresh on the client.
+        val warehousePermissionInserts = permissionChannel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "warehouse_memberships"
+        }
+        val warehousePermissionUpdates = permissionChannel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "warehouse_memberships"
+        }
+        val warehousePermissionDeletes = permissionChannel.postgresChangeFlow<PostgresAction.Delete>(schema = "public") {
+            table = "warehouse_memberships"
         }
         try {
             coroutineScope {
@@ -306,18 +319,32 @@ class SupabaseSyncEngine(
                         }
                     }
                 }
+                val permissionInsertEvents = async(start = CoroutineStart.UNDISPATCHED) {
+                    warehousePermissionInserts.collect { onRemoteChange("warehouse-permissions-change") }
+                }
+                val permissionUpdateEvents = async(start = CoroutineStart.UNDISPATCHED) {
+                    warehousePermissionUpdates.collect { onRemoteChange("warehouse-permissions-change") }
+                }
+                val permissionDeleteEvents = async(start = CoroutineStart.UNDISPATCHED) {
+                    warehousePermissionDeletes.collect { onRemoteChange("warehouse-permissions-change") }
+                }
                 client.realtime.connect()
                 channel.subscribe(blockUntilSubscribed = true)
                 roleChannel.subscribe(blockUntilSubscribed = true)
+                permissionChannel.subscribe(blockUntilSubscribed = true)
                 // Catch up any operation that committed while the socket was offline
                 // or before the subscriptions became active.
                 onRemoteChange("realtime-connected")
                 operationEvents.await()
                 roleEvents.await()
+                permissionInsertEvents.await()
+                permissionUpdateEvents.await()
+                permissionDeleteEvents.await()
             }
         } finally {
             runCatching { client.realtime.removeChannel(channel) }
             runCatching { client.realtime.removeChannel(roleChannel) }
+            runCatching { client.realtime.removeChannel(permissionChannel) }
         }
     }
 
