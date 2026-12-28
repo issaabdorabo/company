@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.cloud.CreatedDeviceCredentials
 import com.example.data.sync.CloudJoinRequest
 import com.example.data.cloud.LinkedSubDevice
+import com.example.data.cloud.ManagedSubDeviceMember
 import com.example.data.cloud.WarehousePermission
 import com.example.data.cloud.withVisibilityForGrantedActions
 import com.example.data.model.Warehouse
@@ -102,12 +104,24 @@ fun MultiDeviceControlSection(
     val deviceName by viewModel.deviceName.collectAsState()
     val isSubConnected by viewModel.isSubConnected.collectAsState()
     val linkedSubDevices by viewModel.linkedSubDevices.collectAsState()
+    val managedWorkspaceMembers by viewModel.managedWorkspaceMembers.collectAsState()
     val availableWarehouses by viewModel.warehouses.collectAsState()
+    val manageableWarehouseIds = remember(devicePermissions) {
+        devicePermissions.warehousePermissions
+            .filter { it.canView && it.canManageSubDevicePermissions }
+            .map { it.warehouseId }.toSet()
+    }
+    val manageableWarehouses = remember(availableWarehouses, manageableWarehouseIds) {
+        availableWarehouses.filter { it.id in manageableWarehouseIds }
+    }
     val availableItems by viewModel.items.collectAsState()
     val availablePersonnelRecords by viewModel.personnelRecords.collectAsState()
     val availablePersonnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
     val permissionCategories = remember(availableItems) {
-        (availableItems.map { it.category.ifBlank { "عام" } } + "عام").distinct().sorted()
+        availableItems.map { it.category.trim() }
+            .filter { it.isNotBlank() && !it.equals("عام", ignoreCase = true) }
+            .distinct()
+            .sorted()
     }
     val permissionMainUnits = remember(availablePersonnelRecords, availablePersonnelLookupOptions) {
         (availablePersonnelLookupOptions.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
@@ -148,13 +162,27 @@ fun MultiDeviceControlSection(
             delay(5_000L)
         }
     }
-    LaunchedEffect(isMainDevice, isSubConnected) {
+    LaunchedEffect(isMainDevice, isSubConnected, devicePermissions) {
         if (isMainDevice) {
             viewModel.refreshMainServerInfo()
+            viewModel.refreshManagedWorkspaceMembers()
+            // Keep the owner's view of delegated permission changes current while
+            // this screen remains open on another device.
+            while (true) {
+                delay(15_000L)
+                viewModel.refreshManagedWorkspaceMembers()
+            }
         } else if (isSubConnected) {
             // When opening this screen, apply pending hard-deletion events before
             // rendering warehouse permissions cached on the sub-device.
             viewModel.syncOnNavigation()
+            if (devicePermissions.warehousePermissions.any { it.canView && it.canManageSubDevicePermissions }) {
+                viewModel.refreshManagedWorkspaceMembers()
+                while (true) {
+                    delay(30_000L)
+                    viewModel.refreshManagedWorkspaceMembers()
+                }
+            }
         }
     }
 
@@ -610,6 +638,9 @@ fun MultiDeviceControlSection(
                     ) { Text("إلغاء / رئيسي") }
                 }else {
                     // CONNECTED SUB-DEVICE STATUS
+                    val delegatedManager = devicePermissions.warehousePermissions.any {
+                        it.canView && it.canManageSubDevicePermissions
+                    }
                     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
                     val lastSyncLabel = if (lastSyncAt > 0L) timeFmt.format(Date(lastSyncAt)) else "الآن"
 
@@ -765,6 +796,71 @@ fun MultiDeviceControlSection(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    if (delegatedManager) {
+                        HorizontalDivider()
+                        Text("إدارة صلاحيات المستخدمين الفرعيين", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "يمكنك إدارة صلاحيات المستخدمين ضمن المخازن التي فوّضك المالك بإدارتها فقط. لا يمكنك توسيع صلاحياتك أو منح صلاحيات نقل الملكية والتفويض.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.refreshManagedWorkspaceMembers() },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isSyncingNow
+                        ) { Text("تحديث قائمة المستخدمين") }
+                        if (managedWorkspaceMembers.isEmpty()) {
+                            Text("لا يوجد مستخدمون فرعيون لإدارة صلاحياتهم حالياً.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            managedWorkspaceMembers.forEach { member ->
+                                val delegatedSlot = remember(member) {
+                                    LinkedSubDevice(
+                                        id = member.userId,
+                                        deviceName = member.displayName.ifBlank { member.email.ifBlank { "مستخدم فرعي" } },
+                                        passwordSalt = "",
+                                        passwordHash = "",
+                                        sessionToken = "",
+                                        isClaimed = true,
+                                        canAddItems = member.canAddItems,
+                                        canEditDelete = member.canEditDelete,
+                                        canDeleteItem = member.canDeleteItem,
+                                        canEditCatalogItems = member.canEditCatalogItems,
+                                        canManageUnitsAndCategories = member.canManageUnitsAndCategories,
+                                        canBackup = member.canBackup,
+                                        warehousePermissions = member.warehousePermissions
+                                    )
+                                }
+                                SubDeviceManagementCard(
+                                    slot = delegatedSlot,
+                                    warehouses = manageableWarehouses,
+                                    itemCategories = permissionCategories,
+                                    personnelMainUnits = permissionMainUnits,
+                                    currentTimeMillis = nowMillis,
+                                    onUpdatePermissions = { add, _, _, editGeneral, backup, _, grants, _, deleteItem, _, _, _, _, editCatalog, manageUnits ->
+                                        viewModel.saveManagedWorkspaceMemberPermissions(
+                                            memberUserId = member.userId,
+                                            warehousePermissions = grants,
+                                            canAddItems = add,
+                                            canEditDelete = editGeneral,
+                                            canDeleteItem = deleteItem,
+                                            canEditCatalogItems = editCatalog,
+                                            canManageUnitsAndCategories = manageUnits,
+                                            canBackup = backup
+                                        )
+                                    },
+                                    onKick = { },
+                                    onReactivate = { },
+                                    onDelete = { },
+                                    showDeviceActions = false,
+                                    allowOwnerOnlyPermissions = false,
+                                    allowSelfManagerRevocation = member.isCurrentUser,
+                                    allowAllWarehouseSelection = false
+                                )
+                                Text(member.email, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -927,7 +1023,11 @@ private fun SubDeviceManagementCard(
     onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
     onReactivate: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    showDeviceActions: Boolean = true,
+    allowOwnerOnlyPermissions: Boolean = true,
+    allowSelfManagerRevocation: Boolean = false,
+    allowAllWarehouseSelection: Boolean = true
 ) {
     var canAddItems by remember(slot.id, slot.canAddItems) { mutableStateOf(slot.canAddItems) }
     var canBackup by remember(slot.id, slot.canBackup) { mutableStateOf(slot.canBackup) }
@@ -1010,7 +1110,7 @@ private fun SubDeviceManagementCard(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showDeviceActions) Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!slot.isKicked) {
                         OutlinedButton(onClick = onKick, colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed), modifier = Modifier.testTag("cancel_device_approval_btn_${slot.id}"), shape = RoundedCornerShape(8.dp)) {
                             Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("إلغاء الموافقة", fontSize = 11.sp)
@@ -1036,6 +1136,22 @@ private fun SubDeviceManagementCard(
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem) { enabled -> deleteItem = enabled; publish(nextDeleteItem = enabled) }
                 PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
+                if (allowOwnerOnlyPermissions || allowSelfManagerRevocation) {
+                    val canManageSubPermissions = grants.any { it.canManageSubDevicePermissions }
+                    PermissionSwitchRow("السماح بإدارة صلاحيات هذا الحساب وصلاحيات المستخدمين الفرعيين", canManageSubPermissions) { enabled ->
+                        grants = grants.map { grant ->
+                            grant.copy(canManageSubDevicePermissions = enabled && grant.canView)
+                        }
+                        publish(nextGrants = grants)
+                    }
+                }
+                if (allowOwnerOnlyPermissions) {
+                    val canTransferMainOwnership = grants.any { it.canTransferMainOwnership }
+                    PermissionSwitchRow("السماح بنقل ملكية الحساب الرئيسي", canTransferMainOwnership) { enabled ->
+                        grants = grants.map { grant -> grant.copy(canTransferMainOwnership = enabled && grant.canView) }
+                        publish(nextGrants = grants)
+                    }
+                }
                 WarehousePermissionsEditor(
                     warehouses = warehouses,
                     itemCategories = itemCategories,
@@ -1043,7 +1159,8 @@ private fun SubDeviceManagementCard(
                     allWarehouses = canViewAll,
                     grants = grants,
                     onAllWarehousesChange = { enabled -> canViewAll = enabled; publish(nextCanViewAll = enabled) },
-                    onGrantsChange = { updatedGrants -> grants = updatedGrants; publish(nextGrants = updatedGrants) }
+                    onGrantsChange = { updatedGrants -> grants = updatedGrants; publish(nextGrants = updatedGrants) },
+                    allowAllWarehouseSelection = allowAllWarehouseSelection
                 )
             }
         }
@@ -1058,12 +1175,16 @@ private fun WarehousePermissionsEditor(
     allWarehouses: Boolean,
     grants: List<WarehousePermission>,
     onAllWarehousesChange: (Boolean) -> Unit,
-    onGrantsChange: (List<WarehousePermission>) -> Unit
+    onGrantsChange: (List<WarehousePermission>) -> Unit,
+    allowAllWarehouseSelection: Boolean = true,
+    allowWarehouseViewToggle: Boolean = true
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HorizontalDivider()
         Text("صلاحيات المخازن", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-        PermissionSwitchRow("إظهار جميع المخازن", allWarehouses, onAllWarehousesChange)
+        if (allowAllWarehouseSelection) {
+            PermissionSwitchRow("إظهار جميع المخازن", allWarehouses, onAllWarehousesChange)
+        }
         if (warehouses.isEmpty()) {
             Text("لا توجد مخازن مسجلة حالياً.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1082,7 +1203,7 @@ private fun WarehousePermissionsEditor(
                     Text(if (warehouseExpanded) "▴" else "▾", color = MaterialTheme.colorScheme.primary)
                 }
                 if (warehouseExpanded) {
-                    if (!allWarehouses) {
+                    if (allowWarehouseViewToggle && !allWarehouses) {
                         PermissionSwitchRow("إظهار هذا المخزن", current.canView) { enabled ->
                             val latest = grants.firstOrNull { it.warehouseId == warehouse.id } ?: current
                             val updated = latest.copy(canView = enabled)
@@ -1116,8 +1237,9 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled ->
                             update { it.copy(canDeleteWarehouse = enabled) }
                         }
-                        PermissionSwitchRow("السماح لهذا المستخدم بنقل ملكية الحساب الرئيسي", current.canTransferMainOwnership) { enabled ->
-                            update { it.copy(canTransferMainOwnership = enabled) }
+                        if (!isPersonnelWarehouse) {
+                            PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
+                            PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
                         }
                         HorizontalDivider()
                         if (!isPersonnelWarehouse) {
@@ -1201,9 +1323,6 @@ private fun WarehousePermissionsEditor(
                             }
                         }
                     } else {
-                        Text("صلاحيات التوريد والصرف", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
-                        PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
                         Text("صلاحيات شاشة المخزن – المخزون الفعلي", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("إظهار أيقونة النقل إلى المستبعدات", current.canExcludeSerialUnits) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
                         PermissionSwitchRow("تعديل بيانات الأصناف", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }

@@ -206,6 +206,7 @@ class SupabaseSyncEngine(
     private val syncMutex = Mutex()
     private val outboxMutex = Mutex()
     private val localSerialMutationMutex = Mutex()
+    @Volatile private var lastSubPersonnelHydrationAt = 0L
     private val outboxFile = File(appContext.noBackupFilesDir, "supabase-stock-outbox.json")
     private val notificationManager = AppNotificationManager(appContext)
 
@@ -423,11 +424,15 @@ class SupabaseSyncEngine(
         details: String,
         actorName: String,
         deviceName: String,
-        scopeItemIds: Set<Long> = emptySet()
+        scopeItemIds: Set<Long> = emptySet(),
+        scopePersonnelMainUnits: Set<String> = emptySet()
     ) {
         val payload = JSONObject()
             .put("kind", "AUDIT_LOG")
             .put("scopeItemIds", JSONArray().also { ids -> scopeItemIds.distinct().forEach(ids::put) })
+            .put("personnelMainUnits", JSONArray().also { units ->
+                scopePersonnelMainUnits.map(String::trim).filter(String::isNotBlank).distinct().forEach(units::put)
+            })
             .put("auditTitle", title)
             .put("auditDetails", details)
             .put("actorName", actorName)
@@ -500,6 +505,7 @@ class SupabaseSyncEngine(
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
         deletedPersonnelIds: Set<Long> = emptySet(),
+        deletedPersonnelMainUnits: Map<Long, String> = emptyMap(),
         deletedPersonnelOptionIds: Set<Long> = emptySet(),
         deletedBeneficiaryIds: Set<Long> = emptySet(),
         deletedSupplierIds: Set<Long> = emptySet(),
@@ -716,7 +722,11 @@ class SupabaseSyncEngine(
                 docId = "personnel_$id",
                 entityType = "personnel",
                 localId = id,
-                payload = mapOf("id" to id, "warehouseId" to warehouseIds.firstOrNull()),
+                payload = mapOf(
+                    "id" to id,
+                    "warehouseId" to warehouseIds.firstOrNull(),
+                    "mainUnit" to deletedPersonnelMainUnits[id].orEmpty()
+                ),
                 isDeleted = true
             )
         }
@@ -2223,7 +2233,8 @@ class SupabaseSyncEngine(
                 showPersonnelHomeOnlyToggle = flag(row, "showPersonnelHomeOnlyToggle", true),
                 canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
                 canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
-                canTransferMainOwnership = flag(row, "canTransferMainOwnership")
+                canTransferMainOwnership = flag(row, "canTransferMainOwnership"),
+                canManageSubDevicePermissions = flag(row, "canManageSubDevicePermissions")
             )
         }
         preferences.updateSubDevicePermissions(
@@ -2253,6 +2264,107 @@ class SupabaseSyncEngine(
                 warehousePermissions = grants
             )
         )
+        hydrateGrantedSubPersonnelData(workspaceId, rows, grants)
+    }
+
+    /**
+     * Restores Human Resources rows only from cloud warehouse scopes explicitly
+     * granted to this linked device. Older installations may have imported the
+     * warehouse card but missed its personnel snapshot.
+     */
+    private suspend fun hydrateGrantedSubPersonnelData(
+        workspaceId: String,
+        permissionRows: List<com.example.data.cloud.SupabaseWarehousePermissionRow>,
+        grants: List<WarehousePermission>
+    ) {
+        val allowedPersonnelRows = permissionRows.filter { row ->
+            row.warehouseName.trim().equals("البشرية", ignoreCase = true) &&
+                grants.any { it.warehouseId == row.localId && it.canView }
+        }
+        if (allowedPersonnelRows.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (now - lastSubPersonnelHydrationAt < 120_000L) return
+        lastSubPersonnelHydrationAt = now
+
+        val remoteWarehouseIds = allowedPersonnelRows.map { it.warehouseId }.distinct()
+        val fetched = cloud.listCloudEntityRecordsForWarehouses(
+            workspaceId = workspaceId,
+            warehouseIds = remoteWarehouseIds,
+            entityTypes = listOf("personnel", "personnel_option")
+        ).filterNot { it.isDeleted }
+        if (fetched.isEmpty()) return
+
+        // Legacy workspaces can have multiple "البشرية" mappings. Consolidate
+        // only copies the current user can view, choosing the most complete
+        // permitted mapping as the destination for these personnel rows.
+        val localIdByRemoteId = allowedPersonnelRows.associate { it.warehouseId to it.localId }
+        val peopleCounts = fetched.filter { it.entityType == "personnel" }
+            .groupingBy { it.warehouseId.orEmpty() }.eachCount()
+        val optionCounts = fetched.filter { it.entityType == "personnel_option" }
+            .groupingBy { it.warehouseId.orEmpty() }.eachCount()
+        val canonicalRemoteId = allowedPersonnelRows.maxWithOrNull(
+            compareBy<com.example.data.cloud.SupabaseWarehousePermissionRow>(
+                { peopleCounts[it.warehouseId] ?: 0 },
+                { optionCounts[it.warehouseId] ?: 0 },
+                { it.localId }
+            )
+        )?.warehouseId ?: return
+        val canonicalLocalId = localIdByRemoteId[canonicalRemoteId] ?: return
+
+        fun updatedAt(row: com.example.data.cloud.SupabaseCloudEntityRow): Long = cloudRowUpdatedAt(row)
+        val people = fetched.asSequence()
+            .filter { it.entityType == "personnel" }
+            .map { row ->
+                val payload = cloudJsonPayload(row).toMutableMap()
+                payload["warehouseId"] = canonicalLocalId
+                row to payload
+            }
+            .filter { (row, payload) -> (payload["personNumber"] as? String).orEmpty().isNotBlank() }
+            .groupBy { (_, payload) ->
+                (payload["personNumber"] as? String).orEmpty().trim().uppercase()
+            }
+            .values
+            .mapNotNull { versions -> versions.maxByOrNull { updatedAt(it.first) } }
+            .map { (row, payload) ->
+                CloudEntityRecord(
+                    id = row.documentId,
+                    workspaceId = row.workspaceId,
+                    entityType = "personnel",
+                    localId = row.localId,
+                    payload = payload
+                )
+            }
+
+        val options = fetched.asSequence()
+            .filter { it.entityType == "personnel_option" }
+            .map { row ->
+                val payload = cloudJsonPayload(row).toMutableMap()
+                payload["warehouseId"] = canonicalLocalId
+                row to payload
+            }
+            .filter { (_, payload) ->
+                (payload["optionType"] as? String).orEmpty().isNotBlank() &&
+                    (payload["name"] as? String).orEmpty().isNotBlank()
+            }
+            .groupBy { (_, payload) ->
+                "${(payload["optionType"] as? String).orEmpty().trim().uppercase()}|${(payload["name"] as? String).orEmpty().trim().uppercase()}"
+            }
+            .values
+            .mapNotNull { versions -> versions.maxByOrNull { updatedAt(it.first) } }
+            .map { (row, payload) ->
+                CloudEntityRecord(
+                    id = row.documentId,
+                    workspaceId = row.workspaceId,
+                    entityType = "personnel_option",
+                    localId = row.localId,
+                    payload = payload
+                )
+            }
+
+        val repairRows = people + options
+        if (repairRows.isNotEmpty()) {
+            repository.mergeDatabaseFromCloudEntities(repairRows)
+        }
     }
 
     private suspend fun applyIncomingEvent(event: com.example.data.cloud.SupabasePendingStockOperation) {

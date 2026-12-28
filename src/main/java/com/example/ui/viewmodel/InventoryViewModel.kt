@@ -20,6 +20,7 @@ import com.example.data.cloud.DeviceRole
 import com.example.data.cloud.GoogleApiHttpException
 import com.example.data.cloud.GoogleOAuthHelper
 import com.example.data.cloud.LinkedSubDevice
+import com.example.data.cloud.ManagedSubDeviceMember
 import com.example.data.cloud.WarehousePermission
 import com.example.data.cloud.OAuthTokenResult
 import com.example.data.cloud.SupabaseAuthClient
@@ -228,6 +229,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     val linkedSubDevices: StateFlow<List<LinkedSubDevice>> = preferences.linkedSubDevicesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _managedWorkspaceMembers = MutableStateFlow<List<ManagedSubDeviceMember>>(emptyList())
+    val managedWorkspaceMembers: StateFlow<List<ManagedSubDeviceMember>> = _managedWorkspaceMembers.asStateFlow()
 
     val lastSyncAt: StateFlow<Long> = preferences.lastSyncAtFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
@@ -1972,7 +1976,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     showPersonnelOutsideRateOnDashboard = configured?.showPersonnelOutsideRateOnDashboard ?: true,
                     canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
                     canViewPersonnelDetailedModel = configured?.canViewPersonnelDetailedModel ?: false,
-                    canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
+                    canTransferMainOwnership = configured?.canTransferMainOwnership ?: false,
+                    canManageSubDevicePermissions = configured?.canManageSubDevicePermissions ?: false
                 )
             }
         } else permissions.warehousePermissions.filter { grant ->
@@ -1989,11 +1994,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 canDeleteDeletedExcludedItems = false
             )
         }
+        val cloudWarehouseByLocalId = cloudOperationRepository.getMyWorkspaceWarehouseMap(workspaceId)
+            .associateBy { it.localId }
         val grants = linkedMapOf<String, kotlinx.serialization.json.JsonObject>()
         selected.forEach { grant ->
             val warehouse = allWarehouses.firstOrNull { it.id == grant.warehouseId }
                 ?: throw IllegalStateException("المخزن المحدد للصلاحيات غير موجود")
-            val cloudId = cloudOperationRepository.ensureCloudWarehouse(workspaceId, warehouse.id, warehouse.name)
+            val cloudId = cloudWarehouseByLocalId[warehouse.id]?.warehouseId
+                ?: if (isMainDevice.value) {
+                    cloudOperationRepository.ensureCloudWarehouse(workspaceId, warehouse.id, warehouse.name)
+                } else {
+                    throw IllegalStateException("تعذر العثور على ربط المخزن السحابي ضمن صلاحياتك")
+                }
             grants[cloudId] = kotlinx.serialization.json.buildJsonObject {
                 put("canView", kotlinx.serialization.json.JsonPrimitive(grant.canView))
                 put("canInward", kotlinx.serialization.json.JsonPrimitive(grant.canInward))
@@ -2051,10 +2063,136 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
                 put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(permissions.canEditCatalogItems))
                 put("canManageUnitsAndCategories", kotlinx.serialization.json.JsonPrimitive(permissions.canManageUnitsAndCategories))
+                put("canManageSubDevicePermissions", kotlinx.serialization.json.JsonPrimitive(grant.canManageSubDevicePermissions))
                 put("canBackup", kotlinx.serialization.json.JsonPrimitive(permissions.canBackup))
             }
         }
         cloudOperationRepository.saveWarehousePermissions(workspaceId, userId, grants)
+    }
+
+    fun refreshManagedWorkspaceMembers() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                awaitLocalDatabaseStartupReadiness()
+                val workspaceId = preferences.getSupabaseWorkspaceId()
+                check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل سحابية لهذا الجهاز" }
+                val perms = devicePermissions.value
+                val canManage = perms.warehousePermissions.any {
+                    it.canView && it.canManageSubDevicePermissions
+                }
+                if (!perms.isMainDevice && !canManage) {
+                    _managedWorkspaceMembers.value = emptyList()
+                    return@launch
+                }
+                val remote = cloudOperationRepository.listManageableWorkspaceMembers(workspaceId)
+                _managedWorkspaceMembers.value = remote
+                if (perms.isMainDevice) {
+                    val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+                    var changed = false
+                    remote.forEach { member ->
+                        val index = current.indexOfFirst { it.id == member.userId }
+                        if (index >= 0) {
+                            val updated = current[index].copy(
+                                canAddItems = member.canAddItems,
+                                canEditDelete = member.canEditDelete,
+                                canDeleteItem = member.canDeleteItem,
+                                canEditCatalogItems = member.canEditCatalogItems,
+                                canManageUnitsAndCategories = member.canManageUnitsAndCategories,
+                                canBackup = member.canBackup,
+                                warehousePermissions = member.warehousePermissions
+                            )
+                            if (updated != current[index]) {
+                                current[index] = updated
+                                changed = true
+                            }
+                        }
+                    }
+                    if (changed) preferences.saveLinkedSubDevices(current)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _userMessage.emit(error.localizedMessage ?: "تعذر تحميل صلاحيات المستخدمين الفرعيين")
+            }
+        }
+    }
+
+    fun saveManagedWorkspaceMemberPermissions(
+        memberUserId: String,
+        warehousePermissions: List<WarehousePermission>,
+        canAddItems: Boolean = false,
+        canEditDelete: Boolean = false,
+        canDeleteItem: Boolean = false,
+        canEditCatalogItems: Boolean = false,
+        canManageUnitsAndCategories: Boolean = false,
+        canBackup: Boolean = false
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val perms = devicePermissions.value
+                check(perms.isMainDevice || perms.warehousePermissions.any {
+                    it.canView && it.canManageSubDevicePermissions
+                }) { "لا تملك صلاحية إدارة صلاحيات المستخدمين الفرعيين" }
+                check(memberUserId.isNotBlank()) {
+                    "معرّف المستخدم المستهدف غير صالح"
+                }
+                val manageableWarehouseIds = if (perms.isMainDevice) null else perms.warehousePermissions
+                    .filter { it.canView && it.canManageSubDevicePermissions }
+                    .map { it.warehouseId }.toSet()
+                val isEditingSelf = memberUserId == SupabaseAuthClient.currentUserIdOrNull()
+                val safeGrants = warehousePermissions
+                    .filter { grant ->
+                        manageableWarehouseIds == null || grant.warehouseId in manageableWarehouseIds
+                    }
+                    .map { grant ->
+                        grant.copy(
+                            canManageSubDevicePermissions = if (perms.isMainDevice) {
+                                grant.canManageSubDevicePermissions
+                            } else {
+                                isEditingSelf && grant.canManageSubDevicePermissions &&
+                                    perms.warehousePermissions.any {
+                                        it.warehouseId == grant.warehouseId && it.canManageSubDevicePermissions
+                                    }
+                            },
+                            canTransferMainOwnership = if (perms.isMainDevice) {
+                                grant.canTransferMainOwnership
+                            } else {
+                                isEditingSelf && grant.canTransferMainOwnership &&
+                                    perms.warehousePermissions.any {
+                                        it.warehouseId == grant.warehouseId && it.canTransferMainOwnership
+                                    }
+                            }
+                        )
+                    }
+                linkedSubDevicePermissionMutex.withLock {
+                    persistSubDeviceWarehousePermissions(
+                        userId = memberUserId,
+                        permissions = DevicePermissions(
+                            isMainDevice = false,
+                            canAddItems = canAddItems,
+                            canEditDelete = canEditDelete,
+                            canDeleteItem = canDeleteItem,
+                            canEditCatalogItems = canEditCatalogItems,
+                            canManageUnitsAndCategories = canManageUnitsAndCategories,
+                            canBackup = canBackup,
+                            warehousePermissions = safeGrants
+                        )
+                    )
+                }
+                if (memberUserId == SupabaseAuthClient.currentUserIdOrNull()) {
+                    // Apply the current device's newly saved grants immediately.
+                    runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                }
+                _userMessage.emit("تم حفظ صلاحيات المستخدم الفرعي بنجاح")
+                refreshManagedWorkspaceMembers()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = formatCloudSyncFailure(error)
+                _lastSyncError.value = message
+                _userMessage.emit("تعذر حفظ صلاحيات المستخدم الفرعي: $message")
+            }
+        }
     }
 
     fun updateSubDevicePermissions(
@@ -2732,6 +2870,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         deletedSerialSubUnitIds: Set<Long> = emptySet(),
         deletedSerialRecords: List<ItemUnitSerialRecord> = emptyList(),
         deletedPersonnelIds: Set<Long> = emptySet(),
+        deletedPersonnelMainUnits: Map<Long, String> = emptyMap(),
+        scopePersonnelMainUnits: Set<String> = emptySet(),
         deletedPersonnelOptionIds: Set<Long> = emptySet(),
         deletedBeneficiaryIds: Set<Long> = emptySet(),
         deletedSupplierIds: Set<Long> = emptySet(),
@@ -2810,6 +2950,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         deletedSerialSubUnitIds = deletedSerialSubUnitIds,
                         deletedSerialRecords = deletedSerialRecords,
                         deletedPersonnelIds = deletedPersonnelIds,
+                        deletedPersonnelMainUnits = deletedPersonnelMainUnits,
                         deletedPersonnelOptionIds = deletedPersonnelOptionIds,
                         deletedBeneficiaryIds = deletedBeneficiaryIds,
                         deletedSupplierIds = deletedSupplierIds,
@@ -2838,7 +2979,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             details = auditDetailsOverride ?: resolvedNotificationDetails,
                             actorName = actorName,
                             deviceName = actorDevice,
-                            scopeItemIds = targetItemIds
+                            scopeItemIds = targetItemIds,
+                             scopePersonnelMainUnits = scopePersonnelMainUnits
                         )
                     }.onFailure { error ->
                         _lastSyncError.value = "تم حفظ سجل العملية محلياً، وتعذر وضع إشعارها في طابور المزامنة السحابية: ${error.localizedMessage}"
@@ -5612,7 +5754,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notifyAndPropagate(
                         action = action,
                         notificationTitle = title,
-                        notificationDetails = "رقم الفرد: ${saved.personNumber} | الاسم: ${saved.personName} | الوحدة: ${saved.mainUnit} / ${saved.subUnit}",
+                        notificationDetails = "رقم الفرد: ${saved.personNumber} | الاسم: ${saved.personName} | الوحدة: ${saved.mainUnit} / ${saved.subUnit} • الوحدة الرئيسية: ${saved.mainUnit}",
+                        scopePersonnelMainUnits = setOf(saved.mainUnit).filter { it.isNotBlank() }.toSet(),
                         warehouseIds = setOf(saved.warehouseId)
                     )
                     _userMessage.emit(if (existing == null) "تمت إضافة الفرد ${saved.personName}" else "تم تحديث بيانات الفرد ${saved.personName}")
@@ -5638,9 +5781,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notifyAndPropagate(
                         action = DeviceAction.DELETE_PERSONNEL,
                         notificationTitle = "حذف الفرد: ${record.personName}",
-                        notificationDetails = "تم حذف سجل الفرد رقم ${record.personNumber} من مخزن البشرية",
+                        notificationDetails = "تم حذف سجل الفرد رقم ${record.personNumber} من مخزن البشرية • الوحدة الرئيسية: ${record.mainUnit}",
                         warehouseIds = setOf(record.warehouseId),
-                        deletedPersonnelIds = setOf(record.id)
+                        deletedPersonnelIds = setOf(record.id),
+                        deletedPersonnelMainUnits = mapOf(record.id to record.mainUnit),
+                        scopePersonnelMainUnits = setOf(record.mainUnit).filter { it.isNotBlank() }.toSet()
                     )
                     _userMessage.emit("تم حذف سجل الفرد ${record.personName}")
                 } catch (cancelled: CancellationException) {
@@ -5658,6 +5803,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         onDone: (Boolean) -> Unit = {}
     ) {
         val safeIds = recordIds.filter { it > 0L }.toSet()
+        val deletedPersonnelMainUnits = personnelRecords.value
+            .filter { it.warehouseId == warehouseId && it.id in safeIds }
+            .associate { it.id to it.mainUnit }
         if (safeIds.isEmpty()) {
             onDone(false)
             return
@@ -5681,9 +5829,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             notifyAndPropagate(
                                 action = DeviceAction.DELETE_PERSONNEL,
                                 notificationTitle = "حذف عدة أفراد من مخزن البشرية",
-                                notificationDetails = "تم حذف $deletedCount سجل فرد بعد تحديدها يدوياً من بطاقات الأفراد",
+                                notificationDetails = "تم حذف $deletedCount سجل فرد بعد تحديدها يدوياً من بطاقات الأفراد • الوحدات الرئيسية: ${deletedPersonnelMainUnits.values.filter { it.isNotBlank() }.distinct().joinToString("، ")}",
                                 warehouseIds = setOf(warehouseId),
-                                deletedPersonnelIds = safeIds
+                                deletedPersonnelIds = safeIds,
+                                deletedPersonnelMainUnits = deletedPersonnelMainUnits,
+                                scopePersonnelMainUnits = deletedPersonnelMainUnits.values.filter { it.isNotBlank() }.toSet()
                             )
                         }.onFailure { syncError ->
                             _lastSyncError.value =
@@ -6157,7 +6307,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         put("archiveType", archiveType)
         put("targetSection", targetSection)
         put("warehouseId", warehouseIdOverride ?: records.firstOrNull()?.warehouseId ?: -1L)
-        put("itemId", itemIdOverride ?: records.firstOrNull()?.itemId ?: -1L)
+        val archiveItemId = itemIdOverride ?: records.firstOrNull()?.itemId ?: -1L
+        put("itemId", archiveItemId)
+        put("itemName", items.value.firstOrNull { it.id == archiveItemId }?.name.orEmpty())
         put("restoreQuantity", restoreQuantity)
         put("message", message)
         put("rows", JSONArray().apply {

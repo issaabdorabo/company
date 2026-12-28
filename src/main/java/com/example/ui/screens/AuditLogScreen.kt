@@ -80,6 +80,14 @@ fun AuditLogScreen(
     }
     fun normalizeAuditCategory(value: String): String =
         value.trim().replace("ـ", "").replace("الذخائر", "ذخائر", ignoreCase = true)
+    fun normalizePersonnelUnit(value: String): String =
+        value.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+    fun personnelUnitsFromLog(log: OperationAuditLog): Set<String> {
+        val match = Regex("(?:الوحدة الرئيسية|الوحدات الرئيسية)\\s*[:：]\\s*([^•\\n]+)")
+            .find(log.details) ?: return emptySet()
+        return match.groupValues[1].split(Regex("[،,؛;]"))
+            .map(::normalizePersonnelUnit).filter { it.isNotBlank() }.toSet()
+    }
 
     val itemIdsByWarehouse = remember(snapshot?.warehouseItemStocks) {
         snapshot?.warehouseItemStocks.orEmpty()
@@ -202,7 +210,14 @@ fun AuditLogScreen(
             if (grant?.canView != true && !legacyGlobalWarehouseAccess) {
                 false
             } else if (isPersonnelLog(log) && warehouseId in personnelWarehouseIds) {
-                true
+                if (grant?.restrictPersonnelMainUnits != true) {
+                    true
+                } else {
+                    val units = personnelUnitsFromLog(log)
+                    val allowedUnits = grant.visiblePersonnelMainUnits
+                        .map(::normalizePersonnelUnit).filter { it.isNotBlank() }.toSet()
+                    units.isNotEmpty() && units.all { it in allowedUnits }
+                }
             } else if (itemIds.isNotEmpty()) {
                 itemIds.all { itemId ->
                     itemId in itemIdsByWarehouse[warehouseId].orEmpty() &&
@@ -441,6 +456,18 @@ fun AuditLogScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text(dateTimeFormat.format(Date(log.timestamp)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            val deletedArchive = remember(log.id, log.details) {
+                                runCatching { JSONObject(log.details) }.getOrNull()
+                            }
+                            val deletedItemId = deletedArchive?.optLong("itemId", -1L) ?: -1L
+                            val deletedItemName = deletedArchive?.optString("itemName")
+                                ?.takeIf { it.isNotBlank() }
+                                ?: allItems.firstOrNull { it.id == deletedItemId }?.name.orEmpty()
+                            if (deletedItemName.isNotBlank() &&
+                                (log.operationType.contains("DELETE", true) || log.title.contains("حذف", true))
+                            ) {
+                                Text("الصنف المحذوف: $deletedItemName", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                         Text(if (selected) "✓" else if (expanded) "−" else "+", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }

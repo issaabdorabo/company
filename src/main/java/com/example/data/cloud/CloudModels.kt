@@ -57,7 +57,8 @@ data class WarehousePermission(
     val showPersonnelHomeOnlyToggle: Boolean = true,
     val canViewPrivateReportTemplates: Boolean = false,
     val canViewPersonnelDetailedModel: Boolean = false,
-    val canTransferMainOwnership: Boolean = false
+    val canTransferMainOwnership: Boolean = false,
+    val canManageSubDevicePermissions: Boolean = false
 )
 
 
@@ -75,7 +76,7 @@ fun WarehousePermission.withVisibilityForGrantedActions(): WarehousePermission {
         canEditIssueVoucher || canDeleteIssueVoucher || canEditSupplyVoucher || canDeleteSupplyVoucher ||
         canDeleteWarehouse || canAddPersonnel || canEditPersonnelArming || canCorrectPersonnelExcel ||
         canCorrectPersonnelArmingExcel || canSavePersonnelReports || canSavePersonnelArmingReports ||
-        canViewPrivateReportTemplates || canViewPersonnelDetailedModel || canTransferMainOwnership
+        canViewPrivateReportTemplates || canViewPersonnelDetailedModel || canTransferMainOwnership || canManageSubDevicePermissions
     return if (canView || !hasActionGrant) this else copy(canView = true)
 }
 
@@ -113,7 +114,7 @@ data class DevicePermissions(
                     it.canCorrectPersonnelExcel || it.canCorrectPersonnelArmingExcel ||
                     it.canSavePersonnelReports || it.canSavePersonnelArmingReports ||
                     it.canViewPrivateReportTemplates || it.canViewPersonnelDetailedModel ||
-                    it.restrictItemCategories || it.restrictPersonnelMainUnits || it.canTransferMainOwnership
+                    it.restrictItemCategories || it.restrictPersonnelMainUnits || it.canTransferMainOwnership || it.canManageSubDevicePermissions
             }
 }
 
@@ -184,6 +185,20 @@ data class LinkedSubDevice(
         }
     }
 }
+
+data class ManagedSubDeviceMember(
+    val userId: String,
+    val displayName: String,
+    val email: String,
+    val isCurrentUser: Boolean = false,
+    val canAddItems: Boolean = false,
+    val canEditDelete: Boolean = false,
+    val canDeleteItem: Boolean = false,
+    val canEditCatalogItems: Boolean = false,
+    val canManageUnitsAndCategories: Boolean = false,
+    val canBackup: Boolean = false,
+    val warehousePermissions: List<WarehousePermission>
+)
 
 data class CreatedDeviceCredentials(
     val deviceSlotId: String,

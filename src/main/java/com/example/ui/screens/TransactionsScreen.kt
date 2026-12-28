@@ -277,6 +277,14 @@ fun TransactionsScreen(
     }
     fun isPersonnelWarehouse(warehouseId: Long): Boolean =
         warehouses.any { it.id == warehouseId && it.name.trim().equals("البشرية", ignoreCase = true) }
+    fun normalizePersonnelUnit(value: String): String =
+        value.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+    fun personnelUnitsFromTransactionLog(log: OperationAuditLog): Set<String> {
+        val match = Regex("(?:الوحدة الرئيسية|الوحدات الرئيسية)\\s*[:：]\\s*([^•\\n]+)")
+            .find(log.details) ?: return emptySet()
+        return match.groupValues[1].split(Regex("[،,؛;]"))
+            .map(::normalizePersonnelUnit).filter { it.isNotBlank() }.toSet()
+    }
 
     fun canViewTransactionLog(log: OperationAuditLog): Boolean {
         if (isTransactionOwner) return true
@@ -286,7 +294,13 @@ fun TransactionsScreen(
         val searchableText = log.title + " " + log.details
         if (isPersonnelWarehouse(warehouseId) &&
             (log.operationType.contains("PERSONNEL", true) || searchableText.contains("البشرية", true))
-        ) return true
+        ) {
+            if (grant?.restrictPersonnelMainUnits != true) return true
+            val units = personnelUnitsFromTransactionLog(log)
+            val allowedUnits = grant.visiblePersonnelMainUnits
+                .map(::normalizePersonnelUnit).filter { it.isNotBlank() }.toSet()
+            return units.isNotEmpty() && units.all { it in allowedUnits }
+        }
 
         val referencedItems = items.filter { item ->
             item.name.isNotBlank() && searchableText.contains(item.name, ignoreCase = true)
@@ -820,6 +834,10 @@ fun TransactionsScreen(
                                 val isRecoverable = archiveType == "DELETED_WAREHOUSE_ITEM_ROW" ||
                                     archiveType == "DELETED_WAREHOUSE_SERIAL_ROWS"
                                 val rowArray = archive?.optJSONArray("rows")
+                                val archivedItemId = archive?.optLong("itemId", -1L) ?: -1L
+                                val archivedItemName = archive?.optString("itemName")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: items.firstOrNull { it.id == archivedItemId }?.name.orEmpty()
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -838,14 +856,33 @@ fun TransactionsScreen(
                                         }
                                         Text("معرّف السجل: ${log.id}", style = MaterialTheme.typography.labelSmall)
                                         Text("الجهاز: ${resolveTransactionDeviceName(log.deviceName)}")
+                                        Text("تاريخ ووقت الحذف: ${SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp))}", style = MaterialTheme.typography.labelSmall)
+                                        if (archivedItemName.isNotBlank()) {
+                                            Text("الصنف المحذوف: $archivedItemName", fontWeight = FontWeight.SemiBold)
+                                        }
                                         Text(archive?.optString("message")?.takeIf { it.isNotBlank() } ?: log.details, style = MaterialTheme.typography.bodySmall)
                                         if (rowArray != null) {
                                             Text("عدد الصفوف المحذوفة: ${rowArray.length()}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
                                             repeat(rowArray.length()) { rowIndex ->
                                                 val row = rowArray.optJSONObject(rowIndex)
                                                 if (row != null) {
+                                                    val receiver = row.optString("receiverNameOverride").ifBlank { "غير محدد" }
+                                                    val capacity = if (row.isNull("fuelTankCapacityOverride")) "غير محددة" else row.optString("fuelTankCapacityOverride")
                                                     Text(
-                                                        "الوحدة ${row.optInt("unitIndex")} • الرقم المميز: ${row.optString("serialNumber").ifBlank { "غير محدد" }} • الحالة: ${row.optString("status")}",
+                                                        "الرقم المميز: ${row.optString("serialNumber").ifBlank { "غير محدد" }}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        "الوحدة الفرعية: ${row.optString("subUnit").ifBlank { "غير محددة" }} • الحالة: ${row.optString("status").ifBlank { "غير محددة" }} • تاريخ الحالة: ${row.optString("statusDate").ifBlank { "غير محدد" }}",
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                    Text(
+                                                        "ملاحظة: ${row.optString("notes").ifBlank { "لا توجد" }} • مستلم العهدة: $receiver",
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                    Text(
+                                                        "نوع الوقود: ${row.optString("fuelTypeOverride").ifBlank { "غير محدد" }} • سعة الخزان: $capacity",
                                                         style = MaterialTheme.typography.bodySmall
                                                     )
                                                 }

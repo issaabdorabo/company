@@ -7,6 +7,9 @@ import com.example.data.preferences.UserPreferencesManager
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -500,6 +503,111 @@ class SupabaseOperationRepository {
             .decodeList<SupabaseWarehousePermissionRow>()
     }
 
+    /**
+     * Lists only active sub-users whose permissions the current owner/delegated
+     * permission manager is authorized to administer.
+     */
+    suspend fun listManageableWorkspaceMembers(workspaceId: String): List<ManagedSubDeviceMember> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val args = buildJsonObject { put("p_workspace", JsonPrimitive(workspaceId)) }
+        val rows = client.postgrest.rpc("list_manageable_workspace_members", args)
+            .decodeList<JsonObject>()
+
+        fun JsonObject.flag(key: String, default: Boolean = false): Boolean =
+            this[key]?.jsonPrimitive?.booleanOrNull ?: default
+        fun JsonObject.number(key: String, default: Long = 0L): Long =
+            this[key]?.jsonPrimitive?.longOrNull ?: default
+        fun JsonObject.string(key: String): String =
+            this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+        fun JsonObject.strings(key: String): List<String> =
+            (this[key] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+
+        return rows.mapNotNull { member ->
+            val userId = member.string("user_id")
+            if (userId.isBlank()) return@mapNotNull null
+            val grants = (member["grants"] as? JsonArray).orEmpty().mapNotNull { entry ->
+                val row = entry as? JsonObject ?: return@mapNotNull null
+                val localId = row.number("local_id")
+                if (localId <= 0L) return@mapNotNull null
+                val permission = row["permissions"] as? JsonObject ?: JsonObject(emptyMap())
+                WarehousePermission(
+                    warehouseId = localId,
+                    canView = permission.flag("canView"),
+                    canInward = permission.flag("canInward"),
+                    canDisburse = permission.flag("canDisburse"),
+                    canTransfer = false,
+                    canExcludeSerialUnits = permission.flag("canExcludeSerialUnits"),
+                    canRestoreExcludedItems = permission.flag("canRestoreExcludedItems"),
+                    canDeleteExcludedItems = permission.flag("canDeleteExcludedItems"),
+                    canRestoreDeletedItems = permission.flag("canRestoreDeletedItems"),
+                    canDeleteDeletedItems = permission.flag("canDeleteDeletedItems"),
+                    canRestoreDeletedExcludedItems = permission.flag("canRestoreDeletedExcludedItems"),
+                    canDeleteDeletedExcludedItems = permission.flag("canDeleteDeletedExcludedItems"),
+                    canAdjust = permission.flag("canAdjust"),
+                    canReports = permission.flag("canReports"),
+                    canEdit = permission.flag("canEdit"),
+                    canEditInventory = permission.flag("canEditInventory"),
+                    canDeleteItem = permission.flag("canDeleteItem"),
+                    canEditIssueVoucher = permission.flag("canEditIssueVoucher"),
+                    canDeleteIssueVoucher = permission.flag("canDeleteIssueVoucher"),
+                    canEditSupplyVoucher = permission.flag("canEditSupplyVoucher"),
+                    canDeleteSupplyVoucher = permission.flag("canDeleteSupplyVoucher"),
+                    canAddItem = permission.flag("canAddItem"),
+                    canDeleteWarehouse = permission.flag("canDeleteWarehouse"),
+                    canAddPersonnel = permission.flag("canAddPersonnel"),
+                    canEditPersonnelArming = permission.flag("canEditPersonnelArming"),
+                    canCorrectPersonnelExcel = permission.flag("canCorrectPersonnelExcel"),
+                    canCorrectPersonnelArmingExcel = permission.flag("canCorrectPersonnelArmingExcel"),
+                    canSavePersonnelReports = permission.flag("canSavePersonnelReports"),
+                    canSavePersonnelArmingReports = permission.flag("canSavePersonnelArmingReports"),
+                    restrictItemCategories = permission.flag("restrictItemCategories"),
+                    visibleItemCategories = permission.strings("visibleItemCategories"),
+                    restrictPersonnelMainUnits = permission.flag("restrictPersonnelMainUnits"),
+                    visiblePersonnelMainUnits = permission.strings("visiblePersonnelMainUnits"),
+                    showPersonnelStatusInCards = permission.flag("showPersonnelStatusInCards", true),
+                    showPersonnelNotesInCards = permission.flag("showPersonnelNotesInCards", true),
+                    showPersonnelStatusInReports = permission.flag("showPersonnelStatusInReports", true),
+                    showPersonnelNotesInReports = permission.flag("showPersonnelNotesInReports", true),
+                    showPersonnelArmedStatusInCards = permission.flag("showPersonnelArmedStatusInCards", true),
+                    showPersonnelWeaponNumberInCards = permission.flag("showPersonnelWeaponNumberInCards", true),
+                    showPersonnelWeaponNoteInCards = permission.flag("showPersonnelWeaponNoteInCards", true),
+                    showPersonnelArmedStatusInEditor = permission.flag("showPersonnelArmedStatusInEditor", true),
+                    showPersonnelWeaponNumberInEditor = permission.flag("showPersonnelWeaponNumberInEditor", true),
+                    showPersonnelWeaponNoteInEditor = permission.flag("showPersonnelWeaponNoteInEditor", true),
+                    showPersonnelArmedStatusInReports = permission.flag("showPersonnelArmedStatusInReports", true),
+                    showPersonnelWeaponNumberInReports = permission.flag("showPersonnelWeaponNumberInReports", true),
+                    showPersonnelWeaponNoteInReports = permission.flag("showPersonnelWeaponNoteInReports", true),
+                    showPersonnelOutsideRateOnDashboard = permission.flag("showPersonnelOutsideRateOnDashboard", true),
+                    showPersonnelHomeOnlyToggle = permission.flag("showPersonnelHomeOnlyToggle", true),
+                    canViewPrivateReportTemplates = permission.flag("canViewPrivateReportTemplates"),
+                    canViewPersonnelDetailedModel = permission.flag("canViewPersonnelDetailedModel"),
+                    canTransferMainOwnership = permission.flag("canTransferMainOwnership"),
+                    canManageSubDevicePermissions = permission.flag("canManageSubDevicePermissions")
+                )
+            }
+            val rawGrants = (member["grants"] as? JsonArray).orEmpty()
+            fun hasPermission(key: String, fallback: String? = null): Boolean =
+                rawGrants.any { entry ->
+                    val permission = (entry as? JsonObject)?.get("permissions") as? JsonObject
+                        ?: return@any false
+                    permission.flag(key, fallback?.let { permission.flag(it) } ?: false)
+                }
+            ManagedSubDeviceMember(
+                userId = userId,
+                displayName = member.string("display_name"),
+                email = member.string("email"),
+                isCurrentUser = userId == SupabaseAuthClient.currentUserIdOrNull(),
+                canAddItems = hasPermission("canAddCatalogItem", "canAddItems"),
+                canEditDelete = hasPermission("canEdit"),
+                canDeleteItem = hasPermission("canDeleteCatalogItem"),
+                canEditCatalogItems = hasPermission("canEditCatalogItems"),
+                canManageUnitsAndCategories = hasPermission("canManageUnitsAndCategories"),
+                canBackup = hasPermission("canBackup"),
+                warehousePermissions = grants
+            )
+        }
+    }
+
     /** Read the server-authoritative role for this exact registered device. */
     suspend fun getMyWorkspaceRole(workspaceId: String, deviceId: String): String {
         require(workspaceId.isNotBlank() && deviceId.isNotBlank()) {
@@ -680,6 +788,40 @@ class SupabaseOperationRepository {
                 order("updated_at", Order.ASCENDING)
                 order("document_id", Order.ASCENDING)
                 order("warehouse_id", Order.ASCENDING)
+                range(offset, offset + pageSize - 1L)
+            }.decodeList<SupabaseCloudEntityRow>()
+            result += page
+            if (page.size.toLong() < pageSize) break
+            offset += page.size.toLong()
+        }
+        return result
+    }
+
+    /**
+     * Reads selected entity types only from the warehouses explicitly granted
+     * to the authenticated user. Used for bounded Human Resources data repair.
+     */
+    suspend fun listCloudEntityRecordsForWarehouses(
+        workspaceId: String,
+        warehouseIds: Collection<String>,
+        entityTypes: Collection<String>
+    ): List<SupabaseCloudEntityRow> {
+        require(workspaceId.isNotBlank()) { "هوية مساحة العمل غير موجودة" }
+        val scopes = warehouseIds.map(String::trim).filter(String::isNotBlank).distinct()
+        val types = entityTypes.map(String::trim).filter(String::isNotBlank).distinct()
+        if (scopes.isEmpty() || types.isEmpty()) return emptyList()
+        val result = mutableListOf<SupabaseCloudEntityRow>()
+        val pageSize = 500L
+        var offset = 0L
+        while (true) {
+            val page = client.postgrest["cloud_entity_records"].select {
+                filter {
+                    eq("workspace_id", workspaceId)
+                    isIn("warehouse_id", scopes)
+                    isIn("entity_type", types)
+                }
+                order("updated_at", Order.ASCENDING)
+                order("document_id", Order.ASCENDING)
                 range(offset, offset + pageSize - 1L)
             }.decodeList<SupabaseCloudEntityRow>()
             result += page

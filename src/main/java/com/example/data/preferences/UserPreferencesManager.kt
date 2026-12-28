@@ -733,6 +733,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("showPersonnelHomeOnlyToggle", grant.showPersonnelHomeOnlyToggle)
                 put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
+                put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
                             })
                         }
                     })
@@ -851,6 +852,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("showPersonnelHomeOnlyToggle", grant.showPersonnelHomeOnlyToggle)
                 put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
+                put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
             })
         }
         return arr.toString()
@@ -917,7 +919,8 @@ class UserPreferencesManager(private val context: Context) {
                     showPersonnelOutsideRateOnDashboard = obj.optBoolean("showPersonnelOutsideRateOnDashboard", true),
                     showPersonnelHomeOnlyToggle = obj.optBoolean("showPersonnelHomeOnlyToggle", true),
                     canViewPersonnelDetailedModel = obj.optBoolean("canViewPersonnelDetailedModel", false),
-                    canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false)
+                    canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false),
+                    canManageSubDevicePermissions = obj.optBoolean("canManageSubDevicePermissions", false)
                 ))
             }
         }

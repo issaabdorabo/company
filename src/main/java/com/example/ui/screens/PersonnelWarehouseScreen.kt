@@ -248,18 +248,22 @@ fun PersonnelWarehouseScreen(
     val warehouseGrant = remember(devicePermissions, warehouse.id) {
         devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
     }
+    fun normalizePersonnelUnit(value: String): String =
+        value.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
     val canViewPersonnelWarehouse = isMainDevice || devicePermissions.isMainDevice ||
         (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()) ||
         warehouseGrant?.canView == true
     val restrictVisibleMainUnits = canViewPersonnelWarehouse && !isMainDevice &&
         !devicePermissions.isMainDevice && warehouseGrant?.restrictPersonnelMainUnits == true
     val allowedPersonnelMainUnits = remember(warehouseGrant, restrictVisibleMainUnits) {
-        if (restrictVisibleMainUnits) warehouseGrant?.visiblePersonnelMainUnits.orEmpty().toSet() else emptySet()
+        if (restrictVisibleMainUnits) warehouseGrant?.visiblePersonnelMainUnits.orEmpty()
+            .map(::normalizePersonnelUnit).filter { it.isNotBlank() }.toSet()
+        else emptySet()
     }
     val records = remember(allRecords, warehouse.id, devicePermissions, isMainDevice, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
         if (!canViewPersonnelWarehouse) emptyList() else allRecords.filter { person ->
             person.warehouseId == warehouse.id &&
-                (!restrictVisibleMainUnits || person.mainUnit in allowedPersonnelMainUnits)
+                (!restrictVisibleMainUnits || normalizePersonnelUnit(person.mainUnit) in allowedPersonnelMainUnits)
         }.sortedBy { it.personNumber.lowercase() }
     }
     val options = remember(allOptions, warehouse.id, records, restrictVisibleMainUnits, allowedPersonnelMainUnits, canViewPersonnelWarehouse) {
@@ -276,12 +280,12 @@ fun PersonnelWarehouseScreen(
                 val visibleClassifications = records.map { it.classification }.filter { it.isNotBlank() }.toSet()
                 warehouseOptions.filter { option ->
                     when (option.optionType) {
-                        "MAIN_UNIT" -> option.name in allowedPersonnelMainUnits
+                        "MAIN_UNIT" -> normalizePersonnelUnit(option.name) in allowedPersonnelMainUnits
                         "SUB_UNIT" -> option.name in visibleSubUnits
                         "PERSON_STATUS" -> option.name in visibleStatuses
                         "RANK" -> option.name in visibleRanks
                         "CLASSIFICATION" -> option.name in visibleClassifications
-                        "OUTSIDE_LIMIT" -> option.name.substringBefore('\u001F').trim() in allowedPersonnelMainUnits
+                        "OUTSIDE_LIMIT" -> normalizePersonnelUnit(option.name.substringBefore('\u001F')) in allowedPersonnelMainUnits
                         else -> false
                     }
                 }
@@ -374,7 +378,7 @@ fun PersonnelWarehouseScreen(
         }
     }
     val mainUnitScopedRecords = remember(recordsForDisplay, selectedMainUnit) {
-        if (selectedMainUnit == null) recordsForDisplay else recordsForDisplay.filter { it.mainUnit == selectedMainUnit }
+        if (selectedMainUnit == null) recordsForDisplay else recordsForDisplay.filter { normalizePersonnelUnit(it.mainUnit) == normalizePersonnelUnit(selectedMainUnit.orEmpty()) }
     }
     val availableSubUnitsForMain = remember(mainUnitScopedRecords) {
         mainUnitScopedRecords.map { it.subUnit }.filter { it.isNotBlank() }.distinct().sorted()
@@ -421,7 +425,7 @@ fun PersonnelWarehouseScreen(
                     (showPersonnelWeaponNumberInCards && person.weaponNumber.contains(query, ignoreCase = true)) ||
                     person.personName.contains(query, ignoreCase = true) ||
                     (showPersonnelNotesInCards && person.notes.contains(query, ignoreCase = true))) &&
-                    (selectedMainUnit == null || person.mainUnit == selectedMainUnit) &&
+                    (selectedMainUnit == null || normalizePersonnelUnit(person.mainUnit) == normalizePersonnelUnit(selectedMainUnit.orEmpty())) &&
                     (selectedStatus == null || person.personStatus == selectedStatus) &&
                     (selectedSubUnit == null || person.subUnit == selectedSubUnit) &&
                     (selectedArmedStatus == null || person.armedStatus == selectedArmedStatus)

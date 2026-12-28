@@ -4065,11 +4065,26 @@ class InventoryRepository(
                 warehouseItems.put(JSONObject().apply {
                     put("itemId", item.id)
                     put("itemName", item.name)
+                    put("barcode", item.barcode)
                     put("unit", item.unit)
+                    put("packageUnit", item.packageUnit)
+                    put("unitsPerPackage", item.unitsPerPackage)
+                    put("hasMediumUnit", item.hasMediumUnit)
+                    put("mediumUnit", item.mediumUnit)
+                    put("mediumUnitsPerLarge", item.mediumUnitsPerLarge)
+                    put("smallUnitsPerMedium", item.smallUnitsPerMedium)
+                    put("openingStock", item.openingStock)
+                    put("category", item.category)
                     put("quantity", savedQuantity)
                     put("isVisible", isVisible)
                     put("customMinStock", association?.customMinStock ?: JSONObject.NULL)
                     put("minStockLevel", association?.customMinStock ?: item.minStockLevel)
+                    put("purchasePrice", item.purchasePrice)
+                    put("salePrice", item.salePrice)
+                    put("notes", item.notes)
+                    put("hasSerialNumbers", item.hasSerialNumbers)
+                    put("fuelType", item.fuelType)
+                    put("fuelTankCapacity", item.fuelTankCapacity)
                     put("serialCount", if (hasActiveSerials) {
                         serials.count { it.warehouseId == warehouse.id && it.itemId == item.id && it.disbursedVoucherId == null && !it.isExcluded }
                     } else 0)
@@ -4519,6 +4534,73 @@ class InventoryRepository(
                             attachmentType = if (obj.isNull("attachmentType")) null else obj.optString("attachmentType")
                         )
                         itemDao.insertItem(item)
+                    }
+                }
+
+                // Some legacy warehouse backups can retain a stock row after its
+                // catalogue row was removed. Recreate the missing catalogue entry from
+                // the authoritative warehouse snapshot before restoring associations,
+                // serials and balances; otherwise those rows are silently skipped.
+                val restoredCatalogueIds = itemDao.getAllItemsList().mapTo(mutableSetOf()) { it.id }
+                val restoredSnapshots = json.optJSONArray("warehouseInventorySnapshots")
+                if (restoredSnapshots != null) {
+                    for (snapshotIndex in 0 until restoredSnapshots.length()) {
+                        val snapshot = restoredSnapshots.optJSONObject(snapshotIndex) ?: continue
+                        val rows = snapshot.optJSONArray("items") ?: continue
+                        for (rowIndex in 0 until rows.length()) {
+                            val row = rows.optJSONObject(rowIndex) ?: continue
+                            val itemId = row.optLong("itemId", 0L)
+                            if (itemId <= 0L || itemId in restoredCatalogueIds) continue
+                            val hasWarehouseData = row.optBoolean("isVisible", false) ||
+                                kotlin.math.abs(row.optDouble("quantity", 0.0)) > 0.0001 ||
+                                row.optInt("serialCount", 0) > 0
+                            if (!hasWarehouseData) continue
+                            val itemName = row.optString("itemName").trim()
+                                .ifBlank { "صنف رقم $itemId" }
+                            itemDao.insertItem(
+                                Item(
+                                    id = itemId,
+                                    name = itemName,
+                                    barcode = row.optString("barcode"),
+                                    unit = row.optString("unit", "حبة").ifBlank { "حبة" },
+                                    packageUnit = row.optString("packageUnit", "صندوق").ifBlank { "صندوق" },
+                                    unitsPerPackage = row.optDouble("unitsPerPackage", 1.0).coerceAtLeast(1.0),
+                                    hasMediumUnit = row.optBoolean("hasMediumUnit", false),
+                                    mediumUnit = row.optString("mediumUnit"),
+                                    mediumUnitsPerLarge = row.optDouble("mediumUnitsPerLarge", 0.0),
+                                    smallUnitsPerMedium = row.optDouble("smallUnitsPerMedium", 1.0).coerceAtLeast(0.0001),
+                                    openingStock = row.optDouble("openingStock", 0.0),
+                                    category = row.optString("category", "عام").ifBlank { "عام" },
+                                    minStockLevel = row.optDouble("minStockLevel", 5.0),
+                                    purchasePrice = row.optDouble("purchasePrice", 0.0),
+                                    salePrice = row.optDouble("salePrice", 0.0),
+                                    notes = row.optString("notes"),
+                                    hasSerialNumbers = row.optBoolean("hasSerialNumbers", row.optInt("serialCount", 0) > 0),
+                                    fuelType = row.optString("fuelType"),
+                                    fuelTankCapacity = row.optDouble("fuelTankCapacity", 0.0)
+                                )
+                            )
+                            restoredCatalogueIds += itemId
+                        }
+                    }
+                }
+                // Older backups may omit the warehouse snapshot but retain voucher lines.
+                val voucherItemRowsForCatalogue = json.optJSONArray("voucherItems")
+                if (voucherItemRowsForCatalogue != null) {
+                    for (rowIndex in 0 until voucherItemRowsForCatalogue.length()) {
+                        val row = voucherItemRowsForCatalogue.optJSONObject(rowIndex) ?: continue
+                        val itemId = row.optLong("itemId", 0L)
+                        val itemName = row.optString("itemName").trim()
+                        if (itemId <= 0L || itemId in restoredCatalogueIds || itemName.isBlank()) continue
+                        itemDao.insertItem(
+                            Item(
+                                id = itemId,
+                                name = itemName,
+                                unit = row.optString("itemUnit", "حبة").ifBlank { "حبة" },
+                                packageUnit = row.optString("packageUnit", "صندوق").ifBlank { "صندوق" }
+                            )
+                        )
+                        restoredCatalogueIds += itemId
                     }
                 }
 
@@ -5187,11 +5269,50 @@ class InventoryRepository(
                 val restoredWarehouse = part.optJSONArray("warehouses")?.optJSONObject(0) ?: return null
                 val restoredSnapshot = part.optJSONArray("warehouseInventorySnapshots")?.optJSONObject(0) ?: return null
 
-                // Item master details are shared by warehouses, so recover missing
-                // items and restore the item definitions included with this part.
+                // Item master details are shared by warehouses. Restore provided item
+                // definitions and synthesize any still-visible warehouse row whose
+                // catalogue definition is absent from both the current DB and this part.
+                val suppliedItems = arrayRows(part.optJSONArray("items"))
+                val suppliedItemIds = (arrayRows(merged.optJSONArray("items")) + suppliedItems)
+                    .mapTo(mutableSetOf()) { it.optLong("id", 0L) }
+                val orphanWarehouseItems = arrayRows(restoredSnapshot.optJSONArray("items"))
+                    .filter { row ->
+                        val id = row.optLong("itemId", 0L)
+                        id > 0L && id !in suppliedItemIds &&
+                            (row.optBoolean("isVisible", false) ||
+                                kotlin.math.abs(row.optDouble("quantity", 0.0)) > 0.0001 ||
+                                row.optInt("serialCount", 0) > 0)
+                    }
+                    .map { row ->
+                        JSONObject().apply {
+                            put("id", row.optLong("itemId"))
+                            put("name", row.optString("itemName").trim().ifBlank { "صنف رقم ${row.optLong("itemId")}" })
+                            put("barcode", row.optString("barcode"))
+                            put("unit", row.optString("unit", "حبة").ifBlank { "حبة" })
+                            put("packageUnit", row.optString("packageUnit", "صندوق").ifBlank { "صندوق" })
+                            put("unitsPerPackage", row.optDouble("unitsPerPackage", 1.0).coerceAtLeast(1.0))
+                            put("hasMediumUnit", row.optBoolean("hasMediumUnit", false))
+                            put("mediumUnit", row.optString("mediumUnit"))
+                            put("mediumUnitsPerLarge", row.optDouble("mediumUnitsPerLarge", 0.0))
+                            put("smallUnitsPerMedium", row.optDouble("smallUnitsPerMedium", 1.0).coerceAtLeast(0.0001))
+                            put("openingStock", row.optDouble("openingStock", 0.0))
+                            put("category", row.optString("category", "عام").ifBlank { "عام" })
+                            put("minStockLevel", row.optDouble("minStockLevel", 5.0))
+                            put("purchasePrice", row.optDouble("purchasePrice", 0.0))
+                            put("salePrice", row.optDouble("salePrice", 0.0))
+                            put("notes", row.optString("notes"))
+                            put("hasSerialNumbers", row.optBoolean("hasSerialNumbers", row.optInt("serialCount", 0) > 0))
+                            put("fuelType", row.optString("fuelType"))
+                            put("fuelTankCapacity", row.optDouble("fuelTankCapacity", 0.0))
+                        }
+                    }
+                val completePartItems = JSONArray().apply {
+                    suppliedItems.forEach { put(it) }
+                    orphanWarehouseItems.forEach { put(it) }
+                }
                 merged.put("items", mergeById(
                     merged.optJSONArray("items"),
-                    part.optJSONArray("items"),
+                    completePartItems,
                     "id"
                 ))
                 merged.put("warehouses", mergeById(
@@ -5306,6 +5427,44 @@ class InventoryRepository(
                 catalogKeys.forEach { key ->
                     if (part.has(key)) merged.put(key, part.get(key))
                 }
+
+                val currentCatalogueRows = arrayRows(merged.optJSONArray("items"))
+                val knownCatalogueIds = currentCatalogueRows.mapTo(mutableSetOf()) { it.optLong("id", 0L) }
+                val orphanSnapshotItems = arrayRows(merged.optJSONArray("warehouseInventorySnapshots"))
+                    .flatMap { snapshot -> arrayRows(snapshot.optJSONArray("items")) }
+                    .filter { row ->
+                        val id = row.optLong("itemId", 0L)
+                        id > 0L && id !in knownCatalogueIds &&
+                            (row.optBoolean("isVisible", false) ||
+                                kotlin.math.abs(row.optDouble("quantity", 0.0)) > 0.0001 ||
+                                row.optInt("serialCount", 0) > 0)
+                    }
+                    .distinctBy { it.optLong("itemId", 0L) }
+                orphanSnapshotItems.forEach { row ->
+                    currentCatalogueRows += JSONObject().apply {
+                        put("id", row.optLong("itemId"))
+                        put("name", row.optString("itemName").trim().ifBlank { "صنف رقم ${row.optLong("itemId")}" })
+                        put("barcode", row.optString("barcode"))
+                        put("unit", row.optString("unit", "حبة").ifBlank { "حبة" })
+                        put("packageUnit", row.optString("packageUnit", "صندوق").ifBlank { "صندوق" })
+                        put("unitsPerPackage", row.optDouble("unitsPerPackage", 1.0).coerceAtLeast(1.0))
+                        put("hasMediumUnit", row.optBoolean("hasMediumUnit", false))
+                        put("mediumUnit", row.optString("mediumUnit"))
+                        put("mediumUnitsPerLarge", row.optDouble("mediumUnitsPerLarge", 0.0))
+                        put("smallUnitsPerMedium", row.optDouble("smallUnitsPerMedium", 1.0).coerceAtLeast(0.0001))
+                        put("openingStock", row.optDouble("openingStock", 0.0))
+                        put("category", row.optString("category", "عام").ifBlank { "عام" })
+                        put("minStockLevel", row.optDouble("minStockLevel", 5.0))
+                        put("purchasePrice", row.optDouble("purchasePrice", 0.0))
+                        put("salePrice", row.optDouble("salePrice", 0.0))
+                        put("notes", row.optString("notes"))
+                        put("hasSerialNumbers", row.optBoolean("hasSerialNumbers", row.optInt("serialCount", 0) > 0))
+                        put("fuelType", row.optString("fuelType"))
+                        put("fuelTankCapacity", row.optDouble("fuelTankCapacity", 0.0))
+                    }
+                    knownCatalogueIds += row.optLong("itemId")
+                }
+                replaceArray("items", currentCatalogueRows)
 
                 val masterItems = arrayRows(merged.optJSONArray("items"))
                 val validItemIds = masterItems.mapTo(mutableSetOf()) { it.optLong("id", 0L) }
