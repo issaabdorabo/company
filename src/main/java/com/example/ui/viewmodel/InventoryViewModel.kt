@@ -2533,8 +2533,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     preferences.hasCompletedLocalDatabaseStartupPreparation() &&
                     !userId.isNullOrBlank() &&
                     workspaceId.isNotBlank() &&
-                    deviceId.isNotBlank() &&
-                    hasValidatedInternetConnection()
+                    deviceId.isNotBlank()
                 ) {
                     try {
                         app.supabaseSyncEngine.syncOnce()
@@ -2880,11 +2879,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         it.name.trim().equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true)
                     }
                     val warehouseId = repository.ensurePersonnelWarehouse()
-                    if (!alreadyExists) {
+                    // Older workspaces may already have the local personnel warehouse while
+                    // its cloud warehouse mapping was never published. In that case a newly
+                    // granted sub-device can never resolve the warehouse ID and the card stays
+                    // hidden even though its permission row exists. Repair only the missing map.
+                    val workspaceId = preferences.getSupabaseWorkspaceId()
+                    val hasCloudMapping = if (workspaceId.isBlank()) null else runCatching {
+                        cloudOperationRepository.getMyWorkspaceWarehouseMap(workspaceId)
+                            .any { it.localId == warehouseId }
+                    }.getOrNull()
+                    if (!alreadyExists || hasCloudMapping == false) {
                         notifyAndPropagate(
                             action = DeviceAction.ADD_OR_MANAGE_CATALOG,
-                            notificationTitle = "إنشاء مخزن البشرية",
-                            notificationDetails = "تم إنشاء مخزن البشرية المخصص لإدارة سجلات الأفراد",
+                            notificationTitle = if (alreadyExists) "استكمال ربط مخزن البشرية" else "إنشاء مخزن البشرية",
+                            notificationDetails = if (alreadyExists) {
+                                "تم استكمال ربط مخزن البشرية بمساحة العمل السحابية ليظهر للأجهزة المصرح لها"
+                            } else {
+                                "تم إنشاء مخزن البشرية المخصص لإدارة سجلات الأفراد"
+                            },
                             warehouseIds = setOf(warehouseId)
                         )
                     }
