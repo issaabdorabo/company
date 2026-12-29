@@ -583,7 +583,8 @@ class SupabaseOperationRepository {
                     canViewPersonnelDetailedModel = permission.flag("canViewPersonnelDetailedModel"),
                     canTransferMainOwnership = permission.flag("canTransferMainOwnership"),
                     canManageSubDevicePermissions = permission.flag("canManageSubDevicePermissions"),
-                    manageableItemCategories = permission.strings("manageableItemCategories")
+                    manageableItemCategories = permission.strings("manageableItemCategories"),
+                    manageableSubUserIds = permission.strings("manageableSubUserIds")
                 )
             }
             val rawGrants = (member["grants"] as? JsonArray).orEmpty()
