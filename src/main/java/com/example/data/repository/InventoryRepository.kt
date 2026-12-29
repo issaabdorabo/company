@@ -1296,6 +1296,13 @@ class InventoryRepository(
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
                 .distinct()
+            val deletedQuantity = calculateWarehouseItemStock(warehouseId, itemId)
+            val deletionMetadata = JSONObject()
+                .put("kind", "WAREHOUSE_ITEM_DELETION")
+                .put("deletedQuantity", deletedQuantity)
+                .put("remainingQuantity", 0.0)
+                .put("itemNames", JSONArray().apply { relatedNames.forEach { put(it) } })
+                .toString()
             val adjustment = adjustWarehouseStockAndReturnPreviousQuantity(
                 warehouseId = warehouseId,
                 itemId = itemId,
@@ -1304,13 +1311,8 @@ class InventoryRepository(
                 actorName = actorName,
                 actorDeviceName = actorDeviceName,
                 voucherSupplierName = "حذف صنف من المخزن",
-                voucherItemQuantity = calculateWarehouseItemStock(warehouseId, itemId),
-                voucherItemNotes = JSONObject()
-                    .put("kind", "WAREHOUSE_ITEM_DELETION")
-                    .put("deletedQuantity", calculateWarehouseItemStock(warehouseId, itemId))
-                    .put("remainingQuantity", 0.0)
-                    .put("itemNames", JSONArray().apply { relatedNames.forEach(::put) })
-                    .toString()
+                voucherItemQuantity = deletedQuantity,
+                voucherItemNotes = deletionMetadata
             )
             itemUnitSerialDao.deleteAllSerialsForWarehouseItem(warehouseId, itemId)
             // Create or update the removed-membership tombstone. Some catalogue items
