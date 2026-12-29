@@ -2190,27 +2190,34 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             }
                         )
                     }
-                linkedSubDevicePermissionMutex.withLock {
-                    persistSubDeviceWarehousePermissions(
-                        userId = memberUserId,
-                        permissions = DevicePermissions(
-                            isMainDevice = false,
-                            canAddItems = canAddItems,
-                            canEditDelete = canEditDelete,
-                            canDeleteItem = canDeleteItem,
-                            canEditCatalogItems = canEditCatalogItems,
-                            canManageUnitsAndCategories = canManageUnitsAndCategories,
-                            canBackup = canBackup,
-                            warehousePermissions = safeGrants
+                managedWorkspaceMembersRefreshMutex.withLock {
+                    linkedSubDevicePermissionMutex.withLock {
+                        persistSubDeviceWarehousePermissions(
+                            userId = memberUserId,
+                            permissions = DevicePermissions(
+                                isMainDevice = false,
+                                canAddItems = canAddItems,
+                                canEditDelete = canEditDelete,
+                                canDeleteItem = canDeleteItem,
+                                canEditCatalogItems = canEditCatalogItems,
+                                canManageUnitsAndCategories = canManageUnitsAndCategories,
+                                canBackup = canBackup,
+                                warehousePermissions = safeGrants
+                            )
                         )
-                    )
-                }
-                if (memberUserId == SupabaseAuthClient.currentUserIdOrNull()) {
-                    // Apply the current device's newly saved grants immediately.
-                    runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                    }
+                    if (memberUserId == SupabaseAuthClient.currentUserIdOrNull()) {
+                        // Apply the current device's newly saved grants immediately.
+                        runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
+                    }
+                    // Refresh inside the same lock so an older polling response cannot
+                    // replace the just-saved grants in the delegated manager screen.
+                    _managedWorkspaceMembers.value =
+                        cloudOperationRepository.listManageableWorkspaceMembers(
+                            preferences.getSupabaseWorkspaceId()
+                        )
                 }
                 _userMessage.emit("تم حفظ صلاحيات المستخدم الفرعي بنجاح")
-                refreshManagedWorkspaceMembers()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
