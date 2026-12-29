@@ -1399,7 +1399,9 @@ class InventoryRepository(
         reasonNote: String,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي",
-        voucherSupplierName: String = "تسوية جردية للمخزون"
+        voucherSupplierName: String = "تسوية جردية للمخزون",
+        voucherItemQuantity: Double? = null,
+        voucherItemNotes: String? = null
     ): Long? = adjustWarehouseStockAndReturnPreviousQuantity(
         warehouseId = warehouseId,
         itemId = itemId,
@@ -1407,7 +1409,9 @@ class InventoryRepository(
         reasonNote = reasonNote,
         actorName = actorName,
         actorDeviceName = actorDeviceName,
-        voucherSupplierName = voucherSupplierName
+        voucherSupplierName = voucherSupplierName,
+        voucherItemQuantity = voucherItemQuantity,
+        voucherItemNotes = voucherItemNotes
     ).voucherId
 
     /**
@@ -2508,7 +2512,8 @@ class InventoryRepository(
         serialRecordIds: Set<Long>,
         reasonNote: String,
         actorName: String = "",
-        actorDeviceName: String = "الجهاز الرئيسي"
+        actorDeviceName: String = "الجهاز الرئيسي",
+        relatedDeletedItemNames: List<String> = emptyList()
     ): SerialUnitDeletionResult = withContext(Dispatchers.IO) {
         require(serialRecordIds.isNotEmpty()) { "حدد وحدة واحدة على الأقل للحذف" }
         database.withTransaction {
@@ -2522,6 +2527,18 @@ class InventoryRepository(
 
             val currentQuantity = getWarehouseItemStockQty(warehouseId, itemId)
             val catalogueItem = itemDao.getItemById(itemId)
+            val namesForDeletion = (relatedDeletedItemNames + catalogueItem?.name.orEmpty())
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            fun deletionVoucherNotes(deletedQuantity: Double, remainingQuantity: Double): String =
+                JSONObject()
+                    .put("kind", "WAREHOUSE_ITEM_DELETION")
+                    .put("deletedQuantity", deletedQuantity)
+                    .put("remainingQuantity", remainingQuantity)
+                    .put("itemNames", JSONArray().apply { namesForDeletion.forEach { put(it) } })
+                    .toString()
+
             if (catalogueItem?.category?.contains("ذخائر", ignoreCase = true) == true) {
                 // A selected ammunition row is a quantity batch, not one physical round.
                 val removedQuantity = selectedRows.sumOf { it.quantity.coerceAtLeast(0) }.toDouble()
@@ -2531,17 +2548,20 @@ class InventoryRepository(
                         "تغيرت دفعة الذخائر أثناء الحذف؛ حدّث الجدول ثم أعد المحاولة"
                     }
                 }
-                val adjustmentId = if (balanceReduction > 0.0001) {
-                    adjustWarehouseStock(
-                        warehouseId = warehouseId,
-                        itemId = itemId,
-                        newQuantity = (currentQuantity - balanceReduction).coerceAtLeast(0.0),
-                        reasonNote = reasonNote,
-                        actorName = actorName,
-                        actorDeviceName = actorDeviceName
-                    )
-                } else null
                 val remainingQuantity = (currentQuantity - balanceReduction).coerceAtLeast(0.0)
+                // Always create an operation voucher for an explicit deletion, including
+                // stale rows whose removal does not change the real stock balance.
+                val adjustmentId = adjustWarehouseStock(
+                    warehouseId = warehouseId,
+                    itemId = itemId,
+                    newQuantity = remainingQuantity,
+                    reasonNote = reasonNote,
+                    actorName = actorName,
+                    actorDeviceName = actorDeviceName,
+                    voucherSupplierName = "حذف صنف من المخزن",
+                    voucherItemQuantity = removedQuantity,
+                    voucherItemNotes = deletionVoucherNotes(removedQuantity, remainingQuantity)
+                )
                 hideWarehouseItemAfterLastActiveRowDeletion(warehouseId, itemId, remainingQuantity)
                 return@withTransaction SerialUnitDeletionResult(
                     deletedRecords = selectedRows,
@@ -2560,18 +2580,24 @@ class InventoryRepository(
             deletionPlan.recordsToDelete.forEach { itemUnitSerialDao.deleteSerialById(it.id) }
             reindexActiveSerialUnits(warehouseId, itemId, System.currentTimeMillis())
 
-            val adjustmentId = if (deletionPlan.balanceReduction > 0.0001) {
-                adjustWarehouseStock(
-                    warehouseId = warehouseId,
-                    itemId = itemId,
-                    newQuantity = (currentQuantity - deletionPlan.balanceReduction).coerceAtLeast(0.0),
-                    reasonNote = reasonNote,
-                    actorName = actorName,
-                    actorDeviceName = actorDeviceName
-                )
-            } else null
-
             val remainingQuantity = (currentQuantity - deletionPlan.balanceReduction).coerceAtLeast(0.0)
+            val deletedQuantity = deletionPlan.recordsToDelete
+                .sumOf { it.quantity.coerceAtLeast(0) }
+                .toDouble()
+            // Keep a separate voucher for the deletion, even if the rows were surplus
+            // and the stock balance therefore remains unchanged.
+            val adjustmentId = adjustWarehouseStock(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                newQuantity = remainingQuantity,
+                reasonNote = reasonNote,
+                actorName = actorName,
+                actorDeviceName = actorDeviceName,
+                voucherSupplierName = "حذف صنف من المخزن",
+                voucherItemQuantity = deletedQuantity,
+                voucherItemNotes = deletionVoucherNotes(deletedQuantity, remainingQuantity)
+            )
+
             hideWarehouseItemAfterLastActiveRowDeletion(warehouseId, itemId, remainingQuantity)
             SerialUnitDeletionResult(
                 deletedRecords = deletionPlan.recordsToDelete,
