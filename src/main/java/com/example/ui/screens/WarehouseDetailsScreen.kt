@@ -349,7 +349,8 @@ fun WarehouseDetailsScreen(
             viewModel.permanentlyDeleteItemFromWarehouse(
                 warehouseId = warehouse.id,
                 itemId = target.itemId,
-                onDone = next
+                onDone = next,
+                relatedDeletedItemNames = queued.map { it.itemName }.distinct()
             )
         }
     }
