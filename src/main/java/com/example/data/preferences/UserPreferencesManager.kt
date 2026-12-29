@@ -854,6 +854,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                 put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
+                put("manageableItemCategories", JSONArray(grant.manageableItemCategories))
             })
         }
         return arr.toString()
