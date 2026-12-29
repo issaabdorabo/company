@@ -1285,7 +1285,7 @@ class InventoryRepository(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 newQuantity = 0.0,
-                reasonNote = "حذف نهائي لبيانات الصنف من جدول المخزن",
+                reasonNote = "تصفير رصيد بعد حذف صف من المخزن",
                 actorName = actorName,
                 actorDeviceName = actorDeviceName
             )
