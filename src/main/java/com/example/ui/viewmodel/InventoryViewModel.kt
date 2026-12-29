@@ -1400,6 +1400,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 restrictItemCategories = flag("restrictItemCategories"),
                                 visibleItemCategories = stringList("visibleItemCategories"),
                                 manageableItemCategories = stringList("manageableItemCategories"),
+                                manageableSubUserIds = stringList("manageableSubUserIds"),
                                 canManageSubDevicePermissions = flag("canManageSubDevicePermissions"),
                                 restrictPersonnelMainUnits = flag("restrictPersonnelMainUnits"),
                                 visiblePersonnelMainUnits = stringList("visiblePersonnelMainUnits"),
@@ -1623,6 +1624,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             restrictItemCategories = configured?.restrictItemCategories ?: false,
                             visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
                              manageableItemCategories = configured?.manageableItemCategories.orEmpty(),
+                             manageableSubUserIds = configured?.manageableSubUserIds.orEmpty(),
                             restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
                             visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
                             showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
@@ -1711,6 +1713,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canViewPrivateReportTemplates", kotlinx.serialization.json.JsonPrimitive(grant.canViewPrivateReportTemplates))
                         put("canViewPersonnelDetailedModel", kotlinx.serialization.json.JsonPrimitive(grant.canViewPersonnelDetailedModel))
                         put("canTransferMainOwnership", kotlinx.serialization.json.JsonPrimitive(grant.canTransferMainOwnership))
+                        put("canManageSubDevicePermissions", kotlinx.serialization.json.JsonPrimitive(grant.canManageSubDevicePermissions))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
@@ -1978,6 +1981,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     restrictItemCategories = configured?.restrictItemCategories ?: false,
                     visibleItemCategories = configured?.visibleItemCategories.orEmpty(),
                              manageableItemCategories = configured?.manageableItemCategories.orEmpty(),
+                             manageableSubUserIds = configured?.manageableSubUserIds.orEmpty(),
                     restrictPersonnelMainUnits = configured?.restrictPersonnelMainUnits ?: false,
                     visiblePersonnelMainUnits = configured?.visiblePersonnelMainUnits.orEmpty(),
                     showPersonnelStatusInCards = configured?.showPersonnelStatusInCards ?: true,
@@ -2084,6 +2088,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canManageUnitsAndCategories", kotlinx.serialization.json.JsonPrimitive(permissions.canManageUnitsAndCategories))
                 put("canManageSubDevicePermissions", kotlinx.serialization.json.JsonPrimitive(grant.canManageSubDevicePermissions))
                 put("manageableItemCategories", kotlinx.serialization.json.JsonArray(grant.manageableItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                put("manageableSubUserIds", kotlinx.serialization.json.JsonArray(grant.manageableSubUserIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                 put("canBackup", kotlinx.serialization.json.JsonPrimitive(permissions.canBackup))
             }
         }
@@ -2165,29 +2170,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val manageableWarehouseIds = if (perms.isMainDevice) null else perms.warehousePermissions
                     .filter { it.canView && it.canManageSubDevicePermissions }
                     .map { it.warehouseId }.toSet()
-                val isEditingSelf = memberUserId == SupabaseAuthClient.currentUserIdOrNull()
                 val safeGrants = warehousePermissions
                     .filter { grant ->
                         manageableWarehouseIds == null || grant.warehouseId in manageableWarehouseIds
                     }
                     .map { grant ->
                         grant.copy(
-                            canManageSubDevicePermissions = if (perms.isMainDevice) {
-                                grant.canManageSubDevicePermissions
-                            } else {
-                                isEditingSelf && grant.canManageSubDevicePermissions &&
-                                    perms.warehousePermissions.any {
-                                        it.warehouseId == grant.warehouseId && it.canManageSubDevicePermissions
-                                    }
-                            },
-                            canTransferMainOwnership = if (perms.isMainDevice) {
-                                grant.canTransferMainOwnership
-                            } else {
-                                isEditingSelf && grant.canTransferMainOwnership &&
-                                    perms.warehousePermissions.any {
-                                        it.warehouseId == grant.warehouseId && it.canTransferMainOwnership
-                                    }
-                            }
+                            canManageSubDevicePermissions = perms.isMainDevice && grant.canManageSubDevicePermissions,
+                            manageableSubUserIds = if (perms.isMainDevice && grant.canManageSubDevicePermissions) grant.manageableSubUserIds.distinct() else emptyList(),
+                            canTransferMainOwnership = perms.isMainDevice && grant.canTransferMainOwnership
                         )
                     }
                 managedWorkspaceMembersRefreshMutex.withLock {
@@ -2289,19 +2280,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     warehousePermissions = safeWarehousePermissions,
                     updatedAt = System.currentTimeMillis()
                 )
-                current[idx] = updated
-                preferences.saveLinkedSubDevices(current)
-                runCatchingCancellable {
+                try {
                     if (slotId.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
                         persistSubDeviceWarehousePermissions(slotId, updated.toPermissions())
                     } else {
                         cloudSyncEngine.updatePermissions(slotId, updated.toPermissions())
                     }
-                }.onFailure {
-                    _lastSyncError.value = it.localizedMessage ?: "تعذر إرسال الصلاحيات إلى الخدمة السحابية"
+                } catch (error: Exception) {
+                    val message = formatCloudSyncFailure(error)
+                    _lastSyncError.value = message
+                    _userMessage.emit("تعذر حفظ صلاحيات ${updated.deviceName} سحابياً؛ لم يتم اعتماد التغيير: $message")
+                    return@withLock
                 }
+                current[idx] = updated
+                preferences.saveLinkedSubDevices(current)
                 preferences.incrementSyncRevision()
-                _userMessage.emit("تم تحديث صلاحيات ${updated.deviceName} سحابياً")
+                _lastSyncError.value = null
+                _userMessage.emit("تم تحديث صلاحيات ${updated.deviceName} ومزامنتها سحابياً")
+                refreshManagedWorkspaceMembers()
             }
             }
         }
