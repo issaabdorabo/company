@@ -940,8 +940,13 @@ class ExactUnitDisbursementTest {
             actorName = "اختبار",
             actorDeviceName = "جهاز الاختبار"
         )
-        assertEquals(original.map { it.id }.toSet(), deleted.first.map { it.id }.toSet())
-        assertTrue(deleted.second != null)
+        assertEquals(
+            original.map { it.id }.toSet(),
+            deleted.deletedSerialRecords.map { it.id }.toSet()
+        )
+        assertTrue(deleted.adjustmentVoucherId != null)
+        assertEquals(2.0, deleted.deletedQuantity, 0.001)
+        assertEquals(0.0, deleted.remainingQuantity, 0.001)
         assertEquals(0.0, repository.getWarehouseItemStockQty(warehouseId, itemId), 0.001)
         assertTrue(repository.getSerialsList(warehouseId, itemId).isEmpty())
         assertTrue(repository.getExcludedSerialsList(warehouseId, itemId).isEmpty())
