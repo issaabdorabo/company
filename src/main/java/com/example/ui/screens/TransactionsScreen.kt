@@ -1836,6 +1836,8 @@ private fun SingleVoucherExportDialog(
     val showItemName = remember(v.id, hasItemNameValues) { mutableStateOf(hasItemNameValues) }
     val showUnit = remember(v.id, hasItemUnitValues) { mutableStateOf(hasItemUnitValues) }
     val showWarehouse = remember(v.id, v.sourceWarehouseId, v.destinationWarehouseId) { mutableStateOf(true) }
+    val showVoucherDate = remember(v.id, v.date) { mutableStateOf(v.date > 0L) }
+    val showDisburser = remember(v.id, v.disburserName) { mutableStateOf(v.disburserName.isNotBlank()) }
     val showBeneficiary = remember(v.id, v.beneficiaryName) { mutableStateOf(v.beneficiaryName.isNotBlank()) }
     val showTotalPieces = remember(v.id, hasItemQuantityValues) { mutableStateOf(hasItemQuantityValues) }
     val showUnitPrice = remember(v.id, hasUnitPriceValues) { mutableStateOf(hasUnitPriceValues) }
@@ -1930,7 +1932,7 @@ private fun SingleVoucherExportDialog(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "التاريخ: ${dateFormat.format(Date(v.date))} | المستخدم: $appUserName",
+                        text = "المستخدم: $appUserName",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1981,6 +1983,20 @@ private fun SingleVoucherExportDialog(
                             }
                         }
                     }
+                    if (v.date > 0L || v.disburserName.isNotBlank()) Row(modifier = Modifier.fillMaxWidth()) {
+                        if (v.date > 0L) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(checked = showVoucherDate.value, onCheckedChange = { showVoucherDate.value = it })
+                                Text("تاريخ الحركة", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (v.disburserName.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(checked = showDisburser.value, onCheckedChange = { showDisburser.value = it })
+                                Text("القائم بالصرف", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxWidth()) {
                         if (v.voucherType == VoucherType.DISBURSEMENT && hasItemReceiverValues) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
@@ -2012,10 +2028,12 @@ private fun SingleVoucherExportDialog(
                             Row(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(6.dp)) {
                                 Text("م", modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showVoucherNum.value) Text("رقم الحركة", modifier = Modifier.width(90.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showVoucherDate.value) Text("تاريخ الحركة", modifier = Modifier.width(90.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showItemName.value) Text("الصنف", modifier = Modifier.width(130.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showUnit.value) Text("الوحدة", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                if (showWarehouse.value) Text("المخزن", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showWarehouse.value) Text(if (v.voucherType == VoucherType.DISBURSEMENT) "مخزن الصرف" else "المخزن", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) Text("الجهة المستفيدة", modifier = Modifier.width(125.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showDisburser.value && v.disburserName.isNotBlank()) Text("القائم بالصرف", modifier = Modifier.width(115.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showTotalPieces.value) Text("الكمية", modifier = Modifier.width(80.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showUnitPrice.value) Text("السعر", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showTotalPrice.value) Text("الإجمالي", modifier = Modifier.width(70.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -2028,10 +2046,12 @@ private fun SingleVoucherExportDialog(
                                 Row(modifier = Modifier.padding(6.dp)) {
                                     Text("${idx + 1}", modifier = Modifier.width(36.dp), fontSize = 11.sp)
                                     if (showVoucherNum.value) Text(compactVoucherNumber(v.voucherNumber), modifier = Modifier.width(90.dp), fontSize = 11.sp)
+                                    if (showVoucherDate.value) Text(dateFormat.format(Date(v.date)), modifier = Modifier.width(90.dp), fontSize = 11.sp)
                                     if (showItemName.value) Text(itm.itemName, modifier = Modifier.width(130.dp), fontSize = 11.sp)
                                     if (showUnit.value) Text(itm.itemUnit, modifier = Modifier.width(60.dp), fontSize = 11.sp)
                                     if (showWarehouse.value) Text(warehouseName, modifier = Modifier.width(110.dp), fontSize = 11.sp)
                                     if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) Text(v.beneficiaryName, modifier = Modifier.width(125.dp), fontSize = 11.sp)
+                                    if (showDisburser.value && v.disburserName.isNotBlank()) Text(v.disburserName, modifier = Modifier.width(115.dp), fontSize = 11.sp)
                                     if (showTotalPieces.value) Text("${itm.quantity.toInt()} حبة", modifier = Modifier.width(80.dp), fontSize = 11.sp)
                                     if (showUnitPrice.value) Text("%.1f".format(itm.unitPrice), modifier = Modifier.width(60.dp), fontSize = 11.sp)
                                     if (showTotalPrice.value) Text("%.1f".format(itm.quantity * itm.unitPrice), modifier = Modifier.width(70.dp), fontSize = 11.sp)
@@ -2061,9 +2081,11 @@ private fun SingleVoucherExportDialog(
                     mutableSetOf(ReportGenerator.ReportColumn.SERIAL).apply {
                         if (showVoucherNum.value) add(ReportGenerator.ReportColumn.VOUCHER_NUMBER)
                         if (showItemName.value) add(ReportGenerator.ReportColumn.ITEM_NAME)
+                        if (showVoucherDate.value) add(ReportGenerator.ReportColumn.VOUCHER_DATE)
                         if (showUnit.value) add(ReportGenerator.ReportColumn.ITEM_UNIT)
                         if (showWarehouse.value) add(ReportGenerator.ReportColumn.WAREHOUSE)
                         if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) add(ReportGenerator.ReportColumn.BENEFICIARY)
+                        if (showDisburser.value && v.disburserName.isNotBlank()) add(ReportGenerator.ReportColumn.DISBURSER)
                         if (showTotalPieces.value) add(ReportGenerator.ReportColumn.TOTAL_QUANTITY)
                         if (showUnitPrice.value) add(ReportGenerator.ReportColumn.PURCHASE_PRICE)
                         if (showTotalPrice.value) add(ReportGenerator.ReportColumn.TOTAL_VALUE)
@@ -2118,10 +2140,12 @@ private fun SingleVoucherExportDialog(
                 listOf(
                     ReportGenerator.ReportColumn.SERIAL,
                     ReportGenerator.ReportColumn.VOUCHER_NUMBER,
+                    ReportGenerator.ReportColumn.VOUCHER_DATE,
                     ReportGenerator.ReportColumn.ITEM_NAME,
                     ReportGenerator.ReportColumn.ITEM_UNIT,
                     ReportGenerator.ReportColumn.WAREHOUSE,
                     ReportGenerator.ReportColumn.BENEFICIARY,
+                    ReportGenerator.ReportColumn.DISBURSER,
                     ReportGenerator.ReportColumn.TOTAL_QUANTITY,
                     ReportGenerator.ReportColumn.PURCHASE_PRICE,
                     ReportGenerator.ReportColumn.TOTAL_VALUE,
@@ -2139,6 +2163,10 @@ private fun SingleVoucherExportDialog(
                 )
             } else {
                 mapOf(
+                    ReportGenerator.ReportColumn.VOUCHER_DATE to "تاريخ الحركة",
+                    ReportGenerator.ReportColumn.WAREHOUSE to if (v.voucherType == VoucherType.DISBURSEMENT) "مخزن الصرف" else "المخزن",
+                    ReportGenerator.ReportColumn.BENEFICIARY to "الجهة المستفيدة",
+                    ReportGenerator.ReportColumn.DISBURSER to "القائم بالصرف",
                     ReportGenerator.ReportColumn.RECEIVER to "اسم المستلم للصنف",
                     ReportGenerator.ReportColumn.ITEM_STATUS to "الملاحظة"
                 )
