@@ -60,6 +60,7 @@ object LocalSyncJson {
                     put("canDeleteSupplyVoucher", grant.canDeleteSupplyVoucher)
                     put("restrictItemCategories", grant.restrictItemCategories)
                     put("visibleItemCategories", JSONArray(grant.visibleItemCategories))
+                    put("manageableSubUserIds", JSONArray(grant.manageableSubUserIds))
                     put("restrictPersonnelMainUnits", grant.restrictPersonnelMainUnits)
                     put("visiblePersonnelMainUnits", JSONArray(grant.visiblePersonnelMainUnits))
                     put("showPersonnelStatusInCards", grant.showPersonnelStatusInCards)
@@ -80,6 +81,7 @@ object LocalSyncJson {
                     put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                      put("canTransferMainOwnership", grant.canTransferMainOwnership)
+                    put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
                 })
             }
         })
@@ -144,6 +146,9 @@ object LocalSyncJson {
                         visibleItemCategories = g.optJSONArray("visibleItemCategories")?.let { arr ->
                             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
                         }.orEmpty(),
+                        manageableSubUserIds = g.optJSONArray("manageableSubUserIds")?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.distinct()
+                        }.orEmpty(),
                         restrictPersonnelMainUnits = g.optBoolean("restrictPersonnelMainUnits", false),
                         visiblePersonnelMainUnits = g.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
                             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
@@ -165,7 +170,8 @@ object LocalSyncJson {
                         showPersonnelHomeOnlyToggle = g.optBoolean("showPersonnelHomeOnlyToggle", true),
                         canViewPrivateReportTemplates = g.optBoolean("canViewPrivateReportTemplates", false),
                         canViewPersonnelDetailedModel = g.optBoolean("canViewPersonnelDetailedModel", false),
-                         canTransferMainOwnership = g.optBoolean("canTransferMainOwnership", false)
+                         canTransferMainOwnership = g.optBoolean("canTransferMainOwnership", false),
+                        canManageSubDevicePermissions = g.optBoolean("canManageSubDevicePermissions", false)
                     ))
                 }
             }
