@@ -58,7 +58,9 @@ data class WarehousePermission(
     val canViewPrivateReportTemplates: Boolean = false,
     val canViewPersonnelDetailedModel: Boolean = false,
     val canTransferMainOwnership: Boolean = false,
-    val canManageSubDevicePermissions: Boolean = false
+    val canManageSubDevicePermissions: Boolean = false,
+    // Categories this delegated manager is allowed to grant to other sub-users.
+    val manageableItemCategories: List<String> = emptyList()
 )
 
 
