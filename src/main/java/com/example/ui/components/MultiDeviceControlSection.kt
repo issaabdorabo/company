@@ -114,6 +114,11 @@ fun MultiDeviceControlSection(
     val manageableWarehouses = remember(availableWarehouses, manageableWarehouseIds) {
         availableWarehouses.filter { it.id in manageableWarehouseIds }
     }
+    val delegatedCategoryGrantLimits = remember(devicePermissions) {
+        devicePermissions.warehousePermissions
+            .filter { it.canView && it.canManageSubDevicePermissions }
+            .associate { it.warehouseId to it.manageableItemCategories }
+    }
     val availableItems by viewModel.items.collectAsState()
     val availablePersonnelRecords by viewModel.personnelRecords.collectAsState()
     val availablePersonnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
@@ -547,7 +552,8 @@ fun MultiDeviceControlSection(
                             },
                             onKick = { deviceToKick = slot },
                             onReactivate = { viewModel.reactivateSubDevice(slot.id) },
-                            onDelete = { deviceToDelete = slot }
+                            onDelete = { deviceToDelete = slot },
+                            permissionEditingEnabled = isCloudConnected
                         )
                     }
                 }
@@ -858,7 +864,9 @@ fun MultiDeviceControlSection(
                                     showDeviceActions = false,
                                     allowOwnerOnlyPermissions = false,
                                     allowSelfManagerRevocation = member.isCurrentUser,
-                                    allowAllWarehouseSelection = false
+                                    allowAllWarehouseSelection = false,
+                                     permissionEditingEnabled = isCloudConnected,
+                                     categoryGrantLimits = delegatedCategoryGrantLimits
                                 )
                                 Text(member.email, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -905,6 +913,7 @@ fun MultiDeviceControlSection(
             initialName = linkedSubDevices.firstOrNull { it.id == request.uid }?.deviceName
                 ?.takeIf { it.isNotBlank() } ?: request.deviceName.ifBlank { request.displayName },
             isSaving = isApprovingAccountJoinRequest,
+            permissionEditingEnabled = isCloudConnected,
             onDismiss = { if (!isApprovingAccountJoinRequest) requestToApprove = null },
             onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
                 val approvedRequest = request.copy(deviceName = name)
@@ -924,6 +933,7 @@ fun MultiDeviceControlSection(
             itemCategories = permissionCategories,
             personnelMainUnits = permissionMainUnits,
             existingDeviceNames = linkedSubDevices.map { it.deviceName },
+            permissionEditingEnabled = isCloudConnected,
             onDismiss = { showCreateSubDialog = false },
             onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
                 viewModel.createSubDeviceSlot(
@@ -1027,12 +1037,14 @@ private fun SubDeviceManagementCard(
     showDeviceActions: Boolean = true,
     allowOwnerOnlyPermissions: Boolean = true,
     allowSelfManagerRevocation: Boolean = false,
-    allowAllWarehouseSelection: Boolean = true
+    allowAllWarehouseSelection: Boolean = true,
+    permissionEditingEnabled: Boolean = true,
+    categoryGrantLimits: Map<Long, List<String>>? = null
 ) {
     var canAddItems by remember(slot.id, slot.canAddItems) { mutableStateOf(slot.canAddItems) }
     var canBackup by remember(slot.id, slot.canBackup) { mutableStateOf(slot.canBackup) }
     var canViewAll by remember(slot.id, slot.canViewAllWarehouses) { mutableStateOf(slot.canViewAllWarehouses) }
-    var grants by remember(slot.id, slot.warehousePermissions, warehouses) {
+    var grants by remember(slot.id, slot.warehousePermissions, warehouses, categoryGrantLimits) {
         mutableStateOf(
             slot.warehousePermissions.filter { grant ->
                 warehouses.any { it.id == grant.warehouseId && it.name.isNotBlank() }
@@ -1040,7 +1052,7 @@ private fun SubDeviceManagementCard(
                 val grant = storedGrant.withVisibilityForGrantedActions()
                 val isPersonnelWarehouse = warehouses.firstOrNull { it.id == grant.warehouseId }
                     ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
-                grant.copy(
+                val safeGrant = grant.copy(
                     canTransfer = false,
                     canRestoreExcludedItems = grant.canRestoreExcludedItems && !isPersonnelWarehouse,
                     canDeleteExcludedItems = grant.canDeleteExcludedItems && !isPersonnelWarehouse,
@@ -1049,6 +1061,17 @@ private fun SubDeviceManagementCard(
                     canRestoreDeletedExcludedItems = grant.canRestoreDeletedExcludedItems && !isPersonnelWarehouse,
                     canDeleteDeletedExcludedItems = grant.canDeleteDeletedExcludedItems && !isPersonnelWarehouse
                 )
+                if (categoryGrantLimits == null) {
+                    safeGrant
+                } else {
+                    val allowed = categoryGrantLimits[grant.warehouseId].orEmpty()
+                        .map { permissionCategoryKey(it) }.toSet()
+                    safeGrant.copy(
+                        restrictItemCategories = true,
+                        visibleItemCategories = safeGrant.visibleItemCategories
+                            .filter { permissionCategoryKey(it) in allowed }
+                    )
+                }
             }
         )
     }
@@ -1129,16 +1152,23 @@ private fun SubDeviceManagementCard(
                 }
             }
             if (expanded && !slot.isKicked) {
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
-                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
-                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories) { enabled -> manageUnitsAndCategories = enabled; publish(nextManageUnitsAndCategories = enabled) }
-                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral) { enabled -> editGeneral = enabled; publish(nextEditGeneral = enabled) }
+                if (!permissionEditingEnabled) {
+                    Text(
+                        "يلزم الاتصال بالإنترنت لتعديل الصلاحيات. تم تعطيل مفاتيح التحكم مؤقتاً.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems, enabled = permissionEditingEnabled, enabled = permissionEditingEnabled) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
+                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems, enabled = permissionEditingEnabled) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
+                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories, enabled = permissionEditingEnabled) { enabled -> manageUnitsAndCategories = enabled; publish(nextManageUnitsAndCategories = enabled) }
+                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral, enabled = permissionEditingEnabled) { enabled -> editGeneral = enabled; publish(nextEditGeneral = enabled) }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem) { enabled -> deleteItem = enabled; publish(nextDeleteItem = enabled) }
-                PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
+                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem, enabled = permissionEditingEnabled) { enabled -> deleteItem = enabled; publish(nextDeleteItem = enabled) }
+                PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup, enabled = permissionEditingEnabled) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
                 if (allowOwnerOnlyPermissions || allowSelfManagerRevocation) {
                     val canManageSubPermissions = grants.any { it.canManageSubDevicePermissions }
-                    PermissionSwitchRow("السماح بإدارة صلاحيات هذا الحساب وصلاحيات المستخدمين الفرعيين", canManageSubPermissions) { enabled ->
+                    PermissionSwitchRow("السماح بإدارة صلاحيات هذا الحساب وصلاحيات المستخدمين الفرعيين", canManageSubPermissions, enabled = permissionEditingEnabled) { enabled ->
                         grants = grants.map { grant ->
                             grant.copy(canManageSubDevicePermissions = enabled && grant.canView)
                         }
@@ -1147,7 +1177,7 @@ private fun SubDeviceManagementCard(
                 }
                 if (allowOwnerOnlyPermissions) {
                     val canTransferMainOwnership = grants.any { it.canTransferMainOwnership }
-                    PermissionSwitchRow("السماح بنقل ملكية الحساب الرئيسي", canTransferMainOwnership) { enabled ->
+                    PermissionSwitchRow("السماح بنقل ملكية الحساب الرئيسي", canTransferMainOwnership, enabled = permissionEditingEnabled) { enabled ->
                         grants = grants.map { grant -> grant.copy(canTransferMainOwnership = enabled && grant.canView) }
                         publish(nextGrants = grants)
                     }
@@ -1160,7 +1190,9 @@ private fun SubDeviceManagementCard(
                     grants = grants,
                     onAllWarehousesChange = { enabled -> canViewAll = enabled; publish(nextCanViewAll = enabled) },
                     onGrantsChange = { updatedGrants -> grants = updatedGrants; publish(nextGrants = updatedGrants) },
-                    allowAllWarehouseSelection = allowAllWarehouseSelection
+                    allowAllWarehouseSelection = allowAllWarehouseSelection,
+                    allowPermissionChanges = permissionEditingEnabled,
+                    categoryGrantLimits = categoryGrantLimits
                 )
             }
         }
@@ -1177,13 +1209,15 @@ private fun WarehousePermissionsEditor(
     onAllWarehousesChange: (Boolean) -> Unit,
     onGrantsChange: (List<WarehousePermission>) -> Unit,
     allowAllWarehouseSelection: Boolean = true,
-    allowWarehouseViewToggle: Boolean = true
+    allowWarehouseViewToggle: Boolean = true,
+    allowPermissionChanges: Boolean = true,
+    categoryGrantLimits: Map<Long, List<String>>? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HorizontalDivider()
         Text("صلاحيات المخازن", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
         if (allowAllWarehouseSelection) {
-            PermissionSwitchRow("إظهار جميع المخازن", allWarehouses, onAllWarehousesChange)
+            PermissionSwitchRow("إظهار جميع المخازن", allWarehouses, enabled = allowPermissionChanges, onCheckedChange = onAllWarehousesChange)
         }
         if (warehouses.isEmpty()) {
             Text("لا توجد مخازن مسجلة حالياً.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1193,6 +1227,7 @@ private fun WarehousePermissionsEditor(
             val storedCurrent = grants.firstOrNull { it.warehouseId == warehouse.id }
                 ?: WarehousePermission(warehouseId = warehouse.id, canView = allWarehouses)
             val current = storedCurrent
+            val categoryOptions = if (categoryGrantLimits == null) itemCategories else categoryGrantLimits[warehouse.id].orEmpty()
             var warehouseExpanded by remember(warehouse.id) { mutableStateOf(false) }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(8.dp),
@@ -1204,7 +1239,7 @@ private fun WarehousePermissionsEditor(
                 }
                 if (warehouseExpanded) {
                     if (allowWarehouseViewToggle && !allWarehouses) {
-                        PermissionSwitchRow("إظهار هذا المخزن", current.canView) { enabled ->
+                        PermissionSwitchRow("إظهار هذا المخزن", current.canView, enabled = allowPermissionChanges) { enabled ->
                             val latest = grants.firstOrNull { it.warehouseId == warehouse.id } ?: current
                             val updated = latest.copy(canView = enabled)
                             onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
@@ -1227,75 +1262,114 @@ private fun WarehousePermissionsEditor(
                         )
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
+                    if (categoryGrantLimits == null && current.canManageSubDevicePermissions) {
+                        Text(
+                            "الفئات التي يُسمح لهذا المفوّض بمنحها للمستخدمين الفرعيين",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(itemCategories) { category ->
+                                FilterChip(
+                                    enabled = allowPermissionChanges,
+                                    selected = current.manageableItemCategories.any {
+                                        permissionCategoryKey(it) == permissionCategoryKey(category)
+                                    },
+                                    onClick = {
+                                        update {
+                                            val next = if (it.manageableItemCategories.any { value ->
+                                                permissionCategoryKey(value) == permissionCategoryKey(category)
+                                            }) {
+                                                it.manageableItemCategories.filterNot { value ->
+                                                    permissionCategoryKey(value) == permissionCategoryKey(category)
+                                                }
+                                            } else {
+                                                it.manageableItemCategories + category
+                                            }
+                                            it.copy(manageableItemCategories = next)
+                                        }
+                                    },
+                                    label = { Text(category, fontSize = 11.sp, maxLines = 1) }
+                                )
+                            }
+                        }
+                        if (current.manageableItemCategories.isEmpty()) {
+                            Text(
+                                "لم تُمنح له فئات لإدارتها؛ لن يستطيع منح صلاحية عرض أصناف أو حركات لأي فئة.",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
                     if (!isPersonnelWarehouse) {
-                        PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates) { enabled ->
+                        PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canViewPrivateReportTemplates = enabled) }
                         }
                     }
                     if (visible) {
                         Text("الصلاحيات الأساسية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse) { enabled ->
+                        PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canDeleteWarehouse = enabled) }
                         }
                         if (!isPersonnelWarehouse) {
-                            PermissionSwitchRow("التوريد", current.canInward) { enabled -> update { it.copy(canInward = enabled) } }
-                            PermissionSwitchRow("الصرف", current.canDisburse) { enabled -> update { it.copy(canDisburse = enabled) } }
+                            PermissionSwitchRow("التوريد", current.canInward, enabled = allowPermissionChanges) { enabled -> update { it.copy(canInward = enabled) } }
+                            PermissionSwitchRow("الصرف", current.canDisburse, enabled = allowPermissionChanges) { enabled -> update { it.copy(canDisburse = enabled) } }
                         }
                         HorizontalDivider()
                         if (!isPersonnelWarehouse) {
                         Text("صلاحيات شاشة العمليات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("تعديل أوامر الصرف", current.canEditIssueVoucher) { enabled ->
+                        PermissionSwitchRow("تعديل أوامر الصرف", current.canEditIssueVoucher, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canEditIssueVoucher = enabled) }
                         }
-                        PermissionSwitchRow("حذف أوامر الصرف", current.canDeleteIssueVoucher) { enabled ->
+                        PermissionSwitchRow("حذف أوامر الصرف", current.canDeleteIssueVoucher, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canDeleteIssueVoucher = enabled) }
                         }
-                        PermissionSwitchRow("تعديل أوامر التوريد", current.canEditSupplyVoucher) { enabled ->
+                        PermissionSwitchRow("تعديل أوامر التوريد", current.canEditSupplyVoucher, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canEditSupplyVoucher = enabled) }
                         }
-                        PermissionSwitchRow("حذف أوامر التوريد", current.canDeleteSupplyVoucher) { enabled ->
+                        PermissionSwitchRow("حذف أوامر التوريد", current.canDeleteSupplyVoucher, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canDeleteSupplyVoucher = enabled) }
                         }
                         Text("صلاحيات شاشة المخزن – المخزون المستبعد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إظهار أيقونة إعادة إلى المخزون الفعلي", current.canRestoreExcludedItems) { enabled ->
+                        PermissionSwitchRow("إظهار أيقونة إعادة إلى المخزون الفعلي", current.canRestoreExcludedItems, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canRestoreExcludedItems = enabled) }
                         }
-                        PermissionSwitchRow("إظهار أيقونة الحذف", current.canDeleteExcludedItems) { enabled ->
+                        PermissionSwitchRow("إظهار أيقونة الحذف", current.canDeleteExcludedItems, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canDeleteExcludedItems = enabled) }
                         }
                         Text("صلاحيات تبويب المحذوفات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إعادة الصفوف المحذوفة إلى المخزون", current.canRestoreDeletedItems) { enabled ->
+                        PermissionSwitchRow("إعادة الصفوف المحذوفة إلى المخزون", current.canRestoreDeletedItems, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canRestoreDeletedItems = enabled) }
                         }
-                        PermissionSwitchRow("حذف سجلات المحذوفات نهائياً", current.canDeleteDeletedItems) { enabled ->
+                        PermissionSwitchRow("حذف سجلات المحذوفات نهائياً", current.canDeleteDeletedItems, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(canDeleteDeletedItems = enabled) }
                         }
                         }
                     }
                     if (isPersonnelWarehouse) {
                         Text("صلاحيات مخزن البشرية", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
-                        PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح وملاحظة السلاح", current.canEditPersonnelArming) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
-                        PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
-                        PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح وملاحظة السلاح من Excel", current.canCorrectPersonnelArmingExcel) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
-                        PermissionSwitchRow("حفظ تقرير البشرية بجميع الأعمدة", current.canSavePersonnelReports) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
-                        PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
-                        PermissionSwitchRow("إظهار زر «نموذج تفصيلي» في تقارير البشرية", current.canViewPersonnelDetailedModel) { enabled -> update { it.copy(canViewPersonnelDetailedModel = enabled) } }
-                        PermissionSwitchRow("إظهار حالة الفرد في بطاقة الفرد", current.showPersonnelStatusInCards) { enabled -> update { it.copy(showPersonnelStatusInCards = enabled) } }
-                        PermissionSwitchRow("إظهار الملاحظة في بطاقة الفرد", current.showPersonnelNotesInCards) { enabled -> update { it.copy(showPersonnelNotesInCards = enabled) } }
-                        PermissionSwitchRow("إظهار حالة الفرد في تقارير البشرية", current.showPersonnelStatusInReports) { enabled -> update { it.copy(showPersonnelStatusInReports = enabled) } }
-                        PermissionSwitchRow("إظهار الملاحظة في تقارير البشرية", current.showPersonnelNotesInReports) { enabled -> update { it.copy(showPersonnelNotesInReports = enabled) } }
+                        PermissionSwitchRow("إضافة وتعديل وحذف الأفراد", current.canAddPersonnel, enabled = allowPermissionChanges) { enabled -> update { it.copy(canAddPersonnel = enabled) } }
+                        PermissionSwitchRow("تعديل حالة التسليح ورقم السلاح وملاحظة السلاح", current.canEditPersonnelArming, enabled = allowPermissionChanges) { enabled -> update { it.copy(canEditPersonnelArming = enabled) } }
+                        PermissionSwitchRow("تصحيح بيانات الأفراد من Excel", current.canCorrectPersonnelExcel, enabled = allowPermissionChanges) { enabled -> update { it.copy(canCorrectPersonnelExcel = enabled) } }
+                        PermissionSwitchRow("تصحيح حالة التسليح ورقم السلاح وملاحظة السلاح من Excel", current.canCorrectPersonnelArmingExcel, enabled = allowPermissionChanges) { enabled -> update { it.copy(canCorrectPersonnelArmingExcel = enabled) } }
+                        PermissionSwitchRow("حفظ تقرير البشرية بجميع الأعمدة", current.canSavePersonnelReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(canSavePersonnelReports = enabled) } }
+                        PermissionSwitchRow("حفظ تقرير التسليح المحدود", current.canSavePersonnelArmingReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(canSavePersonnelArmingReports = enabled) } }
+                        PermissionSwitchRow("إظهار زر «نموذج تفصيلي» في تقارير البشرية", current.canViewPersonnelDetailedModel, enabled = allowPermissionChanges) { enabled -> update { it.copy(canViewPersonnelDetailedModel = enabled) } }
+                        PermissionSwitchRow("إظهار حالة الفرد في بطاقة الفرد", current.showPersonnelStatusInCards, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelStatusInCards = enabled) } }
+                        PermissionSwitchRow("إظهار الملاحظة في بطاقة الفرد", current.showPersonnelNotesInCards, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelNotesInCards = enabled) } }
+                        PermissionSwitchRow("إظهار حالة الفرد في تقارير البشرية", current.showPersonnelStatusInReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelStatusInReports = enabled) } }
+                        PermissionSwitchRow("إظهار الملاحظة في تقارير البشرية", current.showPersonnelNotesInReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelNotesInReports = enabled) } }
                         HorizontalDivider()
                         Text("إظهار وإخفاء حقول التسليح", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إظهار حالة السلاح في بطاقات البشرية", current.showPersonnelArmedStatusInCards) { enabled -> update { it.copy(showPersonnelArmedStatusInCards = enabled) } }
-                        PermissionSwitchRow("إظهار رقم السلاح في بطاقات البشرية", current.showPersonnelWeaponNumberInCards) { enabled -> update { it.copy(showPersonnelWeaponNumberInCards = enabled) } }
-                        PermissionSwitchRow("إظهار ملاحظة السلاح في بطاقات البشرية", current.showPersonnelWeaponNoteInCards) { enabled -> update { it.copy(showPersonnelWeaponNoteInCards = enabled) } }
-                        PermissionSwitchRow("إظهار حالة السلاح في تقارير البشرية", current.showPersonnelArmedStatusInReports) { enabled -> update { it.copy(showPersonnelArmedStatusInReports = enabled) } }
-                        PermissionSwitchRow("إظهار رقم السلاح في تقارير البشرية", current.showPersonnelWeaponNumberInReports) { enabled -> update { it.copy(showPersonnelWeaponNumberInReports = enabled) } }
-                        PermissionSwitchRow("إظهار ملاحظة السلاح في تقارير البشرية", current.showPersonnelWeaponNoteInReports) { enabled -> update { it.copy(showPersonnelWeaponNoteInReports = enabled) } }
-                        PermissionSwitchRow("إظهار مؤشر نسبة الجاهزية البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
-                        PermissionSwitchRow("إظهار زر عرض المنزل / الفعلي", current.showPersonnelHomeOnlyToggle) { enabled -> update { it.copy(showPersonnelHomeOnlyToggle = enabled) } }
-                    PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits) { enabled ->
+                        PermissionSwitchRow("إظهار حالة السلاح في بطاقات البشرية", current.showPersonnelArmedStatusInCards, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelArmedStatusInCards = enabled) } }
+                        PermissionSwitchRow("إظهار رقم السلاح في بطاقات البشرية", current.showPersonnelWeaponNumberInCards, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelWeaponNumberInCards = enabled) } }
+                        PermissionSwitchRow("إظهار ملاحظة السلاح في بطاقات البشرية", current.showPersonnelWeaponNoteInCards, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelWeaponNoteInCards = enabled) } }
+                        PermissionSwitchRow("إظهار حالة السلاح في تقارير البشرية", current.showPersonnelArmedStatusInReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelArmedStatusInReports = enabled) } }
+                        PermissionSwitchRow("إظهار رقم السلاح في تقارير البشرية", current.showPersonnelWeaponNumberInReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelWeaponNumberInReports = enabled) } }
+                        PermissionSwitchRow("إظهار ملاحظة السلاح في تقارير البشرية", current.showPersonnelWeaponNoteInReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelWeaponNoteInReports = enabled) } }
+                        PermissionSwitchRow("إظهار مؤشر نسبة الجاهزية البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
+                        PermissionSwitchRow("إظهار زر عرض المنزل / الفعلي", current.showPersonnelHomeOnlyToggle, enabled = allowPermissionChanges) { enabled -> update { it.copy(showPersonnelHomeOnlyToggle = enabled) } }
+                    PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits, enabled = allowPermissionChanges) { enabled ->
                             update { it.copy(restrictPersonnelMainUnits = enabled) }
                         }
                         if (current.restrictPersonnelMainUnits) {
@@ -1303,6 +1377,7 @@ private fun WarehousePermissionsEditor(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(personnelMainUnits) { unit ->
                                     FilterChip(
+                                        enabled = allowPermissionChanges,
                                         selected = unit in current.visiblePersonnelMainUnits,
                                         onClick = {
                                             update {
@@ -1324,30 +1399,50 @@ private fun WarehousePermissionsEditor(
                         }
                     } else {
                         Text("صلاحيات شاشة المخزن – المخزون الفعلي", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("إظهار أيقونة النقل إلى المستبعدات", current.canExcludeSerialUnits) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
-                        PermissionSwitchRow("تعديل بيانات الأصناف", current.canEditInventory) { enabled -> update { it.copy(canEditInventory = enabled) } }
-                        PermissionSwitchRow("إضافة صنف إلى الجدول", current.canAddItem) { enabled -> update { it.copy(canAddItem = enabled) } }
-                        PermissionSwitchRow("إظهار أيقونة حذف الصنف", current.canDeleteItem) { enabled -> update { it.copy(canDeleteItem = enabled) } }
+                        PermissionSwitchRow("إظهار أيقونة النقل إلى المستبعدات", current.canExcludeSerialUnits, enabled = allowPermissionChanges) { enabled -> update { it.copy(canExcludeSerialUnits = enabled) } }
+                        PermissionSwitchRow("تعديل بيانات الأصناف", current.canEditInventory, enabled = allowPermissionChanges) { enabled -> update { it.copy(canEditInventory = enabled) } }
+                        PermissionSwitchRow("إضافة صنف إلى الجدول", current.canAddItem, enabled = allowPermissionChanges) { enabled -> update { it.copy(canAddItem = enabled) } }
+                        PermissionSwitchRow("إظهار أيقونة حذف الصنف", current.canDeleteItem, enabled = allowPermissionChanges) { enabled -> update { it.copy(canDeleteItem = enabled) } }
                         Text("صلاحيات تقارير المخزن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("تقارير هذا المخزن", current.canReports) { enabled -> update { it.copy(canReports = enabled) } }
+                        PermissionSwitchRow("تقارير هذا المخزن", current.canReports, enabled = allowPermissionChanges) { enabled -> update { it.copy(canReports = enabled) } }
                         Text("صلاحيات تبويبات الأصناف والعمليات", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("تقييد تبويبات الأصناف والعمليات على فئات محددة", current.restrictItemCategories) { enabled ->
-                            update { it.copy(restrictItemCategories = enabled) }
+                        if (categoryGrantLimits == null) {
+                            PermissionSwitchRow("تقييد تبويبات الأصناف والعمليات على فئات محددة", current.restrictItemCategories, enabled = allowPermissionChanges) { enabled ->
+                                update { it.copy(restrictItemCategories = enabled) }
+                            }
+                        } else {
+                            PermissionSwitchRow(
+                                "تقييد تبويبات الأصناف والعمليات على الفئات التي سمح بها المالك",
+                                true,
+                                enabled = false
+                            ) { }
                         }
                         if (current.restrictItemCategories) {
-                            Text("الفئات المسموح بعرض أصنافها وحركاتها", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (categoryGrantLimits == null) "الفئات المسموح بعرض أصنافها وحركاتها"
+                                else "الفئات التي يمكن لهذا المستخدم منحه صلاحية عرضها",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                items(itemCategories) { category ->
+                                items(categoryOptions) { category ->
                                     FilterChip(
-                                        selected = category in current.visibleItemCategories,
+                                        enabled = allowPermissionChanges,
+                                        selected = current.visibleItemCategories.any {
+                                            permissionCategoryKey(it) == permissionCategoryKey(category)
+                                        },
                                         onClick = {
                                             update {
-                                                val next = if (category in it.visibleItemCategories) {
-                                                    it.visibleItemCategories - category
+                                                val next = if (it.visibleItemCategories.any { value ->
+                                                    permissionCategoryKey(value) == permissionCategoryKey(category)
+                                                }) {
+                                                    it.visibleItemCategories.filterNot { value ->
+                                                        permissionCategoryKey(value) == permissionCategoryKey(category)
+                                                    }
                                                 } else {
                                                     it.visibleItemCategories + category
                                                 }
-                                                it.copy(visibleItemCategories = next)
+                                                it.copy(restrictItemCategories = true, visibleItemCategories = next)
                                             }
                                         },
                                         label = { Text(category, fontSize = 11.sp, maxLines = 1) }
@@ -1365,10 +1460,14 @@ private fun WarehousePermissionsEditor(
     }
 }
 
+private fun permissionCategoryKey(value: String): String =
+    value.trim().replace("ـ", "").lowercase(Locale.ROOT)
+
 @Composable
 private fun PermissionSwitchRow(
     label: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -1377,7 +1476,7 @@ private fun PermissionSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(text = label, style = MaterialTheme.typography.bodySmall)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -1389,6 +1488,7 @@ private fun CreateSubDeviceDialog(
     existingDeviceNames: List<String>,
     initialName: String = "",
     isSaving: Boolean = false,
+    permissionEditingEnabled: Boolean = true,
     onDismiss: () -> Unit,
     onCreate: (String, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit
 ) {
@@ -1430,7 +1530,8 @@ private fun CreateSubDeviceDialog(
                     allWarehouses = allWarehouses,
                     grants = grants,
                     onAllWarehousesChange = { allWarehouses = it },
-                    onGrantsChange = { grants = it }
+                    onGrantsChange = { grants = it },
+                    allowPermissionChanges = permissionEditingEnabled
                 )
             }
         },
@@ -1439,7 +1540,7 @@ private fun CreateSubDeviceDialog(
                 onClick = {
                     onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, false, false, false, false, canEditCatalogItems, canManageUnitsAndCategories)
                 },
-                enabled = !isSaving && name.trim().isNotBlank() &&
+                enabled = permissionEditingEnabled && !isSaving && name.trim().isNotBlank() &&
                     !existingDeviceNames.any { it.trim().equals(name.trim(), ignoreCase = true) },
                 modifier = Modifier.testTag("confirm_create_sub_device_btn")
             ) {
