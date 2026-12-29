@@ -1912,6 +1912,13 @@ private fun SingleVoucherExportDialog(
     }
     val v = voucherWithItems.voucher
     val isAmmunitionVoucher = ammunitionDetails.isNotEmpty()
+    val isWarehouseItemDeletion = v.isStockAdjustment && (
+        v.supplierName == "حذف صنف من المخزن" ||
+            voucherWithItems.items.any { parseWarehouseItemDeletionMetadata(it.notes) != null } ||
+            v.notes.contains("حذف نهائي لبيانات الصنف من جدول المخزن", ignoreCase = true)
+        )
+    val isWarehouseItemAddition = v.isStockAdjustment && v.supplierName == "توريد إلى المخزن"
+    val showRemainingQuantity = remember(v.id) { mutableStateOf(true) }
 
     // Optional export columns start enabled only when the voucher actually contains their data.
     val hasVoucherNumber = v.voucherNumber.isNotBlank()
@@ -2015,7 +2022,11 @@ private fun SingleVoucherExportDialog(
                 } else {
                     // Header details
                     Text(
-                        text = "${v.voucherType.titleAr} - $warehouseName",
+                        text = when {
+                            isWarehouseItemDeletion -> "حذف صنف من المخزن - $warehouseName"
+                            isWarehouseItemAddition -> "توريد وارد - $warehouseName"
+                            else -> "${v.voucherType.titleAr} - $warehouseName"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -2052,10 +2063,14 @@ private fun SingleVoucherExportDialog(
                             Text("الوحدة", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    if (hasItemQuantityValues || hasUnitPriceValues) Row(modifier = Modifier.fillMaxWidth()) {
+                    if (hasItemQuantityValues || hasUnitPriceValues || isWarehouseItemDeletion) Row(modifier = Modifier.fillMaxWidth()) {
                         if (hasItemQuantityValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showTotalPieces.value, onCheckedChange = { showTotalPieces.value = it })
-                            Text("إجمالي الكمية", style = MaterialTheme.typography.labelSmall)
+                            Text(if (isWarehouseItemDeletion) "الكمية المحذوفة" else "إجمالي الكمية", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (isWarehouseItemDeletion) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Checkbox(checked = showRemainingQuantity.value, onCheckedChange = { showRemainingQuantity.value = it })
+                            Text("الكمية المتبقية بعد الحذف", style = MaterialTheme.typography.labelSmall)
                         }
                         if (hasUnitPriceValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showUnitPrice.value, onCheckedChange = { showUnitPrice.value = it })
@@ -2125,7 +2140,18 @@ private fun SingleVoucherExportDialog(
                                 if (showWarehouse.value) Text(if (v.voucherType == VoucherType.DISBURSEMENT) "مخزن الصرف" else "المخزن", modifier = Modifier.width(110.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) Text("الجهة المستفيدة", modifier = Modifier.width(125.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showDisburser.value && v.disburserName.isNotBlank()) Text("القائم بالصرف", modifier = Modifier.width(115.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                if (showTotalPieces.value) Text("الكمية", modifier = Modifier.width(80.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                if (showTotalPieces.value) Text(
+                                    if (isWarehouseItemDeletion) "الكمية المحذوفة" else "الكمية",
+                                    modifier = Modifier.width(if (isWarehouseItemDeletion) 112.dp else 80.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
+                                if (isWarehouseItemDeletion && showRemainingQuantity.value) Text(
+                                    "الكمية المتبقية بعد الحذف",
+                                    modifier = Modifier.width(125.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
                                 if (showUnitPrice.value) Text("السعر", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (showTotalPrice.value) Text("الإجمالي", modifier = Modifier.width(70.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) Text("اسم المستلم للصنف", modifier = Modifier.width(135.dp), fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -2143,7 +2169,19 @@ private fun SingleVoucherExportDialog(
                                     if (showWarehouse.value) Text(warehouseName, modifier = Modifier.width(110.dp), fontSize = 11.sp)
                                     if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) Text(v.beneficiaryName, modifier = Modifier.width(125.dp), fontSize = 11.sp)
                                     if (showDisburser.value && v.disburserName.isNotBlank()) Text(v.disburserName, modifier = Modifier.width(115.dp), fontSize = 11.sp)
-                                    if (showTotalPieces.value) Text("${itm.quantity.toInt()} حبة", modifier = Modifier.width(80.dp), fontSize = 11.sp)
+                                    if (showTotalPieces.value) Text(
+                                        "${itm.quantity.toInt()} ${itm.itemUnit}",
+                                        modifier = Modifier.width(if (isWarehouseItemDeletion) 112.dp else 80.dp),
+                                        fontSize = 11.sp
+                                    )
+                                    if (isWarehouseItemDeletion && showRemainingQuantity.value) {
+                                        val remaining = parseWarehouseItemDeletionMetadata(itm.notes)?.remainingQuantity ?: 0.0
+                                        Text(
+                                            "${remaining.toInt()} ${itm.itemUnit}",
+                                            modifier = Modifier.width(125.dp),
+                                            fontSize = 11.sp
+                                        )
+                                    }
                                     if (showUnitPrice.value) Text("%.1f".format(itm.unitPrice), modifier = Modifier.width(60.dp), fontSize = 11.sp)
                                     if (showTotalPrice.value) Text("%.1f".format(itm.quantity * itm.unitPrice), modifier = Modifier.width(70.dp), fontSize = 11.sp)
                                     if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) Text(itm.itemReceiverName.ifBlank { "—" }, modifier = Modifier.width(135.dp), fontSize = 11.sp)
@@ -2178,6 +2216,7 @@ private fun SingleVoucherExportDialog(
                         if (showBeneficiary.value && v.beneficiaryName.isNotBlank()) add(ReportGenerator.ReportColumn.BENEFICIARY)
                         if (showDisburser.value && v.disburserName.isNotBlank()) add(ReportGenerator.ReportColumn.DISBURSER)
                         if (showTotalPieces.value) add(ReportGenerator.ReportColumn.TOTAL_QUANTITY)
+                        if (isWarehouseItemDeletion && showRemainingQuantity.value) add(ReportGenerator.ReportColumn.MIN_STOCK)
                         if (showUnitPrice.value) add(ReportGenerator.ReportColumn.PURCHASE_PRICE)
                         if (showTotalPrice.value) add(ReportGenerator.ReportColumn.TOTAL_VALUE)
                         if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) add(ReportGenerator.ReportColumn.RECEIVER)
@@ -2211,7 +2250,9 @@ private fun SingleVoucherExportDialog(
                         voucherDate = dateFormat.format(Date(v.date)),
                         quantity = vi.quantity,
                         totalQuantity = vi.quantity,
-                        minStockLevel = 0.0,
+                        minStockLevel = if (isWarehouseItemDeletion) {
+                            parseWarehouseItemDeletionMetadata(vi.notes)?.remainingQuantity ?: 0.0
+                        } else 0.0,
                         unitPrice = vi.unitPrice,
                         totalValue = vi.quantity * vi.unitPrice
                     )
@@ -2238,6 +2279,7 @@ private fun SingleVoucherExportDialog(
                     ReportGenerator.ReportColumn.BENEFICIARY,
                     ReportGenerator.ReportColumn.DISBURSER,
                     ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                    ReportGenerator.ReportColumn.MIN_STOCK,
                     ReportGenerator.ReportColumn.PURCHASE_PRICE,
                     ReportGenerator.ReportColumn.TOTAL_VALUE,
                     ReportGenerator.ReportColumn.RECEIVER,
@@ -2259,10 +2301,16 @@ private fun SingleVoucherExportDialog(
                     ReportGenerator.ReportColumn.BENEFICIARY to "الجهة المستفيدة",
                     ReportGenerator.ReportColumn.DISBURSER to "القائم بالصرف",
                     ReportGenerator.ReportColumn.RECEIVER to "اسم المستلم للصنف",
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY to if (isWarehouseItemDeletion) "الكمية المحذوفة" else "الكمية",
+                    ReportGenerator.ReportColumn.MIN_STOCK to if (isWarehouseItemDeletion) "الكمية المتبقية بعد الحذف" else "حد الطلب",
                     ReportGenerator.ReportColumn.ITEM_STATUS to "الملاحظة"
                 )
             }
-            val title = "${v.voucherType.titleAr} - ${compactVoucherNumber(v.voucherNumber)}"
+            val title = when {
+                isWarehouseItemDeletion -> "حذف صنف من المخزن - ${compactVoucherNumber(v.voucherNumber)}"
+                isWarehouseItemAddition -> "توريد وارد - ${compactVoucherNumber(v.voucherNumber)}"
+                else -> "${v.voucherType.titleAr} - ${compactVoucherNumber(v.voucherNumber)}"
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
                     onClick = {
