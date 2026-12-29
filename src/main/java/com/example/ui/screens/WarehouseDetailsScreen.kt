@@ -1677,6 +1677,9 @@ private fun WarehouseInventorySpreadsheet(
                         it.disbursedVoucherId == null
                 }
                 .groupBy { it.itemId }
+            val itemsWithExcludedRows = serialRecords.asSequence()
+                .filter { it.warehouseId == warehouseId && it.isExcluded && it.disbursedVoucherId == null }
+                .mapTo(mutableSetOf()) { it.itemId }
 
             items.distinctBy { it.itemId }.forEach { stock ->
                 val latestLine = latestLineByItem[stock.itemId]
@@ -1719,30 +1722,34 @@ private fun WarehouseInventorySpreadsheet(
                         )
                     }
                 } else {
-                    // Missing unit rows are generated asynchronously from the stock balance.
-                    // Do not allocate one temporary object per stock unit while Room catches up:
-                    // a large balance could otherwise allocate hundreds of thousands of rows.
-                    val receiverLine = latestLine
-                    add(
-                        WarehouseSpreadsheetRow(
-                            stock = stock,
-                            serial = null,
-                            selectionKey = "item:${stock.itemId}:pending",
-                            sequence = 1,
-                            receiverName = latestVoucherItem?.itemReceiverName?.trim()
-                                ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty(),
-                            fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
-                            fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
-                            fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
-                            fallbackNotes = latestVoucherItem?.notes.orEmpty(),
-                            fuelType = stock.fuelType.ifBlank { "—" },
-                            tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty(),
-                            latestVoucherId = latestVoucher?.id,
-                            latestVoucherItemId = latestVoucherItem?.id,
-                            receiverVoucherId = receiverLine?.first?.voucher?.id,
-                            receiverVoucherItemId = receiverLine?.second?.id
+                    // Do not leave a blank active-stock placeholder after every active row
+                    // was deleted while excluded units remain available in the excluded tab.
+                    val shouldShowPendingRow = isExcluded ||
+                        stock.currentStock > 0.0001 ||
+                        stock.itemId !in itemsWithExcludedRows
+                    if (shouldShowPendingRow) {
+                        val receiverLine = latestLine
+                        add(
+                            WarehouseSpreadsheetRow(
+                                stock = stock,
+                                serial = null,
+                                selectionKey = "item:${stock.itemId}:pending",
+                                sequence = 1,
+                                receiverName = latestVoucherItem?.itemReceiverName?.trim()
+                                    ?.takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty(),
+                                fallbackStatus = latestVoucherItem?.itemStatus.orEmpty(),
+                                fallbackSubUnit = latestVoucherItem?.serialSubUnit.orEmpty(),
+                                fallbackStatusDate = latestVoucherItem?.serialStatusDate.orEmpty(),
+                                fallbackNotes = latestVoucherItem?.notes.orEmpty(),
+                                fuelType = stock.fuelType.ifBlank { "—" },
+                                tankCapacity = stock.fuelTankCapacity.takeIf { it > 0.0 }?.toString().orEmpty(),
+                                latestVoucherId = latestVoucher?.id,
+                                latestVoucherItemId = latestVoucherItem?.id,
+                                receiverVoucherId = receiverLine?.first?.voucher?.id,
+                                receiverVoucherItemId = receiverLine?.second?.id
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
