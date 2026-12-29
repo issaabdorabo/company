@@ -734,6 +734,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                 put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
+                put("manageableItemCategories", JSONArray(grant.manageableItemCategories))
                             })
                         }
                     })
@@ -897,6 +898,9 @@ class UserPreferencesManager(private val context: Context) {
                     restrictItemCategories = obj.optBoolean("restrictItemCategories", false),
                     visibleItemCategories = obj.optJSONArray("visibleItemCategories")?.let { arr ->
                         (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                    }.orEmpty(),
+                    manageableItemCategories = obj.optJSONArray("manageableItemCategories")?.let { categories ->
+                        (0 until categories.length()).map { categories.optString(it) }.filter { it.isNotBlank() }
                     }.orEmpty(),
                     restrictPersonnelMainUnits = obj.optBoolean("restrictPersonnelMainUnits", false),
                     visiblePersonnelMainUnits = obj.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
