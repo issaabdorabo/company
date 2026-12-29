@@ -114,11 +114,6 @@ fun MultiDeviceControlSection(
     val manageableWarehouses = remember(availableWarehouses, manageableWarehouseIds) {
         availableWarehouses.filter { it.id in manageableWarehouseIds }
     }
-    val delegatedCategoryGrantLimits = remember(devicePermissions) {
-        devicePermissions.warehousePermissions
-            .filter { it.canView && it.canManageSubDevicePermissions }
-            .associate { it.warehouseId to it.manageableItemCategories }
-    }
     val availableItems by viewModel.items.collectAsState()
     val availablePersonnelRecords by viewModel.personnelRecords.collectAsState()
     val availablePersonnelLookupOptions by viewModel.personnelLookupOptions.collectAsState()
@@ -127,6 +122,13 @@ fun MultiDeviceControlSection(
             .filter { it.isNotBlank() && !it.equals("عام", ignoreCase = true) }
             .distinct()
             .sorted()
+    }
+    val delegatedCategoryGrantLimits = remember(devicePermissions, permissionCategories) {
+        devicePermissions.warehousePermissions
+            .filter { it.canView && it.canManageSubDevicePermissions }
+            .associate { grant ->
+                grant.warehouseId to if (grant.restrictItemCategories) grant.visibleItemCategories else permissionCategories
+            }
     }
     val permissionMainUnits = remember(availablePersonnelRecords, availablePersonnelLookupOptions) {
         (availablePersonnelLookupOptions.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
@@ -541,6 +543,7 @@ fun MultiDeviceControlSection(
                             slot = slot,
                             warehouses = availableWarehouses,
                             itemCategories = permissionCategories,
+                            manageableMembers = managedWorkspaceMembers.filterNot { it.userId == slot.id },
                             personnelMainUnits = permissionMainUnits,
                             currentTimeMillis = nowMillis,
                             onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
@@ -863,7 +866,6 @@ fun MultiDeviceControlSection(
                                     onDelete = { },
                                     showDeviceActions = false,
                                     allowOwnerOnlyPermissions = false,
-                                    allowSelfManagerRevocation = member.isCurrentUser,
                                     allowAllWarehouseSelection = false,
                                      permissionEditingEnabled = isCloudConnected,
                                      categoryGrantLimits = delegatedCategoryGrantLimits
@@ -1028,6 +1030,7 @@ private fun SubDeviceManagementCard(
     slot: LinkedSubDevice,
     warehouses: List<Warehouse>,
     itemCategories: List<String>,
+    manageableMembers: List<ManagedSubDeviceMember> = emptyList(),
     personnelMainUnits: List<String>,
     currentTimeMillis: Long,
     onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
@@ -1036,7 +1039,6 @@ private fun SubDeviceManagementCard(
     onDelete: () -> Unit,
     showDeviceActions: Boolean = true,
     allowOwnerOnlyPermissions: Boolean = true,
-    allowSelfManagerRevocation: Boolean = false,
     allowAllWarehouseSelection: Boolean = true,
     permissionEditingEnabled: Boolean = true,
     categoryGrantLimits: Map<Long, List<String>>? = null
@@ -1044,6 +1046,9 @@ private fun SubDeviceManagementCard(
     var canAddItems by remember(slot.id, slot.canAddItems) { mutableStateOf(slot.canAddItems) }
     var canBackup by remember(slot.id, slot.canBackup) { mutableStateOf(slot.canBackup) }
     var canViewAll by remember(slot.id, slot.canViewAllWarehouses) { mutableStateOf(slot.canViewAllWarehouses) }
+    var manageableSubUserIds by remember(slot.id, slot.warehousePermissions) {
+        mutableStateOf(slot.warehousePermissions.flatMap { it.manageableSubUserIds }.distinct())
+    }
     var grants by remember(slot.id, slot.warehousePermissions, warehouses, categoryGrantLimits) {
         mutableStateOf(
             slot.warehousePermissions.filter { grant ->
@@ -1092,11 +1097,14 @@ private fun SubDeviceManagementCard(
         nextDeleteItem: Boolean = deleteItem,
         nextEditCatalogItems: Boolean = editCatalogItems,
         nextEditGeneral: Boolean = editGeneral,
-        nextManageUnitsAndCategories: Boolean = manageUnitsAndCategories
+        nextManageUnitsAndCategories: Boolean = manageUnitsAndCategories,
+        nextManageableSubUserIds: List<String> = manageableSubUserIds
     ) {
         onUpdatePermissions(
             nextCanAddItems, false, false, nextEditGeneral, nextCanBackup, nextCanViewAll,
-            nextGrants, false, nextDeleteItem, false, false, false, false,
+            nextGrants.map { grant ->
+                if (grant.canManageSubDevicePermissions) grant.copy(manageableSubUserIds = nextManageableSubUserIds) else grant
+            }, false, nextDeleteItem, false, false, false, false,
             nextEditCatalogItems, nextManageUnitsAndCategories
         )
     }
@@ -1166,17 +1174,60 @@ private fun SubDeviceManagementCard(
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem, enabled = permissionEditingEnabled) { enabled -> deleteItem = enabled; publish(nextDeleteItem = enabled) }
                 PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup, enabled = permissionEditingEnabled) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
-                if (allowOwnerOnlyPermissions || allowSelfManagerRevocation) {
+                if (allowOwnerOnlyPermissions) {
                     val canManageSubPermissions = grants.any { it.canManageSubDevicePermissions }
                     PermissionSwitchRow(
                         "السماح بإدارة صلاحيات هذا الحساب وصلاحيات المستخدمين الفرعيين",
                         canManageSubPermissions,
-                        enabled = permissionEditingEnabled && (allowOwnerOnlyPermissions || canManageSubPermissions)
+                        enabled = permissionEditingEnabled
                     ) { enabled ->
+                        val nextIds = if (enabled) manageableSubUserIds else emptyList()
+                        manageableSubUserIds = nextIds
                         grants = grants.map { grant ->
-                            grant.copy(canManageSubDevicePermissions = enabled && grant.canView)
+                            grant.copy(
+                                canManageSubDevicePermissions = enabled && grant.canView,
+                                manageableSubUserIds = if (enabled && grant.canView) nextIds else emptyList(),
+                                manageableItemCategories = emptyList()
+                            )
                         }
-                        publish(nextGrants = grants)
+                        publish(nextGrants = grants, nextManageableSubUserIds = nextIds)
+                    }
+                    if (grants.any { it.canManageSubDevicePermissions }) {
+                        Text(
+                            "المستخدمون الفرعيون الذين يُسمح لهذا المفوّض بإدارة صلاحياتهم",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (manageableMembers.isEmpty()) {
+                            Text(
+                                "لا يوجد مستخدمون فرعيون آخرون مرتبطون بالحساب الرئيسي حالياً.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(manageableMembers.filterNot { it.userId == slot.id }) { member ->
+                                    val memberLabel = member.displayName.ifBlank { member.email.ifBlank { "مستخدم فرعي" } }
+                                    FilterChip(
+                                        enabled = permissionEditingEnabled,
+                                        selected = member.userId in manageableSubUserIds,
+                                        onClick = {
+                                            val nextIds = if (member.userId in manageableSubUserIds) {
+                                                manageableSubUserIds - member.userId
+                                            } else {
+                                                manageableSubUserIds + member.userId
+                                            }
+                                            manageableSubUserIds = nextIds
+                                            grants = grants.map { grant ->
+                                                if (grant.canManageSubDevicePermissions) grant.copy(manageableSubUserIds = nextIds) else grant
+                                            }
+                                            publish(nextGrants = grants, nextManageableSubUserIds = nextIds)
+                                        },
+                                        label = { Text(memberLabel, fontSize = 11.sp, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (allowOwnerOnlyPermissions) {
@@ -1265,45 +1316,6 @@ private fun WarehousePermissionsEditor(
                             canDeleteDeletedExcludedItems = if (isPersonnelWarehouse) false else transformed.canDeleteDeletedExcludedItems
                         )
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
-                    }
-                    if (categoryGrantLimits == null && current.canManageSubDevicePermissions) {
-                        Text(
-                            "الفئات التي يُسمح لهذا المفوّض بمنحها للمستخدمين الفرعيين",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items(itemCategories) { category ->
-                                FilterChip(
-                                    enabled = allowPermissionChanges,
-                                    selected = current.manageableItemCategories.any {
-                                        permissionCategoryKey(it) == permissionCategoryKey(category)
-                                    },
-                                    onClick = {
-                                        update {
-                                            val next = if (it.manageableItemCategories.any { value ->
-                                                permissionCategoryKey(value) == permissionCategoryKey(category)
-                                            }) {
-                                                it.manageableItemCategories.filterNot { value ->
-                                                    permissionCategoryKey(value) == permissionCategoryKey(category)
-                                                }
-                                            } else {
-                                                it.manageableItemCategories + category
-                                            }
-                                            it.copy(manageableItemCategories = next)
-                                        }
-                                    },
-                                    label = { Text(category, fontSize = 11.sp, maxLines = 1) }
-                                )
-                            }
-                        }
-                        if (current.manageableItemCategories.isEmpty()) {
-                            Text(
-                                "لم تُمنح له فئات لإدارتها؛ لن يستطيع منح صلاحية عرض أصناف أو حركات لأي فئة.",
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
                     }
                     if (!isPersonnelWarehouse) {
                         PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates, enabled = allowPermissionChanges) { enabled ->
@@ -1424,7 +1436,7 @@ private fun WarehousePermissionsEditor(
                         if (current.restrictItemCategories) {
                             Text(
                                 if (categoryGrantLimits == null) "الفئات المسموح بعرض أصنافها وحركاتها"
-                                else "الفئات التي يمكن لهذا المستخدم منحه صلاحية عرضها",
+                                else "الفئات المسموح لهذا المستخدم بعرض أصنافها وحركاتها",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold
                             )
