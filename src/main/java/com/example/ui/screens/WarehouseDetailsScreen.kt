@@ -377,6 +377,7 @@ fun WarehouseDetailsScreen(
                     warehouseId = warehouse.id,
                     itemId = itemId,
                     serialRecordIds = selectedIds,
+                    relatedDeletedItemNames = targets.map { it.itemName }.filter { it.isNotBlank() }.distinct(),
                     onDone = { next() }
                 )
             }
@@ -1016,7 +1017,8 @@ fun WarehouseDetailsScreen(
                                             WarehouseRowDeletionTarget(
                                                 itemId = row.stock.itemId,
                                                 serialRecordId = serial.id,
-                                                isExcluded = serial.isExcluded
+                                                isExcluded = serial.isExcluded,
+                                                itemName = row.stock.itemName
                                             )
                                         }
                                 }.distinctBy { it.serialRecordId }
@@ -1540,7 +1542,8 @@ private fun WarehouseHeaderActionButton(
 private data class WarehouseRowDeletionTarget(
     val itemId: Long,
     val serialRecordId: Long,
-    val isExcluded: Boolean
+    val isExcluded: Boolean,
+    val itemName: String
 )
 
 private data class WarehouseSpreadsheetRow(
