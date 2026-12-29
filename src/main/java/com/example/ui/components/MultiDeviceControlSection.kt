@@ -1103,7 +1103,9 @@ private fun SubDeviceManagementCard(
         onUpdatePermissions(
             nextCanAddItems, false, false, nextEditGeneral, nextCanBackup, nextCanViewAll,
             nextGrants.map { grant ->
-                if (grant.canManageSubDevicePermissions) grant.copy(manageableSubUserIds = nextManageableSubUserIds) else grant
+                grant.copy(
+                    manageableSubUserIds = if (grant.canManageSubDevicePermissions) nextManageableSubUserIds else emptyList()
+                )
             }, false, nextDeleteItem, false, false, false, false,
             nextEditCatalogItems, nextManageUnitsAndCategories
         )
