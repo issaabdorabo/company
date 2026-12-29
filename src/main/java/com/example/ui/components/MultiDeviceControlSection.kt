@@ -1159,7 +1159,7 @@ private fun SubDeviceManagementCard(
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems, enabled = permissionEditingEnabled, enabled = permissionEditingEnabled) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems, enabled = permissionEditingEnabled) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems, enabled = permissionEditingEnabled) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
                 PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories, enabled = permissionEditingEnabled) { enabled -> manageUnitsAndCategories = enabled; publish(nextManageUnitsAndCategories = enabled) }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral, enabled = permissionEditingEnabled) { enabled -> editGeneral = enabled; publish(nextEditGeneral = enabled) }
@@ -1168,7 +1168,11 @@ private fun SubDeviceManagementCard(
                 PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup, enabled = permissionEditingEnabled) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
                 if (allowOwnerOnlyPermissions || allowSelfManagerRevocation) {
                     val canManageSubPermissions = grants.any { it.canManageSubDevicePermissions }
-                    PermissionSwitchRow("السماح بإدارة صلاحيات هذا الحساب وصلاحيات المستخدمين الفرعيين", canManageSubPermissions, enabled = permissionEditingEnabled) { enabled ->
+                    PermissionSwitchRow(
+                        "السماح بإدارة صلاحيات هذا الحساب وصلاحيات المستخدمين الفرعيين",
+                        canManageSubPermissions,
+                        enabled = permissionEditingEnabled && (allowOwnerOnlyPermissions || canManageSubPermissions)
+                    ) { enabled ->
                         grants = grants.map { grant ->
                             grant.copy(canManageSubDevicePermissions = enabled && grant.canView)
                         }
@@ -1516,13 +1520,13 @@ private fun CreateSubDeviceDialog(
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الجهاز / الموظف") }, modifier = Modifier.fillMaxWidth().testTag("new_sub_device_name_input"), singleLine = true, isError = duplicateName)
                 if (duplicateName) Text("هذا الاسم مستخدم لجهاز مسجل مسبقاً. اختر اسماً مختلفاً.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 Text("الصلاحيات العامة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAdd) { canAdd = it }
-                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", canEditCatalogItems) { canEditCatalogItems = it }
-                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", canManageUnitsAndCategories) { canManageUnitsAndCategories = it }
-                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", canEditGeneral) { canEditGeneral = it }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAdd, enabled = permissionEditingEnabled) { canAdd = it }
+                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", canEditCatalogItems, enabled = permissionEditingEnabled) { canEditCatalogItems = it }
+                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", canManageUnitsAndCategories, enabled = permissionEditingEnabled) { canManageUnitsAndCategories = it }
+                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", canEditGeneral, enabled = permissionEditingEnabled) { canEditGeneral = it }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", canDeleteItem) { canDeleteItem = it }
-                PermissionSwitchRow("النسخ الاحتياطي المحلي والسحابي وتصدير JSON", canBackup) { canBackup = it }
+                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", canDeleteItem, enabled = permissionEditingEnabled) { canDeleteItem = it }
+                PermissionSwitchRow("النسخ الاحتياطي المحلي والسحابي وتصدير JSON", canBackup, enabled = permissionEditingEnabled) { canBackup = it }
                 WarehousePermissionsEditor(
                     warehouses = warehouses,
                     itemCategories = itemCategories,
