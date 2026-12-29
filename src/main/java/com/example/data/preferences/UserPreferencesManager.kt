@@ -735,6 +735,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                 put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
                 put("manageableItemCategories", JSONArray(grant.manageableItemCategories))
+                put("manageableSubUserIds", JSONArray(grant.manageableSubUserIds))
                             })
                         }
                     })
@@ -855,6 +856,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                 put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
                 put("manageableItemCategories", JSONArray(grant.manageableItemCategories))
+                put("manageableSubUserIds", JSONArray(grant.manageableSubUserIds))
             })
         }
         return arr.toString()
@@ -902,6 +904,9 @@ class UserPreferencesManager(private val context: Context) {
                     }.orEmpty(),
                     manageableItemCategories = obj.optJSONArray("manageableItemCategories")?.let { categories ->
                         (0 until categories.length()).map { categories.optString(it) }.filter { it.isNotBlank() }
+                    }.orEmpty(),
+                    manageableSubUserIds = obj.optJSONArray("manageableSubUserIds")?.let { ids ->
+                        (0 until ids.length()).map { ids.optString(it) }.filter { it.isNotBlank() }.distinct()
                     }.orEmpty(),
                     restrictPersonnelMainUnits = obj.optBoolean("restrictPersonnelMainUnits", false),
                     visiblePersonnelMainUnits = obj.optJSONArray("visiblePersonnelMainUnits")?.let { arr ->
