@@ -104,6 +104,7 @@ REVOKE ALL ON FUNCTION private.can_read_stock_operation_categories(uuid, uuid[],
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.can_read_stock_operation_categories(uuid, uuid[], jsonb)
   TO authenticated;
+GRANT USAGE ON SCHEMA private TO authenticated;
 
 DROP POLICY IF EXISTS operations_read ON public.stock_operations;
 CREATE POLICY operations_read
