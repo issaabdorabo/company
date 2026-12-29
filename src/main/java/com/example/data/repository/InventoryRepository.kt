@@ -62,6 +62,13 @@ data class WarehouseStockAdjustmentResult(
     val previousQuantity: Double
 )
 
+data class PermanentWarehouseItemDeletionResult(
+    val deletedSerialRecords: List<ItemUnitSerialRecord>,
+    val adjustmentVoucherId: Long?,
+    val deletedQuantity: Double,
+    val remainingQuantity: Double
+)
+
 internal data class SerialUnitDeletionPlan(
     val recordsToDelete: List<ItemUnitSerialRecord>,
     val excessRecordsToDelete: Int,
@@ -1194,7 +1201,8 @@ class InventoryRepository(
                     newQuantity = currentStock + quantity,
                     reasonNote = "",
                     actorName = actorName,
-                    actorDeviceName = actorDeviceName
+                    actorDeviceName = actorDeviceName,
+                    voucherSupplierName = "توريد إلى المخزن"
                 )
             } else {
                 warehouseItemAssociationDao.insertAssociation(
@@ -1221,7 +1229,8 @@ class InventoryRepository(
                         newQuantity = quantity,
                         reasonNote = "",
                         actorName = actorName,
-                        actorDeviceName = actorDeviceName
+                        actorDeviceName = actorDeviceName,
+                        voucherSupplierName = "توريد إلى المخزن"
                     )
                 }
             }
@@ -1276,18 +1285,32 @@ class InventoryRepository(
         warehouseId: Long,
         itemId: Long,
         actorName: String = "",
-        actorDeviceName: String = "الجهاز الرئيسي"
-    ): Pair<List<ItemUnitSerialRecord>, Long?> = withContext(Dispatchers.IO) {
+        actorDeviceName: String = "الجهاز الرئيسي",
+        relatedDeletedItemNames: List<String> = emptyList()
+    ): PermanentWarehouseItemDeletionResult = withContext(Dispatchers.IO) {
         database.withTransaction {
             val deletedSerialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
                 .distinctBy { it.id }
-            val adjustmentId = adjustWarehouseStock(
+            val item = itemDao.getItemById(itemId)
+            val relatedNames = (relatedDeletedItemNames + item?.name.orEmpty())
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            val adjustment = adjustWarehouseStockAndReturnPreviousQuantity(
                 warehouseId = warehouseId,
                 itemId = itemId,
                 newQuantity = 0.0,
-                reasonNote = "تصفير رصيد بعد حذف صف من المخزن",
+                reasonNote = "حذف صنف نهائياً من المخزن",
                 actorName = actorName,
-                actorDeviceName = actorDeviceName
+                actorDeviceName = actorDeviceName,
+                voucherSupplierName = "حذف صنف من المخزن",
+                voucherItemQuantity = calculateWarehouseItemStock(warehouseId, itemId),
+                voucherItemNotes = JSONObject()
+                    .put("kind", "WAREHOUSE_ITEM_DELETION")
+                    .put("deletedQuantity", calculateWarehouseItemStock(warehouseId, itemId))
+                    .put("remainingQuantity", 0.0)
+                    .put("itemNames", JSONArray().apply { relatedNames.forEach(::put) })
+                    .toString()
             )
             itemUnitSerialDao.deleteAllSerialsForWarehouseItem(warehouseId, itemId)
             // Create or update the removed-membership tombstone. Some catalogue items
@@ -1303,7 +1326,12 @@ class InventoryRepository(
                     isRemoved = true
                 )).copy(isRemoved = true)
             )
-            deletedSerialRecords to adjustmentId
+            PermanentWarehouseItemDeletionResult(
+                deletedSerialRecords = deletedSerialRecords,
+                adjustmentVoucherId = adjustment.voucherId,
+                deletedQuantity = adjustment.previousQuantity,
+                remainingQuantity = 0.0
+            )
         }
     }
 
@@ -1393,7 +1421,9 @@ class InventoryRepository(
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي",
         voucherSupplierName: String = "تسوية جردية للمخزون",
-        preventSerialStockDecrease: Boolean = false
+        preventSerialStockDecrease: Boolean = false,
+        voucherItemQuantity: Double? = null,
+        voucherItemNotes: String? = null
     ): WarehouseStockAdjustmentResult = withContext(Dispatchers.IO) {
         database.withTransaction {
             require(newQuantity.isFinite() && newQuantity >= 0.0) { "كمية الرصيد لا يمكن أن تكون سالبة" }
@@ -1444,10 +1474,10 @@ class InventoryRepository(
                         itemName = item?.name ?: "صنف",
                         itemUnit = item?.unit ?: "حبة",
                         packageQuantity = 0.0,
-                        singleQuantity = newQuantity,
-                        quantity = newQuantity,
+                        singleQuantity = voucherItemQuantity ?: newQuantity,
+                        quantity = voucherItemQuantity ?: newQuantity,
                         unitPrice = item?.purchasePrice ?: 0.0,
-                        notes = reasonNote
+                        notes = voucherItemNotes ?: reasonNote
                     )
                 )
             )
