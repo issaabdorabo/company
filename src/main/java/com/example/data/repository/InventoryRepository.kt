@@ -108,17 +108,33 @@ internal fun planSerialUnitDeletion(
     selectedRecordIds: Set<Long>,
     currentQuantity: Double
 ): SerialUnitDeletionPlan {
-    // A selected row is an explicit deletion request. Never leave a selected
-    // serial record in place merely because the item has extra/stale serial rows.
     val selectedRows = activeRows.filter { it.id in selectedRecordIds }
     val availableQuantity = currentQuantity.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-    val balanceReduction = minOf(availableQuantity, selectedRows.sumOf { it.quantity.coerceAtLeast(0).toDouble() })
-    val excessRecords = (selectedRows.sumOf { it.quantity.coerceAtLeast(0) } - balanceReduction.toInt()).coerceAtLeast(0)
+    val expectedSerialCount = availableQuantity.toInt()
+    val excessRowCount = (activeRows.size - expectedSerialCount).coerceAtLeast(0)
+
+    if (excessRowCount > 0) {
+        // Rows beyond the real stock count are stale/surplus rows. Delete only
+        // the selected surplus rows, preserving the rows that still represent
+        // the actual on-hand stock and leaving its balance unchanged.
+        val rowsToDelete = selectedRows
+            .sortedWith(compareByDescending<ItemUnitSerialRecord> { it.unitIndex }.thenByDescending { it.id })
+            .take(minOf(excessRowCount, selectedRows.size))
+        val deletedIds = rowsToDelete.mapTo(mutableSetOf()) { it.id }
+        return SerialUnitDeletionPlan(
+            recordsToDelete = rowsToDelete,
+            excessRecordsToDelete = rowsToDelete.size,
+            balanceReduction = 0.0,
+            retainedSelectedRecordIds = selectedRecordIds - deletedIds
+        )
+    }
+
+    val deletedIds = selectedRows.mapTo(mutableSetOf()) { it.id }
     return SerialUnitDeletionPlan(
         recordsToDelete = selectedRows,
-        excessRecordsToDelete = excessRecords,
-        balanceReduction = balanceReduction,
-        retainedSelectedRecordIds = emptySet()
+        excessRecordsToDelete = 0,
+        balanceReduction = minOf(availableQuantity, selectedRows.size.toDouble()),
+        retainedSelectedRecordIds = selectedRecordIds - deletedIds
     )
 }
 
@@ -2530,7 +2546,7 @@ class InventoryRepository(
                 adjustmentVoucherId = adjustmentId,
                 excessRecordsDeleted = deletionPlan.excessRecordsToDelete,
                 balanceReduced = deletionPlan.balanceReduction,
-                retainedSelectedRecordIds = emptySet(),
+                retainedSelectedRecordIds = deletionPlan.retainedSelectedRecordIds,
                 archiveRecords = emptyList()
             )
         }
