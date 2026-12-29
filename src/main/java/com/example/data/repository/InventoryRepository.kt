@@ -108,33 +108,17 @@ internal fun planSerialUnitDeletion(
     selectedRecordIds: Set<Long>,
     currentQuantity: Double
 ): SerialUnitDeletionPlan {
+    // A selected row is an explicit deletion request. Never leave a selected
+    // serial record in place merely because the item has extra/stale serial rows.
     val selectedRows = activeRows.filter { it.id in selectedRecordIds }
     val availableQuantity = currentQuantity.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-    val expectedSerialCount = availableQuantity.toInt()
-    val excessRowCount = (activeRows.size - expectedSerialCount).coerceAtLeast(0)
-
-    if (excessRowCount > 0) {
-        // Stale rows are removed from the highest visible sequence down. This keeps
-        // the first current unit numbers associated with the physical stock balance.
-        val rowsToDelete = selectedRows
-            .sortedWith(compareByDescending<ItemUnitSerialRecord> { it.unitIndex }.thenByDescending { it.id })
-            .take(minOf(excessRowCount, selectedRows.size))
-        val deletedIds = rowsToDelete.mapTo(mutableSetOf()) { it.id }
-        return SerialUnitDeletionPlan(
-            recordsToDelete = rowsToDelete,
-            excessRecordsToDelete = rowsToDelete.size,
-            balanceReduction = 0.0,
-            retainedSelectedRecordIds = selectedRecordIds - deletedIds
-        )
-    }
-
-    val rowsToDelete = selectedRows
-    val deletedIds = rowsToDelete.mapTo(mutableSetOf()) { it.id }
+    val balanceReduction = minOf(availableQuantity, selectedRows.sumOf { it.quantity.coerceAtLeast(0).toDouble() })
+    val excessRecords = (selectedRows.sumOf { it.quantity.coerceAtLeast(0) } - balanceReduction.toInt()).coerceAtLeast(0)
     return SerialUnitDeletionPlan(
-        recordsToDelete = rowsToDelete,
-        excessRecordsToDelete = 0,
-        balanceReduction = minOf(availableQuantity, rowsToDelete.size.toDouble()),
-        retainedSelectedRecordIds = selectedRecordIds - deletedIds
+        recordsToDelete = selectedRows,
+        excessRecordsToDelete = excessRecords,
+        balanceReduction = balanceReduction,
+        retainedSelectedRecordIds = emptySet()
     )
 }
 
@@ -2446,6 +2430,26 @@ class InventoryRepository(
         if (changedRows.isNotEmpty()) itemUnitSerialDao.insertOrUpdateSerials(changedRows)
     }
 
+    private suspend fun hideWarehouseItemAfterLastActiveRowDeletion(
+        warehouseId: Long,
+        itemId: Long,
+        remainingQuantity: Double
+    ) {
+        if (remainingQuantity > 0.0001) return
+        if (itemUnitSerialDao.getActiveSerialCount(warehouseId, itemId) > 0) return
+        if (itemUnitSerialDao.getExcludedSerialsList(warehouseId, itemId).isNotEmpty()) return
+        val existing = warehouseItemAssociationDao.getAllAssociationsList()
+            .firstOrNull { it.warehouseId == warehouseId && it.itemId == itemId }
+        warehouseItemAssociationDao.insertAssociation(
+            (existing ?: WarehouseItemAssociation(
+                warehouseId = warehouseId,
+                itemId = itemId,
+                customMinStock = null,
+                isRemoved = true
+            )).copy(isRemoved = true)
+        )
+    }
+
     /**
      * Remove selected units by their permanent hidden IDs and reduce the absolute
      * warehouse balance in the same transaction.
@@ -2489,13 +2493,15 @@ class InventoryRepository(
                         actorDeviceName = actorDeviceName
                     )
                 } else null
+                val remainingQuantity = (currentQuantity - balanceReduction).coerceAtLeast(0.0)
+                hideWarehouseItemAfterLastActiveRowDeletion(warehouseId, itemId, remainingQuantity)
                 return@withTransaction SerialUnitDeletionResult(
                     deletedRecords = selectedRows,
                     adjustmentVoucherId = adjustmentId,
                     excessRecordsDeleted = (removedQuantity - balanceReduction).toInt().coerceAtLeast(0),
                     balanceReduced = balanceReduction,
                     retainedSelectedRecordIds = emptySet(),
-                    archiveRecords = selectedRows
+                    archiveRecords = emptyList()
                 )
             }
             val deletionPlan = planSerialUnitDeletion(activeRows, serialRecordIds, currentQuantity)
@@ -2517,12 +2523,15 @@ class InventoryRepository(
                 )
             } else null
 
+            val remainingQuantity = (currentQuantity - deletionPlan.balanceReduction).coerceAtLeast(0.0)
+            hideWarehouseItemAfterLastActiveRowDeletion(warehouseId, itemId, remainingQuantity)
             SerialUnitDeletionResult(
                 deletedRecords = deletionPlan.recordsToDelete,
                 adjustmentVoucherId = adjustmentId,
                 excessRecordsDeleted = deletionPlan.excessRecordsToDelete,
                 balanceReduced = deletionPlan.balanceReduction,
-                retainedSelectedRecordIds = deletionPlan.retainedSelectedRecordIds
+                retainedSelectedRecordIds = emptySet(),
+                archiveRecords = emptyList()
             )
         }
     }
