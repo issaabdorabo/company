@@ -2075,6 +2075,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(permissions.canEditCatalogItems))
                 put("canManageUnitsAndCategories", kotlinx.serialization.json.JsonPrimitive(permissions.canManageUnitsAndCategories))
                 put("canManageSubDevicePermissions", kotlinx.serialization.json.JsonPrimitive(grant.canManageSubDevicePermissions))
+                put("manageableItemCategories", kotlinx.serialization.json.JsonArray(grant.manageableItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                 put("canBackup", kotlinx.serialization.json.JsonPrimitive(permissions.canBackup))
             }
         }
