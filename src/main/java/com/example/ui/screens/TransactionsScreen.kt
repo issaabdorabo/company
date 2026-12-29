@@ -1316,6 +1316,30 @@ fun TransactionsScreen(
  * Expandable Voucher Card: clicking the card toggles an expandable view
  * showing all item lines and full transaction details, with action buttons to Export PDF & Excel!
  */
+private data class WarehouseItemDeletionMetadata(
+    val deletedQuantity: Double,
+    val remainingQuantity: Double,
+    val itemNames: List<String>
+)
+
+private fun parseWarehouseItemDeletionMetadata(notes: String): WarehouseItemDeletionMetadata? =
+    runCatching {
+        val json = JSONObject(notes)
+        if (json.optString("kind") != "WAREHOUSE_ITEM_DELETION") return@runCatching null
+        val names = json.optJSONArray("itemNames")
+        WarehouseItemDeletionMetadata(
+            deletedQuantity = json.optDouble("deletedQuantity", 0.0),
+            remainingQuantity = json.optDouble("remainingQuantity", 0.0),
+            itemNames = buildList {
+                if (names != null) {
+                    for (index in 0 until names.length()) {
+                        names.optString(index).trim().takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                }
+            }
+        )
+    }.getOrNull()
+
 @Composable
 private fun ExpandableVoucherCard(
     vWithItems: VoucherWithItems,
@@ -1334,13 +1358,20 @@ private fun ExpandableVoucherCard(
 ) {
     val v = vWithItems.voucher
     var isExpanded by remember { mutableStateOf(false) }
+    var showDeletedQuantityColumn by remember(v.id) { mutableStateOf(true) }
+    var showRemainingQuantityColumn by remember(v.id) { mutableStateOf(true) }
 
-    val isWarehouseItemDeletion = v.isStockAdjustment &&
-        v.notes.contains("حذف نهائي لبيانات الصنف من جدول المخزن", ignoreCase = true)
+    val isWarehouseItemDeletion = v.isStockAdjustment && (
+        v.supplierName == "حذف صنف من المخزن" ||
+            vWithItems.items.any { parseWarehouseItemDeletionMetadata(it.notes) != null } ||
+            v.notes.contains("حذف نهائي لبيانات الصنف من جدول المخزن", ignoreCase = true)
+        )
+    val isWarehouseItemAddition = v.isStockAdjustment && v.supplierName == "توريد إلى المخزن"
     val isExcludedStockAdjustment = v.isStockAdjustment && v.supplierName == "استبعاد إلى المستبعدات"
     val isExcludedRestoreVoucher = v.isStockAdjustment && v.supplierName == "توريد من المستبعدات"
     val badgeColor = when {
         isWarehouseItemDeletion -> MaterialTheme.colorScheme.error
+        isWarehouseItemAddition -> SuccessGreen
         isExcludedStockAdjustment -> WarningOrange
         isExcludedRestoreVoucher -> SuccessGreen
         v.isStockAdjustment -> InfoBlue
@@ -1352,6 +1383,7 @@ private fun ExpandableVoucherCard(
     }
     val typeIcon = when {
         isWarehouseItemDeletion -> Icons.Default.Delete
+        isWarehouseItemAddition -> Icons.Default.ArrowDownward
         isExcludedStockAdjustment -> Icons.Default.Inventory2
         isExcludedRestoreVoucher -> Icons.Default.ArrowDownward
         v.isStockAdjustment -> Icons.Default.Edit
@@ -1406,7 +1438,8 @@ private fun ExpandableVoucherCard(
                             ) {
                                 Text(
                                     text = when {
-                                        isWarehouseItemDeletion -> "حذف صنف من المخزون"
+                                        isWarehouseItemDeletion -> "حذف صنف من المخزن"
+                                        isWarehouseItemAddition -> "إضافة صنف إلى المخزن"
                                         isExcludedStockAdjustment -> "استبعاد إلى المستبعدات"
                                         isExcludedRestoreVoucher -> "أمر توريد من المستبعدات"
                                         v.isStockAdjustment -> "تعديل رصيد المخزون"
@@ -1448,6 +1481,8 @@ private fun ExpandableVoucherCard(
                 if (v.isStockAdjustment) {
                     val line = vWithItems.items.firstOrNull()
                     val actionLabel = when {
+                        isWarehouseItemDeletion -> "الكمية المحذوفة"
+                        isWarehouseItemAddition -> "الرصيد بعد الإضافة"
                         isExcludedStockAdjustment -> "تم استبعاد وحدات من الصنف"
                         isExcludedRestoreVoucher -> "تم توريد وحدات من المستبعدات"
                         else -> "الرصيد المعتمد"
@@ -1456,10 +1491,34 @@ private fun ExpandableVoucherCard(
                         text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | $actionLabel: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isExcludedStockAdjustment) WarningOrange
-                            else if (isExcludedRestoreVoucher) SuccessGreen else MaterialTheme.colorScheme.primary,
+                        color = if (isWarehouseItemDeletion) MaterialTheme.colorScheme.error
+                            else if (isWarehouseItemAddition || isExcludedRestoreVoucher) SuccessGreen
+                            else if (isExcludedStockAdjustment) WarningOrange else MaterialTheme.colorScheme.primary,
                         softWrap = true
                     )
+                    if (isWarehouseItemDeletion) {
+                        val deletionNames = vWithItems.items
+                            .flatMap { parseWarehouseItemDeletionMetadata(it.notes)?.itemNames.orEmpty() }
+                            .distinct()
+                        Text(
+                            text = "الأصناف التي حُذفت: ${deletionNames.ifEmpty { vWithItems.items.map { it.itemName }.distinct() }.joinToString("، ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        vWithItems.items.forEach { deletedItem ->
+                            val metadata = parseWarehouseItemDeletionMetadata(deletedItem.notes)
+                            val values = buildList {
+                                if (showDeletedQuantityColumn) add("الكمية المحذوفة: ${deletedItem.quantity.toInt()} ${deletedItem.itemUnit}")
+                                if (showRemainingQuantityColumn) add("الكمية المتبقية بعد الحذف: ${metadata?.remainingQuantity?.toInt() ?: 0}")
+                            }
+                            if (values.isNotEmpty()) Text(
+                                text = "${deletedItem.itemName}: ${values.joinToString(" | ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                     if (isExcludedStockAdjustment || isExcludedRestoreVoucher) {
                         Text(
                             text = "تفاصيل الحركة: ${v.notes.removePrefix("تعديل رصيد:").trim()}",
@@ -1622,11 +1681,27 @@ private fun ExpandableVoucherCard(
                         }
                     } else {
                         Text(
-                            text = "تفاصيل الأصناف والكميات بالعملية:",
+                            text = if (isWarehouseItemDeletion) "تفاصيل حذف الأصناف والكميات:" else "تفاصيل الأصناف والكميات بالعملية:",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        if (isWarehouseItemDeletion) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = showDeletedQuantityColumn,
+                                    onCheckedChange = { showDeletedQuantityColumn = it }
+                                )
+                                Text("إظهار عمود الكمية المحذوفة", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = showRemainingQuantityColumn,
+                                    onCheckedChange = { showRemainingQuantityColumn = it }
+                                )
+                                Text("إظهار عمود الكمية المتبقية بعد الحذف", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
     
                         Column(
@@ -1657,16 +1732,29 @@ private fun ExpandableVoucherCard(
                                                 add("${qtyVal.toInt()} ${itm.itemUnit}")
                                             }
                                         }.joinToString(" + ")
-                                        Text(
-                                            text = "الكمية: $pkgDetail (المجموع: ${itm.quantity.toInt()} ${itm.itemUnit})",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = badgeColor
-                                        )
+                                        if (isWarehouseItemDeletion) {
+                                            val metadata = parseWarehouseItemDeletionMetadata(itm.notes)
+                                            val deletionValues = buildList {
+                                                if (showDeletedQuantityColumn) add("الكمية المحذوفة: ${itm.quantity.toInt()} ${itm.itemUnit}")
+                                                if (showRemainingQuantityColumn) add("المتبقي بعد الحذف: ${metadata?.remainingQuantity?.toInt() ?: 0}")
+                                            }
+                                            if (deletionValues.isNotEmpty()) Text(
+                                                text = deletionValues.joinToString(" | "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "الكمية: $pkgDetail (المجموع: ${itm.quantity.toInt()} ${itm.itemUnit})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = badgeColor
+                                            )
+                                        }
                                         val unitMeta = listOfNotNull(
                                             itm.itemReceiverName.takeIf { it.isNotBlank() }?.let { "المستلم للصنف: $it" },
                                             itm.serialNumber.takeIf { it.isNotBlank() }?.let { "الرقم المميز: $it" },
                                             itm.itemStatus.takeIf { it.isNotBlank() }?.let { "الحالة: $it" },
-                                            itm.notes.takeIf { it.isNotBlank() }?.let { "ملاحظة: $it" }
+                                            itm.notes.takeIf { it.isNotBlank() && !isWarehouseItemDeletion }?.let { "ملاحظة: $it" }
                                         ).joinToString(" | ")
                                         if (unitMeta.isNotBlank()) {
                                             Text(
