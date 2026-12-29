@@ -6497,8 +6497,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         itemId: Long,
         serialRecordIds: Set<Long>,
         operationContext: String = "",
-        onDone: (SerialUnitDeletionResult) -> Unit = {},
-        relatedDeletedItemNames: List<String> = emptyList()
+        relatedDeletedItemNames: List<String> = emptyList(),
+        onDone: (SerialUnitDeletionResult) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
         viewModelScope.launch {
