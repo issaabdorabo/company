@@ -2140,6 +2140,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canBackup: Boolean = false
     ) {
         viewModelScope.launch(Dispatchers.IO) {
+            if (!_isCloudConnected.value) {
+                _userMessage.emit("لا يمكن تعديل صلاحيات المستخدمين دون اتصال بالإنترنت. اتصل بالإنترنت ثم حاول مجدداً.")
+                return@launch
+            }
             try {
                 val perms = devicePermissions.value
                 check(perms.isMainDevice || perms.warehousePermissions.any {
@@ -2226,6 +2230,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canManageUnitsAndCategories: Boolean = false
     ) {
         viewModelScope.launch {
+            if (!_isCloudConnected.value) {
+                _userMessage.emit("لا يمكن تعديل صلاحيات الجهاز الفرعي دون اتصال بالإنترنت. اتصل بالإنترنت ثم حاول مجدداً.")
+                return@launch
+            }
             linkedSubDevicePermissionMutex.withLock {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
             val knownWarehouses = repository.allWarehouses.first()
