@@ -1586,7 +1586,9 @@ private fun ExpandableVoucherCard(
                 // Summary of line items count
                 Text(
                     text = if (v.isStockAdjustment) {
-                        if (isExcludedStockAdjustment) "الرصيد بعد الاستبعاد: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                        if (isWarehouseItemDeletion) "إجمالي الكمية المحذوفة: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                        else if (isWarehouseItemAddition) "الرصيد بعد الإضافة: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
+                        else if (isExcludedStockAdjustment) "الرصيد بعد الاستبعاد: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
                         else if (isExcludedRestoreVoucher) "الرصيد بعد التوريد: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
                         else "رصيد الصنف بعد التسوية: ${vWithItems.items.sumOf { it.quantity }.toInt()} ${vWithItems.items.firstOrNull()?.itemUnit.orEmpty()}"
                     } else {
