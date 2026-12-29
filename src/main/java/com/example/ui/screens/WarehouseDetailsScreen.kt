@@ -338,24 +338,15 @@ fun WarehouseDetailsScreen(
             return
         }
         val target = queued[index]
-        val category = categoryByItemId[target.itemId] ?: target.category
         val next = { performPendingWarehouseItemDeletion(index + 1) }
-        when {
-            showExcludedSection -> viewModel.deleteExcludedSerialUnitsForItem(
+        if (showExcludedSection) {
+            viewModel.deleteExcludedSerialUnitsForItem(
                 warehouseId = warehouse.id,
                 itemId = target.itemId,
                 onDone = next
             )
-            isMachineryWarehouseCategory(category) ||
-                isMachineryWarehouseCategory(selectedCategoryFilter.orEmpty()) ||
-                isAmmunitionWarehouseCategory(category) ||
-                isAmmunitionWarehouseCategory(selectedCategoryFilter.orEmpty()) ->
-                viewModel.permanentlyDeleteItemFromWarehouse(
-                    warehouseId = warehouse.id,
-                    itemId = target.itemId,
-                    onDone = next
-                )
-            else -> viewModel.removeItemFromWarehouse(
+        } else {
+            viewModel.permanentlyDeleteItemFromWarehouse(
                 warehouseId = warehouse.id,
                 itemId = target.itemId,
                 onDone = next
@@ -1012,6 +1003,11 @@ fun WarehouseDetailsScreen(
                             canRestoreRows = showExcludedSection && canRestoreExcludedItems,
                             onAddItem = openWarehouseAddItem,
                             onDeleteSelection = { selectedRows ->
+                                val selectedItemRows = if (showExcludedSection) emptyList() else {
+                                    selectedRows.filter { it.serial == null }
+                                        .map { it.stock }
+                                        .distinctBy { it.itemId }
+                                }
                                 val selectedTargets = selectedRows.mapNotNull { row ->
                                     row.serial
                                         ?.takeIf { it.id > 0L }
@@ -1024,7 +1020,7 @@ fun WarehouseDetailsScreen(
                                         }
                                 }.distinctBy { it.serialRecordId }
 
-                                if (selectedTargets.isNotEmpty()) {
+                                if (selectedTargets.isNotEmpty() || selectedItemRows.isNotEmpty()) {
                                     viewModel.checkPermission(
                                         action = if (showExcludedSection) DeviceAction.DELETE_EXCLUDED_ITEMS else DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
                                         warehouseIds = setOf(warehouse.id),
@@ -1037,6 +1033,7 @@ fun WarehouseDetailsScreen(
                                         }
                                     ) {
                                         pendingWarehouseRowDeletions = selectedTargets
+                                        pendingBulkDeleteItems = selectedItemRows
                                     }
                                 }
                             },
@@ -1381,30 +1378,14 @@ fun WarehouseDetailsScreen(
     }
 
     if (pendingBulkDeleteItems.isNotEmpty()) {
-        val permanentCount = pendingBulkDeleteItems.count { stock ->
-            val category = categoryByItemId[stock.itemId] ?: stock.category
-            isMachineryWarehouseCategory(category) || isAmmunitionWarehouseCategory(category)
-        }
-        val nonPermanentCount = pendingBulkDeleteItems.size - permanentCount
-        val allPermanent = permanentCount == pendingBulkDeleteItems.size
         val excludedMessage = "سيتم حذف الوحدات المحددة من قائمة المستبعدات فقط. لن يتغير رصيد المخزن الفعلي."
-        val activeMessage = when {
-            allPermanent ->
-                "سيتم حذف بيانات صفوف الأصناف المحددة من فئتي الآليات والذخائر ووحداتها نهائياً وتصفير أرصدتها. عند إضافة الصنف لاحقاً سيبدأ ببيانات جديدة دون استعادة الكميات أو الوحدات المحذوفة."
-            permanentCount > 0 ->
-                "سيتم حذف $permanentCount صنفاً من فئتي الآليات والذخائر نهائياً وتصفير أرصدتها، وإخفاء $nonPermanentCount صنفاً من الفئات الأخرى مع الاحتفاظ ببياناتها."
-            else ->
-                "سيتم إخفاء الأصناف المحددة من جدول هذا المخزن فقط مع الاحتفاظ بالأرصدة والوحدات والبيانات السابقة."
-        }
+        val activeMessage =
+            "سيتم حذف صفوف الأصناف المحددة نهائياً من هذا المخزن وتصفير أرصدتها وحفظ تفاصيلها في سجل المحذوفات. عند إضافة الصنف لاحقاً سيبدأ برصيد جديد."
         SimpleConfirmDialog(
-            title = when {
-                showExcludedSection -> "تأكيد حذف الوحدات المستبعدة"
-                allPermanent -> "حذف أصناف الآليات والذخائر نهائياً"
-                else -> "تأكيد حذف الأصناف المحددة"
-            },
+            title = if (showExcludedSection) "تأكيد حذف الوحدات المستبعدة" else "حذف صفوف الأصناف المحددة نهائياً",
             message = if (showExcludedSection) excludedMessage else activeMessage,
-            confirmButtonText = if (showExcludedSection || allPermanent) "تأكيد الحذف" else "تأكيد",
-            isDestructive = showExcludedSection || permanentCount > 0,
+            confirmButtonText = "تأكيد الحذف",
+            isDestructive = true,
             onConfirm = { performPendingWarehouseItemDeletion() },
             onDismiss = { cancelWarehouseItemDeletion() }
         )
