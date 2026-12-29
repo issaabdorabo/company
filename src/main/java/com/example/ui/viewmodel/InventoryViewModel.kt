@@ -6497,42 +6497,85 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         itemId: Long,
         serialRecordIds: Set<Long>,
         operationContext: String = "",
+        relatedDeletedItemNames: List<String> = emptyList(),
         onDone: (SerialUnitDeletionResult) -> Unit = {}
     ) {
         if (serialRecordIds.isEmpty()) return
         viewModelScope.launch {
             try {
+                val item = items.value.firstOrNull { it.id == itemId }
+                val itemName = item?.name?.takeIf { it.isNotBlank() } ?: "صنف"
+                val itemNames = (relatedDeletedItemNames + itemName)
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                val warehouseName = warehouses.value.firstOrNull { it.id == warehouseId }?.name ?: "المخزن"
                 val result = repository.deleteSerialUnitsAndReduceStock(
                     warehouseId = warehouseId,
                     itemId = itemId,
                     serialRecordIds = serialRecordIds,
                     reasonNote = "حذف الصفوف المحددة نهائياً من جدول المخزن",
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
-                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" }
+                    actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                    relatedDeletedItemNames = itemNames
                 )
+                val deletedQuantity = result.deletedRecords.sumOf { it.quantity.coerceAtLeast(0) }.toDouble()
+                val remainingQuantity = repository.getWarehouseItemStockQty(warehouseId, itemId)
+                val namesSummary = itemNames.joinToString("، ")
+                val details = "تم حذف $itemName من ($warehouseName). " +
+                    "الكمية المحذوفة: ${deletedQuantity.toInt()} ${item?.unit ?: "حبة"}، " +
+                    "والكمية المتبقية بعد الحذف: ${remainingQuantity.toInt()}. " +
+                    if (itemNames.size > 1) "الأصناف التي شملها التحديد: $namesSummary." else ""
                 if (result.adjustmentVoucherId != null) {
                     queueGeneratedStockVoucher(
                         voucherId = result.adjustmentVoucherId,
-                        operationType = "ADJUST_STOCK",
-                        title = "حذف صفوف محددة من المخزن نهائياً",
-                        details = "تم حذف الصفوف المحددة نهائياً وتحديث رصيد المخزن دون حفظ تفاصيل الصفوف المحذوفة.",
+                        operationType = "REMOVE_ITEM_FROM_WAREHOUSE",
+                        title = "حذف صنف من المخزن: $namesSummary",
+                        details = details,
                         notifyOnRemote = false
                     )
                 }
+                // Keep only item names, deleted quantity and remaining balance.
+                // Deleted unit identifiers and their serial metadata are not archived.
+                val auditDetails = JSONObject()
+                    .put("kind", "WAREHOUSE_ITEM_DELETION")
+                    .put("warehouseId", warehouseId)
+                    .put("warehouseName", warehouseName)
+                    .put("itemId", itemId)
+                    .put("itemName", itemName)
+                    .put("category", item?.category.orEmpty())
+                    .put("deletedQuantity", deletedQuantity)
+                    .put("remainingQuantity", remainingQuantity)
+                    .put("itemNames", JSONArray().apply { itemNames.forEach { put(it) } })
+                    .toString()
+                repository.recordOperation(
+                    OperationAuditLog(
+                        actorName = userName.value.ifBlank { "مستخدم التطبيق" },
+                        deviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
+                        operationType = "DELETED_WAREHOUSE_ITEM_ROW",
+                        title = if (itemNames.size > 1) "حذف أصناف من جدول المخزن: $namesSummary"
+                            else "حذف صف من صنف: $itemName",
+                        details = auditDetails
+                    )
+                )
                 // Only ID-based deletion tombstones are sent to linked devices.
-                // Serial numbers, notes, statuses and receiver data are not kept in an archive.
+                // Serial numbers, statuses, notes and receiver metadata are not retained.
                 notifyAndPropagate(
                     action = DeviceAction.ADJUST_STOCK,
                     cloudAuditViaVoucherEvent = true,
-                    notificationTitle = "تم حذف الصفوف المحددة من المخزن نهائياً",
-                    notificationDetails = "تم حذف الصفوف المحددة وبياناتها المرتبطة دون الاحتفاظ بنسخة منها.",
+                    notificationTitle = "حذف صفوف من الصنف: $namesSummary",
+                    notificationDetails = details,
                     warehouseIds = setOf(warehouseId),
                     targetItemIds = setOf(itemId),
                     deletedSerialRecords = result.deletedRecords,
                     persistLocalAuditLog = false,
+                    auditOperationTypeOverride = "DELETED_WAREHOUSE_ITEM_ROW",
+                    auditDetailsOverride = auditDetails,
                     includeTargetItemNames = false
                 )
-                _userMessage.emit("تم حذف الصفوف المحددة نهائياً دون الاحتفاظ بتفاصيلها")
+                _userMessage.emit(
+                    "تم حذف ${deletedQuantity.toInt()} وحدة من $itemName؛ والمتبقي ${remainingQuantity.toInt()}"
+                )
                 onDone(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
