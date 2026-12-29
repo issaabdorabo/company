@@ -1129,7 +1129,10 @@ fun WarehouseDetailsScreen(
                                             itemId = itemId,
                                             serialRecordIds = ids,
                                             onDone = { next() },
-                                            operationContext = "حذف عمود الوحدة الفرعية ($subUnit)"
+                                            operationContext = "حذف عمود الوحدة الفرعية ($subUnit)",
+                                            relatedDeletedItemNames = listOfNotNull(
+                                                allCatalogItemsRaw.firstOrNull { it.id == itemId }?.name
+                                            )
                                         )
                                     }
                                 }
