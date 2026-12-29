@@ -1641,7 +1641,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             showPersonnelHomeOnlyToggle = configured?.showPersonnelHomeOnlyToggle ?: true,
                             canViewPrivateReportTemplates = configured?.canViewPrivateReportTemplates ?: false,
                             canViewPersonnelDetailedModel = configured?.canViewPersonnelDetailedModel ?: false,
-                            canTransferMainOwnership = configured?.canTransferMainOwnership ?: false
+                            canTransferMainOwnership = configured?.canTransferMainOwnership ?: false,
+                            canManageSubDevicePermissions = configured?.canManageSubDevicePermissions ?: false
                         )
                     }
                 } else restoredWarehousePermissions.filter { grant ->
