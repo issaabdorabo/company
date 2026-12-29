@@ -1954,7 +1954,10 @@ private fun SingleVoucherExportDialog(
                     if (warehouseName.isNotBlank() || hasItemUnitValues) Row(modifier = Modifier.fillMaxWidth()) {
                         if (warehouseName.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showWarehouse.value, onCheckedChange = { showWarehouse.value = it })
-                            Text("المخزن", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                if (v.voucherType == VoucherType.DISBURSEMENT) "مخزن الصرف" else "المخزن",
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                         if (hasItemUnitValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showUnit.value, onCheckedChange = { showUnit.value = it })
