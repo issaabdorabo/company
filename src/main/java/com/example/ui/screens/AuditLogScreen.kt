@@ -219,12 +219,13 @@ fun AuditLogScreen(
                     units.isNotEmpty() && units.all { it in allowedUnits }
                 }
             } else if (itemIds.isNotEmpty()) {
+                val deletedWarehouseItemLog =
+                    log.operationType.equals("DELETED_WAREHOUSE_ITEM_ROW", ignoreCase = true)
                 itemIds.all { itemId ->
-                    itemId in itemIdsByWarehouse[warehouseId].orEmpty() &&
-                        categoryAllowedForWarehouse(
-                            warehouseId,
-                            itemCategories[itemId] ?: "عام"
-                        )
+                    val stillInWarehouse = itemId in itemIdsByWarehouse[warehouseId].orEmpty()
+                    val category = itemCategories[itemId] ?: categories.firstOrNull() ?: "عام"
+                    (stillInWarehouse || deletedWarehouseItemLog) &&
+                        categoryAllowedForWarehouse(warehouseId, category)
                 }
             } else if (categories.isNotEmpty()) {
                 categories.all { category ->
@@ -456,17 +457,39 @@ fun AuditLogScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text(dateTimeFormat.format(Date(log.timestamp)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            val deletedArchive = remember(log.id, log.details) {
+                            val operationMetadata = remember(log.id, log.details) {
                                 runCatching { JSONObject(log.details) }.getOrNull()
                             }
-                            val deletedItemId = deletedArchive?.optLong("itemId", -1L) ?: -1L
-                            val deletedItemName = deletedArchive?.optString("itemName")
-                                ?.takeIf { it.isNotBlank() }
-                                ?: allItems.firstOrNull { it.id == deletedItemId }?.name.orEmpty()
-                            if (deletedItemName.isNotBlank() &&
-                                (log.operationType.contains("DELETE", true) || log.title.contains("حذف", true))
-                            ) {
-                                Text("الصنف المحذوف: $deletedItemName", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            val operationItemNames = remember(log.id, operationMetadata, allItems) {
+                                val names = linkedSetOf<String>()
+                                operationMetadata?.optString("itemName")
+                                    ?.trim()
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let(names::add)
+                                val namesArray = operationMetadata?.optJSONArray("itemNames")
+                                if (namesArray != null) {
+                                    for (index in 0 until namesArray.length()) {
+                                        namesArray.optString(index).trim()
+                                            .takeIf { it.isNotBlank() }
+                                            ?.let(names::add)
+                                    }
+                                }
+                                val itemId = operationMetadata?.optLong("itemId", -1L) ?: -1L
+                                allItems.firstOrNull { it.id == itemId }?.name
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let(names::add)
+                                names.toList()
+                            }
+                            if (operationItemNames.isNotEmpty()) {
+                                Text(
+                                    text = if (operationItemNames.size > 1) {
+                                        "الأصناف: ${operationItemNames.joinToString("، ")}"
+                                    } else {
+                                        "الصنف: ${operationItemNames.first()}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                         Text(if (selected) "✓" else if (expanded) "−" else "+", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
