@@ -2261,7 +2261,8 @@ class SupabaseSyncEngine(
                 canViewPrivateReportTemplates = flag(row, "canViewPrivateReportTemplates"),
                 canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
                 canTransferMainOwnership = flag(row, "canTransferMainOwnership"),
-                canManageSubDevicePermissions = flag(row, "canManageSubDevicePermissions")
+                canManageSubDevicePermissions = flag(row, "canManageSubDevicePermissions"),
+                manageableSubUserIds = stringList(row, "manageableSubUserIds")
             )
         }
         preferences.updateSubDevicePermissions(
