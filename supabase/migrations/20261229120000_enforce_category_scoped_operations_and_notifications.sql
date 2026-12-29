@@ -79,7 +79,7 @@ $migration$;
 
 -- The same authoritative filter is used by row-level security, so older movements
 -- and audit entries are subject to the current category grants as well.
-CREATE OR REPLACE FUNCTION public.can_read_stock_operation_categories(
+CREATE OR REPLACE FUNCTION private.can_read_stock_operation_categories(
   p_workspace uuid,
   p_warehouse_ids uuid[],
   p_payload jsonb
@@ -100,9 +100,9 @@ AS $function$
      );
 $function$;
 
-REVOKE ALL ON FUNCTION public.can_read_stock_operation_categories(uuid, uuid[], jsonb)
+REVOKE ALL ON FUNCTION private.can_read_stock_operation_categories(uuid, uuid[], jsonb)
   FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.can_read_stock_operation_categories(uuid, uuid[], jsonb)
+GRANT EXECUTE ON FUNCTION private.can_read_stock_operation_categories(uuid, uuid[], jsonb)
   TO authenticated;
 
 DROP POLICY IF EXISTS operations_read ON public.stock_operations;
@@ -111,7 +111,7 @@ ON public.stock_operations
 FOR SELECT
 TO authenticated
 USING (
-  public.can_read_stock_operation_categories(
+  private.can_read_stock_operation_categories(
     workspace_id,
     warehouse_ids,
     payload
@@ -129,7 +129,7 @@ USING (
     SELECT 1
       FROM public.stock_operations so
      WHERE so.id = operation_audit_logs.operation_id
-       AND public.can_read_stock_operation_categories(
+       AND private.can_read_stock_operation_categories(
          so.workspace_id,
          so.warehouse_ids,
          so.payload
