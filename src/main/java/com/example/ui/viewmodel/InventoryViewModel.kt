@@ -658,6 +658,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val cloudPermissionVerificationLock = Any()
     private val cloudPermissionVerifiedAt = mutableMapOf<String, Long>()
     private val linkedSubDevicePermissionMutex = Mutex()
+    // Serialize refreshes so a slower, older permission-list response cannot
+    // overwrite a newer one and make delegated user cards appear/disappear.
+    private val managedWorkspaceMembersRefreshMutex = Mutex()
     private val personnelWarehouseMutex = Mutex()
 
     init {
@@ -2100,9 +2103,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     _managedWorkspaceMembers.value = emptyList()
                     return@launch
                 }
-                val remote = cloudOperationRepository.listManageableWorkspaceMembers(workspaceId)
-                _managedWorkspaceMembers.value = remote
-                if (perms.isMainDevice) {
+                managedWorkspaceMembersRefreshMutex.withLock {
+                    val remote = cloudOperationRepository.listManageableWorkspaceMembers(workspaceId)
+                    _managedWorkspaceMembers.value = remote
+                    if (perms.isMainDevice) {
                     val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
                     var changed = false
                     remote.forEach { member ->
@@ -2124,6 +2128,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                     if (changed) preferences.saveLinkedSubDevices(current)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
