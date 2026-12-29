@@ -1380,7 +1380,7 @@ fun WarehouseDetailsScreen(
     if (pendingBulkDeleteItems.isNotEmpty()) {
         val excludedMessage = "سيتم حذف الوحدات المحددة من قائمة المستبعدات فقط. لن يتغير رصيد المخزن الفعلي."
         val activeMessage =
-            "سيتم حذف صفوف الأصناف المحددة نهائياً من هذا المخزن وتصفير أرصدتها وحفظ تفاصيلها في سجل المحذوفات. عند إضافة الصنف لاحقاً سيبدأ برصيد جديد."
+            "سيتم حذف الصفوف المحددة وبياناتها المرتبطة نهائياً، بما فيها الأرقام التسلسلية، دون حفظ نسخة أو إمكانية استعادتها. وسيُحدّث رصيد المخزن وفقاً للحذف."
         SimpleConfirmDialog(
             title = if (showExcludedSection) "تأكيد حذف الوحدات المستبعدة" else "حذف صفوف الأصناف المحددة نهائياً",
             message = if (showExcludedSection) excludedMessage else activeMessage,
