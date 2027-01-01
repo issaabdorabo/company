@@ -1988,8 +1988,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun persistSubDeviceWarehousePermissions(
         userId: String,
-        permissions: DevicePermissions
-    ) {
+        permissions: DevicePermissions,
+        delegatedManager: Boolean = false
+    ): Int {
         val workspaceId = preferences.getSupabaseWorkspaceId()
         check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل سحابية لهذا الجهاز" }
         val allWarehouses = repository.allWarehouses.first()
@@ -2140,7 +2141,37 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canBackup", kotlinx.serialization.json.JsonPrimitive(permissions.canBackup))
             }
         }
-        cloudOperationRepository.saveWarehousePermissions(workspaceId, userId, grants)
+        return cloudOperationRepository.saveWarehousePermissions(
+            workspaceId = workspaceId,
+            userId = userId,
+            grants = grants,
+            delegatedManager = delegatedManager
+        )
+    }
+
+    private suspend fun syncManagedMembersIntoOwnerSlots(members: List<ManagedSubDeviceMember>) {
+        val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
+        var changed = false
+        members.forEach { member ->
+            val index = current.indexOfFirst { it.id == member.userId }
+            if (index >= 0) {
+                val updated = current[index].copy(
+                    canAddItems = member.canAddItems,
+                    canEditDelete = member.canEditDelete,
+                    canDeleteItem = member.canDeleteItem,
+                    canEditCatalogItems = member.canEditCatalogItems,
+                    canManageUnitsAndCategories = member.canManageUnitsAndCategories,
+                    canBackup = member.canBackup,
+                    requireInternetForModifications = member.requireInternetForModifications,
+                    warehousePermissions = member.warehousePermissions
+                )
+                if (updated != current[index]) {
+                    current[index] = updated
+                    changed = true
+                }
+            }
+        }
+        if (changed) preferences.saveLinkedSubDevices(current)
     }
 
     fun refreshManagedWorkspaceMembers() {
@@ -2150,40 +2181,18 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 val workspaceId = preferences.getSupabaseWorkspaceId()
                 check(workspaceId.isNotBlank()) { "لا توجد مساحة عمل سحابية لهذا الجهاز" }
                 val perms = devicePermissions.value
+                val ownerDevice = isMainDevice.value || perms.isMainDevice
                 val canManage = perms.warehousePermissions.any {
                     it.canView && it.canManageSubDevicePermissions
                 }
-                if (!perms.isMainDevice && !canManage) {
+                if (!ownerDevice && !canManage) {
                     _managedWorkspaceMembers.value = emptyList()
                     return@launch
                 }
                 managedWorkspaceMembersRefreshMutex.withLock {
                     val remote = cloudOperationRepository.listManageableWorkspaceMembers(workspaceId)
                     _managedWorkspaceMembers.value = remote
-                    if (perms.isMainDevice) {
-                    val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
-                    var changed = false
-                    remote.forEach { member ->
-                        val index = current.indexOfFirst { it.id == member.userId }
-                        if (index >= 0) {
-                            val updated = current[index].copy(
-                                canAddItems = member.canAddItems,
-                                canEditDelete = member.canEditDelete,
-                                canDeleteItem = member.canDeleteItem,
-                                canEditCatalogItems = member.canEditCatalogItems,
-                                canManageUnitsAndCategories = member.canManageUnitsAndCategories,
-                                canBackup = member.canBackup,
-                                requireInternetForModifications = member.requireInternetForModifications,
-                                warehousePermissions = member.warehousePermissions
-                            )
-                            if (updated != current[index]) {
-                                current[index] = updated
-                                changed = true
-                            }
-                        }
-                    }
-                    if (changed) preferences.saveLinkedSubDevices(current)
-                    }
+                    if (ownerDevice) syncManagedMembersIntoOwnerSlots(remote)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2211,13 +2220,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
             try {
                 val perms = devicePermissions.value
-                check(perms.isMainDevice || perms.warehousePermissions.any {
+                val ownerDevice = isMainDevice.value || perms.isMainDevice
+                check(ownerDevice || perms.warehousePermissions.any {
                     it.canView && it.canManageSubDevicePermissions
                 }) { "لا تملك صلاحية إدارة صلاحيات المستخدمين الفرعيين" }
                 check(memberUserId.isNotBlank()) {
                     "معرّف المستخدم المستهدف غير صالح"
                 }
-                val manageableWarehouseIds = if (perms.isMainDevice) null else perms.warehousePermissions
+                val manageableWarehouseIds = if (ownerDevice) null else perms.warehousePermissions
                     .filter { it.canView && it.canManageSubDevicePermissions }
                     .map { it.warehouseId }.toSet()
                 val safeGrants = warehousePermissions
@@ -2234,7 +2244,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 managedWorkspaceMembersRefreshMutex.withLock {
                     linkedSubDevicePermissionMutex.withLock {
-                        persistSubDeviceWarehousePermissions(
+                        val savedGrantCount = persistSubDeviceWarehousePermissions(
                             userId = memberUserId,
                             permissions = DevicePermissions(
                                 isMainDevice = false,
@@ -2246,19 +2256,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canBackup = canBackup,
                                 requireInternetForModifications = requireInternetForModifications,
                                 warehousePermissions = safeGrants
-                            )
+                            ),
+                            delegatedManager = !ownerDevice
                         )
+                        check(savedGrantCount == safeGrants.size) {
+                            "لم يؤكد الخادم حفظ جميع صلاحيات المخازن المحددة"
+                        }
                     }
-                    if (memberUserId == SupabaseAuthClient.currentUserIdOrNull()) {
+                    if (!ownerDevice && memberUserId == SupabaseAuthClient.currentUserIdOrNull()) {
                         // Apply the current device's newly saved grants immediately.
                         runCatchingCancellable { app.supabaseSyncEngine.syncOnce() }
                     }
                     // Refresh inside the same lock so an older polling response cannot
                     // replace the just-saved grants in the delegated manager screen.
-                    _managedWorkspaceMembers.value =
-                        cloudOperationRepository.listManageableWorkspaceMembers(
-                            preferences.getSupabaseWorkspaceId()
-                        )
+                    val refreshedMembers = cloudOperationRepository.listManageableWorkspaceMembers(
+                        preferences.getSupabaseWorkspaceId()
+                    )
+                    _managedWorkspaceMembers.value = refreshedMembers
+                    if (ownerDevice) syncManagedMembersIntoOwnerSlots(refreshedMembers)
                 }
                 _userMessage.emit("تم حفظ صلاحيات المستخدم الفرعي بنجاح")
             } catch (cancelled: CancellationException) {
