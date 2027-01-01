@@ -1502,7 +1502,8 @@ internal fun WarehouseMatrixReportDialog(
                                                      statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
                                                      statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
                                                      landscape = landscape,
-                                                     signaturePagePlacement = signaturePagePlacement
+                                                     signaturePagePlacement = signaturePagePlacement,
+                                                     signatureFontSize = signatureFontSize
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
