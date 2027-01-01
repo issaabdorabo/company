@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -631,20 +630,22 @@ internal fun ReportArchiveControls(
                         Text("إعداد إظهار الأعمدة وترتيبها")
                     }
                     Text("اتجاه ورقة التقرير", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         FilterChip(
                             selected = pendingPageOrientation == "PORTRAIT",
                             onClick = { pendingPageOrientation = "PORTRAIT" },
-                            label = { Text("طولي") }
+                            label = { Text("ورقة طولية") }
                         )
                         FilterChip(
                             selected = pendingPageOrientation == "LANDSCAPE",
                             onClick = { pendingPageOrientation = "LANDSCAPE" },
-                            label = { Text("عرضي") }
+                            label = { Text("ورقة عرضية") }
                         )
-                        Spacer(Modifier.weight(1f))
-                        OutlinedButton(onClick = { showArchivePreview = true }) { Text("معاينة التقرير") }
                     }
+                    OutlinedButton(
+                        onClick = { showArchivePreview = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("معاينة التقرير") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("الشهر", style = MaterialTheme.typography.labelSmall)
