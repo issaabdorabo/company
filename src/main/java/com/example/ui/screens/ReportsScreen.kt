@@ -3048,6 +3048,37 @@ fun ReportsScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("تصدير تقرير الوقود إلى Excel")
                             }
+                            val fuelArchiveRowKeys = buildList {
+                                val itemIndex = fuelTable.columns.indexOfFirst { it.key == "item" }
+                                val subUnitIndex = fuelTable.columns.indexOfFirst { it.key == "subUnit" }
+                                val warehouseIndex = fuelTable.columns.indexOfFirst { it.key == "warehouse" }
+                                val occurrences = mutableMapOf<String, Int>()
+                                fuelTable.rows.forEach { row ->
+                                    if (row.firstOrNull().orEmpty().startsWith("الإجمالي")) return@forEach
+                                    val itemName = row.getOrNull(itemIndex).orEmpty()
+                                    val subUnit = row.getOrNull(subUnitIndex).orEmpty()
+                                    val warehouseName = row.getOrNull(warehouseIndex).orEmpty()
+                                    val base = "fuel:${itemName}:${subUnit}:${warehouseName}"
+                                    val occurrence = occurrences.getOrDefault(base, 0)
+                                    occurrences[base] = occurrence + 1
+                                    add("$base#$occurrence")
+                                }
+                            }
+                            ReportArchiveControls(
+                                viewModel = viewModel,
+                                ownerKey = templateOwnerKey,
+                                reportType = "inventory",
+                                categoryKey = "FUEL_REQUIRED",
+                                categoryName = dynamicReportTitle,
+                                reportTitle = dynamicReportTitle,
+                                rows = emptyList(),
+                                selectedColumns = emptySet(),
+                                columnOrder = emptyList(),
+                                snapshotHeaders = fuelTable.columns.map { it.title },
+                                snapshotColumnIds = fuelTable.columns.map { it.key },
+                                snapshotRows = fuelTable.rows,
+                                snapshotRowKeys = fuelArchiveRowKeys
+                            )
                         }
                     }
                 }
