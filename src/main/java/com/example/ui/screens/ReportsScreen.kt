@@ -309,6 +309,7 @@ fun ReportsScreen(
     var showDisburserFilterDialog by remember { mutableStateOf(false) }
     var showBeneficiaryFilterDialog by remember { mutableStateOf(false) }
     var showItemFilterDialog by remember { mutableStateOf(false) }
+    var itemSearchQuery by remember { mutableStateOf("") }
     var showItemCategoryFilterDialog by remember { mutableStateOf(false) }
     var showSerialStatusFilterDialog by remember { mutableStateOf(false) }
     var showSerialSubUnitFilterDialog by remember { mutableStateOf(false) }
@@ -1979,63 +1980,10 @@ fun ReportsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("النماذج الخاصة", fontWeight = FontWeight.Bold)
-                        TabRow(selectedTabIndex = privateModelsTab) {
-                            Tab(
-                                selected = privateModelsTab == 0,
-                                onClick = { privateModelsTab = 0 },
-                                text = { Text("النموذج الأول") }
-                            )
-                            Tab(
-                                selected = privateModelsTab == 1,
-                                onClick = {
-                                    privateModelsTab = 1
-                                    reportScope.launch {
-                                        savedTemplates = viewModel.getSavedReportTemplates(templateOwnerKey, "inventory")
-                                    }
-                                },
-                                text = { Text("التصاميم المحفوظة") }
-                            )
-                        }
-                        if (privateModelsTab == 0) {
-                            OutlinedButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { showMatrixReportDialog = true }
-                            ) { Text("النموذج الأول — تقرير جرد المخازن") }
-                        } else {
-                            if (savedTemplates.isEmpty()) {
-                                Text(
-                                    "لا توجد تصاميم تقارير محفوظة لهذا المستخدم.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                savedTemplates.forEach { template ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            template.name,
-                                            modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        OutlinedButton(
-                                            onClick = {
-                                                runCatching { applyInventoryTemplatePayload(template.payload) }
-                                                    .onFailure {
-                                                        makeCenteredToast(context, it.localizedMessage ?: "تعذر تطبيق التصميم", Toast.LENGTH_LONG).show()
-                                                    }
-                                            }
-                                        ) { Text("اختيار") }
-                                        OutlinedButton(
-                                            onClick = { pendingDeleteTemplate = template }
-                                        ) { Text("حذف") }
-                                    }
-                                    androidx.compose.material3.HorizontalDivider()
-                                }
-                            }
-                        }
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { showMatrixReportDialog = true }
+                        ) { Text("النموذج الأول — تقرير جرد المخازن") }
                     }
                 }
             }
@@ -2159,44 +2107,21 @@ fun ReportsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("المخازن والجهات المستفيدة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    LazyRow(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        item {
-                            FilterChip(
-                                selected = selectedWarehouseIds.isEmpty(),
-                                onClick = { selectedWarehouseIds.clear() },
-                                label = { Text("كل المخازن", fontSize = 10.sp, maxLines = 1) }
-                            )
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { showWarehouseFilterDialog = true }
+                        ) {
+                            Text(if (selectedWarehouseIds.isEmpty()) "المخازن (الكل)" else "المخازن (${selectedWarehouseIds.size})", maxLines = 1)
                         }
-                        items(warehouses, key = { it.id }) { warehouse ->
-                            FilterChip(
-                                selected = warehouse.id in selectedWarehouseIds,
-                                onClick = {
-                                    if (warehouse.id in selectedWarehouseIds) selectedWarehouseIds.remove(warehouse.id)
-                                    else selectedWarehouseIds.add(warehouse.id)
-                                },
-                                label = { Text(warehouse.name, fontSize = 10.sp, maxLines = 1) }
-                            )
-                        }
-                        item {
-                            FilterChip(
-                                selected = selectedBeneficiaryEntities.isEmpty(),
-                                onClick = { selectedBeneficiaryEntities.clear() },
-                                label = { Text("كل الجهات", fontSize = 10.sp, maxLines = 1) }
-                            )
-                        }
-                        items(beneficiaries.distinctBy { it.name }.sortedBy { it.name }, key = { it.id }) { beneficiary ->
-                            FilterChip(
-                                selected = beneficiary.name in selectedBeneficiaryEntities,
-                                onClick = {
-                                    if (beneficiary.name in selectedBeneficiaryEntities) selectedBeneficiaryEntities.remove(beneficiary.name)
-                                    else selectedBeneficiaryEntities.add(beneficiary.name)
-                                },
-                                label = { Text("جهة: ${beneficiary.name}", fontSize = 10.sp, maxLines = 1) }
-                            )
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { showBeneficiaryFilterDialog = true }
+                        ) {
+                            Text(if (selectedBeneficiaryEntities.isEmpty()) "الجهات (الكل)" else "الجهات (${selectedBeneficiaryEntities.size})", maxLines = 1)
                         }
                     }
 
@@ -2204,15 +2129,6 @@ fun ReportsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { showItemFilterDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)
-                        ) {
-                            val count = selectedItemIds.size
-                            Text(if (count == 0) "الأصناف" else "الأصناف ($count)", fontSize = 10.sp, maxLines = 1)
-                        }
                         OutlinedButton(
                             onClick = { showItemCategoryFilterDialog = true },
                             modifier = Modifier.weight(1f),
@@ -2225,6 +2141,15 @@ fun ReportsScreen(
                                 fontSize = 10.sp,
                                 maxLines = 1
                             )
+                        }
+                        OutlinedButton(
+                            onClick = { itemSearchQuery = ""; showItemFilterDialog = true },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)
+                        ) {
+                            val count = selectedItemIds.size
+                            Text(if (count == 0) "الأصناف" else "الأصناف ($count)", fontSize = 10.sp, maxLines = 1)
                         }
                     }
 
@@ -3813,27 +3738,50 @@ fun ReportsScreen(
             onDismissRequest = { showItemFilterDialog = false },
             title = { Text("اختيار صنف واحد أو أكثر للتقرير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
             text = {
-                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    val reportItemsForSelection = if (selectedReportCategory == "AMMUNITION") {
-                        allItems.filter { it.category.trim().equals("ذخائر", ignoreCase = true) }
-                    } else allItems
-                    reportItemsForSelection.forEach { itm ->
-                        val isChecked = selectedItemIds.contains(itm.id)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (isChecked) selectedItemIds.remove(itm.id)
-                                else selectedItemIds.add(itm.id)
-                            }.padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = isChecked,
-                                onCheckedChange = {
-                                    if (it) selectedItemIds.add(itm.id)
-                                    else selectedItemIds.remove(itm.id)
+                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                    OutlinedTextField(
+                        value = itemSearchQuery,
+                        onValueChange = { itemSearchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("بحث ذكي عن صنف") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+                    )
+                    val reportItemsForSelection = allItems.filter { item ->
+                        val categoryMatches = selectedItemCategories.isEmpty() ||
+                            item.category.ifBlank { "عام" } in selectedItemCategories
+                        val reportTypeMatches = selectedReportCategory != "AMMUNITION" ||
+                            item.category.trim().equals("ذخائر", ignoreCase = true)
+                        val query = itemSearchQuery.trim()
+                        val queryMatches = query.isBlank() ||
+                            item.name.contains(query, ignoreCase = true) ||
+                            item.unit.contains(query, ignoreCase = true) ||
+                            item.category.contains(query, ignoreCase = true)
+                        categoryMatches && reportTypeMatches && queryMatches
+                    }.sortedBy { it.name.lowercase(Locale.getDefault()) }
+                    if (reportItemsForSelection.isEmpty()) {
+                        Text("لا توجد أصناف مطابقة للفئة أو عبارة البحث.", modifier = Modifier.padding(12.dp))
+                    } else {
+                        LazyColumn(modifier = Modifier.weight(1f)) {
+                            items(reportItemsForSelection, key = { it.id }) { itm ->
+                                val isChecked = selectedItemIds.contains(itm.id)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        if (isChecked) selectedItemIds.remove(itm.id)
+                                        else selectedItemIds.add(itm.id)
+                                    }.padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = {
+                                            if (it) selectedItemIds.add(itm.id)
+                                            else selectedItemIds.remove(itm.id)
+                                        }
+                                    )
+                                    Text(text = "${itm.name} (${itm.unit})", style = MaterialTheme.typography.bodyMedium)
                                 }
-                            )
-                            Text(text = "${itm.name} (${itm.unit})", style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
