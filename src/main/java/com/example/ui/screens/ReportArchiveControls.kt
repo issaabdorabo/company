@@ -280,6 +280,9 @@ internal fun ReportArchiveControls(
         archiveYear = java.text.SimpleDateFormat("yyyy", java.util.Locale.ROOT).format(java.util.Date()).toIntOrNull() ?: 2027
         storageMode = "LOCAL"
         showSaveDialog = true
+        // Start refreshing cloud references before the user chooses cloud storage,
+        // so the overwrite check sees the latest Google Drive entries.
+        viewModel.refreshMonthlyReportReferences(context)
     }
 
     fun savePendingArchive() {
@@ -497,8 +500,22 @@ internal fun ReportArchiveControls(
                     Text("مكان الحفظ", fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                         FilterChip(selected = storageMode == "LOCAL", onClick = { storageMode = "LOCAL" }, label = { Text("محلي") })
-                        FilterChip(selected = storageMode == "CLOUD", onClick = { storageMode = "CLOUD" }, label = { Text("سحابي") })
-                        FilterChip(selected = storageMode == "BOTH", onClick = { storageMode = "BOTH" }, label = { Text("كلاهما") })
+                        FilterChip(
+                            selected = storageMode == "CLOUD",
+                            onClick = {
+                                storageMode = "CLOUD"
+                                viewModel.refreshMonthlyReportReferences(context)
+                            },
+                            label = { Text("سحابي") }
+                        )
+                        FilterChip(
+                            selected = storageMode == "BOTH",
+                            onClick = {
+                                storageMode = "BOTH"
+                                viewModel.refreshMonthlyReportReferences(context)
+                            },
+                            label = { Text("كلاهما") }
+                        )
                     }
                     Text(
                         "يُحفظ محتوى التقرير كما هو في تاريخ الحفظ، ولا تتغير النسخة التاريخية عند تعديل المخزون لاحقاً.",
