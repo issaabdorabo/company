@@ -1223,18 +1223,19 @@ private fun SubDeviceManagementCard(
                 PermissionSwitchRow(
                     "اشتراط اتصال الإنترنت عند تنفيذ التعديلات",
                     requireInternetForModifications,
-                    enabled = permissionEditingEnabled
+                    enabled = permissionEditingEnabled &&
+                        !(globalGrantLimits?.requireInternetForModifications == true && requireInternetForModifications)
                 ) { enabled ->
                     requireInternetForModifications = enabled
                     publish(nextRequireInternetForModifications = enabled)
                 }
-                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems, enabled = permissionEditingEnabled) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
-                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems, enabled = permissionEditingEnabled) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
-                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories, enabled = permissionEditingEnabled) { enabled -> manageUnitsAndCategories = enabled; publish(nextManageUnitsAndCategories = enabled) }
-                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral, enabled = permissionEditingEnabled) { enabled -> editGeneral = enabled; publish(nextEditGeneral = enabled) }
+                PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems, enabled = permissionEditingEnabled && (globalGrantLimits?.canAddItems ?: true)) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
+                PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems, enabled = permissionEditingEnabled && (globalGrantLimits?.canEditCatalogItems ?: true)) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
+                PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories, enabled = permissionEditingEnabled && (globalGrantLimits?.canManageUnitsAndCategories ?: true)) { enabled -> manageUnitsAndCategories = enabled; publish(nextManageUnitsAndCategories = enabled) }
+                PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral, enabled = permissionEditingEnabled && (globalGrantLimits?.canEditDelete ?: true)) { enabled -> editGeneral = enabled; publish(nextEditGeneral = enabled) }
                 Text("صلاحيات المخزون والأصناف داخل المخازن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem, enabled = permissionEditingEnabled) { enabled -> deleteItem = enabled; publish(nextDeleteItem = enabled) }
-                PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup, enabled = permissionEditingEnabled) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
+                PermissionSwitchRow("حذف صنف من شاشة الأصناف (الدليل)", deleteItem, enabled = permissionEditingEnabled && (globalGrantLimits?.canDeleteItem ?: true)) { enabled -> deleteItem = enabled; publish(nextDeleteItem = enabled) }
+                PermissionSwitchRow("السماح بالنسخ الاحتياطي والتصدير المحلي والسحابي وJSON", canBackup, enabled = permissionEditingEnabled && (globalGrantLimits?.canBackup ?: true)) { enabled -> canBackup = enabled; publish(nextCanBackup = enabled) }
                 if (allowOwnerOnlyPermissions) {
                     val canManageSubPermissions = grants.any { it.canManageSubDevicePermissions }
                     PermissionSwitchRow(
@@ -1308,7 +1309,10 @@ private fun SubDeviceManagementCard(
                     onGrantsChange = { updatedGrants -> grants = updatedGrants; publish(nextGrants = updatedGrants) },
                     allowAllWarehouseSelection = allowAllWarehouseSelection,
                     allowPermissionChanges = permissionEditingEnabled,
-                    categoryGrantLimits = categoryGrantLimits
+                    categoryGrantLimits = categoryGrantLimits,
+                    warehouseGrantLimits = warehouseGrantLimits,
+                    personnelUnitGrantLimits = personnelUnitGrantLimits,
+                    restrictedPersonnelUnitWarehouseIds = restrictedPersonnelUnitWarehouseIds
                 )
             }
         }
@@ -1327,7 +1331,10 @@ private fun WarehousePermissionsEditor(
     allowAllWarehouseSelection: Boolean = true,
     allowWarehouseViewToggle: Boolean = true,
     allowPermissionChanges: Boolean = true,
-    categoryGrantLimits: Map<Long, List<String>>? = null
+    categoryGrantLimits: Map<Long, List<String>>? = null,
+    warehouseGrantLimits: Map<Long, WarehousePermission>? = null,
+    personnelUnitGrantLimits: Map<Long, List<String>>? = null,
+    restrictedPersonnelUnitWarehouseIds: Set<Long> = emptySet()
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HorizontalDivider()
@@ -1344,6 +1351,11 @@ private fun WarehousePermissionsEditor(
                 ?: WarehousePermission(warehouseId = warehouse.id, canView = allWarehouses)
             val current = storedCurrent
             val categoryOptions = if (categoryGrantLimits == null) itemCategories else categoryGrantLimits[warehouse.id].orEmpty()
+            val personnelUnitOptions = personnelUnitGrantLimits?.get(warehouse.id) ?: personnelMainUnits
+            val managerGrant = warehouseGrantLimits?.get(warehouse.id)
+            val managerRestrictsPersonnelUnits = warehouse.id in restrictedPersonnelUnitWarehouseIds
+            fun canChange(managerHasPermission: Boolean): Boolean =
+                allowPermissionChanges && (managerGrant == null || managerHasPermission)
             var warehouseExpanded by remember(warehouse.id) { mutableStateOf(false) }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(8.dp),
@@ -1355,7 +1367,7 @@ private fun WarehousePermissionsEditor(
                 }
                 if (warehouseExpanded) {
                     if (allowWarehouseViewToggle && !allWarehouses) {
-                        PermissionSwitchRow("إظهار هذا المخزن", current.canView, enabled = allowPermissionChanges) { enabled ->
+                        PermissionSwitchRow("إظهار هذا المخزن", current.canView, enabled = canChange(managerGrant?.canView ?: true)) { enabled ->
                             val latest = grants.firstOrNull { it.warehouseId == warehouse.id } ?: current
                             val updated = latest.copy(canView = enabled)
                             onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
@@ -1379,32 +1391,32 @@ private fun WarehousePermissionsEditor(
                         onGrantsChange(grants.filterNot { it.warehouseId == warehouse.id } + updated)
                     }
                     if (!isPersonnelWarehouse) {
-                        PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates, enabled = allowPermissionChanges) { enabled ->
+                        PermissionSwitchRow("إظهار النماذج الخاصة في شاشة التقارير وتصاميمها المحفوظة", current.canViewPrivateReportTemplates, enabled = canChange(managerGrant?.canViewPrivateReportTemplates ?: true)) { enabled ->
                             update { it.copy(canViewPrivateReportTemplates = enabled) }
                         }
                     }
                     if (visible) {
                         Text("الصلاحيات الأساسية", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse, enabled = allowPermissionChanges) { enabled ->
+                        PermissionSwitchRow("حذف هذا المخزن", current.canDeleteWarehouse, enabled = canChange(managerGrant?.canDeleteWarehouse ?: true)) { enabled ->
                             update { it.copy(canDeleteWarehouse = enabled) }
                         }
                         if (!isPersonnelWarehouse) {
-                            PermissionSwitchRow("التوريد", current.canInward, enabled = allowPermissionChanges) { enabled -> update { it.copy(canInward = enabled) } }
-                            PermissionSwitchRow("الصرف", current.canDisburse, enabled = allowPermissionChanges) { enabled -> update { it.copy(canDisburse = enabled) } }
+                            PermissionSwitchRow("التوريد", current.canInward, enabled = canChange(managerGrant?.canInward ?: true)) { enabled -> update { it.copy(canInward = enabled) } }
+                            PermissionSwitchRow("الصرف", current.canDisburse, enabled = canChange(managerGrant?.canDisburse ?: true)) { enabled -> update { it.copy(canDisburse = enabled) } }
                         }
                         HorizontalDivider()
                         if (!isPersonnelWarehouse) {
                         Text("صلاحيات شاشة العمليات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        PermissionSwitchRow("تعديل أوامر الصرف", current.canEditIssueVoucher, enabled = allowPermissionChanges) { enabled ->
+                        PermissionSwitchRow("تعديل أوامر الصرف", current.canEditIssueVoucher, enabled = canChange(managerGrant?.canEditIssueVoucher ?: true)) { enabled ->
                             update { it.copy(canEditIssueVoucher = enabled) }
                         }
-                        PermissionSwitchRow("حذف أوامر الصرف", current.canDeleteIssueVoucher, enabled = allowPermissionChanges) { enabled ->
+                        PermissionSwitchRow("حذف أوامر الصرف", current.canDeleteIssueVoucher, enabled = canChange(managerGrant?.canDeleteIssueVoucher ?: true)) { enabled ->
                             update { it.copy(canDeleteIssueVoucher = enabled) }
                         }
-                        PermissionSwitchRow("تعديل أوامر التوريد", current.canEditSupplyVoucher, enabled = allowPermissionChanges) { enabled ->
+                        PermissionSwitchRow("تعديل أوامر التوريد", current.canEditSupplyVoucher, enabled = canChange(managerGrant?.canEditSupplyVoucher ?: true)) { enabled ->
                             update { it.copy(canEditSupplyVoucher = enabled) }
                         }
-                        PermissionSwitchRow("حذف أوامر التوريد", current.canDeleteSupplyVoucher, enabled = allowPermissionChanges) { enabled ->
+                        PermissionSwitchRow("حذف أوامر التوريد", current.canDeleteSupplyVoucher, enabled = canChange(managerGrant?.canDeleteSupplyVoucher ?: true)) { enabled ->
                             update { it.copy(canDeleteSupplyVoucher = enabled) }
                         }
                         Text("صلاحيات شاشة المخزن – المخزون المستبعد", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
