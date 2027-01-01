@@ -799,13 +799,19 @@ internal fun ReportArchiveControls(
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey, localCategoryName(item))}", style = MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                            TextButton(onClick = { previewArchive(item.payload, item.name) }) { Text("معاينة") }
                                             TextButton(onClick = { exportArchive(item.payload, item.name, true) }) { Text("PDF") }
                                             TextButton(onClick = { exportArchive(item.payload, item.name, false) }) { Text("Excel") }
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = { pendingRenameLocal = item; pendingRenameCloud = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
                                             TextButton(onClick = { pendingDeleteLocal = item; pendingDeleteCloud = null; showDeleteDialog = true }) { Text("حذف") }
-                                            TextButton(onClick = { pendingCompareOld = item.id; pendingCompareNew = null; showComparePicker = true }) { Text("مقارنة") }
+                                            TextButton(onClick = {
+                                                pendingCompareOld = item.id
+                                                pendingCompareNew = null
+                                                pendingCompareCategoryKey = item.categoryKey
+                                                showComparePicker = true
+                                            }) { Text("مقارنة") }
                                         }
                                     }
                 androidx.compose.material3.HorizontalDivider()
@@ -820,6 +826,7 @@ internal fun ReportArchiveControls(
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey, item.category)}", style = MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                            TextButton(onClick = { startCloudAction(item, "PREVIEW") }) { Text("معاينة") }
                                             TextButton(onClick = { startCloudAction(item, "PDF") }) { Text("PDF") }
                                             TextButton(onClick = { startCloudAction(item, "EXCEL") }) { Text("Excel") }
                                             TextButton(onClick = { startCloudAction(item, "LOCAL") }) { Text("تنزيل محلياً") }
@@ -841,7 +848,8 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("محفوظ محلياً • ${item.month}/${item.year}", style = MaterialTheme.typography.labelSmall)
-                                        Row {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            TextButton(onClick = { previewArchive(item.payload, item.name) }) { Text("معاينة") }
                                             TextButton(onClick = { exportArchive(item.payload, item.name, true) }) { Text("PDF") }
                                             TextButton(onClick = { exportArchive(item.payload, item.name, false) }) { Text("Excel") }
                                             TextButton(onClick = { pendingRenameLocal = item; pendingRenameCloud = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
@@ -854,7 +862,8 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("محفوظ سحابياً • ${item.month}/${item.year}", style = MaterialTheme.typography.labelSmall)
-                                        Row {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            TextButton(onClick = { startCloudAction(item, "PREVIEW") }) { Text("معاينة") }
                                             TextButton(onClick = { startCloudAction(item, "PDF") }) { Text("PDF") }
                                             TextButton(onClick = { startCloudAction(item, "EXCEL") }) { Text("Excel") }
                                             TextButton(onClick = { pendingRenameCloud = item; pendingRenameLocal = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
@@ -936,13 +945,16 @@ internal fun ReportArchiveControls(
     }
 
     if (showComparePicker) {
-        val candidates = ordinaryLocal
+        val candidates = ordinaryLocal.filter {
+            it.categoryKey.equals(pendingCompareCategoryKey, ignoreCase = true)
+        }
         AlertDialog(
             onDismissRequest = { showComparePicker = false },
-            title = { Text("اختيار التقريرين للمقارنة") },
+            title = { Text("اختيار تقرير من الفئة نفسها للمقارنة") },
             text = {
                 Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    Text("اختر تقريرين؛ سيحدد التطبيق الأقدم والأحدث تلقائياً حسب الشهر والسنة.")
+                    Text("الفئة: ${archiveCategoryLabel(pendingCompareCategoryKey)}")
+                    Text("اختر تقريراً آخر من الفئة نفسها؛ سيحدد التطبيق الأقدم والأحدث تلقائياً حسب الشهر والسنة.")
                     candidates.sortedWith(compareBy<SavedReportArchive>({ it.year }, { it.month }, { it.updatedAt })).forEach { item ->
                         val checked = pendingCompareOld == item.id || pendingCompareNew == item.id
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1018,7 +1030,7 @@ internal fun ReportArchiveControls(
         val headers = newJson?.let { stringsFromJson(it, "headers") }.orEmpty()
         val columnIds = newJson?.let { stringsFromJson(it, "columns") }.orEmpty()
         AlertDialog(
-            onDismissRequest = { showCompareColumns = false },
+            onDismissRequest = { showCompareColumns = false; showComparePicker = true },
             title = { Text("أعمدة المقارنة") },
             text = {
                 Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
@@ -1127,17 +1139,17 @@ internal fun ReportArchiveControls(
                     }
                 }) { Text("إنشاء المقارنة") }
             },
-            dismissButton = { TextButton(onClick = { showCompareColumns = false }) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { showCompareColumns = false; showComparePicker = true }) { Text("رجوع") } }
         )
     }
 
-    if (showCompareResult) {
+    if (showCompareResult && !showSaveDialog && !showArchivePreview) {
         val comparison = comparisonArchive
         val json = comparison?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
         val headers = json?.let { stringsFromJson(it, "headers") }.orEmpty()
         val rows = comparison?.let { rowsFromPayload(it.payload) }.orEmpty()
         Dialog(
-            onDismissRequest = { showCompareResult = false },
+            onDismissRequest = { showCompareResult = false; showCompareColumns = true },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Column(
@@ -1152,7 +1164,7 @@ internal fun ReportArchiveControls(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("معاينة نتيجة المقارنة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { showCompareResult = false }) { Text("إغلاق") }
+                    TextButton(onClick = { showCompareResult = false; showCompareColumns = true }) { Text("رجوع") }
                 }
                 Text("عدد الأصناف التي تغيرت: ${rows.size}", fontWeight = FontWeight.Bold)
                 if (rows.isEmpty()) {
@@ -1187,7 +1199,6 @@ internal fun ReportArchiveControls(
                         onClick = {
                             comparison?.let {
                                 beginSave(it.payload, it.name, it.categoryKey, "جدول مقارنة", true)
-                                showCompareResult = false
                             }
                         }
                     ) { Text("حفظ المقارنة") }
