@@ -977,7 +977,8 @@ fun ReportsScreen(
                                 voucherDate = date,
                                 exclusionReason = log.details,
                                 quantity = 1.0,
-                                totalQuantity = 1.0
+                                totalQuantity = 1.0,
+                                comparisonKey = "audit:${log.id}"
                             )
                         )
                     }
@@ -1012,6 +1013,11 @@ fun ReportsScreen(
                                 voucherDate = serial.exclusionDate,
                                 exclusionDate = serial.exclusionDate,
                                 exclusionReason = serial.exclusionReason,
+                                statusDate = serial.statusDate,
+                                notes = serial.notes,
+                                fuelType = serial.fuelTypeOverride.ifBlank { item.fuelType },
+                                fuelTankCapacity = serial.fuelTankCapacityOverride ?: item.fuelTankCapacity,
+                                comparisonKey = "serial:${serial.id}",
                                 quantity = 1.0,
                                 totalQuantity = 1.0,
                                 minStockLevel = 0.0,
@@ -1068,6 +1074,10 @@ fun ReportsScreen(
                                 receiverName = itemCustodianName(stock.warehouseId, stock.itemId),
                                 disburserName = "-",
                                 voucherDate = "-",
+                                notes = allItems.firstOrNull { it.id == stock.itemId }?.notes.orEmpty(),
+                                fuelType = stock.fuelType,
+                                fuelTankCapacity = stock.fuelTankCapacity,
+                                comparisonKey = "stock:${stock.warehouseId}:${stock.itemId}",
                                 quantity = stock.currentStock,
                                 totalQuantity = stock.currentStock,
                                 minStockLevel = stock.minStockLevel,
@@ -1090,7 +1100,12 @@ fun ReportsScreen(
                                     itemUnit = stock.itemUnit,
                                     serialNumber = serial.serialNumber,
                                     itemStatus = serial.status,
+                                    statusDate = serial.statusDate,
+                                    notes = serial.notes,
+                                    fuelType = serial.fuelTypeOverride.ifBlank { allItems.firstOrNull { it.id == stock.itemId }?.fuelType.orEmpty() },
+                                    fuelTankCapacity = serial.fuelTankCapacityOverride ?: (allItems.firstOrNull { it.id == stock.itemId }?.fuelTankCapacity ?: 0.0),
                                     subUnit = serial.subUnit,
+                                    comparisonKey = "serial:${serial.id}",
                                     beneficiaryName = "-",
                                     receiverName = itemCustodianName(stock.warehouseId, stock.itemId, serial.id, serial.unitIndex, serial.serialNumber),
                                     disburserName = "-",
@@ -1118,6 +1133,10 @@ fun ReportsScreen(
                                     receiverName = itemCustodianName(stock.warehouseId, stock.itemId),
                                     disburserName = "-",
                                     voucherDate = "-",
+                                    notes = allItems.firstOrNull { it.id == stock.itemId }?.notes.orEmpty(),
+                                    fuelType = stock.fuelType,
+                                    fuelTankCapacity = stock.fuelTankCapacity,
+                                    comparisonKey = "stock:${stock.warehouseId}:${stock.itemId}",
                                     quantity = stock.currentStock,
                                     totalQuantity = stock.currentStock,
                                     minStockLevel = stock.minStockLevel,
@@ -1138,6 +1157,10 @@ fun ReportsScreen(
                                 receiverName = itemCustodianName(stock.warehouseId, stock.itemId),
                                 disburserName = "-",
                                 voucherDate = "-",
+                                notes = allItems.firstOrNull { it.id == stock.itemId }?.notes.orEmpty(),
+                                fuelType = stock.fuelType,
+                                fuelTankCapacity = stock.fuelTankCapacity,
+                                comparisonKey = "stock:${stock.warehouseId}:${stock.itemId}",
                                 quantity = stock.currentStock,
                                 totalQuantity = stock.currentStock,
                                 minStockLevel = stock.minStockLevel,
@@ -1235,7 +1258,14 @@ fun ReportsScreen(
                                     voucherDate = dateFormat.format(Date(v.date)),
                                     serialNumber = itm.serialNumber,
                                     itemStatus = lineStatus,
+                                    statusDate = serialRecord?.statusDate.orEmpty(),
+                                    notes = serialRecord?.notes.orEmpty(),
+                                    fuelType = serialRecord?.fuelTypeOverride?.takeIf { it.isNotBlank() }
+                                        ?: allItems.firstOrNull { it.id == itm.itemId }?.fuelType.orEmpty(),
+                                    fuelTankCapacity = serialRecord?.fuelTankCapacityOverride
+                                        ?: (allItems.firstOrNull { it.id == itm.itemId }?.fuelTankCapacity ?: 0.0),
                                     subUnit = lineSubUnit,
+                                    comparisonKey = "movement:${v.voucherNumber}:${itm.itemId}:${itm.sourceUnitIndex}",
                                     quantity = itm.quantity,
                                     totalQuantity = itm.quantity,
                                     minStockLevel = 0.0,
@@ -1315,7 +1345,14 @@ fun ReportsScreen(
                                             voucherDate = dateFormat.format(Date(v.date)),
                                             serialNumber = itm.serialNumber,
                                             itemStatus = lineStatus,
+                                            statusDate = serialRecord?.statusDate.orEmpty(),
+                                            notes = serialRecord?.notes.orEmpty(),
+                                            fuelType = serialRecord?.fuelTypeOverride?.takeIf { it.isNotBlank() }
+                                                ?: allItems.firstOrNull { it.id == itm.itemId }?.fuelType.orEmpty(),
+                                            fuelTankCapacity = serialRecord?.fuelTankCapacityOverride
+                                                ?: (allItems.firstOrNull { it.id == itm.itemId }?.fuelTankCapacity ?: 0.0),
                                             subUnit = lineSubUnit,
+                                            comparisonKey = "movement:${v.voucherNumber}:${itm.itemId}:${itm.sourceUnitIndex}",
                                             quantity = itm.quantity,
                                             totalQuantity = itm.quantity,
                                             minStockLevel = 0.0,
@@ -1380,7 +1417,8 @@ fun ReportsScreen(
                     warehouseQuantities = warehouseValues,
                     receiverQuantities = receiverValues,
                     disburserQuantities = disburserValues,
-                    subUnitQuantities = subUnitValues
+                    subUnitQuantities = subUnitValues,
+                    comparisonKey = "aggregate:${first.itemName}:${warehouseValues.keys.sorted().joinToString("|")}:${subUnitValues.keys.sorted().joinToString("|")}"
                 )
             }
         } else rows
