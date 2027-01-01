@@ -604,7 +604,7 @@ private fun formatAuditDetailsArabic(rawDetails: String): String {
         }
         if (displayValue.isNotBlank()) lines += "$label: $displayValue"
     }
-    if (lines.isNotEmpty()) return lines.joinToString("\\n")
+    if (lines.isNotEmpty()) return lines.joinToString("\n")
     val message = json.optString("message").ifBlank { json.optString("details") }
     return translateAuditText(message).ifBlank { "تفاصيل العملية محفوظة." }
 }
@@ -618,7 +618,7 @@ private fun operationTypeLabel(type: String): String {
         "DISBURSE_OR_TRANSFER" -> "صرف / تحويل"
         "TRANSFER", "WAREHOUSE_TRANSFER" -> "تحويل مخزني"
         "ADJUST_STOCK", "EDIT_INVENTORY" -> "تعديل المخزون"
-        "EXCEL_IMPORT" -> "استيراد ملف Excel"
+        "EXCEL_IMPORT" -> "استيراد ملف جدول بيانات"
         "ADD_ITEM_TO_WAREHOUSE" -> "إضافة صنف إلى مخزن"
         "REMOVE_ITEM_FROM_WAREHOUSE" -> "حذف صنف من مخزن"
         "EXCLUDE_SERIAL_UNITS", "EXCLUDE_SERIALS" -> "نقل وحدات إلى المستبعدات"
@@ -657,9 +657,9 @@ private fun operationTypeLabel(type: String): String {
         "EDIT_PERSONNEL_WITH_ARMING" -> "تعديل بيانات الفرد والتسليح"
         "EDIT_PERSONNEL_ARMING_ONLY" -> "تعديل بيانات تسليح الفرد"
         "DELETE_PERSONNEL" -> "حذف أفراد من البشرية"
-        "CORRECT_PERSONNEL_EXCEL" -> "تصحيح بيانات البشرية من Excel"
-        "CORRECT_PERSONNEL_ARMING_EXCEL" -> "تصحيح بيانات التسليح من Excel"
-        "CORRECT_PERSONNEL_EXCEL_WITH_ARMING" -> "تصحيح بيانات البشرية والتسليح من Excel"
+        "CORRECT_PERSONNEL_EXCEL" -> "تصحيح بيانات البشرية من ملف جدول بيانات"
+        "CORRECT_PERSONNEL_ARMING_EXCEL" -> "تصحيح بيانات التسليح من ملف جدول بيانات"
+        "CORRECT_PERSONNEL_EXCEL_WITH_ARMING" -> "تصحيح بيانات البشرية والتسليح من ملف جدول بيانات"
         "SAVE_PERSONNEL_REPORT" -> "حفظ تقرير البشرية"
         "SAVE_PERSONNEL_ARMING_REPORT" -> "حفظ تقرير التسليح"
         "VIEW_REPORTS" -> "عرض التقارير"
