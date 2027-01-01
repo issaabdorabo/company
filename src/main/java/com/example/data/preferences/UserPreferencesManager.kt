@@ -807,7 +807,7 @@ class UserPreferencesManager(private val context: Context) {
                             canManageUnitsAndCategories = obj.optBoolean("canManageUnitsAndCategories", obj.optBoolean("canEditDelete", false)),
                             canBackup = obj.optBoolean("canBackup", false),
                             requireInternetForModifications = obj.optBoolean("requireInternetForModifications", false),
-                            canViewAllWarehouses = obj.optBoolean("canViewAllWarehouses", true)
+                            canViewAllWarehouses = obj.optBoolean("canViewAllWarehouses", true),
                             warehousePermissions = parseWarehousePermissions(obj.optJSONArray("warehousePermissions")?.toString() ?: "[]"),
                             createdAt = obj.optLong("createdAt", 0L),
                             updatedAt = obj.optLong("updatedAt", 0L),
