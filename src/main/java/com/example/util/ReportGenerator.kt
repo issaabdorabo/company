@@ -73,7 +73,10 @@ object ReportGenerator {
         val totalColumnIds: Set<String> = setOf("stock", "total_quantity", "min_stock", "price", "total_value", "warehouse", "beneficiary", "receiver", "disburser", "sub_unit"),
         val totalLabelSpan: Int = 1,
         val totalAggregationModes: Map<String, String> = emptyMap(),
-        val totalAggregateValues: Map<String, Map<String, Double>> = emptyMap()
+        val totalAggregateValues: Map<String, Map<String, Double>> = emptyMap(),
+        // Stable source identity used by historical report comparisons; unlike a serial number,
+        // this value does not change when the user edits the visible fields of a physical unit.
+        val comparisonKey: String = ""
     )
 
     fun appendTotalsRow(
@@ -772,6 +775,87 @@ object ReportGenerator {
             mergeTotalLabelAcrossFirstTwoColumns = true,
             columnWidths = excelColumnWidths
         )
+    }
+
+    fun generateSnapshotPdf(
+        context: Context,
+        title: String,
+        headers: List<String>,
+        rows: List<List<String>>,
+        pageOrientation: PageOrientation = PageOrientation.LANDSCAPE
+    ): File {
+        require(headers.isNotEmpty()) { "لا توجد أعمدة لتصدير التقرير" }
+        val pageWidth = if (pageOrientation == PageOrientation.LANDSCAPE) 842 else 595
+        val pageHeight = if (pageOrientation == PageOrientation.LANDSCAPE) 595 else 842
+        val margin = 22f
+        val contentWidth = pageWidth - margin * 2
+        val top = 92f
+        val headerHeight = 34f
+        val rowHeight = 30f
+        val rowsPerPage = ((pageHeight - top - 50f) / rowHeight).toInt().coerceAtLeast(1) - 1
+        val safeRows = rows
+        val pageCount = ((safeRows.size + rowsPerPage - 1) / rowsPerPage).coerceAtLeast(1)
+        val document = PdfDocument()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cellWidth = contentWidth / headers.size.toFloat()
+
+        repeat(pageCount) { pageIndex ->
+            val page = document.startPage(
+                PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
+            )
+            val canvas = page.canvas
+            paint.color = Color.rgb(15, 23, 42)
+            paint.textSize = 18f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(title.take(90), pageWidth - margin, 34f, paint)
+            paint.color = Color.rgb(100, 116, 139)
+            paint.textSize = 9f
+            paint.typeface = Typeface.DEFAULT
+            canvas.drawText(
+                "عدد السجلات: ${safeRows.size}    •    الصفحة ${pageIndex + 1} من ${pageCount}",
+                pageWidth - margin, 54f, paint
+            )
+
+            val headerTop = top
+            paint.color = Color.rgb(30, 64, 104)
+            canvas.drawRect(margin, headerTop, pageWidth - margin, headerTop + headerHeight, paint)
+            paint.color = Color.WHITE
+            paint.textSize = (10f - (headers.size.coerceAtLeast(1) - 5).coerceAtLeast(0) * 0.45f).coerceAtLeast(6f)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            headers.forEachIndexed { index, header ->
+                val right = pageWidth - margin - index * cellWidth - 4f
+                canvas.drawText(header.take(24), right, headerTop + 21f, paint)
+            }
+
+            val from = pageIndex * rowsPerPage
+            val until = minOf(safeRows.size, from + rowsPerPage)
+            for (rowIndex in from until until) {
+                val y = headerTop + headerHeight + (rowIndex - from) * rowHeight
+                paint.color = if ((rowIndex - from) % 2 == 0) Color.rgb(248, 250, 252) else Color.rgb(226, 232, 240)
+                canvas.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
+                val row = safeRows[rowIndex]
+                paint.color = Color.rgb(15, 23, 42)
+                paint.textSize = (9f - (headers.size.coerceAtLeast(1) - 6).coerceAtLeast(0) * 0.4f).coerceAtLeast(5.5f)
+                paint.typeface = Typeface.DEFAULT
+                row.take(headers.size).forEachIndexed { index, value ->
+                    val right = pageWidth - margin - index * cellWidth - 4f
+                    val maxChars = (cellWidth / (paint.textSize * 0.65f)).toInt().coerceAtLeast(4)
+                    val display = value.replace('\n', ' ').take(maxChars - 1) + if (value.length > maxChars) "…" else ""
+                    canvas.drawText(display, right, y + 19f, paint)
+                }
+            }
+            paint.color = Color.rgb(148, 163, 184)
+            canvas.drawLine(margin, pageHeight - 26f, pageWidth - margin, pageHeight - 26f, paint)
+            document.finishPage(page)
+        }
+
+        val reportsDir = File(context.cacheDir, "reports")
+        if (!reportsDir.exists()) reportsDir.mkdirs()
+        val file = File(reportsDir, "archive_${System.currentTimeMillis()}.pdf")
+        FileOutputStream(file).use { document.writeTo(it) }
+        document.close()
+        return file
     }
 
     fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
