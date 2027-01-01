@@ -583,6 +583,7 @@ class SupabaseOperationRepository {
                     canViewPersonnelDetailedModel = permission.flag("canViewPersonnelDetailedModel"),
                     canTransferMainOwnership = permission.flag("canTransferMainOwnership"),
                     canManageSubDevicePermissions = permission.flag("canManageSubDevicePermissions"),
+                    requireInternetForModifications = permission.flag("requireInternetForModifications"),
                     manageableItemCategories = permission.strings("manageableItemCategories"),
                     manageableSubUserIds = permission.strings("manageableSubUserIds")
                 )
@@ -605,6 +606,7 @@ class SupabaseOperationRepository {
                 canEditCatalogItems = hasPermission("canEditCatalogItems"),
                 canManageUnitsAndCategories = hasPermission("canManageUnitsAndCategories"),
                 canBackup = hasPermission("canBackup"),
+                requireInternetForModifications = hasPermission("requireInternetForModifications"),
                 warehousePermissions = grants
             )
         }
