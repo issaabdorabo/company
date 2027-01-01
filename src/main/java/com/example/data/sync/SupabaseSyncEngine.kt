@@ -1736,6 +1736,12 @@ class SupabaseSyncEngine(
                     .put("canViewPrivateReportTemplates", grant.canViewPrivateReportTemplates)
                     .put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                     .put("canTransferMainOwnership", grant.canTransferMainOwnership)
+                    // Keep owner-delegated administration settings when normal owner sync
+                    // republishes warehouse grants. Omitting these fields reset the delegate
+                    // switch and its selected sub-user scope to false/empty on the next sync.
+                    .put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
+                    .put("manageableSubUserIds", JSONArray(grant.manageableSubUserIds))
+                    .put("manageableItemCategories", JSONArray(grant.manageableItemCategories))
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditCatalogItems", slot.canEditCatalogItems).put("canBackup", slot.canBackup)
                     .put("requireInternetForModifications", slot.requireInternetForModifications)
