@@ -367,6 +367,10 @@ fun ReportsScreen(
                     ReportGenerator.ReportColumn.VOUCHER_NUMBER -> 110
                     ReportGenerator.ReportColumn.SERIAL_NUMBER -> 125
                     ReportGenerator.ReportColumn.ITEM_STATUS -> 85
+                    ReportGenerator.ReportColumn.STATUS_DATE -> 105
+                    ReportGenerator.ReportColumn.NOTES -> 170
+                    ReportGenerator.ReportColumn.FUEL_TYPE -> 90
+                    ReportGenerator.ReportColumn.FUEL_TANK_CAPACITY -> 110
                     ReportGenerator.ReportColumn.SUB_UNIT -> 95
                     ReportGenerator.ReportColumn.ITEM_NAME -> 160
                     ReportGenerator.ReportColumn.ITEM_UNIT -> 65
