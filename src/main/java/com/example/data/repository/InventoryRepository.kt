@@ -1286,7 +1286,8 @@ class InventoryRepository(
         itemId: Long,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي",
-        relatedDeletedItemNames: List<String> = emptyList()
+        relatedDeletedItemNames: List<String> = emptyList(),
+        deletionBatchId: String = ""
     ): PermanentWarehouseItemDeletionResult = withContext(Dispatchers.IO) {
         database.withTransaction {
             val deletedSerialRecords = itemUnitSerialDao.getAllSerialsForWarehouseItem(warehouseId, itemId)
@@ -1302,6 +1303,7 @@ class InventoryRepository(
                 .put("deletedQuantity", deletedQuantity)
                 .put("remainingQuantity", 0.0)
                 .put("itemNames", JSONArray().apply { relatedNames.forEach { put(it) } })
+                .put("deletionBatchId", deletionBatchId)
                 .toString()
             val adjustment = adjustWarehouseStockAndReturnPreviousQuantity(
                 warehouseId = warehouseId,
@@ -2513,7 +2515,8 @@ class InventoryRepository(
         reasonNote: String,
         actorName: String = "",
         actorDeviceName: String = "الجهاز الرئيسي",
-        relatedDeletedItemNames: List<String> = emptyList()
+        relatedDeletedItemNames: List<String> = emptyList(),
+        deletionBatchId: String = ""
     ): SerialUnitDeletionResult = withContext(Dispatchers.IO) {
         require(serialRecordIds.isNotEmpty()) { "حدد وحدة واحدة على الأقل للحذف" }
         database.withTransaction {
@@ -2537,6 +2540,7 @@ class InventoryRepository(
                     .put("deletedQuantity", deletedQuantity)
                     .put("remainingQuantity", remainingQuantity)
                     .put("itemNames", JSONArray().apply { namesForDeletion.forEach { put(it) } })
+                    .put("deletionBatchId", deletionBatchId)
                     .toString()
 
             if (catalogueItem?.category?.contains("ذخائر", ignoreCase = true) == true) {
