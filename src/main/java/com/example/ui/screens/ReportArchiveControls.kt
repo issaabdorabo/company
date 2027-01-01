@@ -507,8 +507,9 @@ internal fun ReportArchiveControls(
         runCatching { JSONObject(item.payload).optString("categoryName") }.getOrDefault("")
     fun categoryGroupKey(key: String, preferredName: String = ""): String {
         val normalized = baseCategoryKey(key)
+        val isMatrixCategoryHash = normalized.matches(Regex("[0-9A-F]{1,8}"))
         return if (normalized.contains("MODEL_ONE") || normalized.contains("MATRIX") ||
-            preferredName.contains("النموذج الأول", ignoreCase = true)
+            isMatrixCategoryHash || preferredName.contains("النموذج الأول", ignoreCase = true)
         ) "MODEL_ONE" else normalized
     }
     fun archiveCategoryLabel(key: String, preferredName: String = ""): String {
