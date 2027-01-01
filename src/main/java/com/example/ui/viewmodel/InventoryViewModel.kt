@@ -3377,7 +3377,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         warehouseId: Long,
         itemId: Long,
         onDone: () -> Unit = {},
-        relatedDeletedItemNames: List<String> = emptyList()
+        relatedDeletedItemNames: List<String> = emptyList(),
+        operationContext: String = ""
     ) {
         runAuthorizedAction(
             action = DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
@@ -3399,7 +3400,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     itemId = itemId,
                     actorName = actor,
                     actorDeviceName = actorDevice,
-                    relatedDeletedItemNames = itemNames
+                    relatedDeletedItemNames = itemNames,
+                    deletionBatchId = operationContext
                 )
             }
             val namesSummary = itemNames.joinToString("، ")
@@ -3428,6 +3430,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 .put("deletedQuantity", result.deletedQuantity)
                 .put("remainingQuantity", result.remainingQuantity)
                 .put("itemNames", JSONArray().apply { itemNames.forEach(::put) })
+                .put("deletionBatchId", operationContext)
                 .toString()
             repository.recordOperation(
                 OperationAuditLog(
@@ -6631,7 +6634,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     reasonNote = "حذف الصفوف المحددة نهائياً من جدول المخزن",
                     actorName = userName.value.ifBlank { "مستخدم التطبيق" },
                     actorDeviceName = if (isMainDevice.value) "الجهاز الرئيسي" else deviceName.value.ifBlank { "الجهاز الفرعي" },
-                    relatedDeletedItemNames = itemNames
+                    relatedDeletedItemNames = itemNames,
+                    deletionBatchId = operationContext
                 )
                 val deletedQuantity = result.deletedRecords.sumOf { it.quantity.coerceAtLeast(0) }.toDouble()
                 val remainingQuantity = repository.getWarehouseItemStockQty(warehouseId, itemId)
@@ -6661,6 +6665,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     .put("deletedQuantity", deletedQuantity)
                     .put("remainingQuantity", remainingQuantity)
                     .put("itemNames", JSONArray().apply { itemNames.forEach { put(it) } })
+                    .put("deletionBatchId", operationContext)
                     .toString()
                 repository.recordOperation(
                     OperationAuditLog(
