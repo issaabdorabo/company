@@ -515,7 +515,7 @@ internal fun ReportArchiveControls(
     fun archiveCategoryLabel(key: String, preferredName: String = ""): String {
         val normalized = baseCategoryKey(key)
         return when {
-            normalized.contains("MODEL_ONE") || normalized.contains("MATRIX") -> "النموذج الأول"
+            normalized.contains("MODEL_ONE") || normalized.contains("MATRIX") || normalized.matches(Regex("[0-9A-F]{1,8}")) -> "النموذج الأول"
             normalized == "ALL_STOCK" -> "المخزون العام"
             normalized == "IN_STOCK" -> "المخزون الموجود"
             normalized == "OUT_OF_STOCK" -> "المخزون المنتهي"
