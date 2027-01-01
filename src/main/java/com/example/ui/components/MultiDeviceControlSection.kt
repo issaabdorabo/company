@@ -135,6 +135,21 @@ fun MultiDeviceControlSection(
             availablePersonnelRecords.map { it.mainUnit })
             .filter { it.isNotBlank() }.distinct().sorted()
     }
+    val delegatedWarehouseGrantLimits = remember(devicePermissions) {
+        devicePermissions.warehousePermissions
+            .filter { it.canView && it.canManageSubDevicePermissions }
+            .associateBy { it.warehouseId }
+    }
+    val delegatedPersonnelUnitGrantLimits = remember(devicePermissions, permissionMainUnits) {
+        delegatedWarehouseGrantLimits.mapValues { (_, grant) ->
+            if (grant.restrictPersonnelMainUnits) grant.visiblePersonnelMainUnits else permissionMainUnits
+        }
+    }
+    val delegatedRestrictedPersonnelUnitWarehouseIds = remember(devicePermissions) {
+        devicePermissions.warehousePermissions
+            .filter { it.canView && it.canManageSubDevicePermissions && it.restrictPersonnelMainUnits }
+            .map { it.warehouseId }.toSet()
+    }
     val isPairingInProgress by viewModel.isPairingInProgress.collectAsState()
     val pairingError by viewModel.pairingError.collectAsState()
     val isSyncingNow by viewModel.isSyncingNow.collectAsState()
@@ -871,7 +886,11 @@ fun MultiDeviceControlSection(
                                     allowOwnerOnlyPermissions = false,
                                     allowAllWarehouseSelection = false,
                                      permissionEditingEnabled = isCloudConnected,
-                                     categoryGrantLimits = delegatedCategoryGrantLimits
+                                     categoryGrantLimits = delegatedCategoryGrantLimits,
+                                     globalGrantLimits = devicePermissions.takeUnless { isMainDevice },
+                                     warehouseGrantLimits = if (isMainDevice) null else delegatedWarehouseGrantLimits,
+                                     personnelUnitGrantLimits = if (isMainDevice) null else delegatedPersonnelUnitGrantLimits,
+                                     restrictedPersonnelUnitWarehouseIds = if (isMainDevice) emptySet() else delegatedRestrictedPersonnelUnitWarehouseIds
                                 )
                                 Text(member.email, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -1044,7 +1063,11 @@ private fun SubDeviceManagementCard(
     allowOwnerOnlyPermissions: Boolean = true,
     allowAllWarehouseSelection: Boolean = true,
     permissionEditingEnabled: Boolean = true,
-    categoryGrantLimits: Map<Long, List<String>>? = null
+    categoryGrantLimits: Map<Long, List<String>>? = null,
+    globalGrantLimits: DevicePermissions? = null,
+    warehouseGrantLimits: Map<Long, WarehousePermission>? = null,
+    personnelUnitGrantLimits: Map<Long, List<String>>? = null,
+    restrictedPersonnelUnitWarehouseIds: Set<Long> = emptySet()
 ) {
     var canAddItems by remember(slot.id, slot.canAddItems) { mutableStateOf(slot.canAddItems) }
     var canBackup by remember(slot.id, slot.canBackup) { mutableStateOf(slot.canBackup) }
@@ -1055,7 +1078,14 @@ private fun SubDeviceManagementCard(
     var manageableSubUserIds by remember(slot.id, slot.warehousePermissions) {
         mutableStateOf(slot.warehousePermissions.flatMap { it.manageableSubUserIds }.distinct())
     }
-    var grants by remember(slot.id, slot.warehousePermissions, warehouses, categoryGrantLimits) {
+    var grants by remember(
+        slot.id,
+        slot.warehousePermissions,
+        warehouses,
+        categoryGrantLimits,
+        personnelUnitGrantLimits,
+        restrictedPersonnelUnitWarehouseIds
+    ) {
         mutableStateOf(
             slot.warehousePermissions.filter { grant ->
                 warehouses.any { it.id == grant.warehouseId && it.name.isNotBlank() }
@@ -1072,7 +1102,7 @@ private fun SubDeviceManagementCard(
                     canRestoreDeletedExcludedItems = grant.canRestoreDeletedExcludedItems && !isPersonnelWarehouse,
                     canDeleteDeletedExcludedItems = grant.canDeleteDeletedExcludedItems && !isPersonnelWarehouse
                 )
-                if (categoryGrantLimits == null) {
+                val categorySafeGrant = if (categoryGrantLimits == null) {
                     safeGrant
                 } else {
                     val allowed = categoryGrantLimits[grant.warehouseId].orEmpty()
@@ -1080,6 +1110,19 @@ private fun SubDeviceManagementCard(
                     safeGrant.copy(
                         restrictItemCategories = true,
                         visibleItemCategories = safeGrant.visibleItemCategories
+                            .filter { permissionCategoryKey(it) in allowed }
+                    )
+                }
+                val allowedPersonnelUnits = personnelUnitGrantLimits?.get(grant.warehouseId)
+                val personnelRestrictedByManager = grant.warehouseId in restrictedPersonnelUnitWarehouseIds
+                if (allowedPersonnelUnits == null) {
+                    categorySafeGrant
+                } else {
+                    val allowed = allowedPersonnelUnits.map { permissionCategoryKey(it) }.toSet()
+                    categorySafeGrant.copy(
+                        restrictPersonnelMainUnits = personnelRestrictedByManager ||
+                            categorySafeGrant.restrictPersonnelMainUnits,
+                        visiblePersonnelMainUnits = categorySafeGrant.visiblePersonnelMainUnits
                             .filter { permissionCategoryKey(it) in allowed }
                     )
                 }
