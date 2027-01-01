@@ -1366,7 +1366,6 @@ private fun displayVoucherItemNote(rawNotes: String, isDeletion: Boolean): Strin
     val metadata = parseWarehouseItemDeletionMetadata(rawNotes)
     val details = buildList {
         add("حذف صنف من المخزن")
-        metadata?.itemNames?.takeIf { it.isNotEmpty() }?.let { add("الأصناف: ${it.joinToString("، ")}") }
         metadata?.let {
             add("الكمية المحذوفة: ${it.deletedQuantity.toInt()}")
             add("المتبقي: ${it.remainingQuantity.toInt()}")
@@ -1520,23 +1519,28 @@ private fun ExpandableVoucherCard(
                         isExcludedRestoreVoucher -> "تم توريد وحدات من المستبعدات"
                         else -> "الرصيد المعتمد"
                     }
-                    if (isWarehouseItemDeletion || isWarehouseItemAddition) {
+                    val isInwardVoucher = !v.isStockAdjustment && v.voucherType == VoucherType.INWARD
+                    if (isWarehouseItemDeletion || isWarehouseItemAddition || isInwardVoucher) {
                         Text(
                             text = "المخزن: $destWarehouse",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isWarehouseItemDeletion) MaterialTheme.colorScheme.error else SuccessGreen
                         )
+                        if (isInwardVoucher) {
+                            Text("المورد: ${v.supplierName.ifBlank { "غير محدد" }}", style = MaterialTheme.typography.labelSmall)
+                        }
                         vWithItems.items.forEach { stockItem ->
                             val metadata = parseWarehouseItemDeletionMetadata(stockItem.notes)
-                            val quantityLabel = if (isWarehouseItemDeletion) "الكمية المحذوفة" else "الكمية المضافة"
-                            val balanceLabel = if (isWarehouseItemDeletion) "المتبقي بعد الحذف" else "الرصيد بعد الإضافة"
-                            val balanceText = if (isWarehouseItemDeletion) {
-                                metadata?.remainingQuantity?.toInt()?.toString() ?: "0"
-                            } else "—"
+                            val quantityLabel = when {
+                                isWarehouseItemDeletion -> "الكمية المحذوفة"
+                                isInwardVoucher -> "الكمية الواردة"
+                                else -> "الكمية"
+                            }
+                            val balanceText = metadata?.remainingQuantity?.toInt()
                             Text(
                                 text = "الصنف: ${stockItem.itemName} | $quantityLabel: ${stockItem.quantity.toInt()} ${stockItem.itemUnit}" +
-                                    if (isWarehouseItemDeletion) " | $balanceLabel: $balanceText ${stockItem.itemUnit}" else "",
+                                    if (isWarehouseItemDeletion) " | المتبقي بعد الحذف: ${balanceText ?: 0} ${stockItem.itemUnit}" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isWarehouseItemDeletion) MaterialTheme.colorScheme.error else SuccessGreen,
