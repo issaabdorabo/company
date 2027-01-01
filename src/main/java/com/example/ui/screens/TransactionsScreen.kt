@@ -472,7 +472,7 @@ fun TransactionsScreen(
                 val deletionBatchId = deletionMetadata.firstOrNull { it.deletionBatchId.isNotBlank() }?.deletionBatchId
                 val isBatchDeletion = voucher.isStockAdjustment &&
                     (voucher.supplierName == "حذف صنف من المخزن" || deletionMetadata.isNotEmpty()) &&
-                    deletionNames.size > 1
+                    (deletionBatchId.isNotBlank() || deletionNames.size > 1)
                 if (isBatchDeletion) {
                     val warehouseId = voucher.destinationWarehouseId.takeIf { it > 0L }
                         ?: voucher.sourceWarehouseId
