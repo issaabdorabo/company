@@ -477,7 +477,8 @@ class SupabaseOperationRepository {
     suspend fun saveWarehousePermissions(
         workspaceId: String,
         userId: String,
-        grants: Map<String, JsonObject>
+        grants: Map<String, JsonObject>,
+        delegatedManager: Boolean = false
     ): Int {
         require(workspaceId.isNotBlank() && userId.isNotBlank()) { "هوية مساحة العمل أو المستخدم غير موجودة" }
         val args = buildJsonObject {
@@ -492,7 +493,12 @@ class SupabaseOperationRepository {
                 }
             }
         }
-        return client.postgrest.rpc("save_warehouse_permissions", args).decodeAs<Int>()
+        val rpcName = if (delegatedManager) {
+            "save_delegated_warehouse_permissions"
+        } else {
+            "save_warehouse_permissions"
+        }
+        return client.postgrest.rpc(rpcName, args).decodeAs<Int>()
     }
 
     /** Read only the signed-in member's grants; local warehouse IDs are returned for Room mapping. */
