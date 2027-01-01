@@ -3291,6 +3291,20 @@ fun ReportsScreen(
                         columnWidths = exportColumnWidths
                     )
 
+                    ReportArchiveControls(
+                        viewModel = viewModel,
+                        ownerKey = templateOwnerKey,
+                        reportType = "inventory",
+                        categoryKey = selectedReportCategory,
+                        categoryName = selectedReportCategory,
+                        reportTitle = exportTitle,
+                        rows = exportRows,
+                        selectedColumns = exportSelectedColumns,
+                        columnOrder = exportColumnOrder,
+                        entityColumns = activeEntityCols,
+                        columnEntityValues = activeDimensionColumns
+                    )
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             onClick = {
