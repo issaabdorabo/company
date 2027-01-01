@@ -760,7 +760,7 @@ internal fun ReportArchiveControls(
                                 items(filteredCloudReports, key = { it.id }) { item ->
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
-                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
+                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey, item.category)}", style = MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = { startCloudAction(item, "PDF") }) { Text("PDF") }
                                             TextButton(onClick = { startCloudAction(item, "EXCEL") }) { Text("Excel") }
