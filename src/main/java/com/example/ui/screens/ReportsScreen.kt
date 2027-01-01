@@ -2684,6 +2684,23 @@ fun ReportsScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("تصدير كشف الذخائر إلى Excel")
                             }
+                            ReportArchiveControls(
+                                viewModel = viewModel,
+                                ownerKey = templateOwnerKey,
+                                reportType = "inventory",
+                                categoryKey = "AMMUNITION",
+                                categoryName = dynamicReportTitle,
+                                reportTitle = dynamicReportTitle,
+                                rows = emptyList(),
+                                selectedColumns = emptySet(),
+                                columnOrder = emptyList(),
+                                snapshotHeaders = ammunitionVisibleHeaders,
+                                snapshotColumnIds = ammunitionVisibleColumnKeys,
+                                snapshotRows = ammunitionVisibleRows,
+                                snapshotRowKeys = allItems.filter { it.id in ammunitionItemIds }
+                                    .sortedBy { it.name.lowercase(Locale.ROOT) }
+                                    .map { "ammunition:${it.id}" }
+                            )
                         }
                     }
                 }
