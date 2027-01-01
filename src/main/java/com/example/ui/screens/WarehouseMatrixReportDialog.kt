@@ -123,7 +123,7 @@ private val MATRIX_DERIVED_STATUSES = listOf(
     MATRIX_RECEIVED_STATUS,
     MATRIX_OUTSIDE_READINESS_STATUS
 )
-private /**
+/**
  * First-model monthly inventory reports must stay out of the saved-report
  * pickers. Keep the underlying local files and Drive records untouched.
  */
@@ -148,7 +148,7 @@ private fun isFirstModelMatrixArchive(
         reportTitle.contains("تقرير جرد المخازن", ignoreCase = true)
 }
 
-data class LocalMonthlyMatrixReport(
+private data class LocalMonthlyMatrixReport(
     val file: File,
     val json: JSONObject,
     val displayName: String,
