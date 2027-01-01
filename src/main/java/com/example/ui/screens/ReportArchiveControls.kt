@@ -98,6 +98,13 @@ internal fun ReportArchiveControls(
     var showCompareResult by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showArchiveColumnSettings by remember { mutableStateOf(false) }
+    val archiveColumnOrder = remember(categoryKey) {
+        androidx.compose.runtime.mutableStateListOf<ReportGenerator.ReportColumn>().apply { addAll(columnOrder) }
+    }
+    val archiveSelectedColumns = remember(categoryKey) {
+        androidx.compose.runtime.mutableStateListOf<ReportGenerator.ReportColumn>().apply { addAll(columnOrder.filter { it in selectedColumns }) }
+    }
     var archiveTab by remember { mutableStateOf(0) }
     var archiveCategoryFilter by remember { mutableStateOf("ALL") }
     var archiveName by remember { mutableStateOf("") }
@@ -177,7 +184,7 @@ internal fun ReportArchiveControls(
                 put("createdAt", System.currentTimeMillis())
             }.toString()
         }
-        val ordered = columnOrder.filter { it in selectedColumns }
+        val ordered = archiveColumnOrder.filter { it in archiveSelectedColumns }
         val specs = mutableListOf<ArchiveColumnSpec>()
         ordered.forEach { column ->
             val expanded = when (column) {
@@ -527,6 +534,11 @@ internal fun ReportArchiveControls(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (snapshotHeaders == null) {
+                        OutlinedButton(onClick = { showArchiveColumnSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("إعداد إظهار الأعمدة وترتيبها")
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("الشهر", style = MaterialTheme.typography.labelSmall)
@@ -585,6 +597,53 @@ internal fun ReportArchiveControls(
                 Button(onClick = { savePendingArchive() }, enabled = !cloudBusy) { Text("حفظ") }
             },
             dismissButton = { TextButton(onClick = { showSaveDialog = false }, enabled = !cloudBusy) { Text("إلغاء") } }
+        )
+    }
+
+    if (showArchiveColumnSettings) {
+        AlertDialog(
+            onDismissRequest = { showArchiveColumnSettings = false },
+            title = { Text("إعداد أعمدة التقرير وترتيبها") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("حدد الأعمدة التي تريد حفظها، واستخدم السهمين لتغيير ترتيبها.")
+                    archiveColumnOrder.forEachIndexed { index, column ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Checkbox(
+                                checked = column in archiveSelectedColumns,
+                                onCheckedChange = { checked ->
+                                    if (checked && column !in archiveSelectedColumns) archiveSelectedColumns.add(column)
+                                    else if (!checked && archiveSelectedColumns.size > 1) archiveSelectedColumns.remove(column)
+                                }
+                            )
+                            Text(column.titleAr, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(
+                                enabled = index > 0,
+                                onClick = {
+                                    val moved = archiveColumnOrder.removeAt(index)
+                                    archiveColumnOrder.add(index - 1, moved)
+                                }
+                            ) { Text("↑") }
+                            TextButton(
+                                enabled = index < archiveColumnOrder.lastIndex,
+                                onClick = {
+                                    val moved = archiveColumnOrder.removeAt(index)
+                                    archiveColumnOrder.add(index + 1, moved)
+                                }
+                            ) { Text("↓") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = { showArchiveColumnSettings = false }) { Text("تم") } },
+            dismissButton = { TextButton(onClick = { showArchiveColumnSettings = false }) { Text("إلغاء") } }
         )
     }
 
@@ -882,7 +941,7 @@ internal fun ReportArchiveControls(
                             val key = newKeys.getOrNull(rowIndex) ?: "new-row-$rowIndex"
                             val oldRowIndex = oldByKey[key]
                             val changes = mutableListOf<String>()
-                            (mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
+                            val resultCells = (mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
                                 val newValue = row.getOrElse(newIndex[id] ?: -1) { "" }
                                 if (oldRowIndex == null) {
                                     newValue
@@ -906,7 +965,7 @@ internal fun ReportArchiveControls(
                         oldRows.forEachIndexed { rowIndex, row ->
                             val key = oldKeys.getOrNull(rowIndex) ?: "old-row-$rowIndex"
                             if (key !in newKeySet) {
-                                (mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
+                                val resultCells = (mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
                                     row.getOrElse(oldIndex[id] ?: -1) { "" }
                                 }).toMutableList()
                                 resultCells.add("تم حذف هذا الصنف")
