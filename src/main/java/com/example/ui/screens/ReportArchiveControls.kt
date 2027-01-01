@@ -18,8 +18,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -102,6 +114,8 @@ internal fun ReportArchiveControls(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showArchiveColumnSettings by remember { mutableStateOf(false) }
+    var showUploadOverwriteDialog by remember { mutableStateOf(false) }
+    var pendingUploadArchive by remember { mutableStateOf<SavedReportArchive?>(null) }
     var archiveTab by remember { mutableStateOf(0) }
     var archiveCategoryFilter by remember { mutableStateOf("ALL") }
     var archiveName by remember { mutableStateOf("") }
@@ -486,9 +500,28 @@ internal fun ReportArchiveControls(
     }
 
     fun startCloudAction(item: CloudMonthlyReportReference, action: String) {
+        if (action == "LOCAL") {
+            val alreadyDownloaded = localArchives.any { local ->
+                local.categoryKey.equals(item.categoryKey, ignoreCase = true) &&
+                    local.month == item.month && local.year == item.year &&
+                    local.name.equals(item.name, ignoreCase = true) &&
+                    local.isComparison == item.categoryKey.startsWith("comparison::")
+            }
+            if (alreadyDownloaded) {
+                Toast.makeText(context, "هذا التقرير موجود محلياً بالفعل؛ لم يتم تنزيل نسخة مكررة.", Toast.LENGTH_LONG).show()
+                return
+            }
+            Toast.makeText(context, "جارٍ تنزيل التقرير وحفظه محلياً…", Toast.LENGTH_SHORT).show()
+        }
         pendingCloudAction = item to action
         viewModel.clearDownloadedMonthlyReportJson()
         viewModel.downloadMonthlyReportReference(context, item)
+    }
+
+    LaunchedEffect(cloudBusy, pendingCloudAction, cloudError) {
+        if (!cloudBusy && pendingCloudAction != null && !cloudError.isNullOrBlank()) {
+            pendingCloudAction = null
+        }
     }
 
     LaunchedEffect(downloadedJson, pendingCloudAction) {
@@ -581,6 +614,36 @@ internal fun ReportArchiveControls(
     val filteredCloudReports = cloudReports.filter { archiveCategoryFilter == "ALL" || categoryGroupKey(it.categoryKey, it.category) == archiveCategoryFilter }
     val filteredLocalComparisons = localComparisons.filter { archiveCategoryFilter == "ALL" || categoryGroupKey(it.categoryKey, localCategoryName(it)) == archiveCategoryFilter }
     val filteredCloudComparisons = cloudComparisons.filter { archiveCategoryFilter == "ALL" || categoryGroupKey(it.categoryKey, it.category) == archiveCategoryFilter }
+
+    fun performArchiveCloudUpload(item: SavedReportArchive) {
+        val reportCategory = localCategoryName(item).ifBlank { archiveCategoryLabel(item.categoryKey) }
+        val normalizedPayload = runCatching {
+            JSONObject(item.payload).put("pageOrientation", orientationForPayload(item.payload)).toString()
+        }.getOrDefault(item.payload)
+        viewModel.uploadMonthlyReportReference(
+            context = context,
+            reportName = item.name,
+            category = reportCategory,
+            categoryKey = item.categoryKey,
+            month = item.month,
+            year = item.year,
+            reportJson = normalizedPayload
+        )
+        Toast.makeText(context, "بدأ رفع التقرير إلى Google Drive…", Toast.LENGTH_LONG).show()
+    }
+
+    fun startArchiveCloudUpload(item: SavedReportArchive) {
+        val duplicate = cloudReferences.firstOrNull {
+            it.categoryKey.equals(item.categoryKey, ignoreCase = true) &&
+                it.month == item.month && it.year == item.year
+        }
+        if (duplicate != null) {
+            pendingUploadArchive = item
+            showUploadOverwriteDialog = true
+        } else {
+            performArchiveCloudUpload(item)
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
