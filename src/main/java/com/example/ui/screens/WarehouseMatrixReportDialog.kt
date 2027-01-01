@@ -124,6 +124,18 @@ private val MATRIX_DERIVED_STATUSES = listOf(
     MATRIX_RECEIVED_STATUS,
     MATRIX_OUTSIDE_READINESS_STATUS
 )
+/**
+ * Matrix report references use a hexadecimal category key generated from the
+ * selected category. Keep these visible in the dedicated Google Drive tab even
+ * when an identical local copy is already present.
+ */
+private fun isFirstModelMatrixReport(categoryKey: String, category: String = ""): Boolean {
+    val key = categoryKey.removePrefix("comparison::").trim().uppercase(Locale.ROOT)
+    return key.matches(Regex("[0-9A-F]{1,8}")) ||
+        category.contains("النموذج الأول", ignoreCase = true) ||
+        category.contains("تقرير جرد المخازن", ignoreCase = true)
+}
+
 private data class LocalMonthlyMatrixReport(
     val file: File,
     val json: JSONObject,
@@ -1041,23 +1053,27 @@ internal fun WarehouseMatrixReportDialog(
         )
     }
 
-    // Show all saved monthly matrix reports here, including "النموذج الأول".
-    // Local and cloud copies are reconciled by category, month and year.
+    // Show all saved monthly matrix reports locally. In Google Drive, always
+    // show first-model references even when their local and cloud revisions match.
     val remoteOnlyReports = remember(cloudReferences, localReports) {
         cloudReferences.filter { remote ->
-            val local = localReports.firstOrNull {
-                it.categoryKey == remote.categoryKey && it.month == remote.month && it.year == remote.year
-            }
-            if (local == null) {
+            if (isFirstModelMatrixReport(remote.categoryKey, remote.category)) {
                 true
             } else {
-                val localRevision = local.json.optLong("revision", 0L)
-                when {
-                    remote.revision > 0L && localRevision > 0L ->
-                        remote.revision != localRevision
-                    remote.updatedAtMillis > 0L ->
-                        remote.updatedAtMillis > local.file.lastModified()
-                    else -> false
+                val local = localReports.firstOrNull {
+                    it.categoryKey == remote.categoryKey && it.month == remote.month && it.year == remote.year
+                }
+                if (local == null) {
+                    true
+                } else {
+                    val localRevision = local.json.optLong("revision", 0L)
+                    when {
+                        remote.revision > 0L && localRevision > 0L ->
+                            remote.revision != localRevision
+                        remote.updatedAtMillis > 0L ->
+                            remote.updatedAtMillis > local.file.lastModified()
+                        else -> false
+                    }
                 }
             }
         }
