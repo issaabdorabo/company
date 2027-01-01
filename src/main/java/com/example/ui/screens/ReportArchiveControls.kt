@@ -77,6 +77,35 @@ private data class ArchiveColumnSpec(
     val entityName: String? = null
 )
 
+/**
+ * The first-model monthly inventory report uses a hexadecimal hash as its
+ * category key. Exclude those references from this archive UI without
+ * deleting the local files or cloud copies.
+ */
+private fun isFirstModelArchive(
+    categoryKey: String,
+    displayName: String = "",
+    payload: String = ""
+): Boolean {
+    val normalizedKey = categoryKey.removePrefix("comparison::")
+        .trim().uppercase(java.util.Locale.ROOT)
+    val isMatrixHash = normalizedKey.matches(Regex("[0-9A-F]{1,8}"))
+    val payloadJson = runCatching { JSONObject(payload) }.getOrNull()
+    val reportType = payloadJson?.optString("reportType").orEmpty()
+    val payloadTitle = listOf(
+        payloadJson?.optString("title").orEmpty(),
+        payloadJson?.optString("reportTitle").orEmpty(),
+        payloadJson?.optString("displayName").orEmpty()
+    ).joinToString(" ")
+    val names = "$displayName $payloadTitle"
+    return isMatrixHash ||
+        normalizedKey.contains("MODEL_ONE") ||
+        normalizedKey.contains("MATRIX") ||
+        reportType.contains("matrix", ignoreCase = true) ||
+        names.contains("النموذج الأول", ignoreCase = true) ||
+        names.contains("تقرير جرد المخازن", ignoreCase = true)
+}
+
 @Composable
 internal fun ReportArchiveControls(
     viewModel: InventoryViewModel,
@@ -563,14 +592,24 @@ internal fun ReportArchiveControls(
     }
 
     val monthNames = listOf("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
-    val cloudReports = cloudReferences.filterNot { it.categoryKey.startsWith("comparison::") }
-    val cloudComparisons = cloudReferences.filter { it.categoryKey.startsWith("comparison::") }
-    val ordinaryLocal = localArchives.filterNot { it.isComparison }
-    val localComparisons = localArchives.filter { it.isComparison }
-
-    fun baseCategoryKey(key: String): String = key.removePrefix("comparison::").trim().uppercase(java.util.Locale.ROOT)
     fun localCategoryName(item: SavedReportArchive): String =
         runCatching { JSONObject(item.payload).optString("categoryName") }.getOrDefault("")
+    val cloudReports = cloudReferences.filterNot {
+        it.categoryKey.startsWith("comparison::") ||
+            isFirstModelArchive(it.categoryKey, it.category)
+    }
+    val cloudComparisons = cloudReferences.filter {
+        it.categoryKey.startsWith("comparison::") &&
+            !isFirstModelArchive(it.categoryKey, it.category)
+    }
+    val ordinaryLocal = localArchives.filterNot {
+        it.isComparison || isFirstModelArchive(it.categoryKey, localCategoryName(it), it.payload)
+    }
+    val localComparisons = localArchives.filter {
+        it.isComparison && !isFirstModelArchive(it.categoryKey, localCategoryName(it), it.payload)
+    }
+
+    fun baseCategoryKey(key: String): String = key.removePrefix("comparison::").trim().uppercase(java.util.Locale.ROOT)
     fun categoryGroupKey(key: String, preferredName: String = ""): String {
         val normalized = baseCategoryKey(key)
         val isMatrixCategoryHash = normalized.matches(Regex("[0-9A-F]{1,8}"))
