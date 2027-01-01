@@ -456,28 +456,40 @@ internal fun ReportArchiveControls(
     val localComparisons = localArchives.filter { it.isComparison }
 
     fun baseCategoryKey(key: String): String = key.removePrefix("comparison::").trim().uppercase(java.util.Locale.ROOT)
-    fun archiveCategoryLabel(key: String): String = when (baseCategoryKey(key)) {
-        "ALL_STOCK" -> "المخزون العام"
-        "IN_STOCK" -> "المخزون الموجود"
-        "OUT_OF_STOCK" -> "المخزون المنتهي"
-        "LOW_STOCK" -> "الأصناف التي تحتاج إعادة طلب"
-        "EXCLUDED_STOCK" -> "المستبعدات"
-        "DELETED_ITEMS" -> "المحذوفات"
-        "DELETED_EXCLUDED" -> "المحذوف من المستبعدات"
-        "INWARD" -> "أوامر الوارد"
-        "DISBURSEMENT" -> "المنصرف للجهات"
-        "ITEM_FLOW" -> "حركة الأصناف"
-        "AMMUNITION" -> "كشف الذخائر"
-        "FUEL_REQUIRED" -> "حساب وقود الآليات"
-        "MODEL_ONE", "WAREHOUSE_MATRIX_MODEL_ONE", "MATRIX_MODEL_ONE" -> "النموذج الأول"
-        "PERSONNEL" -> "تقارير البشرية"
-        else -> "تقارير أخرى"
+    fun localCategoryName(item: SavedReportArchive): String =
+        runCatching { JSONObject(item.payload).optString("categoryName") }.getOrDefault("")
+    fun categoryGroupKey(key: String, preferredName: String = ""): String {
+        val normalized = baseCategoryKey(key)
+        return if (normalized.contains("MODEL_ONE") || normalized.contains("MATRIX") ||
+            preferredName.contains("النموذج الأول", ignoreCase = true)
+        ) "MODEL_ONE" else normalized
+    }
+    fun archiveCategoryLabel(key: String, preferredName: String = ""): String {
+        val normalized = baseCategoryKey(key)
+        return when {
+            normalized.contains("MODEL_ONE") || normalized.contains("MATRIX") -> "النموذج الأول"
+            normalized == "ALL_STOCK" -> "المخزون العام"
+            normalized == "IN_STOCK" -> "المخزون الموجود"
+            normalized == "OUT_OF_STOCK" -> "المخزون المنتهي"
+            normalized == "LOW_STOCK" -> "الأصناف التي تحتاج إعادة طلب"
+            normalized == "EXCLUDED_STOCK" -> "المستبعدات"
+            normalized == "DELETED_ITEMS" -> "المحذوفات"
+            normalized == "DELETED_EXCLUDED" -> "المحذوف من المستبعدات"
+            normalized == "INWARD" -> "أوامر الوارد"
+            normalized == "DISBURSEMENT" -> "المنصرف للجهات"
+            normalized == "ITEM_FLOW" -> "حركة الأصناف"
+            normalized == "AMMUNITION" -> "كشف الذخائر"
+            normalized == "FUEL_REQUIRED" -> "حساب وقود الآليات"
+            normalized == "PERSONNEL" -> "تقارير البشرية"
+            preferredName.isNotBlank() && !Regex("[A-Za-z]{3,}").containsMatchIn(preferredName) -> preferredName
+            else -> "تقارير أخرى"
+        }
     }
     val activeCategoryCounts = when (archiveTab) {
-        0 -> ordinaryLocal.groupingBy { baseCategoryKey(it.categoryKey) }.eachCount()
-        1 -> cloudReports.groupingBy { baseCategoryKey(it.categoryKey) }.eachCount()
-        else -> (localComparisons.map { baseCategoryKey(it.categoryKey) } +
-            cloudComparisons.map { baseCategoryKey(it.categoryKey) }).groupingBy { it }.eachCount()
+        0 -> ordinaryLocal.groupingBy { categoryGroupKey(it.categoryKey, localCategoryName(it)) }.eachCount()
+        1 -> cloudReports.groupingBy { categoryGroupKey(it.categoryKey, it.category) }.eachCount()
+        else -> (localComparisons.map { categoryGroupKey(it.categoryKey, localCategoryName(it)) } +
+            cloudComparisons.map { categoryGroupKey(it.categoryKey, it.category) }).groupingBy { it }.eachCount()
     }
     val activeCategoryKeys = activeCategoryCounts.keys.sortedBy { archiveCategoryLabel(it) }
     LaunchedEffect(archiveTab, activeCategoryKeys) {
@@ -485,10 +497,10 @@ internal fun ReportArchiveControls(
             archiveCategoryFilter = "ALL"
         }
     }
-    val filteredOrdinaryLocal = ordinaryLocal.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
-    val filteredCloudReports = cloudReports.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
-    val filteredLocalComparisons = localComparisons.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
-    val filteredCloudComparisons = cloudComparisons.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
+    val filteredOrdinaryLocal = ordinaryLocal.filter { archiveCategoryFilter == "ALL" || categoryGroupKey(it.categoryKey, localCategoryName(it)) == archiveCategoryFilter }
+    val filteredCloudReports = cloudReports.filter { archiveCategoryFilter == "ALL" || categoryGroupKey(it.categoryKey, it.category) == archiveCategoryFilter }
+    val filteredLocalComparisons = localComparisons.filter { archiveCategoryFilter == "ALL" || categoryGroupKey(it.categoryKey, localCategoryName(it)) == archiveCategoryFilter }
+    val filteredCloudComparisons = cloudComparisons.filter { archiveCategoryFilter == "ALL" || categoryGroupKey(it.categoryKey, it.category) == archiveCategoryFilter }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -687,7 +699,7 @@ internal fun ReportArchiveControls(
                                 items(filteredOrdinaryLocal, key = { it.id }) { item ->
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
-                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
+                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey, localCategoryName(item))}", style = MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = { exportArchive(item.payload, item.name, true) }) { Text("PDF") }
                                             TextButton(onClick = { exportArchive(item.payload, item.name, false) }) { Text("Excel") }
@@ -858,7 +870,7 @@ internal fun ReportArchiveControls(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.name, fontWeight = FontWeight.SemiBold)
-                                Text("${item.month}/${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
+                                Text("${item.month}/${item.year} • ${archiveCategoryLabel(item.categoryKey, localCategoryName(item))}", style = MaterialTheme.typography.labelSmall)
                             }
                             Text(if (checked) "محدد" else "اختر", style = MaterialTheme.typography.labelSmall)
                         }
