@@ -3136,14 +3136,6 @@ fun ReportsScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(text = dynamicReportTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(modifier = Modifier.weight(1f), onClick = { templateName = ""; showSaveTemplateDialog = true }) {
-                            Text("حفظ طريقة التقرير", fontSize = 11.sp)
-                        }
-                        OutlinedButton(modifier = Modifier.weight(1f), onClick = { showTemplatesDialog = true }) {
-                            Text("الطرق المحفوظة (${savedTemplates.size})", fontSize = 11.sp)
-                        }
-                    }
                     Text("اتجاه ورقة التقرير", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         FilterChip(
@@ -3279,7 +3271,10 @@ fun ReportsScreen(
                         selectedColumns = exportSelectedColumns,
                         columnOrder = exportColumnOrder,
                         entityColumns = activeEntityCols,
-                        columnEntityValues = activeDimensionColumns
+                        columnEntityValues = activeDimensionColumns,
+                        onSaveTemplate = { templateName = ""; showSaveTemplateDialog = true },
+                        onShowSavedTemplates = { showTemplatesDialog = true },
+                        savedTemplateCount = savedTemplates.size
                     )
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
