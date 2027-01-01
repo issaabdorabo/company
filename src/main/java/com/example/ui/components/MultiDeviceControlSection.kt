@@ -546,11 +546,12 @@ fun MultiDeviceControlSection(
                             manageableMembers = managedWorkspaceMembers.filterNot { it.userId == slot.id },
                             personnelMainUnits = permissionMainUnits,
                             currentTimeMillis = nowMillis,
-                            onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
+                            onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories, requireInternet ->
                                 viewModel.updateSubDevicePermissions(
                                     slot.id, add, inward, disburse, editLegacy, backup, allWarehouses, grants,
                                     editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
-                                    canManageUnitsAndCategories = manageUnitsAndCategories
+                                    canManageUnitsAndCategories = manageUnitsAndCategories,
+                                    requireInternetForModifications = requireInternet
                                 )
                             },
                             onKick = { deviceToKick = slot },
@@ -840,6 +841,7 @@ fun MultiDeviceControlSection(
                                         canEditCatalogItems = member.canEditCatalogItems,
                                         canManageUnitsAndCategories = member.canManageUnitsAndCategories,
                                         canBackup = member.canBackup,
+                                        requireInternetForModifications = member.requireInternetForModifications,
                                         warehousePermissions = member.warehousePermissions
                                     )
                                 }
@@ -849,7 +851,7 @@ fun MultiDeviceControlSection(
                                     itemCategories = permissionCategories,
                                     personnelMainUnits = permissionMainUnits,
                                     currentTimeMillis = nowMillis,
-                                    onUpdatePermissions = { add, _, _, editGeneral, backup, _, grants, _, deleteItem, _, _, _, _, editCatalog, manageUnits ->
+                                    onUpdatePermissions = { add, _, _, editGeneral, backup, _, grants, _, deleteItem, _, _, _, _, editCatalog, manageUnits, requireInternet ->
                                         viewModel.saveManagedWorkspaceMemberPermissions(
                                             memberUserId = member.userId,
                                             warehousePermissions = grants,
@@ -858,7 +860,8 @@ fun MultiDeviceControlSection(
                                             canDeleteItem = deleteItem,
                                             canEditCatalogItems = editCatalog,
                                             canManageUnitsAndCategories = manageUnits,
-                                            canBackup = backup
+                                            canBackup = backup,
+                                            requireInternetForModifications = requireInternet
                                         )
                                     },
                                     onKick = { },
@@ -1033,7 +1036,7 @@ private fun SubDeviceManagementCard(
     manageableMembers: List<ManagedSubDeviceMember> = emptyList(),
     personnelMainUnits: List<String>,
     currentTimeMillis: Long,
-    onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
     onReactivate: () -> Unit,
     onDelete: () -> Unit,
@@ -1045,6 +1048,9 @@ private fun SubDeviceManagementCard(
 ) {
     var canAddItems by remember(slot.id, slot.canAddItems) { mutableStateOf(slot.canAddItems) }
     var canBackup by remember(slot.id, slot.canBackup) { mutableStateOf(slot.canBackup) }
+    var requireInternetForModifications by remember(slot.id, slot.requireInternetForModifications) {
+        mutableStateOf(slot.requireInternetForModifications)
+    }
     var canViewAll by remember(slot.id, slot.canViewAllWarehouses) { mutableStateOf(slot.canViewAllWarehouses) }
     var manageableSubUserIds by remember(slot.id, slot.warehousePermissions) {
         mutableStateOf(slot.warehousePermissions.flatMap { it.manageableSubUserIds }.distinct())
@@ -1098,16 +1104,18 @@ private fun SubDeviceManagementCard(
         nextEditCatalogItems: Boolean = editCatalogItems,
         nextEditGeneral: Boolean = editGeneral,
         nextManageUnitsAndCategories: Boolean = manageUnitsAndCategories,
+        nextRequireInternetForModifications: Boolean = requireInternetForModifications,
         nextManageableSubUserIds: List<String> = manageableSubUserIds
     ) {
         onUpdatePermissions(
             nextCanAddItems, false, false, nextEditGeneral, nextCanBackup, nextCanViewAll,
             nextGrants.map { grant ->
                 grant.copy(
-                    manageableSubUserIds = if (grant.canManageSubDevicePermissions) nextManageableSubUserIds else emptyList()
+                    manageableSubUserIds = if (grant.canManageSubDevicePermissions) nextManageableSubUserIds else emptyList(),
+                    requireInternetForModifications = nextRequireInternetForModifications
                 )
             }, false, nextDeleteItem, false, false, false, false,
-            nextEditCatalogItems, nextManageUnitsAndCategories
+            nextEditCatalogItems, nextManageUnitsAndCategories, nextRequireInternetForModifications
         )
     }
     Surface(
@@ -1168,6 +1176,14 @@ private fun SubDeviceManagementCard(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.labelSmall
                     )
+                }
+                PermissionSwitchRow(
+                    "اشتراط اتصال الإنترنت عند تنفيذ التعديلات",
+                    requireInternetForModifications,
+                    enabled = permissionEditingEnabled
+                ) { enabled ->
+                    requireInternetForModifications = enabled
+                    publish(nextRequireInternetForModifications = enabled)
                 }
                 PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems, enabled = permissionEditingEnabled) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems, enabled = permissionEditingEnabled) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
