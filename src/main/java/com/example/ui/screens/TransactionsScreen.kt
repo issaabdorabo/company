@@ -1340,6 +1340,20 @@ private fun parseWarehouseItemDeletionMetadata(notes: String): WarehouseItemDele
         )
     }.getOrNull()
 
+private fun displayVoucherItemNote(rawNotes: String, isDeletion: Boolean): String {
+    if (!isDeletion) return rawNotes.trim().ifBlank { "—" }
+    val metadata = parseWarehouseItemDeletionMetadata(rawNotes)
+    val details = buildList {
+        add("حذف صنف من المخزن")
+        metadata?.itemNames?.takeIf { it.isNotEmpty() }?.let { add("الأصناف: ${it.joinToString("، ")}") }
+        metadata?.let {
+            add("الكمية المحذوفة: ${it.deletedQuantity.toInt()}")
+            add("المتبقي: ${it.remainingQuantity.toInt()}")
+        }
+    }
+    return details.joinToString("؛ ")
+}
+
 @Composable
 private fun ExpandableVoucherCard(
     vWithItems: VoucherWithItems,
@@ -1358,8 +1372,6 @@ private fun ExpandableVoucherCard(
 ) {
     val v = vWithItems.voucher
     var isExpanded by remember { mutableStateOf(false) }
-    var showDeletedQuantityColumn by remember(v.id) { mutableStateOf(true) }
-    var showRemainingQuantityColumn by remember(v.id) { mutableStateOf(true) }
 
     val isWarehouseItemDeletion = v.isStockAdjustment && (
         v.supplierName == "حذف صنف من المخزن" ||
@@ -1487,37 +1499,32 @@ private fun ExpandableVoucherCard(
                         isExcludedRestoreVoucher -> "تم توريد وحدات من المستبعدات"
                         else -> "الرصيد المعتمد"
                     }
-                    Text(
-                        text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | $actionLabel: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isWarehouseItemDeletion) MaterialTheme.colorScheme.error
-                            else if (isWarehouseItemAddition || isExcludedRestoreVoucher) SuccessGreen
-                            else if (isExcludedStockAdjustment) WarningOrange else MaterialTheme.colorScheme.primary,
-                        softWrap = true
-                    )
                     if (isWarehouseItemDeletion) {
-                        val deletionNames = vWithItems.items
-                            .flatMap { parseWarehouseItemDeletionMetadata(it.notes)?.itemNames.orEmpty() }
-                            .distinct()
                         Text(
-                            text = "الأصناف التي حُذفت: ${deletionNames.ifEmpty { vWithItems.items.map { it.itemName }.distinct() }.joinToString("، ")}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "المخزن: $destWarehouse",
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.error
                         )
                         vWithItems.items.forEach { deletedItem ->
                             val metadata = parseWarehouseItemDeletionMetadata(deletedItem.notes)
-                            val values = buildList {
-                                if (showDeletedQuantityColumn) add("الكمية المحذوفة: ${deletedItem.quantity.toInt()} ${deletedItem.itemUnit}")
-                                if (showRemainingQuantityColumn) add("الكمية المتبقية بعد الحذف: ${metadata?.remainingQuantity?.toInt() ?: 0}")
-                            }
-                            if (values.isNotEmpty()) Text(
-                                text = "${deletedItem.itemName}: ${values.joinToString(" | ")}",
+                            Text(
+                                text = "الصنف: ${deletedItem.itemName} | الكمية المحذوفة: ${deletedItem.quantity.toInt()} ${deletedItem.itemUnit} | المتبقي: ${metadata?.remainingQuantity?.toInt() ?: 0} ${deletedItem.itemUnit}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                                softWrap = true
                             )
                         }
+                    } else {
+                        Text(
+                            text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | $actionLabel: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isWarehouseItemAddition || isExcludedRestoreVoucher) SuccessGreen
+                                else if (isExcludedStockAdjustment) WarningOrange else MaterialTheme.colorScheme.primary,
+                            softWrap = true
+                        )
                     }
                     if (isExcludedStockAdjustment || isExcludedRestoreVoucher) {
                         Text(
@@ -1688,22 +1695,6 @@ private fun ExpandableVoucherCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        if (isWarehouseItemDeletion) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = showDeletedQuantityColumn,
-                                    onCheckedChange = { showDeletedQuantityColumn = it }
-                                )
-                                Text("إظهار عمود الكمية المحذوفة", style = MaterialTheme.typography.labelSmall)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = showRemainingQuantityColumn,
-                                    onCheckedChange = { showRemainingQuantityColumn = it }
-                                )
-                                Text("إظهار عمود الكمية المتبقية بعد الحذف", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
                         Spacer(modifier = Modifier.height(4.dp))
     
                         Column(
@@ -1736,10 +1727,10 @@ private fun ExpandableVoucherCard(
                                         }.joinToString(" + ")
                                         if (isWarehouseItemDeletion) {
                                             val metadata = parseWarehouseItemDeletionMetadata(itm.notes)
-                                            val deletionValues = buildList {
-                                                if (showDeletedQuantityColumn) add("الكمية المحذوفة: ${itm.quantity.toInt()} ${itm.itemUnit}")
-                                                if (showRemainingQuantityColumn) add("المتبقي بعد الحذف: ${metadata?.remainingQuantity?.toInt() ?: 0}")
-                                            }
+                                            val deletionValues = listOf(
+                                                "الكمية المحذوفة: ${itm.quantity.toInt()} ${itm.itemUnit}",
+                                                "المتبقي بعد الحذف: ${metadata?.remainingQuantity?.toInt() ?: 0} ${itm.itemUnit}"
+                                            )
                                             if (deletionValues.isNotEmpty()) Text(
                                                 text = deletionValues.joinToString(" | "),
                                                 style = MaterialTheme.typography.labelSmall,
@@ -2066,13 +2057,16 @@ private fun SingleVoucherExportDialog(
                         }
                     }
                     if (hasItemQuantityValues || hasUnitPriceValues || isWarehouseItemDeletion) Row(modifier = Modifier.fillMaxWidth()) {
-                        if (hasItemQuantityValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Checkbox(checked = showTotalPieces.value, onCheckedChange = { showTotalPieces.value = it })
-                            Text(if (isWarehouseItemDeletion) "الكمية المحذوفة" else "إجمالي الكمية", style = MaterialTheme.typography.labelSmall)
+                        if (hasItemQuantityValues) {
+                            if (isWarehouseItemDeletion) {
+                                Text("الكمية المحذوفة", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                            } else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(checked = showTotalPieces.value, onCheckedChange = { showTotalPieces.value = it })
+                                Text("إجمالي الكمية", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
-                        if (isWarehouseItemDeletion) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Checkbox(checked = showRemainingQuantity.value, onCheckedChange = { showRemainingQuantity.value = it })
-                            Text("الكمية المتبقية بعد الحذف", style = MaterialTheme.typography.labelSmall)
+                        if (isWarehouseItemDeletion) {
+                            Text("الكمية المتبقية بعد الحذف", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
                         }
                         if (hasUnitPriceValues) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Checkbox(checked = showUnitPrice.value, onCheckedChange = { showUnitPrice.value = it })
@@ -2187,7 +2181,7 @@ private fun SingleVoucherExportDialog(
                                     if (showUnitPrice.value) Text("%.1f".format(itm.unitPrice), modifier = Modifier.width(60.dp), fontSize = 11.sp)
                                     if (showTotalPrice.value) Text("%.1f".format(itm.quantity * itm.unitPrice), modifier = Modifier.width(70.dp), fontSize = 11.sp)
                                     if (v.voucherType == VoucherType.DISBURSEMENT && showItemReceiver.value) Text(itm.itemReceiverName.ifBlank { "—" }, modifier = Modifier.width(135.dp), fontSize = 11.sp)
-                                    if (showItemNotes.value) Text(itm.notes.ifBlank { "—" }, modifier = Modifier.width(130.dp), fontSize = 11.sp)
+                                    if (showItemNotes.value) Text(displayVoucherItemNote(itm.notes, isWarehouseItemDeletion), modifier = Modifier.width(130.dp), fontSize = 11.sp, softWrap = true)
                                 }
                             }
                         }
@@ -2248,7 +2242,7 @@ private fun SingleVoucherExportDialog(
                         beneficiaryName = v.beneficiaryName,
                         receiverName = vi.itemReceiverName,
                         disburserName = v.disburserName,
-                        itemStatus = vi.notes,
+                        itemStatus = displayVoucherItemNote(vi.notes, isWarehouseItemDeletion),
                         voucherDate = dateFormat.format(Date(v.date)),
                         quantity = vi.quantity,
                         totalQuantity = vi.quantity,
