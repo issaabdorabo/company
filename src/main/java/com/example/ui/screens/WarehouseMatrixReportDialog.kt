@@ -123,7 +123,32 @@ private val MATRIX_DERIVED_STATUSES = listOf(
     MATRIX_RECEIVED_STATUS,
     MATRIX_OUTSIDE_READINESS_STATUS
 )
-private data class LocalMonthlyMatrixReport(
+private /**
+ * First-model monthly inventory reports must stay out of the saved-report
+ * pickers. Keep the underlying local files and Drive records untouched.
+ */
+private fun isFirstModelMatrixArchive(
+    categoryKey: String,
+    category: String = "",
+    reportJson: JSONObject? = null
+): Boolean {
+    val normalizedKey = categoryKey.removePrefix("comparison::")
+        .trim().uppercase(java.util.Locale.ROOT)
+    val reportTitle = listOf(
+        reportJson?.optString("reportTitle").orEmpty(),
+        reportJson?.optString("title").orEmpty(),
+        reportJson?.optString("reportName").orEmpty()
+    ).joinToString(" ")
+    return normalizedKey.matches(Regex("[0-9A-F]{1,8}")) ||
+        normalizedKey.contains("MODEL_ONE") ||
+        normalizedKey.contains("MATRIX") ||
+        category.contains("النموذج الأول", ignoreCase = true) ||
+        category.contains("تقرير جرد المخازن", ignoreCase = true) ||
+        reportTitle.contains("النموذج الأول", ignoreCase = true) ||
+        reportTitle.contains("تقرير جرد المخازن", ignoreCase = true)
+}
+
+data class LocalMonthlyMatrixReport(
     val file: File,
     val json: JSONObject,
     val displayName: String,
@@ -1030,11 +1055,20 @@ internal fun WarehouseMatrixReportDialog(
         )
     }
 
+    // Hide first-model inventory references from the saved-report pickers,
+    // while retaining their files in local storage and Google Drive.
+    val visibleLocalMatrixReports = remember(localReports) {
+        localReports.filterNot { local ->
+            isFirstModelMatrixArchive(local.categoryKey, local.category, local.json)
+        }
+    }
     // Show a cloud copy whenever its revision differs from the local copy.
     // Do not rely on timestamps from different devices: clock skew can hide a newer cloud report.
-    val remoteOnlyReports = remember(cloudReferences, localReports) {
-        cloudReferences.filter { remote ->
-            val local = localReports.firstOrNull {
+    val remoteOnlyReports = remember(cloudReferences, visibleLocalMatrixReports) {
+        cloudReferences.filterNot { remote ->
+            isFirstModelMatrixArchive(remote.categoryKey, remote.category)
+        }.filter { remote ->
+            val local = visibleLocalMatrixReports.firstOrNull {
                 it.categoryKey == remote.categoryKey && it.month == remote.month && it.year == remote.year
             }
             if (local == null) {
@@ -1568,10 +1602,10 @@ internal fun WarehouseMatrixReportDialog(
                             if (!cloudError.isNullOrBlank()) {
                                 Text(cloudError.orEmpty(), color = MaterialTheme.colorScheme.error)
                             }
-                            if (localReports.isEmpty()) {
+                            if (visibleLocalMatrixReports.isEmpty()) {
                                 Text("لا توجد مراجع شهرية محفوظة محلياً بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            localReports.forEach { report ->
+                            visibleLocalMatrixReports.forEach { report ->
                                 val cloudCopy = cloudReferences.firstOrNull {
                                     it.categoryKey == report.categoryKey &&
                                         it.month == report.month &&
@@ -1638,7 +1672,7 @@ internal fun WarehouseMatrixReportDialog(
                             Button(
                                 enabled = compareSelection.size == 2,
                                 onClick = {
-                                    val chosen = compareSelection.mapNotNull { key -> localReports.firstOrNull { it.file.name == key } }
+                                    val chosen = compareSelection.mapNotNull { key -> visibleLocalMatrixReports.firstOrNull { it.file.name == key } }
                                     if (chosen.size == 2 && chosen[0].categoryKey == chosen[1].categoryKey) {
                                         comparison = buildMatrixComparison(chosen[0], chosen[1])
                                         page = "compare"
@@ -1747,7 +1781,7 @@ internal fun WarehouseMatrixReportDialog(
                                 }
                             }
                             Text("مراجع هذا الجهاز التي لم تُرفع إلى السحابة", fontWeight = FontWeight.Bold)
-                            localReports.filter { local ->
+                            visibleLocalMatrixReports.filter { local ->
                                 cloudReferences.none {
                                     it.categoryKey == local.categoryKey && it.month == local.month && it.year == local.year &&
                                         it.revision > 0L && it.revision == local.json.optLong("revision", 0L)
