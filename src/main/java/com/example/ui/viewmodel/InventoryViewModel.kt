@@ -856,6 +856,15 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         runCatching { connectivityManager?.unregisterNetworkCallback(connectivityCallback) }
     }
 
+    private fun hasValidatedInternetConnection(): Boolean {
+        val manager = getApplication<Application>()
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     // Granular Multi-Device Permissions. Warehouse-scoped actions require grants for every target warehouse.
     fun checkPermission(
         action: DeviceAction,
@@ -893,6 +902,37 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
         if (perms.isKicked) {
             _kickedAlertMessage.value = "تم إيقاف وطرد هذا الجهاز من الجهاز الرئيسي."
+            onDenied()
+            return
+        }
+
+        // Evaluate internet at the point of mutation, not when the screen is rendered.
+        // NET_CAPABILITY_VALIDATED avoids allowing a captive portal or a Wi-Fi link without internet.
+        val internetRequiredActions = setOf(
+            DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.INWARD,
+            DeviceAction.DISBURSE_OR_TRANSFER, DeviceAction.DISBURSEMENT, DeviceAction.TRANSFER,
+            DeviceAction.EDIT_OR_DELETE, DeviceAction.EDIT_CATALOG_ITEMS,
+            DeviceAction.MANAGE_UNITS_AND_CATEGORIES, DeviceAction.EDIT_INVENTORY,
+            DeviceAction.EDIT_SERIALS, DeviceAction.EXCLUDE_SERIAL_UNITS,
+            DeviceAction.RESTORE_EXCLUDED_ITEMS, DeviceAction.DELETE_EXCLUDED_ITEMS,
+            DeviceAction.RESTORE_DELETED_ROWS, DeviceAction.DELETE_DELETED_ROWS,
+            DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS, DeviceAction.DELETE_DELETED_EXCLUDED_ROWS,
+            DeviceAction.ADD_ITEM_TO_WAREHOUSE, DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
+            DeviceAction.DELETE_ITEM, DeviceAction.EDIT_ISSUE_VOUCHER,
+            DeviceAction.DELETE_ISSUE_VOUCHER, DeviceAction.EDIT_SUPPLY_VOUCHER,
+            DeviceAction.DELETE_SUPPLY_VOUCHER, DeviceAction.ADJUST_STOCK,
+            DeviceAction.DELETE_WAREHOUSE, DeviceAction.ADD_PERSONNEL,
+            DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL,
+            DeviceAction.EDIT_PERSONNEL_WITH_ARMING, DeviceAction.EDIT_PERSONNEL_ARMING_ONLY,
+            DeviceAction.CORRECT_PERSONNEL_EXCEL, DeviceAction.CORRECT_PERSONNEL_ARMING_EXCEL,
+            DeviceAction.CORRECT_PERSONNEL_EXCEL_WITH_ARMING
+        )
+        if (perms.requireInternetForModifications && action in internetRequiredActions &&
+            !hasValidatedInternetConnection()
+        ) {
+            viewModelScope.launch {
+                _userMessage.emit("هذه العملية تتطلب اتصالاً فعّالاً بالإنترنت. فعّل اتصال الإنترنت ثم أعد المحاولة.")
+            }
             onDenied()
             return
         }
@@ -2103,6 +2143,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(permissions.canEditCatalogItems))
                 put("canManageUnitsAndCategories", kotlinx.serialization.json.JsonPrimitive(permissions.canManageUnitsAndCategories))
                 put("canManageSubDevicePermissions", kotlinx.serialization.json.JsonPrimitive(grant.canManageSubDevicePermissions))
+                put("requireInternetForModifications", kotlinx.serialization.json.JsonPrimitive(grant.requireInternetForModifications))
                 put("manageableItemCategories", kotlinx.serialization.json.JsonArray(grant.manageableItemCategories.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                 put("manageableSubUserIds", kotlinx.serialization.json.JsonArray(grant.manageableSubUserIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
                 put("canBackup", kotlinx.serialization.json.JsonPrimitive(permissions.canBackup))
@@ -2141,6 +2182,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canEditCatalogItems = member.canEditCatalogItems,
                                 canManageUnitsAndCategories = member.canManageUnitsAndCategories,
                                 canBackup = member.canBackup,
+                                requireInternetForModifications = member.requireInternetForModifications,
                                 warehousePermissions = member.warehousePermissions
                             )
                             if (updated != current[index]) {
@@ -2168,7 +2210,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canDeleteItem: Boolean = false,
         canEditCatalogItems: Boolean = false,
         canManageUnitsAndCategories: Boolean = false,
-        canBackup: Boolean = false
+        canBackup: Boolean = false,
+        requireInternetForModifications: Boolean = false
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             if (!_isCloudConnected.value) {
@@ -2192,6 +2235,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     .map { grant ->
                         grant.copy(
+                            requireInternetForModifications = requireInternetForModifications,
                             canManageSubDevicePermissions = perms.isMainDevice && grant.canManageSubDevicePermissions,
                             manageableSubUserIds = if (perms.isMainDevice && grant.canManageSubDevicePermissions) grant.manageableSubUserIds.distinct() else emptyList(),
                             canTransferMainOwnership = perms.isMainDevice && grant.canTransferMainOwnership
@@ -2209,6 +2253,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 canEditCatalogItems = canEditCatalogItems,
                                 canManageUnitsAndCategories = canManageUnitsAndCategories,
                                 canBackup = canBackup,
+                                requireInternetForModifications = requireInternetForModifications,
                                 warehousePermissions = safeGrants
                             )
                         )
@@ -2251,7 +2296,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canEditSupplyVoucher: Boolean = canEditDelete,
         canDeleteSupplyVoucher: Boolean = canEditDelete,
         canEditCatalogItems: Boolean = false,
-        canManageUnitsAndCategories: Boolean = false
+        canManageUnitsAndCategories: Boolean = false,
+        requireInternetForModifications: Boolean = false
     ) {
         viewModelScope.launch {
             if (!_isCloudConnected.value) {
@@ -2266,6 +2312,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
                 grant.copy(
                     canTransfer = false,
+                    requireInternetForModifications = requireInternetForModifications,
                     canRestoreExcludedItems = grant.canRestoreExcludedItems && !isPersonnelWarehouse,
                     canDeleteExcludedItems = grant.canDeleteExcludedItems && !isPersonnelWarehouse,
                     canRestoreDeletedItems = grant.canRestoreDeletedItems && !isPersonnelWarehouse,
@@ -2293,6 +2340,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     canManageUnitsAndCategories = canManageUnitsAndCategories,
                     canBackup = canBackup,
                     canViewAllWarehouses = canViewAllWarehouses,
+                    requireInternetForModifications = requireInternetForModifications,
                     warehousePermissions = safeWarehousePermissions,
                     updatedAt = System.currentTimeMillis()
                 )
