@@ -1738,6 +1738,7 @@ class SupabaseSyncEngine(
                     .put("canTransferMainOwnership", grant.canTransferMainOwnership)
                     .put("canDeleteCatalogItem", slot.canDeleteItem).put("canAddCatalogItem", slot.canAddItems)
                     .put("canEditCatalogItems", slot.canEditCatalogItems).put("canBackup", slot.canBackup)
+                    .put("requireInternetForModifications", slot.requireInternetForModifications)
                 cloudGrants[cloudId] = Json.parseToJsonElement(permissionJson.toString()).jsonObject
                 grantsPayload.put(JSONObject().put("user", slot.id).put("warehouse", cloudId).put("permissions", permissionJson))
             }
@@ -2262,6 +2263,7 @@ class SupabaseSyncEngine(
                 canViewPersonnelDetailedModel = flag(row, "canViewPersonnelDetailedModel"),
                 canTransferMainOwnership = flag(row, "canTransferMainOwnership"),
                 canManageSubDevicePermissions = flag(row, "canManageSubDevicePermissions"),
+                requireInternetForModifications = flag(row, "requireInternetForModifications"),
                 manageableSubUserIds = stringList(row, "manageableSubUserIds")
             )
         }
@@ -2288,6 +2290,7 @@ class SupabaseSyncEngine(
                 canEditCatalogItems = rows.any { flag(it, "canEditCatalogItems") },
                 canManageUnitsAndCategories = rows.any { flag(it, "canManageUnitsAndCategories") },
                 canBackup = rows.any { flag(it, "canBackup") },
+                requireInternetForModifications = rows.any { flag(it, "requireInternetForModifications") },
                 canViewAllWarehouses = false,
                 warehousePermissions = grants
             )
