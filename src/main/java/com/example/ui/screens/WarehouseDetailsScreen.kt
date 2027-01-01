@@ -333,15 +333,17 @@ fun WarehouseDetailsScreen(
 
     fun performPendingWarehouseItemDeletion(
         index: Int = 0,
-        deletionBatchId: String = "bulk-item:${warehouse.id}:${System.currentTimeMillis()}"
+        deletionBatchId: String? = null
     ) {
+        val currentDeletionBatchId = deletionBatchId
+            ?: "bulk-item:${warehouse.id}:${System.currentTimeMillis()}"
         val queued = pendingBulkDeleteItems
         if (index >= queued.size) {
             pendingBulkDeleteItems = emptyList()
             return
         }
         val target = queued[index]
-        val next = { performPendingWarehouseItemDeletion(index + 1, deletionBatchId) }
+        val next = { performPendingWarehouseItemDeletion(index + 1, currentDeletionBatchId) }
         if (showExcludedSection) {
             viewModel.deleteExcludedSerialUnitsForItem(
                 warehouseId = warehouse.id,
@@ -354,7 +356,7 @@ fun WarehouseDetailsScreen(
                 itemId = target.itemId,
                 onDone = next,
                 relatedDeletedItemNames = queued.map { it.itemName }.distinct(),
-                operationContext = deletionBatchId
+                operationContext = currentDeletionBatchId
             )
         }
     }
