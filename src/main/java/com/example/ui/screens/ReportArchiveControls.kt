@@ -99,18 +99,6 @@ internal fun ReportArchiveControls(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showArchiveColumnSettings by remember { mutableStateOf(false) }
-    val archiveColumnOrder = remember(categoryKey) {
-        androidx.compose.runtime.mutableStateListOf<ReportGenerator.ReportColumn>().apply { addAll(columnOrder) }
-    }
-    val archiveSelectedColumns = remember(categoryKey) {
-        androidx.compose.runtime.mutableStateListOf<ReportGenerator.ReportColumn>().apply { addAll(columnOrder.filter { it in selectedColumns }) }
-    }
-    val snapshotColumnOrder = remember(categoryKey, snapshotHeaders) {
-        androidx.compose.runtime.mutableStateListOf<Int>().apply { addAll(snapshotHeaders?.indices?.toList().orEmpty()) }
-    }
-    val snapshotSelectedColumns = remember(categoryKey, snapshotHeaders) {
-        androidx.compose.runtime.mutableStateListOf<Int>().apply { addAll(snapshotHeaders?.indices?.toList().orEmpty()) }
-    }
     var archiveTab by remember { mutableStateOf(0) }
     var archiveCategoryFilter by remember { mutableStateOf("ALL") }
     var archiveName by remember { mutableStateOf("") }
@@ -120,6 +108,10 @@ internal fun ReportArchiveControls(
     var yearMenuExpanded by remember { mutableStateOf(false) }
     var storageMode by remember { mutableStateOf("LOCAL") }
     var pendingPayload by remember { mutableStateOf("") }
+    var pendingArchiveColumnHeaders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingArchiveColumnIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    val pendingArchiveColumnOrder = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
+    val pendingArchiveSelectedColumns = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
     var pendingCategoryKey by remember { mutableStateOf(categoryKey) }
     var pendingCategoryName by remember { mutableStateOf(categoryName) }
     var pendingIsComparison by remember { mutableStateOf(false) }
@@ -160,9 +152,8 @@ internal fun ReportArchiveControls(
             require(snapshotHeaders.isNotEmpty()) { "لا توجد أعمدة لحفظ التقرير" }
             val allColumnIds = snapshotColumnIds?.takeIf { it.size == snapshotHeaders.size }
                 ?: snapshotHeaders.indices.map { "column:$it" }
-            val visibleSnapshotIndices = snapshotColumnOrder.filter { it in snapshotSelectedColumns }
-            require(visibleSnapshotIndices.isNotEmpty()) { "اختر عموداً واحداً على الأقل لحفظ التقرير" }
-            val columnIds = visibleSnapshotIndices.map { allColumnIds[it] }
+            val visibleSnapshotIndices = snapshotHeaders.indices.toList()
+            val columnIds = allColumnIds
             val rowKeys = JSONArray()
             val savedRows = JSONArray()
             val occurrenceByKey = mutableMapOf<String, Int>()
@@ -176,7 +167,7 @@ internal fun ReportArchiveControls(
                 occurrenceByKey[baseKey] = occurrence + 1
                 rowKeys.put("$baseKey#$occurrence")
                 savedRows.put(JSONArray().apply {
-                    visibleSnapshotIndices.forEach { columnIndex ->
+                    snapshotHeaders.indices.forEach { columnIndex ->
                         put(row.getOrNull(columnIndex).orEmpty())
                     }
                 })
@@ -187,13 +178,13 @@ internal fun ReportArchiveControls(
                 put("categoryKey", categoryKey)
                 put("categoryName", categoryName)
                 put("columns", JSONArray().apply { columnIds.forEach { put(it) } })
-                put("headers", JSONArray().apply { visibleSnapshotIndices.forEach { put(snapshotHeaders[it]) } })
+                put("headers", JSONArray().apply { snapshotHeaders.forEach { put(it) } })
                 put("rows", savedRows)
                 put("rowKeys", rowKeys)
                 put("createdAt", System.currentTimeMillis())
             }.toString()
         }
-        val ordered = archiveColumnOrder.filter { it in archiveSelectedColumns }
+        val ordered = columnOrder.filter { it in selectedColumns }
         val specs = mutableListOf<ArchiveColumnSpec>()
         ordered.forEach { column ->
             val expanded = when (column) {
@@ -291,6 +282,53 @@ internal fun ReportArchiveControls(
             )
         }.onFailure {
             Toast.makeText(context, it.localizedMessage ?: "تعذر تصدير التقرير", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun openArchiveColumnSettings() {
+        val json = runCatching { JSONObject(pendingPayload) }.getOrNull()
+        val headers = json?.let { stringsFromJson(it, "headers") }.orEmpty()
+        if (headers.isEmpty()) {
+            Toast.makeText(context, "لا توجد أعمدة قابلة للتعديل في هذا التقرير", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ids = json?.let { stringsFromJson(it, "columns") }.orEmpty()
+        pendingArchiveColumnHeaders = headers
+        pendingArchiveColumnIds = if (ids.size == headers.size) ids else headers.indices.map { "column:$it" }
+        pendingArchiveColumnOrder.clear()
+        pendingArchiveColumnOrder.addAll(headers.indices)
+        pendingArchiveSelectedColumns.clear()
+        pendingArchiveSelectedColumns.addAll(headers.indices)
+        showArchiveColumnSettings = true
+    }
+
+    fun applyArchiveColumnSettings() {
+        val selectedIndices = pendingArchiveColumnOrder.filter { it in pendingArchiveSelectedColumns }
+        if (selectedIndices.isEmpty()) {
+            Toast.makeText(context, "اختر عموداً واحداً على الأقل", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            val json = JSONObject(pendingPayload)
+            val oldHeaders = stringsFromJson(json, "headers")
+            val oldColumns = stringsFromJson(json, "columns")
+            val oldRows = rowsFromPayload(pendingPayload)
+            val newRows = JSONArray().apply {
+                oldRows.forEach { row ->
+                    put(JSONArray().apply {
+                        selectedIndices.forEach { index -> put(row.getOrElse(index) { "" }) }
+                    })
+                }
+            }
+            json.put("headers", JSONArray().apply { selectedIndices.forEach { put(oldHeaders[it]) } })
+            json.put("columns", JSONArray().apply { selectedIndices.forEach { put(oldColumns.getOrElse(it) { "column:$it" }) } })
+            json.put("rows", newRows)
+            pendingPayload = json.toString()
+        }.onSuccess {
+            showArchiveColumnSettings = false
+            Toast.makeText(context, "تم تطبيق إعدادات الأعمدة على التقرير", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(context, it.localizedMessage ?: "تعذر تطبيق إعدادات الأعمدة", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -555,7 +593,7 @@ internal fun ReportArchiveControls(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedButton(onClick = { showArchiveColumnSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { openArchiveColumnSettings() }, modifier = Modifier.fillMaxWidth()) {
                         Text("إعداد إظهار الأعمدة وترتيبها")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -629,72 +667,43 @@ internal fun ReportArchiveControls(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text("حدد الأعمدة التي تريد حفظها، واستخدم السهمين لتغيير ترتيبها.")
-                    if (snapshotHeaders != null) {
-                        snapshotColumnOrder.forEachIndexed { index, columnIndex ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Checkbox(
-                                    checked = columnIndex in snapshotSelectedColumns,
-                                    onCheckedChange = { checked ->
-                                        if (checked && columnIndex !in snapshotSelectedColumns) snapshotSelectedColumns.add(columnIndex)
-                                        else if (!checked && snapshotSelectedColumns.size > 1) snapshotSelectedColumns.remove(columnIndex)
-                                    }
-                                )
-                                Text(snapshotHeaders.getOrElse(columnIndex) { "عمود ${columnIndex + 1}" }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                TextButton(
-                                    enabled = index > 0,
-                                    onClick = {
-                                        val moved = snapshotColumnOrder.removeAt(index)
-                                        snapshotColumnOrder.add(index - 1, moved)
-                                    }
-                                ) { Text("↑") }
-                                TextButton(
-                                    enabled = index < snapshotColumnOrder.lastIndex,
-                                    onClick = {
-                                        val moved = snapshotColumnOrder.removeAt(index)
-                                        snapshotColumnOrder.add(index + 1, moved)
-                                    }
-                                ) { Text("↓") }
-                            }
-                        }
-                    } else {
-                        archiveColumnOrder.forEachIndexed { index, column ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Checkbox(
-                                    checked = column in archiveSelectedColumns,
-                                    onCheckedChange = { checked ->
-                                        if (checked && column !in archiveSelectedColumns) archiveSelectedColumns.add(column)
-                                        else if (!checked && archiveSelectedColumns.size > 1) archiveSelectedColumns.remove(column)
-                                    }
-                                )
-                                Text(column.titleAr, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                TextButton(
-                                    enabled = index > 0,
-                                    onClick = {
-                                        val moved = archiveColumnOrder.removeAt(index)
-                                        archiveColumnOrder.add(index - 1, moved)
-                                    }
-                                ) { Text("↑") }
-                                TextButton(
-                                    enabled = index < archiveColumnOrder.lastIndex,
-                                    onClick = {
-                                        val moved = archiveColumnOrder.removeAt(index)
-                                        archiveColumnOrder.add(index + 1, moved)
-                                    }
-                                ) { Text("↓") }
-                            }
+                    pendingArchiveColumnOrder.forEachIndexed { index, columnIndex ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Checkbox(
+                                checked = columnIndex in pendingArchiveSelectedColumns,
+                                onCheckedChange = { checked ->
+                                    if (checked && columnIndex !in pendingArchiveSelectedColumns) pendingArchiveSelectedColumns.add(columnIndex)
+                                    else if (!checked && pendingArchiveSelectedColumns.size > 1) pendingArchiveSelectedColumns.remove(columnIndex)
+                                }
+                            )
+                            Text(
+                                pendingArchiveColumnHeaders.getOrElse(columnIndex) { "عمود ${columnIndex + 1}" },
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(
+                                enabled = index > 0,
+                                onClick = {
+                                    val moved = pendingArchiveColumnOrder.removeAt(index)
+                                    pendingArchiveColumnOrder.add(index - 1, moved)
+                                }
+                            ) { Text("↑") }
+                            TextButton(
+                                enabled = index < pendingArchiveColumnOrder.lastIndex,
+                                onClick = {
+                                    val moved = pendingArchiveColumnOrder.removeAt(index)
+                                    pendingArchiveColumnOrder.add(index + 1, moved)
+                                }
+                            ) { Text("↓") }
                         }
                     }
                 }
             },
-            confirmButton = { Button(onClick = { showArchiveColumnSettings = false }) { Text("تم") } },
+            confirmButton = { Button(onClick = { applyArchiveColumnSettings() }) { Text("تطبيق") } },
             dismissButton = { TextButton(onClick = { showArchiveColumnSettings = false }) { Text("إلغاء") } }
         )
     }
