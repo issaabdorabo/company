@@ -464,7 +464,28 @@ fun TransactionsScreen(
                 vWithItems.items.any { it.itemName.contains(searchQuery, ignoreCase = true) }
 
             matchesType && matchesWarehouse && (if (isMainDevice) matchesDevice else true) && matchesSearch
-        }.sortedByDescending { it.voucher.createdAt }
+        }.sortedByDescending { it.voucher.createdAt }.let { visibleVouchers ->
+            visibleVouchers.groupBy { entry ->
+                val voucher = entry.voucher
+                val deletionNames = entry.items
+                    .flatMap { parseWarehouseItemDeletionMetadata(it.notes)?.itemNames.orEmpty() }
+                    .distinct().sorted()
+                val isBatchDeletion = voucher.isStockAdjustment &&
+                    (voucher.supplierName == "حذف صنف من المخزن" ||
+                        entry.items.any { parseWarehouseItemDeletionMetadata(it.notes) != null }) &&
+                    deletionNames.size > 1
+                if (isBatchDeletion) {
+                    val warehouseId = voucher.destinationWarehouseId.takeIf { it > 0L }
+                        ?: voucher.sourceWarehouseId
+                    "deletion:$warehouseId:${voucher.createdBy}:${voucher.createdAt / 60_000L}:${deletionNames.joinToString("|")}"
+                } else "voucher:${voucher.id}"
+            }.values.map { group ->
+                if (group.size > 1) {
+                    val latest = group.maxByOrNull { it.voucher.createdAt }!!
+                    latest.copy(items = group.flatMap { it.items })
+                } else group.first()
+            }.sortedByDescending { it.voucher.createdAt }
+        }
     }
 
     val filteredExcelImportLogs = remember(
@@ -1499,20 +1520,26 @@ private fun ExpandableVoucherCard(
                         isExcludedRestoreVoucher -> "تم توريد وحدات من المستبعدات"
                         else -> "الرصيد المعتمد"
                     }
-                    if (isWarehouseItemDeletion) {
+                    if (isWarehouseItemDeletion || isWarehouseItemAddition) {
                         Text(
                             text = "المخزن: $destWarehouse",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error
+                            color = if (isWarehouseItemDeletion) MaterialTheme.colorScheme.error else SuccessGreen
                         )
-                        vWithItems.items.forEach { deletedItem ->
-                            val metadata = parseWarehouseItemDeletionMetadata(deletedItem.notes)
+                        vWithItems.items.forEach { stockItem ->
+                            val metadata = parseWarehouseItemDeletionMetadata(stockItem.notes)
+                            val quantityLabel = if (isWarehouseItemDeletion) "الكمية المحذوفة" else "الكمية المضافة"
+                            val balanceLabel = if (isWarehouseItemDeletion) "المتبقي بعد الحذف" else "الرصيد بعد الإضافة"
+                            val balanceText = if (isWarehouseItemDeletion) {
+                                metadata?.remainingQuantity?.toInt()?.toString() ?: "0"
+                            } else "—"
                             Text(
-                                text = "الصنف: ${deletedItem.itemName} | الكمية المحذوفة: ${deletedItem.quantity.toInt()} ${deletedItem.itemUnit} | المتبقي: ${metadata?.remainingQuantity?.toInt() ?: 0} ${deletedItem.itemUnit}",
+                                text = "الصنف: ${stockItem.itemName} | $quantityLabel: ${stockItem.quantity.toInt()} ${stockItem.itemUnit}" +
+                                    if (isWarehouseItemDeletion) " | $balanceLabel: $balanceText ${stockItem.itemUnit}" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.error,
+                                color = if (isWarehouseItemDeletion) MaterialTheme.colorScheme.error else SuccessGreen,
                                 softWrap = true
                             )
                         }
@@ -1521,7 +1548,7 @@ private fun ExpandableVoucherCard(
                             text = "المخزن: $destWarehouse | الصنف: ${line?.itemName ?: "غير محدد"} | $actionLabel: ${line?.quantity?.toInt() ?: 0} ${line?.itemUnit.orEmpty()}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isWarehouseItemAddition || isExcludedRestoreVoucher) SuccessGreen
+                            color = if (isExcludedRestoreVoucher) SuccessGreen
                                 else if (isExcludedStockAdjustment) WarningOrange else MaterialTheme.colorScheme.primary,
                             softWrap = true
                         )
@@ -1771,35 +1798,24 @@ private fun ExpandableVoucherCard(
     
                         // Parties Details in expanded view
                         Spacer(modifier = Modifier.height(6.dp))
-                        if (v.receiverName.isNotBlank() || v.disburserName.isNotBlank()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                if (v.disburserName.isNotBlank()) {
-                                    Text(
-                                        text = "القائم بالصرف: ${v.disburserName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (v.receiverName.isNotBlank()) {
-                                    Text(
-                                        text = "المستلم: ${v.receiverName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                        if (isWarehouseItemDeletion) {
+                            Text("القائم بالصرف: ${v.disburserName.ifBlank { "غير محدد" }}", style = MaterialTheme.typography.labelSmall)
+                            Text("المستلم: ${v.receiverName.ifBlank { "غير محدد" }}", style = MaterialTheme.typography.labelSmall)
+                            Text("ملاحظات: ${v.notes.ifBlank { "لا توجد ملاحظات" }}", style = MaterialTheme.typography.labelSmall, softWrap = true)
+                        } else {
+                            if (v.receiverName.isNotBlank() || v.disburserName.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (v.disburserName.isNotBlank()) Text("القائم بالصرف: ${v.disburserName}", style = MaterialTheme.typography.labelSmall)
+                                    if (v.receiverName.isNotBlank()) Text("المستلم: ${v.receiverName}", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                        }
-    
-                        if (v.notes.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "ملاحظات: ${v.notes}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (v.notes.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text("ملاحظات: ${v.notes}", style = MaterialTheme.typography.labelSmall, softWrap = true)
+                            }
                         }
     
     
