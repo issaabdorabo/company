@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -96,6 +99,7 @@ internal fun ReportArchiveControls(
     var showComparePicker by remember { mutableStateOf(false) }
     var showCompareColumns by remember { mutableStateOf(false) }
     var showCompareResult by remember { mutableStateOf(false) }
+    var showArchivePreview by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showArchiveColumnSettings by remember { mutableStateOf(false) }
@@ -108,6 +112,9 @@ internal fun ReportArchiveControls(
     var yearMenuExpanded by remember { mutableStateOf(false) }
     var storageMode by remember { mutableStateOf("LOCAL") }
     var pendingPayload by remember { mutableStateOf("") }
+    var previewTitle by remember { mutableStateOf("") }
+    var pendingPageOrientation by remember { mutableStateOf("LANDSCAPE") }
+    var pendingCompareCategoryKey by remember { mutableStateOf("") }
     var pendingArchiveColumnHeaders by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingArchiveColumnIds by remember { mutableStateOf<List<String>>(emptyList()) }
     val pendingArchiveColumnOrder = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
@@ -252,18 +259,37 @@ internal fun ReportArchiveControls(
         return (0 until array.length()).map { array.optString(it) }
     }
 
+    fun orientationForPayload(payload: String): String =
+        runCatching { JSONObject(payload).optString("pageOrientation", "LANDSCAPE").uppercase() }
+            .getOrDefault("LANDSCAPE")
+            .let { if (it == "PORTRAIT") "PORTRAIT" else "LANDSCAPE" }
+
+    fun previewArchive(payload: String, title: String) {
+        pendingPayload = payload
+        previewTitle = title
+        pendingPageOrientation = orientationForPayload(payload)
+        showArchivePreview = true
+    }
+
+    fun payloadWithSelectedOrientation(): String =
+        runCatching { JSONObject(pendingPayload).put("pageOrientation", pendingPageOrientation).toString() }
+            .getOrDefault(pendingPayload)
+
     fun exportArchive(payload: String, title: String, pdf: Boolean) {
         runCatching {
             val json = JSONObject(payload)
             val headers = stringsFromJson(json, "headers")
             val rows = rowsFromPayload(payload)
+            val orientation = orientationForPayload(payload)
             val file = if (pdf) {
                 ReportGenerator.generateSnapshotPdf(
                     context = context,
                     title = title,
                     headers = headers,
                     rows = rows,
-                    pageOrientation = ReportGenerator.PageOrientation.LANDSCAPE
+                    pageOrientation = if (orientation == "PORTRAIT")
+                        ReportGenerator.PageOrientation.PORTRAIT
+                    else ReportGenerator.PageOrientation.LANDSCAPE
                 )
             } else {
                 ExcelWorkbookWriter.create(
@@ -271,7 +297,7 @@ internal fun ReportArchiveControls(
                     title = title,
                     headers = headers,
                     rows = rows,
-                    pageOrientation = "landscape"
+                    pageOrientation = orientation.lowercase()
                 )
             }
             ReportGenerator.shareFile(
@@ -334,6 +360,8 @@ internal fun ReportArchiveControls(
 
     fun beginSave(payload: String, name: String, key: String, label: String, comparison: Boolean) {
         pendingPayload = payload
+        previewTitle = name
+        pendingPageOrientation = orientationForPayload(payload)
         archiveName = name
         pendingCategoryKey = key
         pendingCategoryName = label
@@ -349,6 +377,7 @@ internal fun ReportArchiveControls(
     }
 
     fun savePendingArchive() {
+        pendingPayload = payloadWithSelectedOrientation()
         val cleanName = archiveName.trim().take(120)
         if (cleanName.isBlank()) {
             Toast.makeText(context, "أدخل اسماً للتقرير", Toast.LENGTH_SHORT).show()
@@ -400,6 +429,7 @@ internal fun ReportArchiveControls(
                 )
             }
             showSaveDialog = false
+            if (pendingIsComparison) showCompareResult = false
             Toast.makeText(
                 context,
                 if (storageMode == "BOTH") "تم حفظ التقرير محلياً وبدأ رفعه سحابياً"
@@ -411,6 +441,7 @@ internal fun ReportArchiveControls(
     }
 
     fun confirmSaveAndReplace() {
+        pendingPayload = payloadWithSelectedOrientation()
         scope.launch {
             val cleanName = archiveName.trim().take(120)
             val localDuplicate = localArchives.firstOrNull {
@@ -450,6 +481,7 @@ internal fun ReportArchiveControls(
             }
             showOverwriteDialog = false
             showSaveDialog = false
+            if (pendingIsComparison) showCompareResult = false
             Toast.makeText(context, "تم تأكيد استبدال النسخة المحددة وبدأ الحفظ", Toast.LENGTH_LONG).show()
         }
     }
@@ -468,6 +500,7 @@ internal fun ReportArchiveControls(
             when (action) {
                 "PDF" -> exportArchive(payload, item.name, true)
                 "EXCEL" -> exportArchive(payload, item.name, false)
+                "PREVIEW" -> previewArchive(payload, item.name)
                 "LOCAL" -> {
                     val local = SavedReportArchive(
                         id = UUID.randomUUID().toString(),
@@ -581,7 +614,7 @@ internal fun ReportArchiveControls(
         cloudError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
     }
 
-    if (showSaveDialog) {
+    if (showSaveDialog && !showArchivePreview) {
         AlertDialog(
             onDismissRequest = { if (!cloudBusy) showSaveDialog = false },
             title = { Text(if (pendingIsComparison) "حفظ جدول المقارنة" else "حفظ التقرير") },
@@ -596,6 +629,21 @@ internal fun ReportArchiveControls(
                     )
                     OutlinedButton(onClick = { openArchiveColumnSettings() }, modifier = Modifier.fillMaxWidth()) {
                         Text("إعداد إظهار الأعمدة وترتيبها")
+                    }
+                    Text("اتجاه ورقة التقرير", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = pendingPageOrientation == "PORTRAIT",
+                            onClick = { pendingPageOrientation = "PORTRAIT" },
+                            label = { Text("طولي") }
+                        )
+                        FilterChip(
+                            selected = pendingPageOrientation == "LANDSCAPE",
+                            onClick = { pendingPageOrientation = "LANDSCAPE" },
+                            label = { Text("عرضي") }
+                        )
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(onClick = { showArchivePreview = true }) { Text("معاينة التقرير") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
