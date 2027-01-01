@@ -805,64 +805,152 @@ object ReportGenerator {
         val pageHeight = if (pageOrientation == PageOrientation.LANDSCAPE) 595 else 842
         val margin = 22f
         val contentWidth = pageWidth - margin * 2
-        val top = 92f
-        val headerHeight = 34f
-        val rowHeight = 30f
-        val rowsPerPage = ((pageHeight - top - 50f) / rowHeight).toInt().coerceAtLeast(1) - 1
-        val safeRows = rows
-        val pageCount = ((safeRows.size + rowsPerPage - 1) / rowsPerPage).coerceAtLeast(1)
+        val headerTop = 92f
+        val footerTop = pageHeight - 34f
+        val cellWidth = contentWidth / headers.size.toFloat()
+        val lineHeight = 10f
+        val cellPadding = 7f
+
+        val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = (9f - (headers.size.coerceAtLeast(1) - 6).coerceAtLeast(0) * 0.35f).coerceAtLeast(6f)
+            typeface = Typeface.DEFAULT
+        }
+
+        fun wrapCellText(rawValue: String, maxWidth: Float): List<String> {
+            val output = mutableListOf<String>()
+            val paragraphs = rawValue.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+            paragraphs.forEach { paragraph ->
+                if (paragraph.isBlank()) {
+                    output += ""
+                } else {
+                    var currentLine = ""
+                    val words = paragraph.trim().split(Regex("\\s+"))
+                    words.forEach { word ->
+                        var remaining = word
+                        while (remaining.isNotEmpty()) {
+                            val candidate = if (currentLine.isEmpty()) remaining else "$currentLine $remaining"
+                            if (measurePaint.measureText(candidate) <= maxWidth) {
+                                currentLine = candidate
+                                remaining = ""
+                            } else if (currentLine.isNotEmpty()) {
+                                output += currentLine
+                                currentLine = ""
+                            } else {
+                                val count = measurePaint.breakText(
+                                    remaining,
+                                    true,
+                                    maxWidth.coerceAtLeast(8f),
+                                    null
+                                ).coerceIn(1, remaining.length)
+                                output += remaining.substring(0, count)
+                                remaining = remaining.substring(count)
+                            }
+                        }
+                    }
+                    if (currentLine.isNotEmpty()) output += currentLine
+                }
+            }
+            return output.ifEmpty { listOf("") }
+        }
+
+        val wrappedHeaders = headers.map { wrapCellText(it, cellWidth - cellPadding * 2) }
+        val headerLineCount = wrappedHeaders.maxOfOrNull { it.size } ?: 1
+        val headerHeight = (headerLineCount * lineHeight + 10f).coerceAtLeast(34f)
+
+        val wrappedRows = rows.map { row ->
+            val cells = headers.indices.map { index ->
+                wrapCellText(row.getOrNull(index).orEmpty(), cellWidth - cellPadding * 2)
+            }
+            val maxLines = cells.maxOfOrNull { it.size } ?: 1
+            val rowHeight = (maxLines * lineHeight + cellPadding * 2).coerceAtLeast(30f)
+            cells to rowHeight
+        }
+
+        val pageRows = mutableListOf<List<Int>>()
+        var currentPageRows = mutableListOf<Int>()
+        var currentY = headerTop + headerHeight
+        wrappedRows.forEachIndexed { rowIndex, wrappedRow ->
+            val rowHeight = wrappedRow.second
+            if (currentPageRows.isNotEmpty() && currentY + rowHeight > footerTop - 10f) {
+                pageRows += currentPageRows.toList()
+                currentPageRows = mutableListOf()
+                currentY = headerTop + headerHeight
+            }
+            currentPageRows += rowIndex
+            currentY += rowHeight
+        }
+        if (currentPageRows.isNotEmpty() || pageRows.isEmpty()) {
+            pageRows += currentPageRows.toList()
+        }
+
         val document = PdfDocument()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val cellWidth = contentWidth / headers.size.toFloat()
-
-        repeat(pageCount) { pageIndex ->
+        pageRows.forEachIndexed { pageIndex, rowIndices ->
             val page = document.startPage(
                 PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
             )
             val canvas = page.canvas
+
             paint.color = Color.rgb(15, 23, 42)
             paint.textSize = 18f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textAlign = Paint.Align.RIGHT
             canvas.drawText(title.take(90), pageWidth - margin, 34f, paint)
+
             paint.color = Color.rgb(100, 116, 139)
             paint.textSize = 9f
             paint.typeface = Typeface.DEFAULT
             canvas.drawText(
-                "عدد السجلات: ${safeRows.size}    •    الصفحة ${pageIndex + 1} من ${pageCount}",
-                pageWidth - margin, 54f, paint
+                "عدد السجلات: ${rows.size}    •    الصفحة ${pageIndex + 1} من ${pageRows.size}",
+                pageWidth - margin,
+                54f,
+                paint
             )
 
-            val headerTop = top
             paint.color = Color.rgb(30, 64, 104)
             canvas.drawRect(margin, headerTop, pageWidth - margin, headerTop + headerHeight, paint)
             paint.color = Color.WHITE
-            paint.textSize = (10f - (headers.size.coerceAtLeast(1) - 5).coerceAtLeast(0) * 0.45f).coerceAtLeast(6f)
+            paint.textSize = measurePaint.textSize
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            headers.forEachIndexed { index, header ->
-                val right = pageWidth - margin - index * cellWidth - 4f
-                canvas.drawText(header.take(24), right, headerTop + 21f, paint)
-            }
-
-            val from = pageIndex * rowsPerPage
-            val until = minOf(safeRows.size, from + rowsPerPage)
-            for (rowIndex in from until until) {
-                val y = headerTop + headerHeight + (rowIndex - from) * rowHeight
-                paint.color = if ((rowIndex - from) % 2 == 0) Color.rgb(248, 250, 252) else Color.rgb(226, 232, 240)
-                canvas.drawRect(margin, y, pageWidth - margin, y + rowHeight, paint)
-                val row = safeRows[rowIndex]
-                paint.color = Color.rgb(15, 23, 42)
-                paint.textSize = (9f - (headers.size.coerceAtLeast(1) - 6).coerceAtLeast(0) * 0.4f).coerceAtLeast(5.5f)
-                paint.typeface = Typeface.DEFAULT
-                row.take(headers.size).forEachIndexed { index, value ->
-                    val right = pageWidth - margin - index * cellWidth - 4f
-                    val maxChars = (cellWidth / (paint.textSize * 0.65f)).toInt().coerceAtLeast(4)
-                    val display = value.replace('\n', ' ').take(maxChars - 1) + if (value.length > maxChars) "…" else ""
-                    canvas.drawText(display, right, y + 19f, paint)
+            paint.textAlign = Paint.Align.RIGHT
+            wrappedHeaders.forEachIndexed { columnIndex, lines ->
+                val right = pageWidth - margin - columnIndex * cellWidth - cellPadding
+                lines.forEachIndexed { lineIndex, line ->
+                    canvas.drawText(line, right, headerTop + 11f + lineIndex * lineHeight, paint)
                 }
             }
+
+            var rowY = headerTop + headerHeight
+            rowIndices.forEachIndexed { localIndex, rowIndex ->
+                val wrappedRow = wrappedRows[rowIndex]
+                val rowCells = wrappedRow.first
+                val rowHeight = wrappedRow.second
+                paint.color = if (localIndex % 2 == 0) Color.rgb(248, 250, 252) else Color.rgb(226, 232, 240)
+                canvas.drawRect(margin, rowY, pageWidth - margin, rowY + rowHeight, paint)
+                paint.color = Color.rgb(15, 23, 42)
+                paint.textSize = measurePaint.textSize
+                paint.typeface = Typeface.DEFAULT
+                paint.textAlign = Paint.Align.RIGHT
+                rowCells.forEachIndexed { columnIndex, lines ->
+                    val right = pageWidth - margin - columnIndex * cellWidth - cellPadding
+                    lines.forEachIndexed { lineIndex, line ->
+                        canvas.drawText(line, right, rowY + cellPadding + measurePaint.textSize + lineIndex * lineHeight, paint)
+                    }
+                }
+                rowY += rowHeight
+            }
+
             paint.color = Color.rgb(148, 163, 184)
-            canvas.drawLine(margin, pageHeight - 26f, pageWidth - margin, pageHeight - 26f, paint)
+            canvas.drawLine(margin, footerTop, pageWidth - margin, footerTop, paint)
+            paint.color = Color.rgb(100, 116, 139)
+            paint.textSize = 8f
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText(
+                "ورقة ${pageIndex + 1} من ${pageRows.size}",
+                pageWidth / 2f,
+                pageHeight - 18f,
+                paint
+            )
             document.finishPage(page)
         }
 
