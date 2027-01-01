@@ -2111,17 +2111,71 @@ fun ReportsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
-                            modifier = Modifier.weight(1f),
-                            onClick = { showWarehouseFilterDialog = true }
-                        ) {
-                            Text(if (selectedWarehouseIds.isEmpty()) "المخازن (الكل)" else "المخازن (${selectedWarehouseIds.size})", maxLines = 1)
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showWarehouseFilterDialog = true }
+                            ) {
+                                Text(if (selectedWarehouseIds.isEmpty()) "المخازن (الكل)" else "المخازن (${selectedWarehouseIds.size})", maxLines = 1)
+                            }
+                            DropdownMenu(
+                                expanded = showWarehouseFilterDialog,
+                                onDismissRequest = { showWarehouseFilterDialog = false },
+                                modifier = Modifier.heightIn(max = 360.dp)
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("كل المخازن") },
+                                    onClick = { selectedWarehouseIds.clear(); showWarehouseFilterDialog = false }
+                                )
+                                warehouses.sortedBy { it.name }.forEach { warehouse ->
+                                    val checked = warehouse.id in selectedWarehouseIds
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(warehouse.name, modifier = Modifier.weight(1f), maxLines = 2)
+                                                Checkbox(checked = checked, onCheckedChange = null)
+                                            }
+                                        },
+                                        onClick = {
+                                            if (checked) selectedWarehouseIds.remove(warehouse.id)
+                                            else selectedWarehouseIds.add(warehouse.id)
+                                        }
+                                    )
+                                }
+                            }
                         }
-                        OutlinedButton(
-                            modifier = Modifier.weight(1f),
-                            onClick = { showBeneficiaryFilterDialog = true }
-                        ) {
-                            Text(if (selectedBeneficiaryEntities.isEmpty()) "الجهات (الكل)" else "الجهات (${selectedBeneficiaryEntities.size})", maxLines = 1)
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showBeneficiaryFilterDialog = true }
+                            ) {
+                                Text(if (selectedBeneficiaryEntities.isEmpty()) "الجهات (الكل)" else "الجهات (${selectedBeneficiaryEntities.size})", maxLines = 1)
+                            }
+                            DropdownMenu(
+                                expanded = showBeneficiaryFilterDialog,
+                                onDismissRequest = { showBeneficiaryFilterDialog = false },
+                                modifier = Modifier.heightIn(max = 360.dp)
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("كل الجهات") },
+                                    onClick = { selectedBeneficiaryEntities.clear(); showBeneficiaryFilterDialog = false }
+                                )
+                                beneficiaries.map { it.name }.filter { it.isNotBlank() }.distinct().sorted().forEach { beneficiaryName ->
+                                    val checked = beneficiaryName in selectedBeneficiaryEntities
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(beneficiaryName, modifier = Modifier.weight(1f), maxLines = 2)
+                                                Checkbox(checked = checked, onCheckedChange = null)
+                                            }
+                                        },
+                                        onClick = {
+                                            if (checked) selectedBeneficiaryEntities.remove(beneficiaryName)
+                                            else selectedBeneficiaryEntities.add(beneficiaryName)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -3599,46 +3653,6 @@ fun ReportsScreen(
         }
     }
 
-    // Warehouse Multi-Selection Dialog
-    if (showWarehouseFilterDialog) {
-        AlertDialog(
-            onDismissRequest = { showWarehouseFilterDialog = false },
-            title = { Text("اختيار مخزن واحد أو أكثر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    warehouses.forEach { wh ->
-                        val isChecked = selectedWarehouseIds.contains(wh.id)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (isChecked) selectedWarehouseIds.remove(wh.id)
-                                else selectedWarehouseIds.add(wh.id)
-                            }.padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = isChecked,
-                                onCheckedChange = {
-                                    if (it) selectedWarehouseIds.add(wh.id)
-                                    else selectedWarehouseIds.remove(wh.id)
-                                }
-                            )
-                            Text(text = wh.name, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showWarehouseFilterDialog = false }) { Text("تأكيد") }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = {
-                    selectedWarehouseIds.clear()
-                    showWarehouseFilterDialog = false
-                }) { Text("تحديد كافة المخازن") }
-            }
-        )
-    }
-
     // Suppliers Multi-Selection Dialog
     if (showSupplierFilterDialog) {
         MultiSelectDialog(
@@ -3666,16 +3680,6 @@ fun ReportsScreen(
             allItems = parties.map { it.name }.sorted(),
             selectedItems = selectedDisbursers,
             onDismiss = { showDisburserFilterDialog = false }
-        )
-    }
-
-    // Beneficiaries Multi-Selection Dialog
-    if (showBeneficiaryFilterDialog) {
-        MultiSelectDialog(
-            title = "اختيار جهة مستفيدة أو أكثر",
-            allItems = beneficiaries.map { it.name }.sorted(),
-            selectedItems = selectedBeneficiaryEntities,
-            onDismiss = { showBeneficiaryFilterDialog = false }
         )
     }
 
