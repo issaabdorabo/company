@@ -469,13 +469,14 @@ fun TransactionsScreen(
                 val voucher = entry.voucher
                 val deletionMetadata = entry.items.mapNotNull { parseWarehouseItemDeletionMetadata(it.notes) }
                 val deletionNames = deletionMetadata.flatMap { it.itemNames }.distinct().sorted()
-                val deletionBatchId = deletionMetadata.firstOrNull { it.deletionBatchId.isNotBlank() }?.deletionBatchId
+                val deletionBatchId = deletionMetadata.firstOrNull { it.deletionBatchId.isNotBlank() }
+                    ?.deletionBatchId.orEmpty()
                 val isBatchDeletion = voucher.isStockAdjustment &&
                     (voucher.supplierName == "حذف صنف من المخزن" || deletionMetadata.isNotEmpty()) &&
                     (deletionBatchId.isNotBlank() || deletionNames.size > 1)
                 if (isBatchDeletion) {
-                    val warehouseId = voucher.destinationWarehouseId.takeIf { it > 0L }
-                        ?: voucher.sourceWarehouseId
+                    val warehouseId = voucher.destinationWarehouseId?.takeIf { it > 0L }
+                        ?: voucher.sourceWarehouseId ?: -1L
                     if (deletionBatchId.isNotBlank()) {
                         "deletion:$warehouseId:${voucher.createdBy}:$deletionBatchId"
                     } else {
