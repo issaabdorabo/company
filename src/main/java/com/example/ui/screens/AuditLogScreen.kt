@@ -545,7 +545,11 @@ private fun translateAuditText(raw: String): String {
         "CLOUD" to "سحابي",
         "COMPARISON" to "مقارنة"
     )
-    return Regex("\\b[A-Z][A-Z0-9_]{2,}\\b").replace(raw) { match ->
+    val localizedRaw = raw
+        .replace(Regex("\\bEXCEL\\b", RegexOption.IGNORE_CASE), "ملف جدول بيانات")
+        .replace(Regex("\\bPDF\\b", RegexOption.IGNORE_CASE), "ملف مستند")
+        .replace(Regex("\\bCSV\\b", RegexOption.IGNORE_CASE), "ملف بيانات")
+    return Regex("\\b[A-Z][A-Z0-9_]{2,}\\b").replace(localizedRaw) { match ->
         translations[match.value] ?: ""
     }.replace(Regex("[ \\t]{2,}"), " ").replace(Regex(" +([،؛:])"), "$1").trim()
 }
