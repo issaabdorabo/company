@@ -2696,7 +2696,7 @@ fun ReportsScreen(
                                 columnOrder = emptyList(),
                                 snapshotHeaders = ammunitionVisibleHeaders,
                                 snapshotColumnIds = ammunitionVisibleColumnKeys,
-                                snapshotRows = ammunitionVisibleRows,
+                                snapshotRows = ammunitionVisibleRows.dropLast(1),
                                 snapshotRowKeys = allItems.filter { it.id in ammunitionItemIds }
                                     .sortedBy { it.name.lowercase(Locale.ROOT) }
                                     .map { "ammunition:${it.id}" }
