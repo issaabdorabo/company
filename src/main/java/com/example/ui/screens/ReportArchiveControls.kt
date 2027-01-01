@@ -78,7 +78,10 @@ internal fun ReportArchiveControls(
     snapshotHeaders: List<String>? = null,
     snapshotColumnIds: List<String>? = null,
     snapshotRows: List<List<String>>? = null,
-    snapshotRowKeys: List<String>? = null
+    snapshotRowKeys: List<String>? = null,
+    onSaveTemplate: (() -> Unit)? = null,
+    onShowSavedTemplates: (() -> Unit)? = null,
+    savedTemplateCount: Int = 0
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -495,6 +498,16 @@ internal fun ReportArchiveControls(
                 }
             ) { Text("التقارير المحفوظة") }
         }
+        if (onSaveTemplate != null && onShowSavedTemplates != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(modifier = Modifier.weight(1f), onClick = onSaveTemplate) {
+                    Text("حفظ طريقة التقرير")
+                }
+                OutlinedButton(modifier = Modifier.weight(1f), onClick = onShowSavedTemplates) {
+                    Text("الطرق المحفوظة ($savedTemplateCount)")
+                }
+            }
+        }
         if (cloudBusy) {
             Text("جاري مزامنة قائمة التقارير السحابية…", style = MaterialTheme.typography.labelSmall)
         }
@@ -869,7 +882,7 @@ internal fun ReportArchiveControls(
                             val key = newKeys.getOrNull(rowIndex) ?: "new-row-$rowIndex"
                             val oldRowIndex = oldByKey[key]
                             val changes = mutableListOf<String>()
-                            val resultCells = mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
+                            (mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
                                 val newValue = row.getOrElse(newIndex[id] ?: -1) { "" }
                                 if (oldRowIndex == null) {
                                     newValue
@@ -881,7 +894,7 @@ internal fun ReportArchiveControls(
                                     }
                                     newValue
                                 }
-                            }.toMutableList()
+                            }).toMutableList()
                             if (oldRowIndex == null) changes.add("تم إضافة هذا الصنف")
                             if (changes.isNotEmpty()) {
                                 resultCells.add(changes.joinToString("؛ "))
@@ -893,9 +906,9 @@ internal fun ReportArchiveControls(
                         oldRows.forEachIndexed { rowIndex, row ->
                             val key = oldKeys.getOrNull(rowIndex) ?: "old-row-$rowIndex"
                             if (key !in newKeySet) {
-                                val resultCells = mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
+                                (mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
                                     row.getOrElse(oldIndex[id] ?: -1) { "" }
-                                }
+                                }).toMutableList()
                                 resultCells.add("تم حذف هذا الصنف")
                                 outputRows.put(JSONArray(resultCells))
                                 outputKeys.put(key)
