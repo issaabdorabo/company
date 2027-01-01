@@ -757,7 +757,7 @@ internal fun ReportArchiveControls(
                             val resultCells = selected.map { id ->
                                 val newValue = row.getOrElse(newIndex[id] ?: -1) { "" }
                                 if (oldRowIndex == null) {
-                                    ""
+                                    newValue
                                 } else {
                                     val oldValue = oldRows.getOrNull(oldRowIndex)?.getOrElse(oldIndex[id] ?: -1) { "" }.orEmpty()
                                     if (oldValue != newValue) {
