@@ -1148,6 +1148,7 @@ internal fun ReportArchiveControls(
         val json = comparison?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
         val headers = json?.let { stringsFromJson(it, "headers") }.orEmpty()
         val rows = comparison?.let { rowsFromPayload(it.payload) }.orEmpty()
+        val horizontalScroll = rememberScrollState()
         Dialog(
             onDismissRequest = { showCompareResult = false; showCompareColumns = true },
             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1163,45 +1164,175 @@ internal fun ReportArchiveControls(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("معاينة نتيجة المقارنة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("معاينة نتيجة المقارنة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(comparison?.name.orEmpty(), style = MaterialTheme.typography.labelSmall)
+                    }
                     TextButton(onClick = { showCompareResult = false; showCompareColumns = true }) { Text("رجوع") }
                 }
-                Text("عدد الأصناف التي تغيرت: ${rows.size}", fontWeight = FontWeight.Bold)
+                Text("عدد التغييرات: ${rows.size}", fontWeight = FontWeight.Bold)
                 if (rows.isEmpty()) {
                     Text("لم يتم العثور على تغييرات في الأعمدة المختارة.")
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(8.dp)
-                    ) {
-                        Text(headers.joinToString("  |  "), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                    }
                     LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                        items(rows.size) { index ->
-                            val row = rows[index]
-                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-                                Text(row.firstOrNull().orEmpty(), fontWeight = FontWeight.Bold)
-                                row.drop(1).forEachIndexed { cellIndex, value ->
-                                    val label = headers.getOrNull(cellIndex + 1).orEmpty()
-                                    if (value.isNotBlank()) Text("$label: $value", style = MaterialTheme.typography.bodySmall)
+                        item(key = "comparison-table-header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .horizontalScroll(horizontalScroll)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                            ) {
+                                headers.forEachIndexed { index, header ->
+                                    Text(
+                                        header,
+                                        modifier = Modifier.width(if (index == 0) 58.dp else 160.dp).padding(9.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        softWrap = true
+                                    )
                                 }
                             }
-                            androidx.compose.material3.HorizontalDivider()
+                        }
+                        itemsIndexed(rows, key = { index, _ -> "comparison-row-$index" }) { index, row ->
+                            val status = row.lastOrNull().orEmpty()
+                            val rowBackground = when {
+                                status.contains("تم حذف") -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                                status.contains("تم إضافة") -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                                index % 2 == 0 -> MaterialTheme.colorScheme.surface
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .horizontalScroll(horizontalScroll)
+                                    .background(rowBackground)
+                            ) {
+                                headers.forEachIndexed { columnIndex, _ ->
+                                    Text(
+                                        row.getOrElse(columnIndex) { "" }.ifBlank { "—" },
+                                        modifier = Modifier.width(if (columnIndex == 0) 58.dp else 160.dp).padding(9.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = true
+                                    )
+                                }
+                            }
+                            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(onClick = { comparison?.let { exportArchive(it.payload, it.name, true) } }) { Text("PDF") }
                     TextButton(onClick = { comparison?.let { exportArchive(it.payload, it.name, false) } }) { Text("Excel") }
+                    Spacer(Modifier.weight(1f))
                     Button(
-                        modifier = Modifier.weight(1f),
                         onClick = {
                             comparison?.let {
                                 beginSave(it.payload, it.name, it.categoryKey, "جدول مقارنة", true)
                             }
                         }
                     ) { Text("حفظ المقارنة") }
+                }
+            }
+        }
+    }
+
+    if (showArchivePreview) {
+        val previewJson = runCatching { JSONObject(pendingPayload) }.getOrNull()
+        val headers = previewJson?.let { stringsFromJson(it, "headers") }.orEmpty()
+        val rows = runCatching { rowsFromPayload(pendingPayload) }.getOrDefault(emptyList())
+        val orientationPayload = payloadWithSelectedOrientation()
+        val horizontalScroll = rememberScrollState()
+        Dialog(
+            onDismissRequest = { showArchivePreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("معاينة التقرير", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(previewTitle, style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(onClick = { showArchivePreview = false }) { Text("رجوع") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = pendingPageOrientation == "PORTRAIT",
+                        onClick = { pendingPageOrientation = "PORTRAIT" },
+                        label = { Text("ورقة طولية") }
+                    )
+                    FilterChip(
+                        selected = pendingPageOrientation == "LANDSCAPE",
+                        onClick = { pendingPageOrientation = "LANDSCAPE" },
+                        label = { Text("ورقة عرضية") }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text("${rows.size} سجل", style = MaterialTheme.typography.labelSmall)
+                }
+                if (headers.isEmpty()) {
+                    Text("لا توجد أعمدة لعرضها في هذا التقرير.")
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        item(key = "archive-preview-header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .horizontalScroll(horizontalScroll)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                            ) {
+                                headers.forEachIndexed { index, header ->
+                                    Text(
+                                        header,
+                                        modifier = Modifier.width(if (index == 0) 70.dp else 160.dp).padding(9.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        softWrap = true
+                                    )
+                                }
+                            }
+                        }
+                        itemsIndexed(rows, key = { index, _ -> "archive-preview-row-$index" }) { index, row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .horizontalScroll(horizontalScroll)
+                                    .background(
+                                        if (index % 2 == 0) MaterialTheme.colorScheme.surface
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    )
+                            ) {
+                                headers.forEachIndexed { columnIndex, _ ->
+                                    Text(
+                                        row.getOrElse(columnIndex) { "" }.ifBlank { "—" },
+                                        modifier = Modifier.width(if (columnIndex == 0) 70.dp else 160.dp).padding(9.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = true
+                                    )
+                                }
+                            }
+                            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { exportArchive(orientationPayload, previewTitle, true) }) { Text("PDF") }
+                    TextButton(onClick = { exportArchive(orientationPayload, previewTitle, false) }) { Text("Excel") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { showArchivePreview = false }) { Text("رجوع") }
                 }
             }
         }
