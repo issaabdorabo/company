@@ -821,6 +821,30 @@ internal fun ReportArchiveControls(
         )
     }
 
+    if (showUploadOverwriteDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showUploadOverwriteDialog = false
+                pendingUploadArchive = null
+            },
+            title = { Text("تأكيد استبدال التقرير السحابي") },
+            text = { Text("يوجد تقرير محفوظ سحابياً من الفئة نفسها. هل تريد رفع هذه النسخة واستبدال التقرير السحابي الموجود؟") },
+            confirmButton = {
+                Button(onClick = {
+                    pendingUploadArchive?.let(::performArchiveCloudUpload)
+                    pendingUploadArchive = null
+                    showUploadOverwriteDialog = false
+                }) { Text("استبدال ورفع") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showUploadOverwriteDialog = false
+                    pendingUploadArchive = null
+                }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (showOverwriteDialog) {
         AlertDialog(
             onDismissRequest = { showOverwriteDialog = false },
