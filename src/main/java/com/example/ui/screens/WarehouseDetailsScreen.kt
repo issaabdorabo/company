@@ -331,14 +331,17 @@ fun WarehouseDetailsScreen(
         allCatalogItemsRaw.associate { it.id to it.category.ifBlank { "عام" } }
     }
 
-    fun performPendingWarehouseItemDeletion(index: Int = 0) {
+    fun performPendingWarehouseItemDeletion(
+        index: Int = 0,
+        deletionBatchId: String = "bulk-item:${warehouse.id}:${System.currentTimeMillis()}"
+    ) {
         val queued = pendingBulkDeleteItems
         if (index >= queued.size) {
             pendingBulkDeleteItems = emptyList()
             return
         }
         val target = queued[index]
-        val next = { performPendingWarehouseItemDeletion(index + 1) }
+        val next = { performPendingWarehouseItemDeletion(index + 1, deletionBatchId) }
         if (showExcludedSection) {
             viewModel.deleteExcludedSerialUnitsForItem(
                 warehouseId = warehouse.id,
@@ -350,7 +353,8 @@ fun WarehouseDetailsScreen(
                 warehouseId = warehouse.id,
                 itemId = target.itemId,
                 onDone = next,
-                relatedDeletedItemNames = queued.map { it.itemName }.distinct()
+                relatedDeletedItemNames = queued.map { it.itemName }.distinct(),
+                operationContext = deletionBatchId
             )
         }
     }
@@ -359,6 +363,7 @@ fun WarehouseDetailsScreen(
         val targets = pendingWarehouseRowDeletions
         pendingWarehouseRowDeletions = emptyList()
         val groups = targets.groupBy { it.itemId }.entries.toList()
+        val deletionBatchId = "bulk-row:${warehouse.id}:${System.currentTimeMillis()}:${groups.size}"
 
         fun deleteGroup(index: Int) {
             if (index >= groups.size) return
@@ -377,6 +382,7 @@ fun WarehouseDetailsScreen(
                     warehouseId = warehouse.id,
                     itemId = itemId,
                     serialRecordIds = selectedIds,
+                    operationContext = deletionBatchId,
                     relatedDeletedItemNames = targets.map { it.itemName }.filter { it.isNotBlank() }.distinct(),
                     onDone = { next() }
                 )
