@@ -30,6 +30,17 @@ data class SavedReportTemplate(
     val updatedAt: Long
 )
 
+data class SavedReportArchive(
+    val id: String,
+    val name: String,
+    val categoryKey: String,
+    val month: Int,
+    val year: Int,
+    val payload: String,
+    val updatedAt: Long,
+    val isComparison: Boolean = false
+)
+
 class UserPreferencesManager(private val context: Context) {
     companion object {
         val KEY_THEME = stringPreferencesKey("app_theme")
@@ -87,6 +98,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_AUTO_BACKUP_NEEDS_CONSENT = booleanPreferencesKey("auto_backup_needs_consent")
         val KEY_SAVED_CLOUD_EMAILS_JSON = stringPreferencesKey("saved_cloud_emails_json")
         val KEY_REPORT_TEMPLATES_JSON = stringPreferencesKey("report_templates_json")
+        val KEY_SAVED_REPORT_ARCHIVES_JSON = stringPreferencesKey("saved_report_archives_json")
     }
 
     val themeFlow: Flow<AppTheme> = context.dataStore.data.map { prefs ->
@@ -935,6 +947,136 @@ class UserPreferencesManager(private val context: Context) {
             }
         }
     } catch (_: Exception) { emptyList() }
+
+    suspend fun getSavedReportArchives(ownerKey: String, reportType: String): List<SavedReportArchive> {
+        val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
+        val bucket = "$normalizedOwner::$reportType"
+        val root = runCatching {
+            JSONObject(context.dataStore.data.first()[KEY_SAVED_REPORT_ARCHIVES_JSON] ?: "{}")
+        }.getOrElse { JSONObject() }
+        val rows = root.optJSONArray(bucket) ?: JSONArray()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val id = row.optString("id").trim()
+                val name = row.optString("name").trim()
+                val categoryKey = row.optString("categoryKey").trim()
+                val month = row.optInt("month", 0)
+                val year = row.optInt("year", 0)
+                val payload = row.optString("payload")
+                if (id.isNotBlank() && name.isNotBlank() && month in 1..12 &&
+                    year in 2000..2200 && payload.isNotBlank()
+                ) {
+                    add(
+                        SavedReportArchive(
+                            id = id,
+                            name = name,
+                            categoryKey = categoryKey,
+                            month = month,
+                            year = year,
+                            payload = payload,
+                            updatedAt = row.optLong("updatedAt", 0L),
+                            isComparison = row.optBoolean("isComparison", false)
+                        )
+                    )
+                }
+            }
+        }.sortedByDescending { it.updatedAt }
+    }
+
+    suspend fun saveReportArchive(ownerKey: String, reportType: String, archive: SavedReportArchive) {
+        val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
+        val bucket = "$normalizedOwner::$reportType"
+        require(archive.name.isNotBlank()) { "أدخل اسماً للتقرير المحفوظ" }
+        require(archive.month in 1..12 && archive.year in 2000..2200) { "الشهر أو السنة غير صالحين" }
+        require(archive.payload.isNotBlank()) { "بيانات التقرير فارغة ولا يمكن حفظها" }
+        context.dataStore.edit { prefs ->
+            val root = runCatching { JSONObject(prefs[KEY_SAVED_REPORT_ARCHIVES_JSON] ?: "{}") }
+                .getOrElse { JSONObject() }
+            val rows = root.optJSONArray(bucket) ?: JSONArray()
+            val updated = JSONArray()
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val isSameArchive = row.optString("categoryKey").equals(archive.categoryKey, true) &&
+                    row.optInt("month") == archive.month &&
+                    row.optInt("year") == archive.year &&
+                    row.optBoolean("isComparison", false) == archive.isComparison &&
+                    row.optString("name").equals(archive.name.trim(), true)
+                if (!isSameArchive && row.optString("id") != archive.id) updated.put(row)
+            }
+            updated.put(JSONObject().apply {
+                put("id", archive.id)
+                put("name", archive.name.trim().take(120))
+                put("categoryKey", archive.categoryKey.take(120))
+                put("month", archive.month)
+                put("year", archive.year)
+                put("payload", archive.payload)
+                put("updatedAt", archive.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis())
+                put("isComparison", archive.isComparison)
+            })
+            root.put(bucket, updated)
+            prefs[KEY_SAVED_REPORT_ARCHIVES_JSON] = root.toString()
+        }
+    }
+
+    suspend fun deleteReportArchive(ownerKey: String, reportType: String, archiveId: String) {
+        val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
+        val bucket = "$normalizedOwner::$reportType"
+        context.dataStore.edit { prefs ->
+            val root = runCatching { JSONObject(prefs[KEY_SAVED_REPORT_ARCHIVES_JSON] ?: "{}") }
+                .getOrElse { JSONObject() }
+            val rows = root.optJSONArray(bucket) ?: JSONArray()
+            val updated = JSONArray()
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                if (row.optString("id") != archiveId) updated.put(row)
+            }
+            root.put(bucket, updated)
+            prefs[KEY_SAVED_REPORT_ARCHIVES_JSON] = root.toString()
+        }
+    }
+
+    suspend fun renameReportArchive(
+        ownerKey: String,
+        reportType: String,
+        archiveId: String,
+        newName: String
+    ) {
+        val cleanName = newName.trim().take(120)
+        require(cleanName.isNotBlank()) { "أدخل اسماً جديداً للتقرير" }
+        val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
+        val bucket = "$normalizedOwner::$reportType"
+        context.dataStore.edit { prefs ->
+            val root = runCatching { JSONObject(prefs[KEY_SAVED_REPORT_ARCHIVES_JSON] ?: "{}") }
+                .getOrElse { JSONObject() }
+            val rows = root.optJSONArray(bucket) ?: JSONArray()
+            val updated = JSONArray()
+            var found = false
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                if (row.optString("id") == archiveId) {
+                    val duplicate = (0 until rows.length()).any { otherIndex ->
+                        if (otherIndex == index) false else {
+                            val other = rows.optJSONObject(otherIndex) ?: return@any false
+                            other.optString("categoryKey").equals(row.optString("categoryKey"), true) &&
+                                other.optInt("month") == row.optInt("month") &&
+                                other.optInt("year") == row.optInt("year") &&
+                                other.optBoolean("isComparison", false) == row.optBoolean("isComparison", false) &&
+                                other.optString("name").equals(cleanName, true)
+                        }
+                    }
+                    require(!duplicate) { "يوجد تقرير محفوظ بالاسم نفسه للشهر والسنة نفسيهما" }
+                    row.put("name", cleanName)
+                    row.put("updatedAt", System.currentTimeMillis())
+                    found = true
+                }
+                updated.put(row)
+            }
+            require(found) { "التقرير المطلوب غير موجود" }
+            root.put(bucket, updated)
+            prefs[KEY_SAVED_REPORT_ARCHIVES_JSON] = root.toString()
+        }
+    }
 
     suspend fun getSavedReportTemplates(ownerKey: String, reportType: String): List<SavedReportTemplate> {
         val normalizedOwner = ownerKey.trim().ifBlank { "local" }.lowercase()
