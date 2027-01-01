@@ -862,20 +862,46 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey, localCategoryName(item))}", style = MaterialTheme.typography.labelSmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                                            TextButton(onClick = { previewArchive(item.payload, item.name) }) { Text("معاينة") }
-                                            TextButton(onClick = { exportArchive(item.payload, item.name, true) }) { Text("PDF") }
-                                            TextButton(onClick = { exportArchive(item.payload, item.name, false) }) { Text("Excel") }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
-                                            TextButton(onClick = { pendingRenameLocal = item; pendingRenameCloud = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
-                                            TextButton(onClick = { pendingDeleteLocal = item; pendingDeleteCloud = null; showDeleteDialog = true }) { Text("حذف") }
-                                            TextButton(onClick = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = { previewArchive(item.payload, item.name) }) {
+                                                Icon(Icons.Default.Visibility, contentDescription = "معاينة التقرير")
+                                            }
+                                            IconButton(onClick = { exportArchive(item.payload, item.name, true) }) {
+                                                Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير PDF")
+                                            }
+                                            IconButton(onClick = { exportArchive(item.payload, item.name, false) }) {
+                                                Icon(Icons.Default.TableChart, contentDescription = "تصدير Excel")
+                                            }
+                                            IconButton(onClick = {
                                                 pendingCompareOld = item.id
                                                 pendingCompareNew = null
                                                 pendingCompareCategoryKey = item.categoryKey
                                                 showComparePicker = true
-                                            }) { Text("مقارنة") }
+                                            }) {
+                                                Icon(Icons.Default.CompareArrows, contentDescription = "مقارنة التقرير")
+                                            }
+                                            IconButton(onClick = { startArchiveCloudUpload(item) }) {
+                                                Icon(Icons.Default.CloudUpload, contentDescription = "حفظ التقرير سحابياً")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingRenameLocal = item
+                                                pendingRenameCloud = null
+                                                renameValue = item.name
+                                                showRenameDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Edit, contentDescription = "إعادة تسمية التقرير")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingDeleteLocal = item
+                                                pendingDeleteCloud = null
+                                                showDeleteDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "حذف التقرير")
+                                            }
                                         }
                                     }
                 androidx.compose.material3.HorizontalDivider()
@@ -889,15 +915,41 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey, item.category)}", style = MaterialTheme.typography.labelSmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                                            TextButton(onClick = { startCloudAction(item, "PREVIEW") }) { Text("معاينة") }
-                                            TextButton(onClick = { startCloudAction(item, "PDF") }) { Text("PDF") }
-                                            TextButton(onClick = { startCloudAction(item, "EXCEL") }) { Text("Excel") }
-                                            TextButton(onClick = { startCloudAction(item, "LOCAL") }) { Text("تنزيل محلياً") }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
-                                            TextButton(onClick = { pendingRenameCloud = item; pendingRenameLocal = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
-                                            TextButton(onClick = { pendingDeleteCloud = item; pendingDeleteLocal = null; showDeleteDialog = true }) { Text("حذف") }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = { startCloudAction(item, "PREVIEW") }) {
+                                                Icon(Icons.Default.Visibility, contentDescription = "معاينة التقرير")
+                                            }
+                                            IconButton(onClick = { startCloudAction(item, "PDF") }) {
+                                                Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير PDF")
+                                            }
+                                            IconButton(onClick = { startCloudAction(item, "EXCEL") }) {
+                                                Icon(Icons.Default.TableChart, contentDescription = "تصدير Excel")
+                                            }
+                                            IconButton(onClick = { startCloudAction(item, "LOCAL") }) {
+                                                Icon(Icons.Default.CloudDownload, contentDescription = "تنزيل التقرير محلياً")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingRenameCloud = item
+                                                pendingRenameLocal = null
+                                                renameValue = item.name
+                                                showRenameDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Edit, contentDescription = "إعادة تسمية التقرير")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingDeleteCloud = item
+                                                pendingDeleteLocal = null
+                                                showDeleteDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "حذف التقرير")
+                                            }
+                                            if (pendingCloudAction?.first?.id == item.id && cloudBusy) {
+                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            }
                                         }
                                     }
                                     androidx.compose.material3.HorizontalDivider()
@@ -912,12 +964,38 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("محفوظ محلياً • ${item.month}/${item.year}", style = MaterialTheme.typography.labelSmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            TextButton(onClick = { previewArchive(item.payload, item.name) }) { Text("معاينة") }
-                                            TextButton(onClick = { exportArchive(item.payload, item.name, true) }) { Text("PDF") }
-                                            TextButton(onClick = { exportArchive(item.payload, item.name, false) }) { Text("Excel") }
-                                            TextButton(onClick = { pendingRenameLocal = item; pendingRenameCloud = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
-                                            TextButton(onClick = { pendingDeleteLocal = item; pendingDeleteCloud = null; showDeleteDialog = true }) { Text("حذف") }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = { previewArchive(item.payload, item.name) }) {
+                                                Icon(Icons.Default.Visibility, contentDescription = "معاينة المقارنة")
+                                            }
+                                            IconButton(onClick = { exportArchive(item.payload, item.name, true) }) {
+                                                Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير المقارنة PDF")
+                                            }
+                                            IconButton(onClick = { exportArchive(item.payload, item.name, false) }) {
+                                                Icon(Icons.Default.TableChart, contentDescription = "تصدير المقارنة Excel")
+                                            }
+                                            IconButton(onClick = { startArchiveCloudUpload(item) }) {
+                                                Icon(Icons.Default.CloudUpload, contentDescription = "حفظ المقارنة سحابياً")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingRenameLocal = item
+                                                pendingRenameCloud = null
+                                                renameValue = item.name
+                                                showRenameDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Edit, contentDescription = "إعادة تسمية المقارنة")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingDeleteLocal = item
+                                                pendingDeleteCloud = null
+                                                showDeleteDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "حذف المقارنة")
+                                            }
                                         }
                                     }
                                     androidx.compose.material3.HorizontalDivider()
@@ -926,12 +1004,41 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("محفوظ سحابياً • ${item.month}/${item.year}", style = MaterialTheme.typography.labelSmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            TextButton(onClick = { startCloudAction(item, "PREVIEW") }) { Text("معاينة") }
-                                            TextButton(onClick = { startCloudAction(item, "PDF") }) { Text("PDF") }
-                                            TextButton(onClick = { startCloudAction(item, "EXCEL") }) { Text("Excel") }
-                                            TextButton(onClick = { pendingRenameCloud = item; pendingRenameLocal = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
-                                            TextButton(onClick = { pendingDeleteCloud = item; pendingDeleteLocal = null; showDeleteDialog = true }) { Text("حذف") }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = { startCloudAction(item, "PREVIEW") }) {
+                                                Icon(Icons.Default.Visibility, contentDescription = "معاينة المقارنة")
+                                            }
+                                            IconButton(onClick = { startCloudAction(item, "PDF") }) {
+                                                Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير المقارنة PDF")
+                                            }
+                                            IconButton(onClick = { startCloudAction(item, "EXCEL") }) {
+                                                Icon(Icons.Default.TableChart, contentDescription = "تصدير المقارنة Excel")
+                                            }
+                                            IconButton(onClick = { startCloudAction(item, "LOCAL") }) {
+                                                Icon(Icons.Default.CloudDownload, contentDescription = "تنزيل المقارنة محلياً")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingRenameCloud = item
+                                                pendingRenameLocal = null
+                                                renameValue = item.name
+                                                showRenameDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Edit, contentDescription = "إعادة تسمية المقارنة")
+                                            }
+                                            IconButton(onClick = {
+                                                pendingDeleteCloud = item
+                                                pendingDeleteLocal = null
+                                                showDeleteDialog = true
+                                            }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "حذف المقارنة")
+                                            }
+                                            if (pendingCloudAction?.first?.id == item.id && cloudBusy) {
+                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            }
                                         }
                                     }
                                     androidx.compose.material3.HorizontalDivider()
