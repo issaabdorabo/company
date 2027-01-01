@@ -59,6 +59,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -123,31 +124,6 @@ private val MATRIX_DERIVED_STATUSES = listOf(
     MATRIX_RECEIVED_STATUS,
     MATRIX_OUTSIDE_READINESS_STATUS
 )
-/**
- * First-model monthly inventory reports must stay out of the saved-report
- * pickers. Keep the underlying local files and Drive records untouched.
- */
-private fun isFirstModelMatrixArchive(
-    categoryKey: String,
-    category: String = "",
-    reportJson: JSONObject? = null
-): Boolean {
-    val normalizedKey = categoryKey.removePrefix("comparison::")
-        .trim().uppercase(java.util.Locale.ROOT)
-    val reportTitle = listOf(
-        reportJson?.optString("reportTitle").orEmpty(),
-        reportJson?.optString("title").orEmpty(),
-        reportJson?.optString("reportName").orEmpty()
-    ).joinToString(" ")
-    return normalizedKey.matches(Regex("[0-9A-F]{1,8}")) ||
-        normalizedKey.contains("MODEL_ONE") ||
-        normalizedKey.contains("MATRIX") ||
-        category.contains("النموذج الأول", ignoreCase = true) ||
-        category.contains("تقرير جرد المخازن", ignoreCase = true) ||
-        reportTitle.contains("النموذج الأول", ignoreCase = true) ||
-        reportTitle.contains("تقرير جرد المخازن", ignoreCase = true)
-}
-
 private data class LocalMonthlyMatrixReport(
     val file: File,
     val json: JSONObject,
@@ -561,6 +537,9 @@ internal fun WarehouseMatrixReportDialog(
     val signatureNames = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("name_$index", "").orEmpty()) } } }
     val signatureRoles = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("role_$index", "").orEmpty()) } } }
     var signaturePagePlacement by remember { mutableStateOf(signaturePrefs.getString("pagePlacement", "ALL") ?: "ALL") }
+    var signatureFontSize by remember {
+        mutableStateOf(signaturePrefs.getFloat("fontSize", 9f).coerceIn(7f, 15f))
+    }
     var addingSignatureIndex by remember { mutableStateOf<Int?>(null) }
     var showSignatureFields by remember { mutableStateOf(false) }
     var showWarehouseChoices by remember { mutableStateOf(false) }
@@ -746,6 +725,10 @@ internal fun WarehouseMatrixReportDialog(
         statusDataColorFills.clear(); statusDataColorFills.putAll(restoreNamedColorMap("statusDataColorFills"))
         signaturePagePlacement = saved.optString("signaturePagePlacement", "ALL").ifBlank { "ALL" }
         signaturePrefs.edit().putString("pagePlacement", signaturePagePlacement).apply()
+        if (saved.has("signatureFontSize")) {
+            signatureFontSize = saved.optDouble("signatureFontSize", 9.0).toFloat().coerceIn(7f, 15f)
+            signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
+        }
         val signatures = saved.optJSONArray("signatures")
         if (signatures != null) {
             repeat(5) { index ->
@@ -937,6 +920,7 @@ internal fun WarehouseMatrixReportDialog(
             put("statusLabelColorFills", JSONObject().apply { statusLabelColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
             put("statusDataColorFills", JSONObject().apply { statusDataColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
             put("signaturePagePlacement", signaturePagePlacement)
+            put("signatureFontSize", signatureFontSize.toDouble())
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -989,6 +973,7 @@ internal fun WarehouseMatrixReportDialog(
             put("rows", JSONArray(tableRows.map { JSONArray(it) }))
             put("totals", JSONArray(totals))
             put("signaturePagePlacement", signaturePagePlacement)
+            put("signatureFontSize", signatureFontSize.toDouble())
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -1020,7 +1005,8 @@ internal fun WarehouseMatrixReportDialog(
             statusDataColorArgb = jsonNamedColorInts(json, "statusColorArgb") +
                 jsonNamedColorInts(json, "statusDataColorArgb"),
             landscape = json.optBoolean("landscape", true),
-            signaturePagePlacement = json.optString("signaturePagePlacement", "ALL")
+            signaturePagePlacement = json.optString("signaturePagePlacement", "ALL"),
+            signatureFontSize = json.optDouble("signatureFontSize", 9.0).toFloat()
         )
     }
 
@@ -1055,20 +1041,11 @@ internal fun WarehouseMatrixReportDialog(
         )
     }
 
-    // Hide first-model inventory references from the saved-report pickers,
-    // while retaining their files in local storage and Google Drive.
-    val visibleLocalMatrixReports = remember(localReports) {
-        localReports.filterNot { local ->
-            isFirstModelMatrixArchive(local.categoryKey, local.category, local.json)
-        }
-    }
-    // Show a cloud copy whenever its revision differs from the local copy.
-    // Do not rely on timestamps from different devices: clock skew can hide a newer cloud report.
-    val remoteOnlyReports = remember(cloudReferences, visibleLocalMatrixReports) {
-        cloudReferences.filterNot { remote ->
-            isFirstModelMatrixArchive(remote.categoryKey, remote.category)
-        }.filter { remote ->
-            val local = visibleLocalMatrixReports.firstOrNull {
+    // Show all saved monthly matrix reports here, including "النموذج الأول".
+    // Local and cloud copies are reconciled by category, month and year.
+    val remoteOnlyReports = remember(cloudReferences, localReports) {
+        cloudReferences.filter { remote ->
+            val local = localReports.firstOrNull {
                 it.categoryKey == remote.categoryKey && it.month == remote.month && it.year == remote.year
             }
             if (local == null) {
@@ -1430,6 +1407,22 @@ internal fun WarehouseMatrixReportDialog(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "حجم خط مسميات التوقيع (الرتبة والاسم والصفة): ${signatureFontSize.toInt()}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Slider(
+                                    value = signatureFontSize,
+                                    onValueChange = { value ->
+                                        signatureFontSize = value
+                                        signaturePrefs.edit().putFloat("fontSize", value).apply()
+                                    },
+                                    valueRange = 7f..15f,
+                                    steps = 7
+                                )
+                            }
                             MatrixTablePreview(
                                 modifier = Modifier.weight(1f),
                                 landscape = landscape,
@@ -1446,6 +1439,7 @@ internal fun WarehouseMatrixReportDialog(
                                 names = signatureNames.toList(),
                                 roles = signatureRoles.toList(),
                                 signaturePagePlacement = signaturePagePlacement,
+                                signatureFontSize = signatureFontSize,
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
                                 statusLabelColorFills = statusLabelColorFills.toMap(),
@@ -1484,7 +1478,8 @@ internal fun WarehouseMatrixReportDialog(
                                                      statusHeaderColorArgb = statusLabelColorFills.mapValues { it.value.toArgb() },
                                                      statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
                                                      landscape = landscape,
-                                                     signaturePagePlacement = signaturePagePlacement
+                                                     signaturePagePlacement = signaturePagePlacement,
+                                                     signatureFontSize = signatureFontSize
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1602,10 +1597,10 @@ internal fun WarehouseMatrixReportDialog(
                             if (!cloudError.isNullOrBlank()) {
                                 Text(cloudError.orEmpty(), color = MaterialTheme.colorScheme.error)
                             }
-                            if (visibleLocalMatrixReports.isEmpty()) {
+                            if (localReports.isEmpty()) {
                                 Text("لا توجد مراجع شهرية محفوظة محلياً بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            visibleLocalMatrixReports.forEach { report ->
+                            localReports.forEach { report ->
                                 val cloudCopy = cloudReferences.firstOrNull {
                                     it.categoryKey == report.categoryKey &&
                                         it.month == report.month &&
@@ -1672,7 +1667,7 @@ internal fun WarehouseMatrixReportDialog(
                             Button(
                                 enabled = compareSelection.size == 2,
                                 onClick = {
-                                    val chosen = compareSelection.mapNotNull { key -> visibleLocalMatrixReports.firstOrNull { it.file.name == key } }
+                                    val chosen = compareSelection.mapNotNull { key -> localReports.firstOrNull { it.file.name == key } }
                                     if (chosen.size == 2 && chosen[0].categoryKey == chosen[1].categoryKey) {
                                         comparison = buildMatrixComparison(chosen[0], chosen[1])
                                         page = "compare"
@@ -1781,7 +1776,7 @@ internal fun WarehouseMatrixReportDialog(
                                 }
                             }
                             Text("مراجع هذا الجهاز التي لم تُرفع إلى السحابة", fontWeight = FontWeight.Bold)
-                            visibleLocalMatrixReports.filter { local ->
+                            localReports.filter { local ->
                                 cloudReferences.none {
                                     it.categoryKey == local.categoryKey && it.month == local.month && it.year == local.year &&
                                         it.revision > 0L && it.revision == local.json.optLong("revision", 0L)
@@ -2085,6 +2080,7 @@ private fun MatrixTablePreview(
     names: List<String>,
     roles: List<String>,
     signaturePagePlacement: String = "ALL",
+    signatureFontSize: Float = 9f,
     identityFill: Color = Color(0xFFEAF2F8),
     statusHeaderFills: Map<Int, Color> = emptyMap(),
     statusLabelColorFills: Map<String, Color> = emptyMap(),
@@ -2151,6 +2147,7 @@ private fun MatrixTablePreview(
         names,
         roles,
         signaturePagePlacement,
+        signatureFontSize,
         identityArgb,
         previewStatusHeaderFills,
         previewColumnFills,
@@ -2192,7 +2189,8 @@ private fun MatrixTablePreview(
                     statusHeaderColorArgb = previewStatusLabelColors,
                     statusDataColorArgb = previewStatusDataColors,
                     landscape = landscape,
-                    signaturePagePlacement = signaturePagePlacement
+                    signaturePagePlacement = signaturePagePlacement,
+                    signatureFontSize = signatureFontSize
                 )
                 try {
                     renderMatrixPdfPages(pdfFile, targetWidth = 1400)
@@ -2386,7 +2384,8 @@ private object MatrixReportFiles {
         statusHeaderColorArgb: Map<String, Int> = emptyMap(),
         statusDataColorArgb: Map<String, Int> = emptyMap(),
         landscape: Boolean = true,
-        signaturePagePlacement: String = "ALL"
+        signaturePagePlacement: String = "ALL",
+        signatureFontSize: Float = 9f
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -2460,7 +2459,10 @@ private object MatrixReportFiles {
             val verticalPaint = Paint(boldPaint).apply { textSize = 10f }
             val cellPaint = Paint(paint).apply { textSize = 8.5f }
             val totalPaint = Paint(boldPaint).apply { textSize = 9f }
-            val signaturePaint = Paint(boldPaint).apply { textAlign = Paint.Align.CENTER }
+            val signaturePaint = Paint(boldPaint).apply {
+                textAlign = Paint.Align.CENTER
+                textSize = signatureFontSize.coerceIn(7f, 15f)
+            }
 
             drawCentered(canvas, title, pageWidth / 2f, 28f, titlePaint, 90)
 
