@@ -455,7 +455,7 @@ fun AuditLogScreen(
                             }
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(log.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(translateAuditText(log.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text(dateTimeFormat.format(Date(log.timestamp)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             val operationMetadata = remember(log.id, log.details) {
                                 runCatching { JSONObject(log.details) }.getOrNull()
@@ -504,7 +504,7 @@ fun AuditLogScreen(
                     if (expanded) {
                         androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                         Text("تفاصيل العملية", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Text(log.details.ifBlank { "لم يتم حفظ تفاصيل إضافية لهذه العملية." }, style = MaterialTheme.typography.bodyMedium)
+                        Text(formatAuditDetailsArabic(log.details), style = MaterialTheme.typography.bodyMedium, softWrap = true)
                         Text("معرّف العملية: ${log.id}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -514,6 +514,99 @@ fun AuditLogScreen(
 
     if (showFromPicker) { val state = rememberDatePickerState(initialSelectedDateMillis = fromDate ?: System.currentTimeMillis()); DatePickerDialog(onDismissRequest = { showFromPicker = false }, confirmButton = { TextButton(onClick = { fromDate = state.selectedDateMillis; showFromPicker = false }) { Text("تحديد") } }, dismissButton = { TextButton(onClick = { showFromPicker = false }) { Text("إلغاء") } }) { DatePicker(state = state) } }
     if (showToPicker) { val state = rememberDatePickerState(initialSelectedDateMillis = toDate ?: System.currentTimeMillis()); DatePickerDialog(onDismissRequest = { showToPicker = false }, confirmButton = { TextButton(onClick = { toDate = state.selectedDateMillis; showToPicker = false }) { Text("تحديد") } }, dismissButton = { TextButton(onClick = { showToPicker = false }) { Text("إلغاء") } }) { DatePicker(state = state) } }
+}
+
+private fun translateAuditText(raw: String): String {
+    val translations = mapOf(
+        "IN_STOCK" to "الموجود بالمخزن",
+        "OUT_OF_STOCK" to "المنتهي",
+        "LOW_STOCK" to "بحاجة إلى إعادة طلب",
+        "EXCLUDED_STOCK" to "المستبعدات",
+        "DELETED_WAREHOUSE_ITEM_ROW" to "حذف صنف من المخزن",
+        "DELETED_WAREHOUSE_SERIAL_ROWS" to "حذف وحدات من جدول ترقيم المخزون",
+        "DELETED_EXCLUDED_SERIAL_ROWS" to "حذف وحدات مستبعدة",
+        "ADD_ITEM_TO_WAREHOUSE" to "إضافة صنف إلى المخزن",
+        "REMOVE_ITEM_FROM_WAREHOUSE" to "حذف صنف من المخزن",
+        "RESTORE_EXCLUDED_ITEMS" to "إعادة وحدات من المستبعدات",
+        "DELETE_EXCLUDED_ITEMS" to "حذف وحدات مستبعدة",
+        "AMMUNITION" to "الذخائر",
+        "PERSONNEL" to "البشرية",
+        "WAREHOUSE" to "المخزن",
+        "WAREHOUSES" to "المخازن",
+        "ACTIVE" to "المخزون الفعلي",
+        "DELETED" to "محذوف",
+        "READY" to "جاهز",
+        "NOT_READY" to "غير جاهز",
+        "UNREADY" to "غير جاهز",
+        "OUT_OF_SERVICE" to "خارج الخدمة",
+        "MAIN_DEVICE" to "الجهاز الرئيسي",
+        "SUB_DEVICE" to "الجهاز الفرعي",
+        "LOCAL" to "محلي",
+        "CLOUD" to "سحابي",
+        "COMPARISON" to "مقارنة"
+    )
+    return Regex("\\b[A-Z][A-Z0-9_]{2,}\\b").replace(raw) { match ->
+        translations[match.value] ?: ""
+    }.replace(Regex("[ \\t]{2,}"), " ").replace(Regex(" +([،؛:])"), "$1").trim()
+}
+
+private fun auditDetailKeyLabel(key: String): String? = when (key.lowercase(Locale.ROOT)) {
+    "warehousename", "warehouse" -> "المخزن"
+    "warehouseid" -> "معرّف المخزن"
+    "itemname" -> "الصنف"
+    "itemnames" -> "الأصناف"
+    "category", "categoryname", "itemcategory" -> "الفئة"
+    "deletedquantity" -> "الكمية المحذوفة"
+    "remainingquantity" -> "المتبقي بعد الحذف"
+    "actorname", "createdby", "username" -> "المستخدم"
+    "devicename" -> "الجهاز"
+    "suppliername" -> "المورد"
+    "beneficiaryname" -> "الجهة المستفيدة"
+    "disbursername" -> "القائم بالصرف"
+    "receivername", "itemreceivername" -> "المستلم"
+    "notes", "note" -> "الملاحظات"
+    "operationtype" -> "نوع العملية"
+    "vouchernumber" -> "رقم السند"
+    "quantity" -> "الكمية"
+    "date", "timestamp", "createdat" -> "التاريخ"
+    "status" -> "الحالة"
+    "subunit" -> "الوحدة الفرعية"
+    "serialnumber" -> "الرقم المميز"
+    "message", "details" -> "التفاصيل"
+    "targetsection" -> "القسم"
+    "statusdate" -> "تاريخ الحالة"
+    "reason" -> "السبب"
+    "unit" -> "الوحدة"
+    "itemunit" -> "وحدة الصنف"
+    else -> null
+}
+
+private fun formatAuditDetailsArabic(rawDetails: String): String {
+    val details = rawDetails.trim()
+    if (details.isBlank()) return "لم يتم حفظ تفاصيل إضافية لهذه العملية."
+    val json = runCatching { JSONObject(details) }.getOrNull()
+        ?: return translateAuditText(details).ifBlank { "تفاصيل العملية محفوظة." }
+
+    val lines = mutableListOf<String>()
+    val keys = json.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        if (key in setOf("kind", "archiveType", "rows", "rowKeys", "itemId", "id")) continue
+        val label = auditDetailKeyLabel(key) ?: continue
+        val value = json.opt(key)
+        val displayValue = when (value) {
+            is JSONArray -> (0 until value.length()).mapNotNull { index ->
+                value.optString(index).takeIf { it.isNotBlank() }
+            }.joinToString("، ")
+            is JSONObject -> ""
+            JSONObject.NULL, null -> ""
+            else -> translateAuditText(value.toString())
+        }
+        if (displayValue.isNotBlank()) lines += "$label: $displayValue"
+    }
+    if (lines.isNotEmpty()) return lines.joinToString("\\n")
+    val message = json.optString("message").ifBlank { json.optString("details") }
+    return translateAuditText(message).ifBlank { "تفاصيل العملية محفوظة." }
 }
 
 private fun operationTypeLabel(type: String): String {
@@ -573,34 +666,6 @@ private fun operationTypeLabel(type: String): String {
         "BACKUP_RESTORE" -> "نسخ احتياطي واستعادة"
         "PAIR", "PAIR_DEVICE" -> "ربط جهاز"
         "GENERAL", "AUDIT_LOG" -> "عملية عامة"
-        else -> {
-            // Unknown operation types still receive a distinctive label rather than
-            // collapsing every deletion/edit into the same generic tab title.
-            val detail = normalized
-                .removePrefix("DELETE_").removePrefix("EDIT_").removePrefix("UPDATE_")
-                .replace("PERSONNEL", "البشرية")
-                .replace("WAREHOUSE", "المخزن")
-                .replace("ITEM", "الصنف")
-                .replace("SERIAL", "الوحدة")
-                .replace("VOUCHER", "السند")
-                .replace("EXCLUDED", "المستبعد")
-                .replace("ARCHIVE", "الأرشيف")
-                .replace("DEVICE", "الجهاز")
-                .replace("LOGS", "السجلات")
-                .replace("ROW", "الصف")
-                .replace("UNIT", "الوحدة")
-                .replace("CATEGORY", "الفئة")
-                .replace("REPORT", "التقرير")
-                .replace('_', ' ')
-                .lowercase(Locale.ROOT)
-                .trim()
-            when {
-                normalized.contains("DELETE") -> "حذف $detail"
-                normalized.contains("EDIT") || normalized.contains("UPDATE") -> "تعديل $detail"
-                normalized.contains("ADD") || normalized.contains("CREATE") -> "إضافة $detail"
-                normalized.isBlank() -> "عملية غير محددة"
-                else -> "عملية أخرى: $detail"
-            }
-        }
+        else -> "عملية أخرى"
     }
 }
