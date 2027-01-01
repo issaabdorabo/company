@@ -1455,10 +1455,14 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("إظهار ملاحظة السلاح في تقارير البشرية", current.showPersonnelWeaponNoteInReports, enabled = canChange(managerGrant?.showPersonnelWeaponNoteInReports ?: true)) { enabled -> update { it.copy(showPersonnelWeaponNoteInReports = enabled) } }
                         PermissionSwitchRow("إظهار مؤشر نسبة الجاهزية البشرية في الشاشة الرئيسية", current.showPersonnelOutsideRateOnDashboard, enabled = canChange(managerGrant?.showPersonnelOutsideRateOnDashboard ?: true)) { enabled -> update { it.copy(showPersonnelOutsideRateOnDashboard = enabled) } }
                         PermissionSwitchRow("إظهار زر عرض المنزل / الفعلي", current.showPersonnelHomeOnlyToggle, enabled = canChange(managerGrant?.showPersonnelHomeOnlyToggle ?: true)) { enabled -> update { it.copy(showPersonnelHomeOnlyToggle = enabled) } }
-                    PermissionSwitchRow("تقييد العرض على وحدات رئيسية محددة", current.restrictPersonnelMainUnits || managerRestrictsPersonnelUnits, enabled = allowPermissionChanges && !managerRestrictsPersonnelUnits) { enabled ->
-                            update { it.copy(restrictPersonnelMainUnits = enabled) }
-                        }
-                        if (current.restrictPersonnelMainUnits || managerRestrictsPersonnelUnits) {
+                    PermissionSwitchRow(
+                        "تقييد العرض على وحدات رئيسية محددة",
+                        current.restrictPersonnelMainUnits,
+                        enabled = allowPermissionChanges && (!managerRestrictsPersonnelUnits || !current.restrictPersonnelMainUnits)
+                    ) { enabled ->
+                        update { it.copy(restrictPersonnelMainUnits = enabled) }
+                    }
+                        if (current.restrictPersonnelMainUnits) {
                             Text("الوحدات الرئيسية المسموح بعرضها", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(personnelUnitOptions) { unit ->
@@ -1493,18 +1497,18 @@ private fun WarehousePermissionsEditor(
                         Text("صلاحيات تقارير المخزن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("تقارير هذا المخزن", current.canReports, enabled = canChange(managerGrant?.canReports ?: true)) { enabled -> update { it.copy(canReports = enabled) } }
                         Text("صلاحيات تبويبات الأصناف والعمليات", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        if (categoryGrantLimits == null) {
-                            PermissionSwitchRow("تقييد تبويبات الأصناف والعمليات على فئات محددة", current.restrictItemCategories, enabled = allowPermissionChanges && !(
-                                managerGrant?.restrictItemCategories == true
-                            )) { enabled ->
-                                update { it.copy(restrictItemCategories = enabled) }
-                            }
-                        } else {
-                            PermissionSwitchRow(
-                                "تقييد تبويبات الأصناف والعمليات على الفئات التي سمح بها المالك",
-                                true,
-                                enabled = false
-                            ) { }
+                        val managerCategoryScope = categoryGrantLimits?.get(warehouse.id)
+                        PermissionSwitchRow(
+                            if (managerCategoryScope == null) {
+                                "تقييد تبويبات الأصناف والعمليات على فئات محددة"
+                            } else {
+                                "تقييد تبويبات الأصناف والعمليات على الفئات التي سمح بها المالك"
+                            },
+                            current.restrictItemCategories,
+                            enabled = allowPermissionChanges &&
+                                (managerCategoryScope == null || !current.restrictItemCategories)
+                        ) { enabled ->
+                            update { it.copy(restrictItemCategories = enabled) }
                         }
                         if (current.restrictItemCategories) {
                             Text(
