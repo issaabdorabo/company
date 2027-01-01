@@ -2237,9 +2237,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     .map { grant ->
                         grant.copy(
                             requireInternetForModifications = requireInternetForModifications,
-                            canManageSubDevicePermissions = perms.isMainDevice && grant.canManageSubDevicePermissions,
-                            manageableSubUserIds = if (perms.isMainDevice && grant.canManageSubDevicePermissions) grant.manageableSubUserIds.distinct() else emptyList(),
-                            canTransferMainOwnership = perms.isMainDevice && grant.canTransferMainOwnership
+                            canManageSubDevicePermissions = ownerDevice && grant.canManageSubDevicePermissions,
+                            manageableSubUserIds = if (ownerDevice && grant.canManageSubDevicePermissions) grant.manageableSubUserIds.distinct() else emptyList(),
+                            canTransferMainOwnership = ownerDevice && grant.canTransferMainOwnership
                         )
                     }
                 managedWorkspaceMembersRefreshMutex.withLock {
