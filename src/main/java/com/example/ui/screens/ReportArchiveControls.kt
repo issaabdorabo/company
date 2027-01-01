@@ -616,16 +616,14 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = { exportArchive(item.payload, item.name, true) }) { Text("PDF") }
                                             TextButton(onClick = { exportArchive(item.payload, item.name, false) }) { Text("Excel") }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = { pendingRenameLocal = item; pendingRenameCloud = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
                                             TextButton(onClick = { pendingDeleteLocal = item; pendingDeleteCloud = null; showDeleteDialog = true }) { Text("حذف") }
-                                            TextButton(onClick = {
-                                                pendingCompareOld = item.id
-                                                pendingCompareNew = null
-                                                showComparePicker = true
-                                            }) { Text("مقارنة") }
+                                            TextButton(onClick = { pendingCompareOld = item.id; pendingCompareNew = null; showComparePicker = true }) { Text("مقارنة") }
                                         }
                                     }
                 androidx.compose.material3.HorizontalDivider()
@@ -639,12 +637,14 @@ internal fun ReportArchiveControls(
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = { startCloudAction(item, "PDF") }) { Text("PDF") }
                                             TextButton(onClick = { startCloudAction(item, "EXCEL") }) { Text("Excel") }
+                                            TextButton(onClick = { startCloudAction(item, "LOCAL") }) { Text("تنزيل محلياً") }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
                                             TextButton(onClick = { pendingRenameCloud = item; pendingRenameLocal = null; renameValue = item.name; showRenameDialog = true }) { Text("إعادة تسمية") }
                                             TextButton(onClick = { pendingDeleteCloud = item; pendingDeleteLocal = null; showDeleteDialog = true }) { Text("حذف") }
-                                            TextButton(onClick = { startCloudAction(item, "LOCAL") }) { Text("تنزيل محلياً") }
                                         }
                                     }
                                     androidx.compose.material3.HorizontalDivider()
@@ -760,7 +760,7 @@ internal fun ReportArchiveControls(
             title = { Text("اختيار التقريرين للمقارنة") },
             text = {
                 Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    Text("اختر التقرير القديم والجديد:")
+                    Text("اختر تقريرين؛ سيحدد التطبيق الأقدم والأحدث تلقائياً حسب الشهر والسنة.")
                     candidates.forEach { item ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -784,16 +784,16 @@ internal fun ReportArchiveControls(
                 Button(
                     enabled = pendingCompareOld != null && pendingCompareNew != null && pendingCompareOld != pendingCompareNew,
                     onClick = {
-                        val old = candidates.firstOrNull { it.id == pendingCompareOld }
-                        val new = candidates.firstOrNull { it.id == pendingCompareNew }
-                        if (old != null && new != null) {
-                            val oldJson = JSONObject(old.payload)
-                            val newJson = JSONObject(new.payload)
+                        val first = candidates.firstOrNull { it.id == pendingCompareOld }
+                        val second = candidates.firstOrNull { it.id == pendingCompareNew }
+                        if (first != null && second != null) {
+                            val oldJson = JSONObject(first.payload)
+                            val newJson = JSONObject(second.payload)
                             val oldCols = stringsFromJson(oldJson, "columns")
                             val newCols = stringsFromJson(newJson, "columns")
-                            val common = newCols.filter { it in oldCols && it !in setOf("serial", "sequence") }
-                            val oldCat = oldJson.optString("categoryKey", old.categoryKey)
-                            val newCat = newJson.optString("categoryKey", new.categoryKey)
+                            val common = newCols.filter { it in oldCols && it !in setOf("serial", "sequence", "m", "row_number", "rowNumber", "index") }
+                            val oldCat = oldJson.optString("categoryKey", first.categoryKey)
+                            val newCat = newJson.optString("categoryKey", second.categoryKey)
                             if (oldCat != newCat) {
                                 Toast.makeText(context, "اختر تقريرين من نوع التقرير نفسه", Toast.LENGTH_LONG).show()
                             } else if (common.isEmpty()) {
@@ -812,8 +812,13 @@ internal fun ReportArchiveControls(
     }
 
     if (showCompareColumns) {
-        val old = localArchives.firstOrNull { it.id == pendingCompareOld }
-        val new = localArchives.firstOrNull { it.id == pendingCompareNew }
+        val pickedFirst = localArchives.firstOrNull { it.id == pendingCompareOld }
+        val pickedSecond = localArchives.firstOrNull { it.id == pendingCompareNew }
+        val orderedReports = listOfNotNull(pickedFirst, pickedSecond).sortedWith(
+            compareBy<SavedReportArchive>({ it.year }, { it.month }, { it.updatedAt }, { it.id })
+        )
+        val old = orderedReports.firstOrNull()
+        val new = orderedReports.lastOrNull()
         val newJson = new?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
         val headers = newJson?.let { stringsFromJson(it, "headers") }.orEmpty()
         val columnIds = newJson?.let { stringsFromJson(it, "columns") }.orEmpty()
@@ -822,17 +827,19 @@ internal fun ReportArchiveControls(
             title = { Text("أعمدة المقارنة") },
             text = {
                 Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("حدد الحقول التي تريد فحص اختلافها بين التقريرين.")
+                    Text("حدد الحقول التي تريد فحص اختلافها بين التقريرين. سيضاف عمود الترتيب تلقائياً في الناتج.")
                     columnIds.forEachIndexed { index, id ->
                         val title = headers.getOrElse(index) { id }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = id in compareColumnIds,
-                                onCheckedChange = { checked ->
-                                    compareColumnIds = if (checked) compareColumnIds + id else compareColumnIds - id
-                                }
-                            )
-                            Text(title)
+                        if (id !in setOf("serial", "sequence", "m", "row_number", "rowNumber", "index") && title != "م") {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = id in compareColumnIds,
+                                    onCheckedChange = { checked ->
+                                        compareColumnIds = if (checked) compareColumnIds + id else compareColumnIds - id
+                                    }
+                                )
+                                Text(title)
+                            }
                         }
                     }
                 }
@@ -862,7 +869,7 @@ internal fun ReportArchiveControls(
                             val key = newKeys.getOrNull(rowIndex) ?: "new-row-$rowIndex"
                             val oldRowIndex = oldByKey[key]
                             val changes = mutableListOf<String>()
-                            val resultCells = selected.map { id ->
+                            val resultCells = mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
                                 val newValue = row.getOrElse(newIndex[id] ?: -1) { "" }
                                 if (oldRowIndex == null) {
                                     newValue
@@ -886,15 +893,15 @@ internal fun ReportArchiveControls(
                         oldRows.forEachIndexed { rowIndex, row ->
                             val key = oldKeys.getOrNull(rowIndex) ?: "old-row-$rowIndex"
                             if (key !in newKeySet) {
-                                val resultCells = selected.map { id ->
+                                val resultCells = mutableListOf((outputRows.length() + 1).toString()) + selected.map { id ->
                                     row.getOrElse(oldIndex[id] ?: -1) { "" }
-                                }.toMutableList()
+                                }
                                 resultCells.add("تم حذف هذا الصنف")
                                 outputRows.put(JSONArray(resultCells))
                                 outputKeys.put(key)
                             }
                         }
-                        val outputHeaders = selected.map { id ->
+                        val outputHeaders = listOf("م") + selected.map { id ->
                             newHeaders.getOrElse(newIndex[id] ?: -1) { id }
                         } + "الفارق"
                         val outputPayload = JSONObject().apply {
@@ -902,7 +909,7 @@ internal fun ReportArchiveControls(
                             put("title", "مقارنة ${new.name} مع ${old.name}")
                             put("categoryKey", "comparison::${new.categoryKey}")
                             put("categoryName", "جدول مقارنة")
-                            put("columns", JSONArray().apply { selected.forEach { put(it) }; put("difference") })
+                            put("columns", JSONArray().apply { put("sequence"); selected.forEach { put(it) }; put("difference") })
                             put("headers", JSONArray(outputHeaders))
                             put("rows", outputRows)
                             put("rowKeys", outputKeys)
@@ -934,37 +941,63 @@ internal fun ReportArchiveControls(
         val json = comparison?.let { runCatching { JSONObject(it.payload) }.getOrNull() }
         val headers = json?.let { stringsFromJson(it, "headers") }.orEmpty()
         val rows = comparison?.let { rowsFromPayload(it.payload) }.orEmpty()
-        AlertDialog(
+        Dialog(
             onDismissRequest = { showCompareResult = false },
-            title = { Text("نتيجة المقارنة") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("عدد الأصناف التي تغيرت: ${rows.size}", fontWeight = FontWeight.Bold)
-                    if (rows.isEmpty()) Text("لم يتم العثور على تغييرات في الأعمدة المختارة.")
-                    LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                        items(rows.take(150).mapIndexed { index, row -> index to row }, key = { it.first }) { pair ->
-                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Text(pair.second.lastOrNull().orEmpty(), fontWeight = FontWeight.SemiBold)
-                                Text(pair.second.dropLast(1).joinToString(" | "), style = MaterialTheme.typography.bodySmall)
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("معاينة نتيجة المقارنة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { showCompareResult = false }) { Text("إغلاق") }
+                }
+                Text("عدد الأصناف التي تغيرت: ${rows.size}", fontWeight = FontWeight.Bold)
+                if (rows.isEmpty()) {
+                    Text("لم يتم العثور على تغييرات في الأعمدة المختارة.")
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(8.dp)
+                    ) {
+                        Text(headers.joinToString("  |  "), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                    }
+                    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        items(rows.size) { index ->
+                            val row = rows[index]
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                                Text(row.firstOrNull().orEmpty(), fontWeight = FontWeight.Bold)
+                                row.drop(1).forEachIndexed { cellIndex, value ->
+                                    val label = headers.getOrNull(cellIndex + 1).orEmpty()
+                                    if (value.isNotBlank()) Text("$label: $value", style = MaterialTheme.typography.bodySmall)
+                                }
                             }
+                            androidx.compose.material3.HorizontalDivider()
                         }
                     }
-                    if (rows.size > 150) Text("تم عرض أول 150 صفاً؛ التصدير يشمل جميع الصفوف.")
                 }
-            },
-            confirmButton = {
-                Row {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = { comparison?.let { exportArchive(it.payload, it.name, true) } }) { Text("PDF") }
                     TextButton(onClick = { comparison?.let { exportArchive(it.payload, it.name, false) } }) { Text("Excel") }
-                    Button(onClick = {
-                        comparison?.let {
-                            beginSave(it.payload, it.name, it.categoryKey, "جدول مقارنة", true)
-                            showCompareResult = false
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            comparison?.let {
+                                beginSave(it.payload, it.name, it.categoryKey, "جدول مقارنة", true)
+                                showCompareResult = false
+                            }
                         }
-                    }) { Text("حفظ المقارنة") }
+                    ) { Text("حفظ المقارنة") }
                 }
-            },
-            dismissButton = { TextButton(onClick = { showCompareResult = false }) { Text("إغلاق") } }
-        )
+            }
+        }
     }
 }
