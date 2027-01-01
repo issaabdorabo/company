@@ -1347,7 +1347,8 @@ private fun WarehousePermissionsEditor(
             val storedCurrent = grants.firstOrNull { it.warehouseId == warehouse.id }
                 ?: WarehousePermission(warehouseId = warehouse.id, canView = allWarehouses)
             val current = storedCurrent
-            val categoryOptions = if (categoryGrantLimits == null) itemCategories else categoryGrantLimits[warehouse.id].orEmpty()
+            val managerCategoryScope = categoryGrantLimits?.get(warehouse.id)
+            val categoryOptions = managerCategoryScope ?: itemCategories
             val personnelUnitOptions = personnelUnitGrantLimits?.get(warehouse.id) ?: personnelMainUnits
             val managerGrant = warehouseGrantLimits?.get(warehouse.id)
             val managerRestrictsPersonnelUnits = warehouse.id in restrictedPersonnelUnitWarehouseIds
@@ -1497,7 +1498,6 @@ private fun WarehousePermissionsEditor(
                         Text("صلاحيات تقارير المخزن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         PermissionSwitchRow("تقارير هذا المخزن", current.canReports, enabled = canChange(managerGrant?.canReports ?: true)) { enabled -> update { it.copy(canReports = enabled) } }
                         Text("صلاحيات تبويبات الأصناف والعمليات", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        val managerCategoryScope = categoryGrantLimits?.get(warehouse.id)
                         PermissionSwitchRow(
                             if (managerCategoryScope == null) {
                                 "تقييد تبويبات الأصناف والعمليات على فئات محددة"
@@ -1512,7 +1512,7 @@ private fun WarehousePermissionsEditor(
                         }
                         if (current.restrictItemCategories) {
                             Text(
-                                if (categoryGrantLimits == null) "الفئات المسموح بعرض أصنافها وحركاتها"
+                                if (managerCategoryScope == null) "الفئات المسموح بعرض أصنافها وحركاتها"
                                 else "الفئات المسموح لهذا المستخدم بعرض أصنافها وحركاتها",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold
