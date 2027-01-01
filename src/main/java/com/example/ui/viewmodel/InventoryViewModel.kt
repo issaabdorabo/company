@@ -14,6 +14,7 @@ import com.example.InventoryApp
 import com.example.data.cloud.CloudBackupItem
 import com.example.data.cloud.CloudMonthlyReportReference
 import com.example.data.preferences.SavedReportTemplate
+import com.example.data.preferences.SavedReportArchive
 import com.example.data.cloud.CreatedDeviceCredentials
 import com.example.data.cloud.DevicePermissions
 import com.example.data.cloud.DeviceRole
@@ -198,6 +199,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     suspend fun deleteReportTemplate(ownerKey: String, reportType: String, name: String) {
         preferences.deleteReportTemplate(ownerKey, reportType, name)
+    }
+
+    suspend fun getSavedReportArchives(ownerKey: String, reportType: String): List<SavedReportArchive> =
+        preferences.getSavedReportArchives(ownerKey, reportType)
+
+    suspend fun saveReportArchive(ownerKey: String, reportType: String, archive: SavedReportArchive) {
+        preferences.saveReportArchive(ownerKey, reportType, archive)
+    }
+
+    suspend fun deleteReportArchive(ownerKey: String, reportType: String, archiveId: String) {
+        preferences.deleteReportArchive(ownerKey, reportType, archiveId)
+    }
+
+    suspend fun renameReportArchive(ownerKey: String, reportType: String, archiveId: String, newName: String) {
+        preferences.renameReportArchive(ownerKey, reportType, archiveId, newName)
     }
 
     val orgName: StateFlow<String> = preferences.orgNameFlow
@@ -5177,6 +5193,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             is PendingPostConsentAction.UploadMonthlyReport -> uploadMonthlyReportReference(context, action.reportName, action.category, action.categoryKey, action.month, action.year, action.reportJson)
             is PendingPostConsentAction.DownloadMonthlyReport -> downloadMonthlyReportReference(context, action.item)
             is PendingPostConsentAction.DeleteMonthlyReport -> deleteMonthlyReportReference(context, action.item)
+            is PendingPostConsentAction.RenameMonthlyReport -> renameMonthlyReportReference(context, action.item, action.newName)
             null -> Unit
         }
     }
@@ -5335,6 +5352,63 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } + uploaded).sortedByDescending { it.updatedAtMillis }
             }?.onFailure { _monthlyReportCloudError.value = it.localizedMessage ?: "تعذر رفع مرجع الجرد الشهري" }
             _monthlyReportCloudBusy.value = false
+        }
+    }
+
+    fun renameMonthlyReportReference(context: Context, item: CloudMonthlyReportReference, newName: String) {
+        if (!mayUseBackups()) { emitBackupPermissionDenied(); return }
+        val cleanName = newName.trim().take(120)
+        if (cleanName.isBlank()) {
+            _monthlyReportCloudError.value = "أدخل اسماً جديداً للتقرير."
+            return
+        }
+        val email = verifiedGoogleEmail.value.trim().ifBlank { item.userEmail }
+        if (email.isBlank()) {
+            _monthlyReportCloudError.value = "يرجى ربط حساب Google أولاً."
+            return
+        }
+        viewModelScope.launch {
+            _monthlyReportCloudBusy.value = true
+            _monthlyReportCloudError.value = null
+            try {
+                val result = executeWithGoogleToken(
+                    context = context,
+                    email = email,
+                    postConsentAction = PendingPostConsentAction.RenameMonthlyReport(email, item, cleanName)
+                ) { token ->
+                    val sourceJson = cloudBackupRepo.downloadMonthlyReportReference(token, item.id).getOrThrow()
+                    val uploaded = cloudBackupRepo.upsertMonthlyReportReference(
+                        accessToken = token,
+                        accountEmail = email,
+                        reportName = cleanName,
+                        category = item.category,
+                        categoryKey = item.categoryKey,
+                        month = item.month,
+                        year = item.year,
+                        reportJson = sourceJson,
+                        revision = org.json.JSONObject(sourceJson).optLong("revision", item.revision)
+                    ).getOrThrow()
+                    // Keep the original until the renamed copy has been uploaded successfully.
+                    cloudBackupRepo.deleteCloudBackup(token, item.id).getOrThrow()
+                    Result.success(uploaded)
+                }
+                result?.onSuccess { renamed ->
+                    _monthlyReportCloudReferences.value =
+                        (_monthlyReportCloudReferences.value.filterNot { it.id == item.id || (
+                            it.categoryKey == renamed.categoryKey && it.month == renamed.month &&
+                                it.year == renamed.year && it.name.equals(cleanName, true)
+                        ) } + renamed).sortedByDescending { it.updatedAtMillis }
+                    _userMessage.emit("تمت إعادة تسمية التقرير السحابي إلى «$cleanName».")
+                }?.onFailure { error ->
+                    _monthlyReportCloudError.value = error.localizedMessage ?: "تعذرت إعادة تسمية التقرير السحابي."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _monthlyReportCloudError.value = error.localizedMessage ?: "تعذرت إعادة تسمية التقرير السحابي."
+            } finally {
+                _monthlyReportCloudBusy.value = false
+            }
         }
     }
 
@@ -5650,6 +5724,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         data class UploadMonthlyReport(val email: String, val reportName: String, val category: String, val categoryKey: String, val month: Int, val year: Int, val reportJson: String) : PendingPostConsentAction
         data class DownloadMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
         data class DeleteMonthlyReport(val email: String, val item: CloudMonthlyReportReference) : PendingPostConsentAction
+        data class RenameMonthlyReport(val email: String, val item: CloudMonthlyReportReference, val newName: String) : PendingPostConsentAction
     }
 
     fun runLocalDatabaseCheck() {
