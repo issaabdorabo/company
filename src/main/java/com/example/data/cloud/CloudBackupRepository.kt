@@ -459,8 +459,14 @@ class CloudBackupRepository(
                 )
             }
             // Replace only the prior reference for this exact category + month + year.
+            // A report is uniquely identified by its category, name, month and year.
+            // Keeping the name in this key prevents saving one report from deleting a
+            // different report that belongs to the same month and category.
             val obsolete = existing.filter {
-                it.id != created.id && it.categoryKey == categoryKey && it.month == month && it.year == year
+                it.id != created.id &&
+                    it.categoryKey.equals(categoryKey, ignoreCase = true) &&
+                    it.name.equals(cleanName, ignoreCase = true) &&
+                    it.month == month && it.year == year
             }
             for (old in obsolete) deleteCloudBackup(accessToken, old.id).getOrThrow()
             Result.success(created)
