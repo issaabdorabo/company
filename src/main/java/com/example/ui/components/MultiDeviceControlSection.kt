@@ -124,12 +124,10 @@ fun MultiDeviceControlSection(
             .distinct()
             .sorted()
     }
-    val delegatedCategoryGrantLimits = remember(devicePermissions, permissionCategories) {
+    val delegatedCategoryGrantLimits = remember(devicePermissions) {
         devicePermissions.warehousePermissions
-            .filter { it.canView && it.canManageSubDevicePermissions }
-            .associate { grant ->
-                grant.warehouseId to if (grant.restrictItemCategories) grant.visibleItemCategories else permissionCategories
-            }
+            .filter { it.canView && it.canManageSubDevicePermissions && it.restrictItemCategories }
+            .associate { grant -> grant.warehouseId to grant.visibleItemCategories }
     }
     val permissionMainUnits = remember(availablePersonnelRecords, availablePersonnelLookupOptions) {
         (availablePersonnelLookupOptions.filter { it.optionType == "MAIN_UNIT" }.map { it.name } +
@@ -1103,26 +1101,24 @@ private fun SubDeviceManagementCard(
                     canRestoreDeletedExcludedItems = grant.canRestoreDeletedExcludedItems && !isPersonnelWarehouse,
                     canDeleteDeletedExcludedItems = grant.canDeleteDeletedExcludedItems && !isPersonnelWarehouse
                 )
-                val categorySafeGrant = if (categoryGrantLimits == null) {
+                val managerAllowedCategories = categoryGrantLimits?.get(grant.warehouseId)
+                val categorySafeGrant = if (managerAllowedCategories == null ||
+                    !safeGrant.restrictItemCategories
+                ) {
                     safeGrant
                 } else {
-                    val allowed = categoryGrantLimits[grant.warehouseId].orEmpty()
-                        .map { permissionCategoryKey(it) }.toSet()
+                    val allowed = managerAllowedCategories.map { permissionCategoryKey(it) }.toSet()
                     safeGrant.copy(
-                        restrictItemCategories = true,
                         visibleItemCategories = safeGrant.visibleItemCategories
                             .filter { permissionCategoryKey(it) in allowed }
                     )
                 }
                 val allowedPersonnelUnits = personnelUnitGrantLimits?.get(grant.warehouseId)
-                val personnelRestrictedByManager = grant.warehouseId in restrictedPersonnelUnitWarehouseIds
-                if (allowedPersonnelUnits == null) {
+                if (allowedPersonnelUnits == null || !categorySafeGrant.restrictPersonnelMainUnits) {
                     categorySafeGrant
                 } else {
                     val allowed = allowedPersonnelUnits.map { permissionCategoryKey(it) }.toSet()
                     categorySafeGrant.copy(
-                        restrictPersonnelMainUnits = personnelRestrictedByManager ||
-                            categorySafeGrant.restrictPersonnelMainUnits,
                         visiblePersonnelMainUnits = categorySafeGrant.visiblePersonnelMainUnits
                             .filter { permissionCategoryKey(it) in allowed }
                     )
