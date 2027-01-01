@@ -922,7 +922,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             !hasValidatedInternetConnection()
         ) {
             viewModelScope.launch {
-                _userMessage.emit("هذه العملية تتطلب اتصالاً فعّالاً بالإنترنت. فعّل اتصال الإنترنت ثم أعد المحاولة.")
+                _userMessage.emit("اشترط المستخدم الرئيسي اتصال الإنترنت لهذا الجهاز. لا يمكن تنفيذ التعديلات أو عمليات الإضافة والحذف والتوريد والصرف والنقل دون اتصال فعّال بالإنترنت. اتصل بالإنترنت ثم أعد المحاولة.")
             }
             onDenied()
             return
