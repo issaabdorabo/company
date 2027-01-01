@@ -833,21 +833,34 @@ internal fun ReportArchiveControls(
             text = {
                 Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                     Text("اختر تقريرين؛ سيحدد التطبيق الأقدم والأحدث تلقائياً حسب الشهر والسنة.")
-                    candidates.forEach { item ->
+                    candidates.sortedWith(compareBy<SavedReportArchive>({ it.year }, { it.month }, { it.updatedAt })).forEach { item ->
+                        val checked = pendingCompareOld == item.id || pendingCompareNew == item.id
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { selected ->
+                                    if (selected) {
+                                        when {
+                                            pendingCompareOld == null -> pendingCompareOld = item.id
+                                            pendingCompareNew == null && pendingCompareOld != item.id -> pendingCompareNew = item.id
+                                            else -> {
+                                                pendingCompareOld = pendingCompareNew
+                                                pendingCompareNew = item.id
+                                            }
+                                        }
+                                    } else if (pendingCompareOld == item.id) {
+                                        pendingCompareOld = pendingCompareNew
+                                        pendingCompareNew = null
+                                    } else if (pendingCompareNew == item.id) {
+                                        pendingCompareNew = null
+                                    }
+                                }
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.name, fontWeight = FontWeight.SemiBold)
-                                Text("${item.month}/${item.year}", style = MaterialTheme.typography.labelSmall)
+                                Text("${item.month}/${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
                             }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                RadioButton(selected = pendingCompareOld == item.id, onClick = { pendingCompareOld = item.id })
-                                Text("قديم", style = MaterialTheme.typography.labelSmall)
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                RadioButton(selected = pendingCompareNew == item.id, onClick = { pendingCompareNew = item.id })
-                                Text("جديد", style = MaterialTheme.typography.labelSmall)
-                            }
+                            Text(if (checked) "محدد" else "اختر", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
