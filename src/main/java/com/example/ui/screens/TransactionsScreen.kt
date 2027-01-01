@@ -467,17 +467,20 @@ fun TransactionsScreen(
         }.sortedByDescending { it.voucher.createdAt }.let { visibleVouchers ->
             visibleVouchers.groupBy { entry ->
                 val voucher = entry.voucher
-                val deletionNames = entry.items
-                    .flatMap { parseWarehouseItemDeletionMetadata(it.notes)?.itemNames.orEmpty() }
-                    .distinct().sorted()
+                val deletionMetadata = entry.items.mapNotNull { parseWarehouseItemDeletionMetadata(it.notes) }
+                val deletionNames = deletionMetadata.flatMap { it.itemNames }.distinct().sorted()
+                val deletionBatchId = deletionMetadata.firstOrNull { it.deletionBatchId.isNotBlank() }?.deletionBatchId
                 val isBatchDeletion = voucher.isStockAdjustment &&
-                    (voucher.supplierName == "حذف صنف من المخزن" ||
-                        entry.items.any { parseWarehouseItemDeletionMetadata(it.notes) != null }) &&
+                    (voucher.supplierName == "حذف صنف من المخزن" || deletionMetadata.isNotEmpty()) &&
                     deletionNames.size > 1
                 if (isBatchDeletion) {
                     val warehouseId = voucher.destinationWarehouseId.takeIf { it > 0L }
                         ?: voucher.sourceWarehouseId
-                    "deletion:$warehouseId:${voucher.createdBy}:${voucher.createdAt / 60_000L}:${deletionNames.joinToString("|")}"
+                    if (deletionBatchId.isNotBlank()) {
+                        "deletion:$warehouseId:${voucher.createdBy}:$deletionBatchId"
+                    } else {
+                        "deletion:$warehouseId:${voucher.createdBy}:${voucher.createdAt / 60_000L}:${deletionNames.joinToString("|")}"
+                    }
                 } else "voucher:${voucher.id}"
             }.values.map { group ->
                 if (group.size > 1) {
@@ -1340,7 +1343,8 @@ fun TransactionsScreen(
 private data class WarehouseItemDeletionMetadata(
     val deletedQuantity: Double,
     val remainingQuantity: Double,
-    val itemNames: List<String>
+    val itemNames: List<String>,
+    val deletionBatchId: String
 )
 
 private fun parseWarehouseItemDeletionMetadata(notes: String): WarehouseItemDeletionMetadata? =
@@ -1357,7 +1361,8 @@ private fun parseWarehouseItemDeletionMetadata(notes: String): WarehouseItemDele
                         names.optString(index).trim().takeIf { it.isNotBlank() }?.let(::add)
                     }
                 }
-            }
+            },
+            deletionBatchId = json.optString("deletionBatchId").trim()
         )
     }.getOrNull()
 
