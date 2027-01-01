@@ -79,6 +79,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_PERM_EDIT_CATALOG_ITEMS = booleanPreferencesKey("perm_edit_catalog_items")
         val KEY_PERM_MANAGE_UNITS_AND_CATEGORIES = booleanPreferencesKey("perm_manage_units_and_categories")
         val KEY_PERM_BACKUP = booleanPreferencesKey("perm_backup")
+        val KEY_PERM_REQUIRE_INTERNET = booleanPreferencesKey("perm_require_internet")
         val KEY_CAN_VIEW_ALL_WAREHOUSES = booleanPreferencesKey("can_view_all_warehouses")
         val KEY_WAREHOUSE_PERMISSIONS_JSON = stringPreferencesKey("warehouse_permissions_json")
         val KEY_IS_KICKED = booleanPreferencesKey("is_kicked")
@@ -231,7 +232,8 @@ class UserPreferencesManager(private val context: Context) {
                     isKicked = true,
                     canBackup = false,
                     canViewAllWarehouses = false,
-                    warehousePermissions = emptyList()
+                    warehousePermissions = emptyList(),
+                    requireInternetForModifications = false
                 )
             } else {
                 DevicePermissions(
@@ -251,7 +253,8 @@ class UserPreferencesManager(private val context: Context) {
                     isKicked = false,
                     canBackup = prefs[KEY_PERM_BACKUP] ?: false,
                     canViewAllWarehouses = prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] ?: false,
-                    warehousePermissions = parseWarehousePermissions(prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] ?: "[]")
+                    warehousePermissions = parseWarehousePermissions(prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] ?: "[]"),
+                    requireInternetForModifications = prefs[KEY_PERM_REQUIRE_INTERNET] ?: false
                 )
             }
         }
@@ -522,6 +525,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = permissions.canEditCatalogItems
             prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = permissions.canManageUnitsAndCategories
             prefs[KEY_PERM_BACKUP] = permissions.canBackup
+            prefs[KEY_PERM_REQUIRE_INTERNET] = permissions.requireInternetForModifications
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = permissions.canViewAllWarehouses
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = encodeWarehousePermissions(permissions.warehousePermissions)
             prefs[KEY_IS_KICKED] = false
@@ -547,6 +551,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = permissions.canEditCatalogItems
             prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = permissions.canManageUnitsAndCategories
             prefs[KEY_PERM_BACKUP] = permissions.canBackup
+            prefs[KEY_PERM_REQUIRE_INTERNET] = permissions.requireInternetForModifications
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = permissions.canViewAllWarehouses
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = encodeWarehousePermissions(permissions.warehousePermissions)
             prefs[KEY_IS_KICKED] = permissions.isKicked
@@ -580,6 +585,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = false
             prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = false
             prefs[KEY_PERM_BACKUP] = false
+            prefs[KEY_PERM_REQUIRE_INTERNET] = false
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = false
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = "[]"
             prefs[KEY_LAST_APPLIED_REVISION] = 0L
@@ -612,6 +618,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_PERM_EDIT_CATALOG_ITEMS] = false
             prefs[KEY_PERM_MANAGE_UNITS_AND_CATEGORIES] = false
             prefs[KEY_PERM_BACKUP] = false
+            prefs[KEY_PERM_REQUIRE_INTERNET] = false
             prefs[KEY_CAN_VIEW_ALL_WAREHOUSES] = false
             prefs[KEY_WAREHOUSE_PERMISSIONS_JSON] = "[]"
         }
@@ -700,6 +707,7 @@ class UserPreferencesManager(private val context: Context) {
                     put("canEditCatalogItems", d.canEditCatalogItems)
                     put("canManageUnitsAndCategories", d.canManageUnitsAndCategories)
                     put("canBackup", d.canBackup)
+                    put("requireInternetForModifications", d.requireInternetForModifications)
                     put("canViewAllWarehouses", d.canViewAllWarehouses)
                     put("warehousePermissions", JSONArray().apply {
                         d.warehousePermissions.forEach { grant ->
@@ -746,6 +754,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                 put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
+                put("requireInternetForModifications", grant.requireInternetForModifications)
                 put("manageableItemCategories", JSONArray(grant.manageableItemCategories))
                 put("manageableSubUserIds", JSONArray(grant.manageableSubUserIds))
                             })
@@ -797,7 +806,8 @@ class UserPreferencesManager(private val context: Context) {
                             canEditCatalogItems = obj.optBoolean("canEditCatalogItems", false),
                             canManageUnitsAndCategories = obj.optBoolean("canManageUnitsAndCategories", obj.optBoolean("canEditDelete", false)),
                             canBackup = obj.optBoolean("canBackup", false),
-                            canViewAllWarehouses = obj.optBoolean("canViewAllWarehouses", true),
+                            requireInternetForModifications = obj.optBoolean("requireInternetForModifications", false),
+                            canViewAllWarehouses = obj.optBoolean("canViewAllWarehouses", true)
                             warehousePermissions = parseWarehousePermissions(obj.optJSONArray("warehousePermissions")?.toString() ?: "[]"),
                             createdAt = obj.optLong("createdAt", 0L),
                             updatedAt = obj.optLong("updatedAt", 0L),
@@ -867,6 +877,7 @@ class UserPreferencesManager(private val context: Context) {
                 put("canViewPersonnelDetailedModel", grant.canViewPersonnelDetailedModel)
                 put("canTransferMainOwnership", grant.canTransferMainOwnership)
                 put("canManageSubDevicePermissions", grant.canManageSubDevicePermissions)
+                put("requireInternetForModifications", grant.requireInternetForModifications)
                 put("manageableItemCategories", JSONArray(grant.manageableItemCategories))
                 put("manageableSubUserIds", JSONArray(grant.manageableSubUserIds))
             })
@@ -942,7 +953,8 @@ class UserPreferencesManager(private val context: Context) {
                     showPersonnelHomeOnlyToggle = obj.optBoolean("showPersonnelHomeOnlyToggle", true),
                     canViewPersonnelDetailedModel = obj.optBoolean("canViewPersonnelDetailedModel", false),
                     canTransferMainOwnership = obj.optBoolean("canTransferMainOwnership", false),
-                    canManageSubDevicePermissions = obj.optBoolean("canManageSubDevicePermissions", false)
+                    canManageSubDevicePermissions = obj.optBoolean("canManageSubDevicePermissions", false),
+                    requireInternetForModifications = obj.optBoolean("requireInternetForModifications", false)
                 ))
             }
         }
