@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.background
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.cloud.CloudMonthlyReportReference
 import com.example.data.preferences.SavedReportArchive
 import com.example.ui.viewmodel.InventoryViewModel
@@ -91,6 +96,7 @@ internal fun ReportArchiveControls(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var archiveTab by remember { mutableStateOf(0) }
+    var archiveCategoryFilter by remember { mutableStateOf("ALL") }
     var archiveName by remember { mutableStateOf("") }
     var archiveMonth by remember { mutableStateOf(java.text.SimpleDateFormat("M", java.util.Locale.ROOT).format(java.util.Date()).toIntOrNull() ?: 1) }
     var archiveYear by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy", java.util.Locale.ROOT).format(java.util.Date()).toIntOrNull() ?: 2027) }
@@ -439,6 +445,41 @@ internal fun ReportArchiveControls(
     val ordinaryLocal = localArchives.filterNot { it.isComparison }
     val localComparisons = localArchives.filter { it.isComparison }
 
+    fun baseCategoryKey(key: String): String = key.removePrefix("comparison::").trim().uppercase(java.util.Locale.ROOT)
+    fun archiveCategoryLabel(key: String): String = when (baseCategoryKey(key)) {
+        "ALL_STOCK" -> "المخزون العام"
+        "IN_STOCK" -> "المخزون الموجود"
+        "OUT_OF_STOCK" -> "المخزون المنتهي"
+        "LOW_STOCK" -> "الأصناف التي تحتاج إعادة طلب"
+        "EXCLUDED_STOCK" -> "المستبعدات"
+        "DELETED_ITEMS" -> "المحذوفات"
+        "DELETED_EXCLUDED" -> "المحذوف من المستبعدات"
+        "INWARD" -> "أوامر الوارد"
+        "DISBURSEMENT" -> "المنصرف للجهات"
+        "ITEM_FLOW" -> "حركة الأصناف"
+        "AMMUNITION" -> "كشف الذخائر"
+        "FUEL_REQUIRED" -> "حساب وقود الآليات"
+        "MODEL_ONE", "WAREHOUSE_MATRIX_MODEL_ONE", "MATRIX_MODEL_ONE" -> "النموذج الأول"
+        "PERSONNEL" -> "تقارير البشرية"
+        else -> "تقارير أخرى"
+    }
+    val activeCategoryCounts = when (archiveTab) {
+        0 -> ordinaryLocal.groupingBy { baseCategoryKey(it.categoryKey) }.eachCount()
+        1 -> cloudReports.groupingBy { baseCategoryKey(it.categoryKey) }.eachCount()
+        else -> (localComparisons.map { baseCategoryKey(it.categoryKey) } +
+            cloudComparisons.map { baseCategoryKey(it.categoryKey) }).groupingBy { it }.eachCount()
+    }
+    val activeCategoryKeys = activeCategoryCounts.keys.sortedBy { archiveCategoryLabel(it) }
+    LaunchedEffect(archiveTab, activeCategoryKeys) {
+        if (archiveCategoryFilter != "ALL" && archiveCategoryFilter !in activeCategoryKeys) {
+            archiveCategoryFilter = "ALL"
+        }
+    }
+    val filteredOrdinaryLocal = ordinaryLocal.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
+    val filteredCloudReports = cloudReports.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
+    val filteredLocalComparisons = localComparisons.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
+    val filteredCloudComparisons = cloudComparisons.filter { archiveCategoryFilter == "ALL" || baseCategoryKey(it.categoryKey) == archiveCategoryFilter }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
@@ -551,18 +592,30 @@ internal fun ReportArchiveControls(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TabRow(selectedTabIndex = archiveTab) {
-                        Tab(selected = archiveTab == 0, onClick = { archiveTab = 0 }, text = { Text("محلي") })
-                        Tab(selected = archiveTab == 1, onClick = { archiveTab = 1 }, text = { Text("سحابي") })
-                        Tab(selected = archiveTab == 2, onClick = { archiveTab = 2 }, text = { Text("المقارنات") })
+                        Tab(selected = archiveTab == 0, onClick = { archiveTab = 0; archiveCategoryFilter = "ALL" }, text = { Text("محلي") })
+                        Tab(selected = archiveTab == 1, onClick = { archiveTab = 1; archiveCategoryFilter = "ALL" }, text = { Text("سحابي") })
+                        Tab(selected = archiveTab == 2, onClick = { archiveTab = 2; archiveCategoryFilter = "ALL" }, text = { Text("المقارنات") })
+                    }
+                    if (activeCategoryKeys.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(selected = archiveCategoryFilter == "ALL", onClick = { archiveCategoryFilter = "ALL" },
+                                    label = { Text("الكل (${activeCategoryCounts.values.sum()})") })
+                            }
+                            items(activeCategoryKeys) { key ->
+                                FilterChip(selected = archiveCategoryFilter == key, onClick = { archiveCategoryFilter = key },
+                                    label = { Text("${archiveCategoryLabel(key)} (${activeCategoryCounts[key] ?: 0})") })
+                            }
+                        }
                     }
                     when (archiveTab) {
                         0 -> {
                             if (ordinaryLocal.isEmpty()) Text("لا توجد تقارير محفوظة محلياً.")
                             LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                                items(ordinaryLocal, key = { it.id }) { item ->
+                                items(filteredOrdinaryLocal, key = { it.id }) { item ->
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
-                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${item.categoryKey}", style = MaterialTheme.typography.labelSmall)
+                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             TextButton(onClick = { exportArchive(item.payload, item.name, true) }) { Text("PDF") }
                                             TextButton(onClick = { exportArchive(item.payload, item.name, false) }) { Text("Excel") }
@@ -582,10 +635,10 @@ internal fun ReportArchiveControls(
                         1 -> {
                             if (cloudReports.isEmpty()) Text("لا توجد تقارير سحابية محفوظة أو لم تكتمل المزامنة بعد.")
                             LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                                items(cloudReports, key = { it.id }) { item ->
+                                items(filteredCloudReports, key = { it.id }) { item ->
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
-                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${item.category}", style = MaterialTheme.typography.labelSmall)
+                                        Text("${monthNames.getOrElse(item.month - 1) { item.month.toString() }} ${item.year} • ${archiveCategoryLabel(item.categoryKey)}", style = MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             TextButton(onClick = { startCloudAction(item, "PDF") }) { Text("PDF") }
                                             TextButton(onClick = { startCloudAction(item, "EXCEL") }) { Text("Excel") }
@@ -602,7 +655,7 @@ internal fun ReportArchiveControls(
                         else -> {
                             if (localComparisons.isEmpty() && cloudComparisons.isEmpty()) Text("لا توجد جداول مقارنة محفوظة.")
                             LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                                items(localComparisons, key = { "local-${it.id}" }) { item ->
+                                items(filteredLocalComparisons, key = { "local-${it.id}" }) { item ->
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("محفوظ محلياً • ${item.month}/${item.year}", style = MaterialTheme.typography.labelSmall)
@@ -615,7 +668,7 @@ internal fun ReportArchiveControls(
                                     }
                                     androidx.compose.material3.HorizontalDivider()
                                 }
-                                items(cloudComparisons, key = { "cloud-${it.id}" }) { item ->
+                                items(filteredCloudComparisons, key = { "cloud-${it.id}" }) { item ->
                                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                         Text(item.name, fontWeight = FontWeight.Bold)
                                         Text("محفوظ سحابياً • ${item.month}/${item.year}", style = MaterialTheme.typography.labelSmall)
