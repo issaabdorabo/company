@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.cloud.CreatedDeviceCredentials
+import com.example.data.cloud.DevicePermissions
 import com.example.data.sync.CloudJoinRequest
 import com.example.data.cloud.LinkedSubDevice
 import com.example.data.cloud.ManagedSubDeviceMember
@@ -1497,7 +1498,9 @@ private fun WarehousePermissionsEditor(
                         PermissionSwitchRow("تقارير هذا المخزن", current.canReports, enabled = canChange(managerGrant?.canReports ?: true)) { enabled -> update { it.copy(canReports = enabled) } }
                         Text("صلاحيات تبويبات الأصناف والعمليات", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         if (categoryGrantLimits == null) {
-                            PermissionSwitchRow("تقييد تبويبات الأصناف والعمليات على فئات محددة", current.restrictItemCategories, enabled = allowPermissionChanges) { enabled ->
+                            PermissionSwitchRow("تقييد تبويبات الأصناف والعمليات على فئات محددة", current.restrictItemCategories, enabled = allowPermissionChanges && !(
+                                managerGrant?.restrictItemCategories == true
+                            )) { enabled ->
                                 update { it.copy(restrictItemCategories = enabled) }
                             }
                         } else {
