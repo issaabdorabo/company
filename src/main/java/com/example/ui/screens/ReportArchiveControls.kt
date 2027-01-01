@@ -69,7 +69,11 @@ internal fun ReportArchiveControls(
     selectedColumns: Set<ReportGenerator.ReportColumn>,
     columnOrder: List<ReportGenerator.ReportColumn>,
     entityColumns: List<String> = emptyList(),
-    columnEntityValues: Map<ReportGenerator.ReportColumn, List<String>> = emptyMap()
+    columnEntityValues: Map<ReportGenerator.ReportColumn, List<String>> = emptyMap(),
+    snapshotHeaders: List<String>? = null,
+    snapshotColumnIds: List<String>? = null,
+    snapshotRows: List<List<String>>? = null,
+    snapshotRowKeys: List<String>? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -130,6 +134,40 @@ internal fun ReportArchiveControls(
     }
 
     fun currentSnapshotPayload(): String {
+        if (snapshotHeaders != null && snapshotRows != null) {
+            require(snapshotHeaders.isNotEmpty()) { "لا توجد أعمدة لحفظ التقرير" }
+            val columnIds = snapshotColumnIds?.takeIf { it.size == snapshotHeaders.size }
+                ?: snapshotHeaders.indices.map { "column:$it" }
+            val rowKeys = JSONArray()
+            val savedRows = JSONArray()
+            val occurrenceByKey = mutableMapOf<String, Int>()
+            snapshotRows.forEachIndexed { rowIndex, row ->
+                if (row.firstOrNull()?.trim()?.startsWith("الإجمالي") == true) return@forEachIndexed
+                val suppliedKey = snapshotRowKeys?.getOrNull(rowIndex)?.trim().orEmpty()
+                val baseKey = suppliedKey.ifBlank {
+                    "snapshot:${row.getOrNull(0).orEmpty()}|${row.getOrNull(1).orEmpty()}"
+                }
+                val occurrence = occurrenceByKey.getOrDefault(baseKey, 0)
+                occurrenceByKey[baseKey] = occurrence + 1
+                rowKeys.put("$baseKey#$occurrence")
+                savedRows.put(JSONArray().apply {
+                    snapshotHeaders.indices.forEach { columnIndex ->
+                        put(row.getOrNull(columnIndex).orEmpty())
+                    }
+                })
+            }
+            return JSONObject().apply {
+                put("schemaVersion", 1)
+                put("title", reportTitle)
+                put("categoryKey", categoryKey)
+                put("categoryName", categoryName)
+                put("columns", JSONArray().apply { columnIds.forEach { put(it) } })
+                put("headers", JSONArray().apply { snapshotHeaders.forEach { put(it) } })
+                put("rows", savedRows)
+                put("rowKeys", rowKeys)
+                put("createdAt", System.currentTimeMillis())
+            }.toString()
+        }
         val ordered = columnOrder.filter { it in selectedColumns }
         val specs = mutableListOf<ArchiveColumnSpec>()
         ordered.forEach { column ->
@@ -683,7 +721,7 @@ internal fun ReportArchiveControls(
                             val newJson = JSONObject(new.payload)
                             val oldCols = stringsFromJson(oldJson, "columns")
                             val newCols = stringsFromJson(newJson, "columns")
-                            val common = newCols.filter { it in oldCols && it != "serial" }
+                            val common = newCols.filter { it in oldCols && it !in setOf("serial", "sequence") }
                             val oldCat = oldJson.optString("categoryKey", old.categoryKey)
                             val newCat = newJson.optString("categoryKey", new.categoryKey)
                             if (oldCat != newCat) {
