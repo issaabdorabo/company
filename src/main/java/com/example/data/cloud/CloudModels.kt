@@ -59,6 +59,8 @@ data class WarehousePermission(
     val canViewPersonnelDetailedModel: Boolean = false,
     val canTransferMainOwnership: Boolean = false,
     val canManageSubDevicePermissions: Boolean = false,
+    // If enabled, every inventory/personnel mutation on the sub-device requires validated internet.
+    val requireInternetForModifications: Boolean = false,
     // Categories this delegated manager is allowed to grant to other sub-users.
     val manageableItemCategories: List<String> = emptyList(),
     // Explicit sub-users selected by the owner for this delegate to administer.
@@ -102,7 +104,8 @@ data class DevicePermissions(
     val isKicked: Boolean = false,
     val canBackup: Boolean = false,
     val canViewAllWarehouses: Boolean = false,
-    val warehousePermissions: List<WarehousePermission> = emptyList()
+    val warehousePermissions: List<WarehousePermission> = emptyList(),
+    val requireInternetForModifications: Boolean = false
 ) {
     val isReadOnly: Boolean
         get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
@@ -147,6 +150,7 @@ data class LinkedSubDevice(
     val canBackup: Boolean = false,
     val canViewAllWarehouses: Boolean = false,
     val warehousePermissions: List<WarehousePermission> = emptyList(),
+    val requireInternetForModifications: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val lastSeenAt: Long = 0L
@@ -167,7 +171,8 @@ data class LinkedSubDevice(
                 isKicked = true,
                 canBackup = false,
                 canViewAllWarehouses = false,
-                warehousePermissions = emptyList()
+                warehousePermissions = emptyList(),
+                requireInternetForModifications = false
             )
         } else {
             DevicePermissions(
@@ -184,7 +189,8 @@ data class LinkedSubDevice(
                 isKicked = false,
                 canBackup = canBackup,
                 canViewAllWarehouses = canViewAllWarehouses,
-                warehousePermissions = warehousePermissions.map { it.withVisibilityForGrantedActions() }
+                warehousePermissions = warehousePermissions.map { it.withVisibilityForGrantedActions() },
+                requireInternetForModifications = requireInternetForModifications
             )
         }
     }
@@ -201,6 +207,7 @@ data class ManagedSubDeviceMember(
     val canEditCatalogItems: Boolean = false,
     val canManageUnitsAndCategories: Boolean = false,
     val canBackup: Boolean = false,
+    val requireInternetForModifications: Boolean = false,
     val warehousePermissions: List<WarehousePermission>
 )
 
