@@ -27,6 +27,10 @@ object ReportGenerator {
         SERIAL_NUMBER("serial_number", "رقم الصنف"),
         SUB_UNIT("sub_unit", "الوحدة الفرعية"),
         ITEM_STATUS("item_status", "الحالة"),
+        STATUS_DATE("status_date", "تاريخ الحالة"),
+        NOTES("notes", "ملاحظة"),
+        FUEL_TYPE("fuel_type", "نوع الوقود"),
+        FUEL_TANK_CAPACITY("fuel_tank_capacity", "سعة خزان الوقود"),
         ITEM_UNIT("unit", "الوحدة"),
         WAREHOUSE("warehouse", "المخزن"),
         BENEFICIARY("beneficiary", "الجهة المستفيدة"),
@@ -56,6 +60,10 @@ object ReportGenerator {
         val exclusionReason: String = "",
         val serialNumber: String = "",
         val itemStatus: String = "",
+        val statusDate: String = "",
+        val notes: String = "",
+        val fuelType: String = "",
+        val fuelTankCapacity: Double = 0.0,
         val subUnit: String = "",
         val quantity: Double = 0.0,
         val totalQuantity: Double = 0.0,
@@ -116,6 +124,10 @@ object ReportGenerator {
             ReportColumn.SERIAL_NUMBER -> row.serialNumber
             ReportColumn.SUB_UNIT -> row.subUnit
             ReportColumn.ITEM_STATUS -> row.itemStatus
+            ReportColumn.STATUS_DATE -> row.statusDate
+            ReportColumn.NOTES -> row.notes
+            ReportColumn.FUEL_TYPE -> row.fuelType
+            ReportColumn.FUEL_TANK_CAPACITY -> if (row.fuelTankCapacity > 0.0) "%.1f".format(row.fuelTankCapacity) else ""
             ReportColumn.ITEM_UNIT -> row.itemUnit
             ReportColumn.WAREHOUSE -> row.warehouseName
             ReportColumn.BENEFICIARY -> row.beneficiaryName
@@ -240,6 +252,10 @@ object ReportGenerator {
             ReportColumn.VOUCHER_NUMBER -> row.voucherNumber
             ReportColumn.SERIAL_NUMBER -> row.serialNumber
             ReportColumn.ITEM_STATUS -> row.itemStatus
+            ReportColumn.STATUS_DATE -> row.statusDate
+            ReportColumn.NOTES -> row.notes
+            ReportColumn.FUEL_TYPE -> row.fuelType
+            ReportColumn.FUEL_TANK_CAPACITY -> if (row.fuelTankCapacity > 0.0) "%.1f".format(row.fuelTankCapacity) else ""
             ReportColumn.SUB_UNIT -> row.subUnit
             ReportColumn.ITEM_NAME -> row.itemName
             ReportColumn.ITEM_UNIT -> row.itemUnit
