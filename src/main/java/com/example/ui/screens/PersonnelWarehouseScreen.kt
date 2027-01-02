@@ -1331,7 +1331,7 @@ private fun PersonnelRecordCard(
                 if (showWeaponNote && person.weaponNote.isNotBlank()) add("ملاحظة السلاح: ${person.weaponNote}")
             }.joinToString(" • ")
             if (weaponDetails.isNotBlank()) {
-                Text(weaponDetails, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(weaponDetails, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Clip)
             }
             val unitAndStatus = buildAnnotatedString {
                 withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
