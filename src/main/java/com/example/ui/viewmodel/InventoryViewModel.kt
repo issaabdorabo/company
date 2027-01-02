@@ -109,11 +109,17 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private val connectivitySyncLock = Any()
     private var lastValidatedNetwork: Network? = null
     private var connectivitySyncJob: Job? = null
+    private var lastCloudReachabilityProbeAt = 0L
+    private var lastCloudReachabilityProbeResult = false
     private val connectivityCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             // Connectivity is not equivalent to Supabase reachability. Wait until Android
-            // validates internet and then let an authenticated sync prove the cloud path.
+            // validates internet and then let an authenticated request prove the cloud path.
             _isCloudConnected.value = false
+            synchronized(connectivitySyncLock) {
+                lastCloudReachabilityProbeAt = 0L
+                lastCloudReachabilityProbeResult = false
+            }
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -153,7 +159,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    _isCloudConnected.value = false
+                    _isCloudConnected.value = verifyCloudReachability()
                     if (isTransientCloudFailure(error)) {
                         // Let WorkManager retry on a validated connection; never keep
                         // a foreground polling loop running while the user is working.
@@ -174,6 +180,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 _isCloudConnected.value = false
                 synchronized(connectivitySyncLock) {
                     if (lastValidatedNetwork == network) lastValidatedNetwork = null
+                    lastCloudReachabilityProbeAt = 0L
+                    lastCloudReachabilityProbeResult = false
                 }
             }
         }
@@ -909,7 +917,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.RESTORE_DELETED_ROWS, DeviceAction.DELETE_DELETED_ROWS,
             DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS, DeviceAction.DELETE_DELETED_EXCLUDED_ROWS,
             DeviceAction.ADD_ITEM_TO_WAREHOUSE, DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE,
-            DeviceAction.DELETE_ITEM, DeviceAction.EDIT_ISSUE_VOUCHER,
+            DeviceAction.DELETE_ITEM, DeviceAction.IMPORT_ITEM_UNITS, DeviceAction.EDIT_ISSUE_VOUCHER,
             DeviceAction.DELETE_ISSUE_VOUCHER, DeviceAction.EDIT_SUPPLY_VOUCHER,
             DeviceAction.DELETE_SUPPLY_VOUCHER, DeviceAction.ADJUST_STOCK,
             DeviceAction.DELETE_WAREHOUSE, DeviceAction.ADD_PERSONNEL,
@@ -2698,7 +2706,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _isCloudConnected.value = false
+                _isCloudConnected.value = verifyCloudReachability()
                 _lastSyncError.value = formatCloudSyncFailure(error)
                 _userMessage.emit(_lastSyncError.value ?: "تعذرت المزامنة")
             } finally {
@@ -2779,6 +2787,38 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
      * Foreground reconciliation complements Realtime. It stops when the app leaves
      * the foreground and reuses the authenticated, idempotent outbox/receipt sync.
      */
+    private suspend fun verifyCloudReachability(): Boolean {
+        if (!hasValidatedInternetConnection()) {
+            synchronized(connectivitySyncLock) {
+                lastCloudReachabilityProbeAt = System.currentTimeMillis()
+                lastCloudReachabilityProbeResult = false
+            }
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val cached: Boolean? = synchronized(connectivitySyncLock) {
+            if (lastCloudReachabilityProbeAt > 0L && now - lastCloudReachabilityProbeAt < 10_000L) lastCloudReachabilityProbeResult
+            else { lastCloudReachabilityProbeAt = now; null }
+        }
+        if (cached != null) return cached
+        val reachable = try {
+            SupabaseAuthClient.awaitInitialization()
+            if (SupabaseAuthClient.currentUserIdOrNull().isNullOrBlank() ||
+                preferences.getSupabaseWorkspaceId().isBlank() ||
+                preferences.getSupabaseDeviceId().isBlank()
+            ) false else {
+                app.supabaseSyncEngine.heartbeatNow("FOREGROUND")
+                true
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        synchronized(connectivitySyncLock) { lastCloudReachabilityProbeResult = reachable }
+        return reachable
+    }
+
     fun setForegroundCollaborationSyncEnabled(enabled: Boolean) {
         if (!enabled) {
             foregroundCollaborationSyncJob?.cancel()
@@ -2813,7 +2853,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        _isCloudConnected.value = false
+                        _isCloudConnected.value = verifyCloudReachability()
                         if (!isTransientCloudFailure(error)) {
                             _lastSyncError.value = formatCloudSyncFailure(error)
                         }
@@ -2849,7 +2889,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _isCloudConnected.value = false
+            _isCloudConnected.value = verifyCloudReachability()
             val message = error.localizedMessage ?: "تعذر الوصول إلى الخدمة السحابية"
             if (message.contains("DEVICE_REVOKED") || message.contains("إيقاف ارتباط") || message.contains("غير معتمد")) {
                 handleSubDeviceKicked(message)
@@ -6887,7 +6927,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             check(targetWarehouseGrant?.canView == true || currentPermissions.canViewAllWarehouses) {
                 "لا تملك صلاحية الوصول إلى المخزن المحدد لاستيراد الوحدات"
             }
-            check(targetWarehouseGrant?.requireInternetForModifications != true || _isCloudConnected.value) {
+            check(targetWarehouseGrant?.requireInternetForModifications != true || hasValidatedInternetConnection()) {
                 "يجب الاتصال بالإنترنت لاستيراد الوحدات إلى هذا المخزن"
             }
         }

@@ -311,6 +311,9 @@ fun PersonnelWarehouseScreen(
     val showPersonnelArmedStatusInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInCards != false
     val showPersonnelWeaponNumberInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInCards != false
     val showPersonnelWeaponNoteInCards = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInCards != false
+    val showPersonnelArmedStatusInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInEditor != false
+    val showPersonnelWeaponNumberInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInEditor != false
+    val showPersonnelWeaponNoteInEditor = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNoteInEditor != false
     val showPersonnelArmedStatusInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelArmedStatusInReports != false
     val showPersonnelWeaponNumberInReports = isPersonnelPermissionOwner || warehouseGrant?.showPersonnelWeaponNumberInReports != false
     var showHomeOnly by remember { mutableStateOf(false) }
@@ -931,6 +934,9 @@ fun PersonnelWarehouseScreen(
             classifications = classifications,
             canManagePersonnel = canManagePersonnel,
             canEditPersonnelArming = canEditPersonnelArming,
+            showArmedStatusInEditor = showPersonnelArmedStatusInEditor,
+            showWeaponNumberInEditor = showPersonnelWeaponNumberInEditor,
+            showWeaponNoteInEditor = showPersonnelWeaponNoteInEditor,
             onDismiss = { showEditor = false },
             onSave = { record ->
                 viewModel.savePersonnelRecord(record) { showEditor = false }
@@ -1325,13 +1331,20 @@ private fun PersonnelRecordCard(
                     }
                 }
             }
-            val weaponDetails = buildList {
-                if (showArmedStatus) add("حالة السلاح: ${person.armedStatus}")
-                if (showWeaponNumber) add("رقم السلاح: ${person.weaponNumber.ifBlank { "غير مسجل" }}")
-                if (showWeaponNote && person.weaponNote.isNotBlank()) add("ملاحظة السلاح: ${person.weaponNote}")
-            }.joinToString(" • ")
-            if (weaponDetails.isNotBlank()) {
-                Text(weaponDetails, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Clip)
+            if (showArmedStatus) {
+                Text("حالة السلاح: ${person.armedStatus}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+            if (showWeaponNumber) {
+                Text(
+                    "رقم السلاح: ${person.weaponNumber.ifBlank { "غير مسجل" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    softWrap = true,
+                    overflow = TextOverflow.Clip
+                )
+            }
+            if (showWeaponNote && person.weaponNote.isNotBlank()) {
+                Text("ملاحظة السلاح: ${person.weaponNote}", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Clip)
             }
             val unitAndStatus = buildAnnotatedString {
                 withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
@@ -1376,6 +1389,9 @@ private fun PersonnelEditorDialog(
     classifications: List<String>,
     canManagePersonnel: Boolean,
     canEditPersonnelArming: Boolean,
+    showArmedStatusInEditor: Boolean = true,
+    showWeaponNumberInEditor: Boolean = true,
+    showWeaponNoteInEditor: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (PersonnelRecord) -> Unit
 ) {
@@ -1569,6 +1585,45 @@ private fun PersonnelEditorDialog(
                             }
                         }
                     )
+                }
+                if (showArmedStatusInEditor) {
+                    item {
+                        PersonnelChoiceField("حالة السلاح", armedStatus, listOf("مسلح", "غير مسلح"),
+                            Icons.Default.MilitaryTech, enabled = canEditPersonnelArming) { selected ->
+                            armedStatus = selected
+                            if (selected == "غير مسلح") weaponNumber = ""
+                            validationError = ""
+                        }
+                    }
+                }
+                if (showWeaponNumberInEditor) {
+                    item {
+                        OutlinedTextField(
+                            value = weaponNumber,
+                            onValueChange = { weaponNumber = it.filter(Char::isDigit); validationError = "" },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = canEditPersonnelArming,
+                            singleLine = true,
+                            label = { Text("رقم السلاح") },
+                            placeholder = { Text("أدخل رقم السلاح كاملاً") },
+                            leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+                    }
+                }
+                if (showWeaponNoteInEditor) {
+                    item {
+                        OutlinedTextField(
+                            value = weaponNote,
+                            onValueChange = { weaponNote = it; validationError = "" },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = canEditPersonnelArming,
+                            minLines = 2,
+                            maxLines = 3,
+                            label = { Text("ملاحظة السلاح") },
+                            leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) }
+                        )
+                    }
                 }
                 item {
                     OutlinedTextField(

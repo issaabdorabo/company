@@ -287,8 +287,9 @@ object PersonnelReportGenerator {
                             val width = if (index == totalLabelIndex) {
                                 pageColumnWidths.drop(index).take(mergedTotalSpan).sum()
                             } else pageColumnWidths[index]
-                            wrapText(row.getOrNull(index).orEmpty(), (width - 8f).coerceAtLeast(18f))
-                                .take(maxLinesPerCell)
+                            val cellValue = row.getOrNull(index).orEmpty()
+                            if (headers.getOrNull(index)?.trim() == "رقم السلاح") listOf(cellValue)
+                            else wrapText(cellValue, (width - 8f).coerceAtLeast(18f)).take(maxLinesPerCell)
                         }
                     }
                 }
@@ -318,14 +319,18 @@ object PersonnelReportGenerator {
                         val columnLeft = columnRight - width + 4f
                         c.save()
                         c.clipRect(columnLeft, y, columnRight - 1f, y + rowHeight)
-                        lines.forEachIndexed { lineIndex, line ->
-                            c.drawText(
-                                line,
-                                textRight,
-                                y + firstLineBaselineOffset + lineIndex * lineSpacing,
-                                paint
-                            )
+                        val isWeaponNumberColumn = headers.getOrNull(columnIndex)?.trim() == "رقم السلاح"
+                        if (isWeaponNumberColumn && lines.isNotEmpty()) {
+                            val availableTextWidth = (width - 8f).coerceAtLeast(18f)
+                            paint.textSize = bodyTextSize
+                            while (paint.textSize > 5f && paint.measureText(lines.first()) > availableTextWidth) {
+                                paint.textSize = (paint.textSize - 0.5f).coerceAtLeast(5f)
+                            }
                         }
+                        lines.forEachIndexed { lineIndex, line ->
+                            c.drawText(line, textRight, y + firstLineBaselineOffset + lineIndex * lineSpacing, paint)
+                        }
+                        paint.textSize = bodyTextSize
                         c.restore()
                     }
                 }

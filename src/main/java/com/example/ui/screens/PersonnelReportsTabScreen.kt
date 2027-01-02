@@ -2046,8 +2046,8 @@ fun PersonnelReportsTabScreen(
                                         },
                                         fontFamily = previewFontFamily,
                                         textAlign = TextAlign.Center,
-                                        maxLines = if (reportPreviewColumnKeys.getOrNull(column) == "weaponNumber") 12 else 3,
-                                        overflow = if (reportPreviewColumnKeys.getOrNull(column) == "weaponNumber") TextOverflow.Clip else TextOverflow.Ellipsis
+                                        maxLines = if (reportPreviewColumnKeys.getOrNull(column)?.substringBefore('\u001F') == "weaponNumber") 12 else 3,
+                                        overflow = if (reportPreviewColumnKeys.getOrNull(column)?.substringBefore('\u001F') == "weaponNumber") TextOverflow.Clip else TextOverflow.Ellipsis
                                     )
                                 }
                             }

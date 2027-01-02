@@ -2295,6 +2295,7 @@ class SupabaseSyncEngine(
                 canDeleteSupplyVoucher = false,
                 canEditCatalogItems = rows.any { flag(it, "canEditCatalogItems") },
                 canManageUnitsAndCategories = rows.any { flag(it, "canManageUnitsAndCategories") },
+                canImportItemUnits = rows.any { flag(it, "canImportItemUnits") },
                 canBackup = rows.any { flag(it, "canBackup") },
                 requireInternetForModifications = rows.any { flag(it, "requireInternetForModifications") },
                 canViewAllWarehouses = false,

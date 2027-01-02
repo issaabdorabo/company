@@ -221,9 +221,23 @@ fun ItemsScreen(
         }.onSuccess { sheet ->
             val selectedItem = serialExcelSelectedItem
             val itemCatalog = (catalogueItems + allItemsList.map { it.item }).distinctBy { it.id }
-            val importWarehouses = (availableWarehouses + warehouses).distinctBy { it.id }
+            val isImportPermissionOwner = isMainDevice || devicePermissions.isMainDevice
+            val importWarehouses = (availableWarehouses + warehouses).distinctBy { it.id }.filter { warehouse ->
+                isImportPermissionOwner ||
+                    devicePermissions.warehousePermissions.any { it.warehouseId == warehouse.id && it.canView } ||
+                    (devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty())
+            }
             val selectedItemId = selectedItem?.id
             val normalize: (String) -> String = { SerialUnitXlsxImporter.normalizeNameForMatching(it) }
+            fun canImportIntoWarehouse(item: Item, warehouse: Warehouse): Boolean {
+                if (isImportPermissionOwner) return true
+                val grant = devicePermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouse.id }
+                    ?: return devicePermissions.canViewAllWarehouses && devicePermissions.warehousePermissions.isEmpty()
+                if (!grant.canView) return false
+                return !grant.restrictItemCategories || grant.visibleItemCategories.any {
+                    normalize(it) == normalize(item.category.ifBlank { "عام" })
+                }
+            }
             val itemHeader = sheet.headers.firstOrNull {
                 normalize(it) in setOf(normalize("الصنف"), normalize("اسم الصنف"))
             }
@@ -302,6 +316,10 @@ fun ItemsScreen(
                         return@forEachIndexed
                     }
                     val warehouse = warehouseMatches.single()
+                    if (!canImportIntoWarehouse(item, warehouse)) {
+                        issues += "$rowLabel: لا تملك صلاحية استيراد وحدات هذا الصنف إلى المخزن أو الفئة المحددة."
+                        return@forEachIndexed
+                    }
                     matrixColumns.forEach columnLoop@ { header ->
                         val normalizedColumn = normalize(header)
                         val matchedSubUnit = (configuredSerialSubUnits.map { it.name } + existingForAmmunition.map { it.subUnit })
@@ -430,7 +448,12 @@ fun ItemsScreen(
                     issues += rowLabel + ": اسم المخزن «" + row.mainUnit + "» يطابق أكثر من مخزن؛ يلزم توحيد الأسماء."
                     return@forEach
                 }
-                candidates += SerialExcelImportMatch(row, item, warehouseMatches.single())
+                val warehouse = warehouseMatches.single()
+                if (!canImportIntoWarehouse(item, warehouse)) {
+                    issues += rowLabel + ": لا تملك صلاحية استيراد وحدات هذا الصنف إلى المخزن أو الفئة المحددة."
+                    return@forEach
+                }
+                candidates += SerialExcelImportMatch(row, item, warehouse)
             }
 
             val duplicateIncomingGroups = candidates
@@ -711,7 +734,7 @@ fun ItemsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (isMainDevice || devicePermissions.canImportItemUnits) {
+            if (isMainDevice || devicePermissions.isMainDevice || devicePermissions.canImportItemUnits) {
                 OutlinedButton(
                     onClick = {
                         viewModel.checkPermission(

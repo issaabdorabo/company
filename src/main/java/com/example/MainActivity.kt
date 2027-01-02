@@ -385,9 +385,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 }
                             },
                             navigationIcon = {
-                                val syncReady = FirebaseAuth.getInstance().currentUser != null &&
-                                    ((isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) ||
-                                        (isSubConnected && isCloudConnected && lastSyncError.isNullOrBlank()))
+                                val syncReady = (isMainDevice || isSubConnected) && isCloudConnected
                                 IconButton(
                                     onClick = { navigateTo(AppNavDestination.DEVICES) },
                                     modifier = Modifier.testTag("top_bar_sync_status_btn")
@@ -461,19 +459,24 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 permissions = devicePermissions,
                                 modifier = Modifier.weight(1f)
                             )
+                            val hasSyncError = !lastSyncError.isNullOrBlank()
                             val linkLabel = when {
-                                isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank() ->
+                                isMainDevice && isCloudConnected && hasSyncError ->
+                                    "🌐 متصل بالسحابة • توجد مشكلة مزامنة"
+                                isMainDevice && isCloudConnected ->
                                     "🌐 اتصال الخدمة السحابية مؤكد"
-                                isMainDevice && !lastSyncError.isNullOrBlank() ->
-                                    "⚠️ تعذر الاتصال بالخدمة السحابية"
+                                isMainDevice && hasSyncError ->
+                                    "⚠️ تعذر الوصول إلى الخدمة السحابية"
                                 isMainDevice && FirebaseAuth.getInstance().currentUser != null ->
                                     "⏳ لم يتم التحقق من الاتصال السحابي"
                                 isMainDevice ->
                                     "⚠️ سجّل الدخول بحساب Google"
-                                isSubConnected && isCloudConnected && lastSyncError.isNullOrBlank() ->
+                                isSubConnected && isCloudConnected && hasSyncError ->
+                                    "🔗 مرتبط بالسحابة • المزامنة متعثرة"
+                                isSubConnected && isCloudConnected ->
                                     "🔗 مرتبط بالخدمة السحابية"
                                 isSubConnected ->
-                                    "⚠️ غير مرتبط بالخدمة السحابية"
+                                    "⚠️ غير متصل بالخدمة السحابية"
                                 else ->
                                     "⚠️ بانتظار موافقة الربط"
                             }
@@ -485,10 +488,7 @@ fun MainApp(viewModel: InventoryViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.End,
                                 fontWeight = FontWeight.Medium,
-                                color = if (
-                                    (isMainDevice && isCloudConnected && lastSyncError.isNullOrBlank()) ||
-                                        (isSubConnected && isCloudConnected && lastSyncError.isNullOrBlank())
-                                ) SuccessGreen else WarningOrange
+                                color = if (isCloudConnected && !hasSyncError) SuccessGreen else WarningOrange
                             )
                         }
                     }
