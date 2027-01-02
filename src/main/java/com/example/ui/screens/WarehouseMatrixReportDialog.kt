@@ -56,6 +56,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
@@ -149,6 +151,10 @@ private data class LocalMonthlyMatrixReport(
 )
 private data class MatrixComparison(
     val title: String,
+    val category: String,
+    val categoryKey: String,
+    val month: Int,
+    val year: Int,
     val headers: List<String>,
     val headerRows: List<List<String>>,
     val groups: List<MatrixHeaderGroup>,
@@ -161,6 +167,61 @@ private data class MatrixComparison(
     val names: List<String>,
     val roles: List<String>
 )
+
+private data class SavedMatrixComparison(
+    val id: String,
+    val title: String,
+    val category: String,
+    val categoryKey: String,
+    val month: Int,
+    val year: Int,
+    val payload: String,
+    val updatedAt: Long
+)
+
+private fun matrixComparisonDirectory(context: Context): File =
+    File(context.filesDir, "monthly_matrix_comparisons").apply { mkdirs() }
+
+private fun loadSavedMatrixComparisons(context: Context): List<SavedMatrixComparison> =
+    matrixComparisonDirectory(context).listFiles { file -> file.isFile && file.extension.equals("json", true) }
+        .orEmpty()
+        .mapNotNull { file -> runCatching {
+            val json = JSONObject(file.readText(Charsets.UTF_8))
+            SavedMatrixComparison(
+                id = json.optString("id").ifBlank { file.nameWithoutExtension },
+                title = json.optString("reportTitle").ifBlank { json.optString("reportName") },
+                category = json.optString("category"),
+                categoryKey = json.optString("categoryKey"),
+                month = json.optInt("month"),
+                year = json.optInt("year"),
+                payload = json.toString(),
+                updatedAt = json.optLong("updatedAt", file.lastModified())
+            )
+        }.getOrNull() }
+        .sortedByDescending { it.updatedAt }
+
+private fun saveMatrixComparison(context: Context, rawJson: String): SavedMatrixComparison {
+    val json = JSONObject(rawJson)
+    val categoryKey = json.optString("categoryKey").ifBlank { matrixCategoryKey(json.optString("category")) }
+    val month = json.optInt("month")
+    val year = json.optInt("year")
+    require(json.optString("category").isNotBlank() && month in 1..12 && year in 2000..2200) {
+        "بيانات الفئة أو الشهر أو السنة غير مكتملة لحفظ المقارنة."
+    }
+    val id = json.optString("id").ifBlank { UUID.randomUUID().toString() }
+    val now = System.currentTimeMillis()
+    json.put("id", id)
+    json.put("categoryKey", categoryKey)
+    json.put("reportType", "inventory_matrix_comparison")
+    json.put("isComparison", true)
+    json.put("updatedAt", now)
+    val file = File(matrixComparisonDirectory(context), "comparison_$id.json")
+    file.writeText(json.toString(), Charsets.UTF_8)
+    return SavedMatrixComparison(id, json.optString("reportTitle"), json.optString("category"), categoryKey, month, year, json.toString(), now)
+}
+
+private fun deleteSavedMatrixComparison(context: Context, comparison: SavedMatrixComparison): Boolean =
+    File(matrixComparisonDirectory(context), "comparison_${comparison.id}.json").let { !it.exists() || it.delete() }
 
 private fun matrixStatusPdfColor(index: Int): Int = android.graphics.Color.rgb(248, 250, 252)
 
@@ -437,6 +498,10 @@ private fun buildMatrixComparison(
     }
     return MatrixComparison(
         title = "الفروقات (التقرير الثاني ناقص الأول): " + first.displayName + " / " + second.displayName,
+        category = second.category,
+        categoryKey = second.categoryKey,
+        month = second.month,
+        year = second.year,
         headers = resultHeaders,
         headerRows = jsonHeaderRows(second.json),
         groups = jsonHeaderGroups(second.json),
@@ -585,6 +650,10 @@ internal fun WarehouseMatrixReportDialog(
     var pendingCategoryDesignDelete by remember { mutableStateOf<String?>(null) }
     val compareSelection = remember { mutableStateListOf<String>() }
     var comparison by remember { mutableStateOf<MatrixComparison?>(null) }
+    var savedComparisons by remember(context) { mutableStateOf(loadSavedMatrixComparisons(context)) }
+    var localArchiveCategoryFilter by remember { mutableStateOf("ALL") }
+    var cloudArchiveCategoryFilter by remember { mutableStateOf("ALL") }
+    var comparisonArchiveCategoryFilter by remember { mutableStateOf("ALL") }
 
     fun requestLocalReportSave(rawJson: String, uploadToCloud: Boolean = false) {
         pendingLocalReportSaveJson = rawJson
