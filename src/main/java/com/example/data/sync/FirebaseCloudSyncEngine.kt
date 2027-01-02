@@ -1536,6 +1536,7 @@ class FirebaseCloudSyncEngine(
     private fun permissionsMap(p: DevicePermissions): Map<String, Any?> = mapOf(
         "isMainDevice" to p.isMainDevice,
         "canAddItems" to p.canAddItems,
+        "canImportItemUnits" to p.canImportItemUnits,
         "canInward" to p.canInward,
         "canDisburse" to p.canDisburse,
         "canEditDelete" to p.canEditDelete,
@@ -1679,6 +1680,7 @@ class FirebaseCloudSyncEngine(
         return DevicePermissions(
             isMainDevice = false,
             canAddItems = bool("canAddItems"),
+            canImportItemUnits = bool("canImportItemUnits"),
             canInward = bool("canInward"),
             canDisburse = bool("canDisburse"),
             canEditDelete = bool("canEditDelete"),
