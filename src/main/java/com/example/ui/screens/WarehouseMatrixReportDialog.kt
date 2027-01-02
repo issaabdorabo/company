@@ -1281,6 +1281,10 @@ internal fun WarehouseMatrixReportDialog(
                         page = "cloud"
                         viewModel.refreshMonthlyReportReferences(context)
                     }
+                    MatrixNavButton("المقارنات المحفوظة (${savedComparisons.size})", page == "savedComparisons") {
+                        savedComparisons = loadSavedMatrixComparisons(context)
+                        page = "savedComparisons"
+                    }
                 }
 
                 when (page) {
