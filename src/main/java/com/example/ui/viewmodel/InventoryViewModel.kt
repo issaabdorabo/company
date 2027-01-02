@@ -2349,6 +2349,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (idx >= 0) {
                 val updated = current[idx].copy(
                     canAddItems = canAddItems,
+                    canImportItemUnits = canImportItemUnits,
                     // Supply and disbursement are granted per warehouse only.
                     canInward = false,
                     canDisburse = false,
