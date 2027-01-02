@@ -607,6 +607,7 @@ class SupabaseOperationRepository {
                 email = member.string("email"),
                 isCurrentUser = userId == SupabaseAuthClient.currentUserIdOrNull(),
                 canAddItems = hasPermission("canAddCatalogItem", "canAddItems"),
+                canImportItemUnits = hasPermission("canImportItemUnits"),
                 canEditDelete = hasPermission("canEdit"),
                 canDeleteItem = hasPermission("canDeleteCatalogItem"),
                 canEditCatalogItems = hasPermission("canEditCatalogItems"),
