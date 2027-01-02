@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
@@ -72,12 +74,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.Warehouse
@@ -92,6 +98,7 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.viewmodel.InventoryViewModel
 import com.example.util.PersonnelReportGenerator
 import com.example.util.PersonnelModelTwoReportGenerator
+import com.example.util.buildPersonnelModelTwoTable
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -394,6 +401,7 @@ fun PersonnelReportsTabScreen(
     var modelTwoMonthMenuExpanded by remember { mutableStateOf(false) }
     var modelTwoYearMenuExpanded by remember { mutableStateOf(false) }
     var showModelTwoSignatureEditor by remember { mutableStateOf(false) }
+    var showPersonnelModelTwoPreview by remember { mutableStateOf(false) }
     val modelTwoSignaturePrefs = remember(context) {
         context.getSharedPreferences("personnel_detailed_model_signatures", Context.MODE_PRIVATE)
     }
@@ -427,6 +435,26 @@ fun PersonnelReportsTabScreen(
     var modelTwoSignaturePlacement by remember(context) {
         mutableStateOf(modelTwoSignaturePrefs.getString("placement", "LAST") ?: "LAST")
     }
+    var modelTwoTitleFontSize by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getFloat("titleFontSize", 19f).coerceIn(10f, 30f)) }
+    var modelTwoHeaderFontSize by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getFloat("headerFontSize", 10f).coerceIn(7f, 18f)) }
+    var modelTwoDataFontSize by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getFloat("dataFontSize", 9f).coerceIn(6f, 16f)) }
+    var modelTwoTotalFontSize by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getFloat("totalFontSize", 9f).coerceIn(6f, 18f)) }
+    var modelTwoRowHeight by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getFloat("rowHeight", 24f).coerceIn(18f, 44f)) }
+    var modelTwoFontFamily by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getString("fontFamily", "sans-serif") ?: "sans-serif") }
+    var modelTwoTitleBold by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getBoolean("titleBold", true)) }
+    var modelTwoHeaderBold by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getBoolean("headerBold", true)) }
+    var modelTwoItemNameBold by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getBoolean("itemNameBold", true)) }
+    var modelTwoDataBold by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getBoolean("dataBold", false)) }
+    var modelTwoTotalBold by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getBoolean("totalBold", true)) }
+    var modelTwoRepeatTitle by remember(context) { mutableStateOf(modelTwoSignaturePrefs.getString("repeatTitle", "ALL") ?: "ALL") }
+    var modelTwoTitleColor by remember(context) { mutableStateOf(Color(modelTwoSignaturePrefs.getInt("titleColor", android.graphics.Color.BLACK))) }
+    var modelTwoHeaderColor by remember(context) { mutableStateOf(Color(modelTwoSignaturePrefs.getInt("headerColor", android.graphics.Color.BLACK))) }
+    var modelTwoDataColor by remember(context) { mutableStateOf(Color(modelTwoSignaturePrefs.getInt("dataColor", android.graphics.Color.BLACK))) }
+    var modelTwoTotalColor by remember(context) { mutableStateOf(Color(modelTwoSignaturePrefs.getInt("totalColor", android.graphics.Color.BLACK))) }
+    var modelTwoSignatureTextColor by remember(context) { mutableStateOf(Color(modelTwoSignaturePrefs.getInt("signatureColor", android.graphics.Color.BLACK))) }
+    var modelTwoFontMenuTarget by remember { mutableStateOf("") }
+    var modelTwoFontFamilyMenuExpanded by remember { mutableStateOf(false) }
+    var modelTwoPreviewColorTarget by remember { mutableStateOf("signature") }
 
     val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "weaponNote")
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
@@ -931,7 +959,24 @@ fun PersonnelReportsTabScreen(
                                 signatureLineSpacing = modelTwoSignatureLineSpacing,
                                 signatureTopSpacing = modelTwoSignatureTopSpacing,
                                 signatureBold = modelTwoSignatureBold,
-                                signaturePlacement = modelTwoSignaturePlacement
+                                signaturePlacement = modelTwoSignaturePlacement,
+                                titleFontSize = modelTwoTitleFontSize,
+                                headerFontSize = modelTwoHeaderFontSize,
+                                bodyFontSize = modelTwoDataFontSize,
+                                totalFontSize = modelTwoTotalFontSize,
+                                rowHeight = modelTwoRowHeight,
+                                fontFamily = modelTwoFontFamily,
+                                titleBold = modelTwoTitleBold,
+                                headerBold = modelTwoHeaderBold,
+                                itemNameBold = modelTwoItemNameBold,
+                                dataBold = modelTwoDataBold,
+                                totalBold = modelTwoTotalBold,
+                                titleColor = modelTwoTitleColor.toArgb(),
+                                headerColor = modelTwoHeaderColor.toArgb(),
+                                bodyColor = modelTwoDataColor.toArgb(),
+                                totalColor = modelTwoTotalColor.toArgb(),
+                                signatureTextColor = modelTwoSignatureTextColor.toArgb(),
+                                repeatTitlePlacement = modelTwoRepeatTitle
                             )
                         } else {
                             PersonnelModelTwoReportGenerator.generateXlsx(
@@ -1645,9 +1690,9 @@ fun PersonnelReportsTabScreen(
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                         onClick = {
                             showPersonnelModelTwoDialog = false
-                            exportPersonnelModelTwo(asPdf = true, previewOnly = true)
+                            showPersonnelModelTwoPreview = true
                         }
-                    ) { Text("معاينة PDF", fontSize = 10.sp) }
+                    ) { Text("معاينة مباشرة", fontSize = 10.sp) }
                     Button(
                         modifier = Modifier.weight(1f),
                         enabled = canSaveAllColumns && filtered.isNotEmpty(),
@@ -1754,33 +1799,39 @@ fun PersonnelReportsTabScreen(
                     HorizontalDivider()
                     Text("المعاينة المباشرة", fontWeight = FontWeight.Bold)
                     Card(modifier = Modifier.fillMaxWidth()) {
+                        val activeSignatureIndexes = (0 until 4).filter { index ->
+                            modelTwoSignatureRanks[index].isNotBlank() ||
+                                modelTwoSignatureNames[index].isNotBlank() ||
+                                modelTwoSignatureRoles[index].isNotBlank()
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            repeat(4) { index ->
+                            activeSignatureIndexes.forEach { index ->
                                 Column(
                                     modifier = Modifier.width(145.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(modelTwoSignatureLineSpacing.dp)
                                 ) {
-                                    listOf(
-                                        modelTwoSignatureRanks[index].ifBlank { "الرتبة" },
-                                        modelTwoSignatureNames[index].ifBlank { "الاسم" },
-                                        modelTwoSignatureRoles[index].ifBlank { "الصفة" }
-                                    ).forEach { label ->
-                                        Text(
-                                            label,
-                                            fontSize = modelTwoSignatureFontSize.sp,
-                                            fontWeight = if (modelTwoSignatureBold) FontWeight.Bold else FontWeight.Normal,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2
-                                        )
-                                    }
+                                    listOf(modelTwoSignatureRanks[index], modelTwoSignatureNames[index], modelTwoSignatureRoles[index])
+                                        .filter { it.isNotBlank() }
+                                        .forEach { label ->
+                                            Text(
+                                                label,
+                                                fontSize = modelTwoSignatureFontSize.sp,
+                                                color = modelTwoSignatureTextColor,
+                                                fontWeight = if (modelTwoSignatureBold) FontWeight.Bold else FontWeight.Normal,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2
+                                            )
+                                        }
                                 }
                             }
+                            if (activeSignatureIndexes.isEmpty()) {
+                                Text("لا توجد مسميات توقيع مضافة.", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
-                    }
                     Text("حجم خط مسميات التوقيع: ${modelTwoSignatureFontSize.toInt()}", fontWeight = FontWeight.SemiBold)
                     Slider(
                         value = modelTwoSignatureFontSize,
@@ -1820,6 +1871,15 @@ fun PersonnelReportsTabScreen(
                             }
                         )
                         Text("استخدام خط عريض للتواقيع")
+                    }
+                    Text("لون مسميات التوقيع", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(Color.Black, Color(0xFF1D4ED8), Color(0xFF166534), Color(0xFF7C2D12), Color(0xFF6B21A8)).forEach { color ->
+                            Box(Modifier.size(30.dp).background(color, RoundedCornerShape(6.dp)).clickable {
+                                modelTwoSignatureTextColor = color
+                                modelTwoSignaturePrefs.edit().putInt("signatureColor", color.toArgb()).apply()
+                            })
+                        }
                     }
                     Text("موضع التواقيع في التقرير", fontWeight = FontWeight.SemiBold)
                     Row(
