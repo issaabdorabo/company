@@ -560,12 +560,13 @@ fun MultiDeviceControlSection(
                             manageableMembers = managedWorkspaceMembers.filterNot { it.userId == slot.id },
                             personnelMainUnits = permissionMainUnits,
                             currentTimeMillis = nowMillis,
-                            onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories, requireInternet ->
+                            onUpdatePermissions = { add, inward, disburse, editLegacy, backup, allWarehouses, grants, editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories, requireInternet, importItemUnits ->
                                 viewModel.updateSubDevicePermissions(
                                     slot.id, add, inward, disburse, editLegacy, backup, allWarehouses, grants,
                                     editInventory, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
                                     canManageUnitsAndCategories = manageUnitsAndCategories,
-                                    requireInternetForModifications = requireInternet
+                                    requireInternetForModifications = requireInternet,
+                                    canImportItemUnits = importItemUnits
                                 )
                             },
                             onKick = { deviceToKick = slot },
@@ -850,6 +851,7 @@ fun MultiDeviceControlSection(
                                         sessionToken = "",
                                         isClaimed = true,
                                         canAddItems = member.canAddItems,
+                                        canImportItemUnits = member.canImportItemUnits
                                         canEditDelete = member.canEditDelete,
                                         canDeleteItem = member.canDeleteItem,
                                         canEditCatalogItems = member.canEditCatalogItems,
@@ -865,7 +867,7 @@ fun MultiDeviceControlSection(
                                     itemCategories = permissionCategories,
                                     personnelMainUnits = permissionMainUnits,
                                     currentTimeMillis = nowMillis,
-                                    onUpdatePermissions = { add, _, _, editGeneral, backup, _, grants, _, deleteItem, _, _, _, _, editCatalog, manageUnits, requireInternet ->
+                                    onUpdatePermissions = { add, _, _, editGeneral, backup, _, grants, _, deleteItem, _, _, _, _, editCatalog, manageUnits, requireInternet, importItemUnits ->
                                         viewModel.saveManagedWorkspaceMemberPermissions(
                                             memberUserId = member.userId,
                                             warehousePermissions = grants,
@@ -874,6 +876,7 @@ fun MultiDeviceControlSection(
                                             canDeleteItem = deleteItem,
                                             canEditCatalogItems = editCatalog,
                                             canManageUnitsAndCategories = manageUnits,
+                                            canImportItemUnits = importItemUnits,
                                             canBackup = backup,
                                             requireInternetForModifications = requireInternet
                                         )
@@ -938,12 +941,13 @@ fun MultiDeviceControlSection(
             isSaving = isApprovingAccountJoinRequest,
             permissionEditingEnabled = isCloudConnected,
             onDismiss = { if (!isApprovingAccountJoinRequest) requestToApprove = null },
-            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
+            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories, importItemUnits ->
                 val approvedRequest = request.copy(deviceName = name)
                 viewModel.approveAccountJoinRequest(
                     approvedRequest, canAdd, canInward, canDisburse, legacyEdit, canBackup,
                     allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
-                    canManageUnitsAndCategories = manageUnitsAndCategories
+                    canManageUnitsAndCategories = manageUnitsAndCategories,
+                    canImportItemUnits = importItemUnits
                 )
             }
         )
@@ -958,11 +962,12 @@ fun MultiDeviceControlSection(
             existingDeviceNames = linkedSubDevices.map { it.deviceName },
             permissionEditingEnabled = isCloudConnected,
             onDismiss = { showCreateSubDialog = false },
-            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories ->
+            onCreate = { name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog, manageUnitsAndCategories, importItemUnits ->
                 viewModel.createSubDeviceSlot(
                     name, canAdd, canInward, canDisburse, legacyEdit, canBackup, allWarehouses, grants,
                     false, deleteItem, editIssue, deleteIssue, editSupply, deleteSupply, editCatalog,
-                    canManageUnitsAndCategories = manageUnitsAndCategories
+                    canManageUnitsAndCategories = manageUnitsAndCategories,
+                    canImportItemUnits = importItemUnits
                 )
                 showCreateSubDialog = false
             }
@@ -1054,7 +1059,7 @@ private fun SubDeviceManagementCard(
     manageableMembers: List<ManagedSubDeviceMember> = emptyList(),
     personnelMainUnits: List<String>,
     currentTimeMillis: Long,
-    onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onUpdatePermissions: (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onKick: () -> Unit,
     onReactivate: () -> Unit,
     onDelete: () -> Unit,
@@ -1069,6 +1074,7 @@ private fun SubDeviceManagementCard(
     restrictedPersonnelUnitWarehouseIds: Set<Long> = emptySet()
 ) {
     var canAddItems by remember(slot.id, slot.canAddItems) { mutableStateOf(slot.canAddItems) }
+    var canImportItemUnits by remember(slot.id, slot.canImportItemUnits) { mutableStateOf(slot.canImportItemUnits) }
     var canBackup by remember(slot.id, slot.canBackup) { mutableStateOf(slot.canBackup) }
     var requireInternetForModifications by remember(slot.id, slot.requireInternetForModifications) {
         mutableStateOf(slot.requireInternetForModifications)
@@ -1138,6 +1144,7 @@ private fun SubDeviceManagementCard(
     fun publish(
         nextGrants: List<WarehousePermission> = grants,
         nextCanAddItems: Boolean = canAddItems,
+        nextCanImportItemUnits: Boolean = canImportItemUnits,
         nextCanBackup: Boolean = canBackup,
         nextCanViewAll: Boolean = canViewAll,
         nextDeleteItem: Boolean = deleteItem,
@@ -1156,7 +1163,8 @@ private fun SubDeviceManagementCard(
                     requireInternetForModifications = nextRequireInternetForModifications
                 )
             }, false, nextDeleteItem, false, false, false, false,
-            nextEditCatalogItems, nextManageUnitsAndCategories, nextRequireInternetForModifications
+            nextEditCatalogItems, nextManageUnitsAndCategories, nextRequireInternetForModifications,
+            nextCanImportItemUnits
         )
     }
     Surface(
@@ -1228,6 +1236,7 @@ private fun SubDeviceManagementCard(
                     publish(nextRequireInternetForModifications = enabled)
                 }
                 PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAddItems, enabled = permissionEditingEnabled && (globalGrantLimits?.canAddItems ?: true)) { enabled -> canAddItems = enabled; publish(nextCanAddItems = enabled) }
+                PermissionSwitchRow("استيراد وحدات الأصناف من Excel", canImportItemUnits, enabled = permissionEditingEnabled && (globalGrantLimits?.canImportItemUnits ?: true)) { enabled -> canImportItemUnits = enabled; publish(nextCanImportItemUnits = enabled) }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", editCatalogItems, enabled = permissionEditingEnabled && (globalGrantLimits?.canEditCatalogItems ?: true)) { enabled -> editCatalogItems = enabled; publish(nextEditCatalogItems = enabled) }
                 PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", manageUnitsAndCategories, enabled = permissionEditingEnabled && (globalGrantLimits?.canManageUnitsAndCategories ?: true)) { enabled -> manageUnitsAndCategories = enabled; publish(nextManageUnitsAndCategories = enabled) }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", editGeneral, enabled = permissionEditingEnabled && (globalGrantLimits?.canEditDelete ?: true)) { enabled -> editGeneral = enabled; publish(nextEditGeneral = enabled) }
@@ -1584,10 +1593,11 @@ private fun CreateSubDeviceDialog(
     isSaving: Boolean = false,
     permissionEditingEnabled: Boolean = true,
     onDismiss: () -> Unit,
-    onCreate: (String, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit
+    onCreate: (String, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, List<WarehousePermission>, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     var canAdd by remember { mutableStateOf(false) }
+    var canImportItemUnits by remember { mutableStateOf(false) }
     var canInward by remember { mutableStateOf(false) }
     var canDisburse by remember { mutableStateOf(false) }
     var canEditCatalogItems by remember { mutableStateOf(false) }
@@ -1611,6 +1621,7 @@ private fun CreateSubDeviceDialog(
                 if (duplicateName) Text("هذا الاسم مستخدم لجهاز مسجل مسبقاً. اختر اسماً مختلفاً.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 Text("الصلاحيات العامة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 PermissionSwitchRow("إضافة صنف جديد إلى دليل الأصناف", canAdd, enabled = permissionEditingEnabled) { canAdd = it }
+                PermissionSwitchRow("استيراد وحدات الأصناف من Excel", canImportItemUnits, enabled = permissionEditingEnabled) { canImportItemUnits = it }
                 PermissionSwitchRow("تعديل بيانات الأصناف داخل الدليل", canEditCatalogItems, enabled = permissionEditingEnabled) { canEditCatalogItems = it }
                 PermissionSwitchRow("إدارة وحدات القياس والتصنيفات (إضافة وتعديل وحذف)", canManageUnitsAndCategories, enabled = permissionEditingEnabled) { canManageUnitsAndCategories = it }
                 PermissionSwitchRow("تعديل وحذف البيانات العامة الأخرى (الموردون والجهات)", canEditGeneral, enabled = permissionEditingEnabled) { canEditGeneral = it }
@@ -1632,7 +1643,7 @@ private fun CreateSubDeviceDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, false, false, false, false, canEditCatalogItems, canManageUnitsAndCategories)
+                    onCreate(name, canAdd, canInward, canDisburse, canEditGeneral, canBackup, allWarehouses, grants, canDeleteItem, false, false, false, false, canEditCatalogItems, canManageUnitsAndCategories, canImportItemUnits)
                 },
                 enabled = permissionEditingEnabled && !isSaving && name.trim().isNotBlank() &&
                     !existingDeviceNames.any { it.trim().equals(name.trim(), ignoreCase = true) },
