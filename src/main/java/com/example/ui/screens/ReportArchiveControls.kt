@@ -45,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -908,9 +907,7 @@ internal fun ReportArchiveControls(
                         Tab(selected = archiveTab == 2, onClick = { archiveTab = 2; archiveCategoryFilter = "ALL" }, text = { Text("المقارنات المحفوظة") })
                     }
                     if (activeCategoryKeys.isNotEmpty()) {
-                        val selectedCategoryTab = if (archiveCategoryFilter == "ALL") 0
-                            else (activeCategoryKeys.indexOf(archiveCategoryFilter) + 1).coerceAtLeast(0)
-                        ScrollableTabRow(selectedTabIndex = selectedCategoryTab, edgePadding = 0.dp) {
+                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                             Tab(
                                 selected = archiveCategoryFilter == "ALL",
                                 onClick = { archiveCategoryFilter = "ALL" },
