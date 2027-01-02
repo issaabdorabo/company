@@ -274,38 +274,40 @@ object PersonnelModelTwoReportGenerator {
                     drawCell(canvas, l, groupedTotalsTop, r, groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
                     drawText(canvas, combined.toString(), l, r, groupedTotalsTop + 16f, boldPaint)
                 }
-                val shouldDrawSignatures = showSignatures && when (signaturePlacement.uppercase()) {
-                    "FIRST" -> pageIndex == 0
-                    "ALL" -> true
-                    else -> pageIndex == pages.lastIndex
-                }
-                if (shouldDrawSignatures) {
-                    val signatureTop = groupedTotalsTop + rowHeight + effectiveSignatureTopSpacing
-                    val signatureWidth = (pageWidth - margin * 2) / 4f
-                    val signaturePaint = paint(
-                        android.graphics.Color.BLACK,
-                        effectiveSignatureFontSize,
-                        signatureBold
+            }
+            val shouldDrawSignatures = showSignatures && when (signaturePlacement.uppercase()) {
+                "FIRST" -> pageIndex == 0
+                "ALL" -> true
+                else -> pageIndex == pages.lastIndex
+            }
+            if (shouldDrawSignatures) {
+                val pageRowsBottom = bodyTop + pageRows.size * rowHeight
+                val totalsHeight = if (pageIndex == pages.lastIndex) rowHeight * 2f else 0f
+                val signatureTop = pageRowsBottom + totalsHeight + effectiveSignatureTopSpacing
+                val signatureWidth = (pageWidth - margin * 2) / 4f
+                val signaturePaint = paint(
+                    android.graphics.Color.BLACK,
+                    effectiveSignatureFontSize,
+                    signatureBold
+                )
+                repeat(4) { index ->
+                    val l = pageWidth - margin - (index + 1) * signatureWidth
+                    val r = pageWidth - margin - index * signatureWidth
+                    val labels = listOf(
+                        signatureRanks.getOrNull(index).orEmpty().ifBlank { "الرتبة" },
+                        signatureNames.getOrNull(index).orEmpty().ifBlank { "الاسم" },
+                        signatureRoles.getOrNull(index).orEmpty().ifBlank { "الصفة" }
                     )
-                    repeat(4) { index ->
-                        val l = pageWidth - margin - (index + 1) * signatureWidth
-                        val r = pageWidth - margin - index * signatureWidth
-                        val labels = listOf(
-                            signatureRanks.getOrNull(index).orEmpty().ifBlank { "الرتبة" },
-                            signatureNames.getOrNull(index).orEmpty().ifBlank { "الاسم" },
-                            signatureRoles.getOrNull(index).orEmpty().ifBlank { "الصفة" }
+                    labels.forEachIndexed { lineIndex, label ->
+                        drawText(
+                            canvas,
+                            label,
+                            l,
+                            r,
+                            signatureTop + 16f + lineIndex * (effectiveSignatureFontSize + effectiveSignatureLineSpacing),
+                            signaturePaint,
+                            maxCharacters = 28
                         )
-                        labels.forEachIndexed { lineIndex, label ->
-                            drawText(
-                                canvas,
-                                label,
-                                l,
-                                r,
-                                signatureTop + 16f + lineIndex * (effectiveSignatureFontSize + effectiveSignatureLineSpacing),
-                                signaturePaint,
-                                maxCharacters = 28
-                            )
-                        }
                     }
                 }
             }
