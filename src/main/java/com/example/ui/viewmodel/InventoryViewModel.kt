@@ -2768,7 +2768,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         foregroundCollaborationSyncJob = viewModelScope.launch(Dispatchers.IO) {
             awaitLocalDatabaseStartupReadiness()
             runCatchingCancellable { SupabaseAuthClient.awaitInitialization() }
+            var nextSyncAt = System.currentTimeMillis()
             while (isActive) {
+                val waitUntilNextSync = (nextSyncAt - System.currentTimeMillis()).coerceAtLeast(0L)
+                if (waitUntilNextSync > 0L) delay(waitUntilNextSync)
+                // Keep a three-second start-to-start cadence without overlapping sync batches.
+                nextSyncAt = System.currentTimeMillis() + 3_000L
                 val userId = SupabaseAuthClient.currentUserIdOrNull()
                 val workspaceId = preferences.getSupabaseWorkspaceId()
                 val deviceId = preferences.getSupabaseDeviceId()
@@ -2792,7 +2797,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                 }
-                delay(3_000L)
             }
         }
     }
