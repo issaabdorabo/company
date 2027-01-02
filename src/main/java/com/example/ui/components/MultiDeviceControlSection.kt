@@ -851,7 +851,7 @@ fun MultiDeviceControlSection(
                                         sessionToken = "",
                                         isClaimed = true,
                                         canAddItems = member.canAddItems,
-                                        canImportItemUnits = member.canImportItemUnits
+                                        canImportItemUnits = member.canImportItemUnits,
                                         canEditDelete = member.canEditDelete,
                                         canDeleteItem = member.canDeleteItem,
                                         canEditCatalogItems = member.canEditCatalogItems,
