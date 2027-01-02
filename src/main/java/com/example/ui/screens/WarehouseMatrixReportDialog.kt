@@ -1681,46 +1681,92 @@ internal fun WarehouseMatrixReportDialog(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("خط التوقيع", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                Box {
-                                    IconButton(onClick = { signatureFontMenuExpanded = true }) {
-                                        Icon(Icons.Default.FormatSize, contentDescription = "اختيار حجم خط التوقيع")
-                                    }
-                                    DropdownMenu(expanded = signatureFontMenuExpanded, onDismissRequest = { signatureFontMenuExpanded = false }) {
-                                        (10..20).forEach { size -> DropdownMenuItem(text = { Text("$size") }, onClick = {
-                                            signatureFontSize = size.toFloat()
-                                            signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
-                                            signatureFontMenuExpanded = false
-                                        }) }
+                            @Composable
+                            fun FontSizeControl(
+                                target: String,
+                                label: String,
+                                size: Int,
+                                range: IntRange,
+                                onSelect: (Int) -> Unit
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text("$label $size", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    Box {
+                                        IconButton(onClick = { fontMenuTarget = target }) {
+                                            Icon(Icons.Default.FormatSize, contentDescription = "اختيار حجم خط $label")
+                                        }
+                                        DropdownMenu(
+                                            expanded = fontMenuTarget == target,
+                                            onDismissRequest = { fontMenuTarget = "" }
+                                        ) {
+                                            range.forEach { value ->
+                                                DropdownMenuItem(text = { Text("$value") }, onClick = {
+                                                    onSelect(value)
+                                                    fontMenuTarget = ""
+                                                })
+                                            }
+                                        }
                                     }
                                 }
-                                Text("${signatureFontSize.toInt()} نقطة", style = MaterialTheme.typography.labelSmall)
-                                IconButton(onClick = {
-                                    signatureBold = !signatureBold
-                                    signaturePrefs.edit().putBoolean("signatureBold", signatureBold).apply()
-                                }) {
-                                    Icon(Icons.Default.FormatBold, contentDescription = "تبديل عريض أو عادي لمسميات التوقيع",
-                                        tint = if (signatureBold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Spacer(Modifier.weight(1f))
-                                Text("ارتفاع الصف ${reportRowHeight.toInt()}", style = MaterialTheme.typography.labelSmall)
                             }
-                            Slider(value = reportRowHeight, onValueChange = {
-                                reportRowHeight = it; signaturePrefs.edit().putFloat("rowHeight", it).apply()
-                            }, valueRange = 18f..42f, steps = 11)
-                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FontSizeControl("title", "العنوان", titleFontSize.toInt(), 10..30) {
+                                    titleFontSize = it.toFloat(); signaturePrefs.edit().putFloat("titleFontSize", titleFontSize).apply()
+                                }
+                                FontSizeControl("heading", "العناوين", headingFontSize.toInt(), 8..24) {
+                                    headingFontSize = it.toFloat(); signaturePrefs.edit().putFloat("headingFontSize", headingFontSize).apply()
+                                }
+                                FontSizeControl("item", "الأصناف", itemNameFontSize.toInt(), 8..24) {
+                                    itemNameFontSize = it.toFloat(); signaturePrefs.edit().putFloat("itemNameFontSize", itemNameFontSize).apply()
+                                }
+                                FontSizeControl("data", "البيانات", tableDataFontSize.toInt(), 8..24) {
+                                    tableDataFontSize = it.toFloat(); signaturePrefs.edit().putFloat("tableDataFontSize", tableDataFontSize).apply()
+                                }
+                                FontSizeControl("total", "الإجمالي", totalFontSize.toInt(), 8..24) {
+                                    totalFontSize = it.toFloat(); signaturePrefs.edit().putFloat("totalFontSize", totalFontSize).apply()
+                                }
+                                FontSizeControl("signature", "التوقيع", signatureFontSize.toInt(), 10..20) {
+                                    signatureFontSize = it.toFloat(); signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("ارتفاع الصفوف: ${reportRowHeight.toInt()}", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.weight(1f))
+                                Slider(
+                                    modifier = Modifier.weight(1.5f),
+                                    value = reportRowHeight,
+                                    onValueChange = { reportRowHeight = it; signaturePrefs.edit().putFloat("rowHeight", it).apply() },
+                                    valueRange = 18f..42f,
+                                    steps = 11
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 @Composable
                                 fun StyleToggle(label: String, checked: Boolean, onClick: () -> Unit) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         IconButton(onClick = onClick) {
-                                            Icon(Icons.Default.FormatBold, contentDescription = label,
-                                                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Icon(
+                                                Icons.Default.FormatBold,
+                                                contentDescription = "تبديل الخط العريض: $label",
+                                                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                     }
+                                }
+                                StyleToggle("العنوان", titleBold) {
+                                    titleBold = !titleBold; signaturePrefs.edit().putBoolean("titleBold", titleBold).apply()
                                 }
                                 StyleToggle("العناوين", headingsBold) {
                                     headingsBold = !headingsBold; signaturePrefs.edit().putBoolean("headingsBold", headingsBold).apply()
@@ -1734,15 +1780,83 @@ internal fun WarehouseMatrixReportDialog(
                                 StyleToggle("الإجمالي", totalsBold) {
                                     totalsBold = !totalsBold; signaturePrefs.edit().putBoolean("totalsBold", totalsBold).apply()
                                 }
+                                StyleToggle("التوقيعات", signatureBold) {
+                                    signatureBold = !signatureBold; signaturePrefs.edit().putBoolean("signatureBold", signatureBold).apply()
+                                }
                             }
-                            Text("تكرار عنوان التقرير", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text("نوع الخط", style = MaterialTheme.typography.labelSmall)
+                                Box {
+                                    OutlinedButton(onClick = { fontFamilyMenuExpanded = true }) {
+                                        Text(when (textFontFamily) {
+                                            "serif" -> "Serif"
+                                            "monospace" -> "Monospace"
+                                            else -> "Sans"
+                                        })
+                                    }
+                                    DropdownMenu(
+                                        expanded = fontFamilyMenuExpanded,
+                                        onDismissRequest = { fontFamilyMenuExpanded = false }
+                                    ) {
+                                        listOf("sans-serif" to "Sans", "serif" to "Serif", "monospace" to "Monospace").forEach { (value, label) ->
+                                            DropdownMenuItem(text = { Text(label) }, onClick = {
+                                                textFontFamily = value
+                                                signaturePrefs.edit().putString("fontFamily", value).apply()
+                                                fontFamilyMenuExpanded = false
+                                            })
+                                        }
+                                    }
+                                }
+                                Text("لون النص", style = MaterialTheme.typography.labelSmall)
+                                listOf(
+                                    "signature" to "التوقيع",
+                                    "title" to "العنوان",
+                                    "heading" to "الرؤوس",
+                                    "item" to "الأصناف",
+                                    "data" to "البيانات",
+                                    "total" to "الإجمالي"
+                                ).forEach { (target, label) ->
+                                    FilterChip(
+                                        selected = colorTarget == target,
+                                        onClick = { colorTarget = target },
+                                        label = { Text(label, fontSize = 10.sp, maxLines = 1) }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                textColorPalette.forEach { color ->
+                                    Box(
+                                        modifier = Modifier.size(28.dp)
+                                            .background(color, RoundedCornerShape(6.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                when (colorTarget) {
+                                                    "signature" -> { signatureTextColor = color; signaturePrefs.edit().putInt("signatureTextColor", color.toArgb()).apply() }
+                                                    "title" -> { titleTextColor = color; signaturePrefs.edit().putInt("titleTextColor", color.toArgb()).apply() }
+                                                    "heading" -> { headingTextColor = color; signaturePrefs.edit().putInt("headingTextColor", color.toArgb()).apply() }
+                                                    "item" -> { itemNameTextColor = color; signaturePrefs.edit().putInt("itemNameTextColor", color.toArgb()).apply() }
+                                                    "data" -> { tableDataTextColor = color; signaturePrefs.edit().putInt("tableDataTextColor", color.toArgb()).apply() }
+                                                    "total" -> { totalTextColor = color; signaturePrefs.edit().putInt("totalTextColor", color.toArgb()).apply() }
+                                                }
+                                            }
+                                    )
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("تكرار العنوان", style = MaterialTheme.typography.labelSmall)
                                 FilterChip(selected = titleRepeatPlacement == "FIRST", onClick = {
                                     titleRepeatPlacement = "FIRST"; signaturePrefs.edit().putString("titleRepeatPlacement", titleRepeatPlacement).apply()
-                                }, label = { Text("الورقة الأولى فقط") })
+                                }, label = { Text("الأولى") })
                                 FilterChip(selected = titleRepeatPlacement == "ALL", onClick = {
                                     titleRepeatPlacement = "ALL"; signaturePrefs.edit().putString("titleRepeatPlacement", titleRepeatPlacement).apply()
-                                }, label = { Text("جميع الأوراق") })
+                                }, label = { Text("الكل") })
                             }
                             MatrixTablePreview(
                                 modifier = Modifier.weight(1f),
