@@ -2318,8 +2318,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canEditSupplyVoucher: Boolean = canEditDelete,
         canDeleteSupplyVoucher: Boolean = canEditDelete,
         canEditCatalogItems: Boolean = false,
-        ca        canImportItemUnits: Boolean = false,
-nManageUnitsAndCategories: Boolean = false,
+        canManageUnitsAndCategories: Boolean = false,
+        canImportItemUnits: Boolean = false,
         requireInternetForModifications: Boolean = false
     ) {
         viewModelScope.launch {
