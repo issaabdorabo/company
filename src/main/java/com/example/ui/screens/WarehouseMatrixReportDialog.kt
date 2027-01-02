@@ -1205,9 +1205,21 @@ internal fun WarehouseMatrixReportDialog(
     val localMatrixCategoryKeys = localMatrixCategoryCounts.keys.sortedBy { key ->
         localReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
     }
-    val remoteMatrixCategoryCounts = remember(remoteOnlyReports) { remoteOnlyReports.groupingBy { it.categoryKey }.eachCount() }
-    val remoteMatrixCategoryKeys = remoteMatrixCategoryCounts.keys.sortedBy { key ->
-        remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+    val pendingCloudUploadReports = remember(localReports, cloudReferences) {
+        localReports.filter { local ->
+            cloudReferences.none {
+                it.categoryKey == local.categoryKey && it.month == local.month && it.year == local.year &&
+                    it.revision > 0L && it.revision == local.json.optLong("revision", 0L)
+            }
+        }
+    }
+    val cloudMatrixCategoryCounts = remember(remoteOnlyReports, pendingCloudUploadReports) {
+        (remoteOnlyReports.map { it.categoryKey } + pendingCloudUploadReports.map { it.categoryKey })
+            .groupingBy { it }.eachCount()
+    }
+    val cloudMatrixCategoryKeys = cloudMatrixCategoryCounts.keys.sortedBy { key ->
+        remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category
+            ?: pendingCloudUploadReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
     }
     val savedComparisonCategoryCounts = remember(savedComparisons) { savedComparisons.groupingBy { it.categoryKey }.eachCount() }
     val savedComparisonCategoryKeys = savedComparisonCategoryCounts.keys.sortedBy { key ->
@@ -1232,6 +1244,9 @@ internal fun WarehouseMatrixReportDialog(
         localArchiveCategoryFilter == "ALL" || it.categoryKey == localArchiveCategoryFilter
     }
     val filteredRemoteMatrixReports = remoteOnlyReports.filter {
+        cloudArchiveCategoryFilter == "ALL" || it.categoryKey == cloudArchiveCategoryFilter
+    }
+    val filteredPendingCloudUploadReports = pendingCloudUploadReports.filter {
         cloudArchiveCategoryFilter == "ALL" || it.categoryKey == cloudArchiveCategoryFilter
     }
     val filteredSavedComparisons = savedComparisons.filter {
