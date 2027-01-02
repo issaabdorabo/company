@@ -956,6 +956,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.VIEW_REPORTS -> false
                         DeviceAction.BACKUP_RESTORE -> perms.canBackup
                         DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
+                        DeviceAction.IMPORT_ITEM_UNITS -> perms.canImportItemUnits
                         DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems
                         DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
                         DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL -> false
@@ -985,6 +986,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     false
                 } else when (action) {
                     DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems && grant.canView
+                    DeviceAction.IMPORT_ITEM_UNITS -> perms.canImportItemUnits && grant.canView
                     DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems && grant.canView
                     DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories && grant.canView
                     DeviceAction.INWARD -> grant.canView && grant.canInward
@@ -1032,6 +1034,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         } else when (action) {
             DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
+            DeviceAction.IMPORT_ITEM_UNITS -> perms.canImportItemUnits
             DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems
             DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
             DeviceAction.INWARD -> perms.warehousePermissions.any { it.canView && it.canInward }
@@ -1480,6 +1483,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                                 val key = if (permissions.containsKey("canAddCatalogItem")) "canAddCatalogItem" else "canAddItems"
                                 permissions[key]?.toString()?.toBoolean() == true
                             },
+                            canImportItemUnits = remoteGrants.any { it.permissions["canImportItemUnits"]?.toString()?.toBoolean() == true },
                             canInward = warehouseGrants.any { it.canInward },
                             canDisburse = warehouseGrants.any { it.canDisburse },
                             canEditDelete = warehouseGrants.any { it.canEdit },
@@ -1554,7 +1558,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canEditSupplyVoucher: Boolean,
         canDeleteSupplyVoucher: Boolean,
         canEditCatalogItems: Boolean,
-        canManageUnitsAndCategories: Boolean = false
+        canManageUnitsAndCategories: Boolean = false,
+        canImportItemUnits: Boolean = false
     ) {
         // Prevent rapid repeated taps from submitting duplicate approvals.
         if (_isApprovingAccountJoinRequest.value) return
@@ -1582,6 +1587,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     slot.canViewAllWarehouses || slot.warehousePermissions.any { it.canView }
                 }
                 val restoredCanAddItems = previousPermissionProfile?.canAddItems ?: canAddItems
+                val restoredCanImportItemUnits = previousPermissionProfile?.canImportItemUnits ?: canImportItemUnits
                 val restoredCanInward = previousPermissionProfile?.canInward ?: canInward
                 val restoredCanDisburse = previousPermissionProfile?.canDisburse ?: canDisburse
                 val restoredCanEditDelete = previousPermissionProfile?.canEditDelete ?: canEditDelete
@@ -1619,6 +1625,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     isKicked = false,
                     wasUnlinked = false,
                     canAddItems = restoredCanAddItems,
+                    canImportItemUnits = restoredCanImportItemUnits,
                     canInward = restoredCanInward,
                     canDisburse = restoredCanDisburse,
                     canEditDelete = restoredCanEditDelete,
@@ -1905,7 +1912,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canEditSupplyVoucher: Boolean = canEditDelete,
         canDeleteSupplyVoucher: Boolean = canEditDelete,
         canEditCatalogItems: Boolean = false,
-        canManageUnitsAndCategories: Boolean = false
+        canManageUnitsAndCategories: Boolean = false,
+        canImportItemUnits: Boolean = false
     ) {
         // Pairing is a user-requested cloud transaction. Run it in the Application scope
         // so a transient screen/ViewModel lifecycle cancellation cannot cancel Firebase Task.await().
@@ -1930,6 +1938,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 isClaimed = false,
                 isKicked = false,
                 canAddItems = canAddItems,
+                canImportItemUnits = canImportItemUnits,
                 canInward = canInward,
                 canDisburse = canDisburse,
                 canEditDelete = canEditDelete,
@@ -2160,6 +2169,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (index >= 0) {
                 val updated = current[index].copy(
                     canAddItems = member.canAddItems,
+                    canImportItemUnits = member.canImportItemUnits,
                     canEditDelete = member.canEditDelete,
                     canDeleteItem = member.canDeleteItem,
                     canEditCatalogItems = member.canEditCatalogItems,
@@ -2213,6 +2223,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canDeleteItem: Boolean = false,
         canEditCatalogItems: Boolean = false,
         canManageUnitsAndCategories: Boolean = false,
+        canImportItemUnits: Boolean = false,
         canBackup: Boolean = false,
         requireInternetForModifications: Boolean = false
     ) {
@@ -2253,6 +2264,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             permissions = DevicePermissions(
                                 isMainDevice = false,
                                 canAddItems = canAddItems,
+                                canImportItemUnits = canImportItemUnits,
                                 canEditDelete = canEditDelete,
                                 canDeleteItem = canDeleteItem,
                                 canEditCatalogItems = canEditCatalogItems,
@@ -2306,7 +2318,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         canEditSupplyVoucher: Boolean = canEditDelete,
         canDeleteSupplyVoucher: Boolean = canEditDelete,
         canEditCatalogItems: Boolean = false,
-        canManageUnitsAndCategories: Boolean = false,
+        ca        canImportItemUnits: Boolean = false,
+nManageUnitsAndCategories: Boolean = false,
         requireInternetForModifications: Boolean = false
     ) {
         viewModelScope.launch {
@@ -7157,6 +7170,7 @@ enum class DeviceAction {
     EDIT_GENERAL_PUBLIC_DATA,
     EDIT_CATALOG_ITEMS,
     MANAGE_UNITS_AND_CATEGORIES,
+    IMPORT_ITEM_UNITS,
     EDIT_INVENTORY,
     EDIT_SERIALS,
     EXCLUDE_SERIAL_UNITS,
