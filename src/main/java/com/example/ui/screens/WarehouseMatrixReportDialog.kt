@@ -1875,6 +1875,13 @@ internal fun WarehouseMatrixReportDialog(
                                 roles = signatureRoles.toList(),
                                 signaturePagePlacement = signaturePagePlacement,
                                 signatureFontSize = signatureFontSize,
+                                titleFontSize = titleFontSize,
+                                headingFontSize = headingFontSize,
+                                itemNameFontSize = itemNameFontSize,
+                                tableDataFontSize = tableDataFontSize,
+                                totalFontSize = totalFontSize,
+                                textFontFamily = textFontFamily,
+                                titleBold = titleBold,
                                 signatureBold = signatureBold,
                                 headingsBold = headingsBold,
                                 itemNamesBold = itemNamesBold,
@@ -1882,6 +1889,12 @@ internal fun WarehouseMatrixReportDialog(
                                 totalsBold = totalsBold,
                                 rowHeight = reportRowHeight,
                                 titleRepeatPlacement = titleRepeatPlacement,
+                                titleTextColor = titleTextColor
+                                headingTextColor = headingTextColor
+                                itemNameTextColor = itemNameTextColor
+                                tableDataTextColor = tableDataTextColor
+                                totalTextColor = totalTextColor
+                                signatureTextColor = signatureTextColor,
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
                                 statusLabelColorFills = statusLabelColorFills.toMap(),
@@ -1922,13 +1935,26 @@ internal fun WarehouseMatrixReportDialog(
                                                      landscape = landscape,
                                                      signaturePagePlacement = signaturePagePlacement,
                                                      signatureFontSize = signatureFontSize,
+                                                     titleFontSize = titleFontSize,
+                                                     headingFontSize = headingFontSize,
+                                                     itemNameFontSize = itemNameFontSize,
+                                                     tableDataFontSize = tableDataFontSize,
+                                                     totalFontSize = totalFontSize,
+                                                     textFontFamily = textFontFamily,
+                                                     titleBold = titleBold,
                                                      signatureBold = signatureBold,
                                                      headingsBold = headingsBold,
                                                      itemNamesBold = itemNamesBold,
                                                      tableDataBold = tableDataBold,
                                                      totalsBold = totalsBold,
                                                      rowHeight = reportRowHeight,
-                                                     titleRepeatPlacement = titleRepeatPlacement
+                                                     titleRepeatPlacement = titleRepeatPlacement,
+                                                     titleTextColor = titleTextColor.toArgb()
+                                                     headingTextColor = headingTextColor.toArgb()
+                                                     itemNameTextColor = itemNameTextColor.toArgb()
+                                                     tableDataTextColor = tableDataTextColor.toArgb()
+                                                     totalTextColor = totalTextColor.toArgb()
+                                                     signatureTextColor = signatureTextColor.toArgb()
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1953,13 +1979,26 @@ internal fun WarehouseMatrixReportDialog(
                                                      landscape = landscape,
                                                      signaturePagePlacement = signaturePagePlacement,
                                                      signatureFontSize = signatureFontSize,
+                                                     titleFontSize = titleFontSize,
+                                                     headingFontSize = headingFontSize,
+                                                     itemNameFontSize = itemNameFontSize,
+                                                     tableDataFontSize = tableDataFontSize,
+                                                     totalFontSize = totalFontSize,
+                                                     textFontFamily = textFontFamily,
+                                                     titleBold = titleBold,
                                                      signatureBold = signatureBold,
                                                      headingsBold = headingsBold,
                                                      itemNamesBold = itemNamesBold,
                                                      tableDataBold = tableDataBold,
                                                      totalsBold = totalsBold,
                                                      rowHeight = reportRowHeight,
-                                                     titleRepeatPlacement = titleRepeatPlacement
+                                                     titleRepeatPlacement = titleRepeatPlacement,
+                                                     titleTextColor = titleTextColor.toArgb()
+                                                     headingTextColor = headingTextColor.toArgb()
+                                                     itemNameTextColor = itemNameTextColor.toArgb()
+                                                     tableDataTextColor = tableDataTextColor.toArgb()
+                                                     totalTextColor = totalTextColor.toArgb()
+                                                     signatureTextColor = signatureTextColor.toArgb()
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
@@ -2689,14 +2728,27 @@ private fun MatrixTablePreview(
     names: List<String>,
     roles: List<String>,
     signaturePagePlacement: String = "ALL",
-    signatureFontSize: Float = 12f,
+    signatureFontSize: Float = 10f,
+    titleFontSize: Float = 14f,
+    headingFontSize: Float = 18f,
+    itemNameFontSize: Float = 14f,
+    tableDataFontSize: Float = 14f,
+    totalFontSize: Float = 16f,
+    textFontFamily: String = "monospace",
+    titleBold: Boolean = true,
     signatureBold: Boolean = true,
-    headingsBold: Boolean = true,
+    headingsBold: Boolean = false,
     itemNamesBold: Boolean = true,
     tableDataBold: Boolean = false,
     totalsBold: Boolean = true,
-    rowHeight: Float = 22f,
-    titleRepeatPlacement: String = "FIRST",
+    rowHeight: Float = 40f,
+    titleRepeatPlacement: String = "ALL",
+    titleTextColor: Color = Color.Black,
+    headingTextColor: Color = Color.Black,
+    itemNameTextColor: Color = Color.Black,
+    tableDataTextColor: Color = Color.Black,
+    totalTextColor: Color = Color.Black,
+    signatureTextColor: Color = Color.Black,
     identityFill: Color = Color(0xFFEAF2F8),
     statusHeaderFills: Map<Int, Color> = emptyMap(),
     statusLabelColorFills: Map<String, Color> = emptyMap(),
@@ -2764,6 +2816,13 @@ private fun MatrixTablePreview(
         roles,
         signaturePagePlacement,
         signatureFontSize,
+        titleFontSize,
+        headingFontSize,
+        itemNameFontSize,
+        tableDataFontSize,
+        totalFontSize,
+        textFontFamily,
+        titleBold,
         signatureBold,
         headingsBold,
         itemNamesBold,
@@ -2771,6 +2830,12 @@ private fun MatrixTablePreview(
         totalsBold,
         rowHeight,
         titleRepeatPlacement,
+        titleTextColor,
+        headingTextColor,
+        itemNameTextColor,
+        tableDataTextColor,
+        totalTextColor,
+        signatureTextColor,
         identityArgb,
         previewStatusHeaderFills,
         previewColumnFills,
@@ -2814,13 +2879,26 @@ private fun MatrixTablePreview(
                     landscape = landscape,
                     signaturePagePlacement = signaturePagePlacement,
                     signatureFontSize = signatureFontSize,
+                    titleFontSize = titleFontSize,
+                    headingFontSize = headingFontSize,
+                    itemNameFontSize = itemNameFontSize,
+                    tableDataFontSize = tableDataFontSize,
+                    totalFontSize = totalFontSize,
+                    textFontFamily = textFontFamily,
+                    titleBold = titleBold,
                     signatureBold = signatureBold,
                     headingsBold = headingsBold,
                     itemNamesBold = itemNamesBold,
                     tableDataBold = tableDataBold,
                     totalsBold = totalsBold,
                     rowHeight = rowHeight,
-                    titleRepeatPlacement = titleRepeatPlacement
+                    titleRepeatPlacement = titleRepeatPlacement,
+                    titleTextColor = titleTextColor.toArgb()
+                    headingTextColor = headingTextColor.toArgb()
+                    itemNameTextColor = itemNameTextColor.toArgb()
+                    tableDataTextColor = tableDataTextColor.toArgb()
+                    totalTextColor = totalTextColor.toArgb()
+                    signatureTextColor = signatureTextColor.toArgb()
                 )
                 try {
                     renderMatrixPdfPages(pdfFile, targetWidth = 1400)
@@ -3015,14 +3093,27 @@ private object MatrixReportFiles {
         statusDataColorArgb: Map<String, Int> = emptyMap(),
         landscape: Boolean = true,
         signaturePagePlacement: String = "ALL",
-        signatureFontSize: Float = 12f,
+        signatureFontSize: Float = 10f,
+        titleFontSize: Float = 14f,
+        headingFontSize: Float = 18f,
+        itemNameFontSize: Float = 14f,
+        tableDataFontSize: Float = 14f,
+        totalFontSize: Float = 16f,
+        textFontFamily: String = "monospace",
+        titleBold: Boolean = true,
         signatureBold: Boolean = true,
-        headingsBold: Boolean = true,
+        headingsBold: Boolean = false,
         itemNamesBold: Boolean = true,
         tableDataBold: Boolean = false,
         totalsBold: Boolean = true,
-        rowHeight: Float = 22f,
-        titleRepeatPlacement: String = "FIRST"
+        rowHeight: Float = 40f,
+        titleRepeatPlacement: String = "ALL",
+        titleTextColor: Int = android.graphics.Color.BLACK,
+        headingTextColor: Int = android.graphics.Color.BLACK,
+        itemNameTextColor: Int = android.graphics.Color.BLACK,
+        tableDataTextColor: Int = android.graphics.Color.BLACK,
+        totalTextColor: Int = android.graphics.Color.BLACK,
+        signatureTextColor: Int = android.graphics.Color.BLACK
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
