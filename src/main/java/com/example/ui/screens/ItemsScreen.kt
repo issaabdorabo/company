@@ -711,13 +711,18 @@ fun ItemsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (isMainDevice) {
+            if (isMainDevice || devicePermissions.canImportItemUnits) {
                 OutlinedButton(
                     onClick = {
-                        serialExcelSelectedItem = null
-                        showSerialExcelModeDialog = true
+                        viewModel.checkPermission(
+                            action = DeviceAction.IMPORT_ITEM_UNITS,
+                            onDenied = { restrictedActionName = "استيراد وحدات الأصناف من Excel" }
+                        ) {
+                            serialExcelSelectedItem = null
+                            showSerialExcelModeDialog = true
+                        }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("import_item_units_btn")
                 ) { Text("استيراد وحدات الأصناف من Excel") }
             }
 
