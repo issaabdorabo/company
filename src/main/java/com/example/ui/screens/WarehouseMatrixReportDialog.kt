@@ -2787,7 +2787,7 @@ private fun MatrixTablePreview(
     val tableTop = 46f
     val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
     val rowsPerPage = (
-        ((pageHeight - 112f - 12f - dataTop - 22f - 16f) / 22f).toInt()
+        ((pageHeight - 112f - 12f - dataTop - rowHeight - 16f) / rowHeight.coerceAtLeast(1f)).toInt()
     ).coerceIn(1, 40)
     val previewStatusHeaderFills = remember(statusHeaderFills) {
         statusHeaderFills.mapValues { it.value.toArgb() }
@@ -3211,18 +3211,38 @@ private object MatrixReportFiles {
                 textSize = 9f
                 textAlign = Paint.Align.CENTER
             }
-            val boldTypeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            val normalTypeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            val headingTypeface = if (headingsBold) boldTypeface else normalTypeface
-            val titlePaint = Paint(paint).apply { textSize = 17f; typeface = headingTypeface }
-            val headerPaint = Paint(paint).apply { textSize = 10f; typeface = headingTypeface }
-            val verticalPaint = Paint(paint).apply { textSize = 10f; typeface = headingTypeface }
-            val itemNamePaint = Paint(paint).apply { textSize = 8.5f; typeface = if (itemNamesBold) boldTypeface else normalTypeface }
-            val cellPaint = Paint(paint).apply { textSize = 8.5f; typeface = if (tableDataBold) boldTypeface else normalTypeface }
-            val totalPaint = Paint(paint).apply { textSize = 9f; typeface = if (totalsBold) boldTypeface else normalTypeface }
+            val boldTypeface = Typeface.create(textFontFamily, Typeface.BOLD)
+            val normalTypeface = Typeface.create(textFontFamily, Typeface.NORMAL)
+            val titlePaint = Paint(paint).apply {
+                textSize = titleFontSize.coerceIn(10f, 30f)
+                color = titleTextColor
+                typeface = if (titleBold) boldTypeface else normalTypeface
+            }
+            val headerPaint = Paint(paint).apply {
+                textSize = headingFontSize.coerceIn(8f, 24f)
+                color = headingTextColor
+                typeface = if (headingsBold) boldTypeface else normalTypeface
+            }
+            val verticalPaint = Paint(headerPaint)
+            val itemNamePaint = Paint(paint).apply {
+                textSize = itemNameFontSize.coerceIn(8f, 24f)
+                color = itemNameTextColor
+                typeface = if (itemNamesBold) boldTypeface else normalTypeface
+            }
+            val cellPaint = Paint(paint).apply {
+                textSize = tableDataFontSize.coerceIn(8f, 24f)
+                color = tableDataTextColor
+                typeface = if (tableDataBold) boldTypeface else normalTypeface
+            }
+            val totalPaint = Paint(paint).apply {
+                textSize = totalFontSize.coerceIn(8f, 24f)
+                color = totalTextColor
+                typeface = if (totalsBold) boldTypeface else normalTypeface
+            }
             val signaturePaint = Paint(paint).apply {
                 typeface = if (signatureBold) boldTypeface else normalTypeface
                 textAlign = Paint.Align.CENTER
+                color = signatureTextColor
                 textSize = signatureFontSize.coerceIn(10f, 20f)
             }
 
