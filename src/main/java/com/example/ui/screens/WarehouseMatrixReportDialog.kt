@@ -2020,6 +2020,131 @@ internal fun WarehouseMatrixReportDialog(
                                         .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء ملف الفروقات PDF", Toast.LENGTH_LONG).show() }
                                 }
                             }) { Text("حفظ الفروقات PDF") }
+                            Button(
+                                onClick = {
+                                    val r = comparison ?: return@Button
+                                    val payload = JSONObject().apply {
+                                        put("reportType", "inventory_matrix_comparison")
+                                        put("reportTitle", r.title)
+                                        put("reportName", "مقارنة - ${r.category} - ${monthDisplay(r.month, r.year)}")
+                                        put("category", r.category)
+                                        put("categoryKey", r.categoryKey)
+                                        put("month", r.month)
+                                        put("year", r.year)
+                                        put("landscape", landscape)
+                                        put("headers", JSONArray(r.headers))
+                                        put("headerRows", JSONArray(r.headerRows.map { JSONArray(it) }))
+                                        put("headerGroups", JSONArray(r.groups.map {
+                                            JSONObject().put("label", it.label).put("start", it.startIndex).put("end", it.endIndex)
+                                        }))
+                                        put("statuses", JSONArray(r.statuses))
+                                        put("headerMergeRanges", JSONArray(r.headerMergeRanges))
+                                        put("columnFillArgb", JSONObject().apply {
+                                            r.columnFillArgb.forEach { (key, value) -> put(key.toString(), value) }
+                                        })
+                                        put("rows", JSONArray(r.rows.map { JSONArray(it) }))
+                                        put("totals", JSONArray(r.totals))
+                                        put("identityFillArgb", "FFDDE8F4")
+                                        put("signaturePagePlacement", "FIRST")
+                                    }.toString()
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { saveMatrixComparison(context, payload) } }
+                                            .onSuccess { saved ->
+                                                savedComparisons = loadSavedMatrixComparisons(context)
+                                                comparisonArchiveCategoryFilter = saved.categoryKey
+                                                page = "savedComparisons"
+                                                makeCenteredToast(context, "تم حفظ المقارنة ضمن فئة «${saved.category}».", Toast.LENGTH_LONG).show()
+                                            }
+                                            .onFailure {
+                                                makeCenteredToast(context, it.localizedMessage ?: "تعذر حفظ المقارنة", Toast.LENGTH_LONG).show()
+                                            }
+                                    }
+                                }
+                            ) { Text("حفظ المقارنة") }
+                        }
+                    }
+
+                    "savedComparisons" -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("المقارنات المحفوظة حسب الفئة", fontWeight = FontWeight.Bold)
+                            if (savedComparisons.isEmpty()) {
+                                Text("لا توجد مقارنات محفوظة حتى الآن.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (savedComparisonCategoryKeys.isNotEmpty()) {
+                                val categoryTabIndex = if (comparisonArchiveCategoryFilter == "ALL") 0
+                                    else (savedComparisonCategoryKeys.indexOf(comparisonArchiveCategoryFilter) + 1).coerceAtLeast(0)
+                                ScrollableTabRow(selectedTabIndex = categoryTabIndex, edgePadding = 0.dp) {
+                                    Tab(
+                                        selected = comparisonArchiveCategoryFilter == "ALL",
+                                        onClick = { comparisonArchiveCategoryFilter = "ALL" },
+                                        text = { Text("الكل (${savedComparisons.size})", maxLines = 1) }
+                                    )
+                                    savedComparisonCategoryKeys.forEach { key ->
+                                        val label = savedComparisons.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+                                        Tab(
+                                            selected = comparisonArchiveCategoryFilter == key,
+                                            onClick = { comparisonArchiveCategoryFilter = key },
+                                            text = { Text("$label (${savedComparisonCategoryCounts[key] ?: 0})", maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
+                            filteredSavedComparisons.forEach { item ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(item.title, fontWeight = FontWeight.Bold)
+                                        Text("الفئة: ${item.category} — ${monthDisplay(item.month, item.year)}", style = MaterialTheme.typography.bodySmall)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            IconButton(onClick = {
+                                                val json = JSONObject(item.payload)
+                                                scope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { createPdfForReport(json) } }
+                                                        .onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
+                                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذرت معاينة المقارنة", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }) { Icon(Icons.Default.Visibility, contentDescription = "معاينة المقارنة") }
+                                            IconButton(onClick = {
+                                                val json = JSONObject(item.payload)
+                                                scope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { createPdfForReport(json) } }
+                                                        .onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ المقارنة PDF") }
+                                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء PDF", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }) { Icon(Icons.Default.PictureAsPdf, contentDescription = "تصدير المقارنة PDF") }
+                                            IconButton(onClick = {
+                                                val json = JSONObject(item.payload)
+                                                scope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { createExcelForReport(json) } }
+                                                        .onSuccess { ReportGenerator.shareFile(context, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "حفظ المقارنة Excel") }
+                                                        .onFailure { makeCenteredToast(context, it.localizedMessage ?: "تعذر إنشاء Excel", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }) { Icon(Icons.Default.TableChart, contentDescription = "تصدير المقارنة Excel") }
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    val deleted = withContext(Dispatchers.IO) { deleteSavedMatrixComparison(context, item) }
+                                                    if (deleted) {
+                                                        savedComparisons = loadSavedMatrixComparisons(context)
+                                                        makeCenteredToast(context, "تم حذف المقارنة المحفوظة.", Toast.LENGTH_SHORT).show()
+                                                    } else makeCenteredToast(context, "تعذر حذف المقارنة.", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }) { Text("حذف") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { savedComparisons = loadSavedMatrixComparisons(context) }) { Text("تحديث") }
+                            Button(onClick = { page = "saved" }, modifier = Modifier.weight(1f)) { Text("المراجع المحلية") }
                         }
                     }
 
