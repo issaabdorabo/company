@@ -2210,73 +2210,60 @@ fun ReportsScreen(
                     if (selectedReportCategory != "AMMUNITION" && !ammunitionOnlyCategorySelected &&
                         (serialEnabledItemIds.isNotEmpty() || reportSerialRecords.isNotEmpty())
                     ) {
-                        Text(
-                            if (ammunitionOnlyCategorySelected) "الكمية والوحدات الفرعية"
-                            else "فلاتر حالات صفوف الأصناف",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        LazyRow(
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            contentPadding = PaddingValues(vertical = 2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (ammunitionOnlyCategorySelected) {
-                                item {
-                                    FilterChip(
-                                        selected = true,
-                                        onClick = {},
-                                        enabled = false,
-                                        label = { Text("الكمية", fontSize = 10.sp, maxLines = 1) }
-                                    )
+                            var showSerialStatusMenu by remember { mutableStateOf(false) }
+                            var showSerialSubUnitMenu by remember { mutableStateOf(false) }
+                            Box(modifier = Modifier.weight(1f)) {
+                                OutlinedButton(
+                                    onClick = { showSerialStatusMenu = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 5.dp)
+                                ) {
+                                    Text(if (selectedSerialStatuses.isEmpty()) "الحالات (الكل)" else "الحالات (${selectedSerialStatuses.size})", fontSize = 10.sp, maxLines = 1)
                                 }
-                            } else {
-                                item {
-                                    FilterChip(
-                                        selected = selectedSerialStatuses.isEmpty() && selectedSerialSubUnits.isEmpty(),
-                                        onClick = {
-                                            selectedSerialStatuses.clear()
-                                            selectedSerialSubUnits.clear()
-                                        },
-                                        label = { Text("كل الحالات والوحدات", fontSize = 10.sp, maxLines = 1) }
-                                    )
-                                }
-                                items(serialStatusOptions) { status ->
-                                    FilterChip(
-                                        selected = status in selectedSerialStatuses,
-                                        onClick = {
-                                            if (status in selectedSerialStatuses) {
-                                                selectedSerialStatuses.remove(status)
-                                            } else {
-                                                selectedSerialStatuses.add(status)
-                                                listOf(
-                                                    ReportGenerator.ReportColumn.SERIAL_NUMBER,
-                                                    ReportGenerator.ReportColumn.ITEM_STATUS,
-                                                    ReportGenerator.ReportColumn.SUB_UNIT
-                                                ).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
+                                DropdownMenu(expanded = showSerialStatusMenu, onDismissRequest = { showSerialStatusMenu = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+                                    DropdownMenuItem(text = { Text("كل الحالات") }, onClick = { selectedSerialStatuses.clear(); showSerialStatusMenu = false })
+                                    serialStatusOptions.forEach { status ->
+                                        val checked = status in selectedSerialStatuses
+                                        DropdownMenuItem(
+                                            text = { Row(verticalAlignment = Alignment.CenterVertically) { Text(status, modifier = Modifier.weight(1f)); Checkbox(checked = checked, onCheckedChange = null) } },
+                                            onClick = {
+                                                if (checked) selectedSerialStatuses.remove(status) else {
+                                                    selectedSerialStatuses.add(status)
+                                                    listOf(ReportGenerator.ReportColumn.SERIAL_NUMBER, ReportGenerator.ReportColumn.ITEM_STATUS, ReportGenerator.ReportColumn.SUB_UNIT).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
+                                                }
                                             }
-                                        },
-                                        label = { Text(status, fontSize = 10.sp, maxLines = 1) }
-                                    )
+                                        )
+                                    }
                                 }
                             }
-                            items(serialSubUnitOptions) { subUnit ->
-                                FilterChip(
-                                    selected = subUnit in selectedSerialSubUnits,
-                                    onClick = {
-                                        if (subUnit in selectedSerialSubUnits) {
-                                            selectedSerialSubUnits.remove(subUnit)
-                                        } else {
-                                            selectedSerialSubUnits.add(subUnit)
-                                            listOf(
-                                                ReportGenerator.ReportColumn.SERIAL_NUMBER,
-                                                ReportGenerator.ReportColumn.ITEM_STATUS,
-                                                ReportGenerator.ReportColumn.SUB_UNIT
-                                            ).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
-                                        }
-                                    },
-                                    label = { Text("وحدة: $subUnit", fontSize = 10.sp, maxLines = 1) }
-                                )
+                            Box(modifier = Modifier.weight(1f)) {
+                                OutlinedButton(
+                                    onClick = { showSerialSubUnitMenu = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 5.dp)
+                                ) {
+                                    Text(if (selectedSerialSubUnits.isEmpty()) "الوحدات الفرعية (الكل)" else "الوحدات (${selectedSerialSubUnits.size})", fontSize = 10.sp, maxLines = 1)
+                                }
+                                DropdownMenu(expanded = showSerialSubUnitMenu, onDismissRequest = { showSerialSubUnitMenu = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+                                    DropdownMenuItem(text = { Text("كل الوحدات الفرعية") }, onClick = { selectedSerialSubUnits.clear(); showSerialSubUnitMenu = false })
+                                    serialSubUnitOptions.forEach { subUnit ->
+                                        val checked = subUnit in selectedSerialSubUnits
+                                        DropdownMenuItem(
+                                            text = { Row(verticalAlignment = Alignment.CenterVertically) { Text(subUnit, modifier = Modifier.weight(1f)); Checkbox(checked = checked, onCheckedChange = null) } },
+                                            onClick = {
+                                                if (checked) selectedSerialSubUnits.remove(subUnit) else {
+                                                    selectedSerialSubUnits.add(subUnit)
+                                                    listOf(ReportGenerator.ReportColumn.SERIAL_NUMBER, ReportGenerator.ReportColumn.ITEM_STATUS, ReportGenerator.ReportColumn.SUB_UNIT).forEach { if (it !in selectedColumns) selectedColumns.add(it) }
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -3636,12 +3623,6 @@ fun ReportsScreen(
                                         text = "المستخدم: $appUserName",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "طور بواسطة عيسى عبدربه 771438740",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
