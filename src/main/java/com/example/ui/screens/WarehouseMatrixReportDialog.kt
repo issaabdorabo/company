@@ -2597,7 +2597,16 @@ private object MatrixReportFiles {
                 else -> false
             }
             val capacity = if (reserveSignatureSpace) signatureRowsPerPage else fullRowsPerPage
-            val take = minOf(capacity.coerceAtLeast(1), remaining)
+            val take = if (
+                signaturePagePlacement.equals("LAST", ignoreCase = true) &&
+                activeSignatures.isNotEmpty() &&
+                !reserveSignatureSpace &&
+                remaining <= fullRowsPerPage
+            ) {
+                (remaining - signatureRowsPerPage).coerceAtLeast(1)
+            } else {
+                minOf(capacity.coerceAtLeast(1), remaining)
+            }
             pages.add(rows.subList(rowOffset, rowOffset + take))
             rowOffset += take
             pageCursor++
