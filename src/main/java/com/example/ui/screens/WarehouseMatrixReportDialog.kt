@@ -550,7 +550,7 @@ internal fun WarehouseMatrixReportDialog(
     val signatureRoles = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("role_$index", "").orEmpty()) } } }
     var signaturePagePlacement by remember { mutableStateOf(signaturePrefs.getString("pagePlacement", "ALL") ?: "ALL") }
     var signatureFontSize by remember {
-        mutableStateOf(signaturePrefs.getFloat("fontSize", 9f).coerceIn(7f, 15f))
+        mutableStateOf(signaturePrefs.getFloat("fontSize", 12f).coerceIn(10f, 20f))
     }
     var addingSignatureIndex by remember { mutableStateOf<Int?>(null) }
     var showSignatureFields by remember { mutableStateOf(false) }
@@ -738,7 +738,7 @@ internal fun WarehouseMatrixReportDialog(
         signaturePagePlacement = saved.optString("signaturePagePlacement", "ALL").ifBlank { "ALL" }
         signaturePrefs.edit().putString("pagePlacement", signaturePagePlacement).apply()
         if (saved.has("signatureFontSize")) {
-            signatureFontSize = saved.optDouble("signatureFontSize", 9.0).toFloat().coerceIn(7f, 15f)
+            signatureFontSize = saved.optDouble("signatureFontSize", 12.0).toFloat().coerceIn(10f, 20f)
             signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
         }
         val signatures = saved.optJSONArray("signatures")
@@ -1018,7 +1018,7 @@ internal fun WarehouseMatrixReportDialog(
                 jsonNamedColorInts(json, "statusDataColorArgb"),
             landscape = json.optBoolean("landscape", true),
             signaturePagePlacement = json.optString("signaturePagePlacement", "ALL"),
-            signatureFontSize = json.optDouble("signatureFontSize", 9.0).toFloat()
+            signatureFontSize = json.optDouble("signatureFontSize", 12.0).toFloat().coerceIn(10f, 20f)
         )
     }
 
@@ -1435,7 +1435,7 @@ internal fun WarehouseMatrixReportDialog(
                                         signatureFontSize = value
                                         signaturePrefs.edit().putFloat("fontSize", value).apply()
                                     },
-                                    valueRange = 7f..15f,
+                                    valueRange = 10f..20f,
                                     steps = 7
                                 )
                             }
@@ -2097,7 +2097,7 @@ private fun MatrixTablePreview(
     names: List<String>,
     roles: List<String>,
     signaturePagePlacement: String = "ALL",
-    signatureFontSize: Float = 9f,
+    signatureFontSize: Float = 12f,
     identityFill: Color = Color(0xFFEAF2F8),
     statusHeaderFills: Map<Int, Color> = emptyMap(),
     statusLabelColorFills: Map<String, Color> = emptyMap(),
@@ -2402,7 +2402,7 @@ private object MatrixReportFiles {
         statusDataColorArgb: Map<String, Int> = emptyMap(),
         landscape: Boolean = true,
         signaturePagePlacement: String = "ALL",
-        signatureFontSize: Float = 9f
+        signatureFontSize: Float = 12f
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -2478,7 +2478,7 @@ private object MatrixReportFiles {
             val totalPaint = Paint(boldPaint).apply { textSize = 9f }
             val signaturePaint = Paint(boldPaint).apply {
                 textAlign = Paint.Align.CENTER
-                textSize = signatureFontSize.coerceIn(7f, 15f)
+                textSize = signatureFontSize.coerceIn(10f, 20f)
             }
 
             drawCentered(canvas, title, pageWidth / 2f, 28f, titlePaint, 90)

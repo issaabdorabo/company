@@ -1151,6 +1151,7 @@ private fun SubDeviceManagementCard(
             nextCanAddItems, false, false, nextEditGeneral, nextCanBackup, nextCanViewAll,
             nextGrants.map { grant ->
                 grant.copy(
+                    canEdit = nextEditGeneral,
                     manageableSubUserIds = if (grant.canManageSubDevicePermissions) nextManageableSubUserIds else emptyList(),
                     requireInternetForModifications = nextRequireInternetForModifications
                 )

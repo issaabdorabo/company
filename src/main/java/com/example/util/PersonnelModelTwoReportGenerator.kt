@@ -131,7 +131,15 @@ object PersonnelModelTwoReportGenerator {
         statuses: List<String>,
         monthIndex: Int,
         year: Int,
-        showSignatures: Boolean
+        showSignatures: Boolean,
+        signatureRanks: List<String> = emptyList(),
+        signatureNames: List<String> = emptyList(),
+        signatureRoles: List<String> = emptyList(),
+        signatureFontSize: Float = 12f,
+        signatureLineSpacing: Float = 5f,
+        signatureTopSpacing: Float = 20f,
+        signatureBold: Boolean = true,
+        signaturePlacement: String = "LAST"
     ): File {
         val table = buildPersonnelModelTwoTable(records, mainUnits, statuses)
         val widths = buildList {
@@ -145,7 +153,16 @@ object PersonnelModelTwoReportGenerator {
         val groupHeight = 36f
         val subHeight = 68f
         val rowHeight = 24f
-        val signatureHeight = if (showSignatures) 92f else 0f
+        val effectiveSignatureFontSize = signatureFontSize.coerceIn(10f, 20f)
+        val effectiveSignatureLineSpacing = signatureLineSpacing.coerceIn(0f, 16f)
+        val effectiveSignatureTopSpacing = signatureTopSpacing.coerceIn(8f, 40f)
+        val signatureHeight = if (showSignatures) {
+            maxOf(
+                92f,
+                effectiveSignatureTopSpacing + effectiveSignatureFontSize * 3f +
+                    effectiveSignatureLineSpacing * 2f + 24f
+            )
+        } else 0f
         val tableTop = 56f
         val rowsPerPage = ((pageHeight - tableTop - groupHeight - subHeight - signatureHeight - (rowHeight * 2f) - 24f) / rowHeight)
             .toInt().coerceAtLeast(1)
@@ -257,13 +274,38 @@ object PersonnelModelTwoReportGenerator {
                     drawCell(canvas, l, groupedTotalsTop, r, groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
                     drawText(canvas, combined.toString(), l, r, groupedTotalsTop + 16f, boldPaint)
                 }
-                if (showSignatures) {
-                    val signatureTop = groupedTotalsTop + rowHeight + 28f
+                val shouldDrawSignatures = showSignatures && when (signaturePlacement.uppercase()) {
+                    "FIRST" -> pageIndex == 0
+                    "ALL" -> true
+                    else -> pageIndex == pages.lastIndex
+                }
+                if (shouldDrawSignatures) {
+                    val signatureTop = groupedTotalsTop + rowHeight + effectiveSignatureTopSpacing
                     val signatureWidth = (pageWidth - margin * 2) / 4f
+                    val signaturePaint = paint(
+                        android.graphics.Color.BLACK,
+                        effectiveSignatureFontSize,
+                        signatureBold
+                    )
                     repeat(4) { index ->
                         val l = pageWidth - margin - (index + 1) * signatureWidth
                         val r = pageWidth - margin - index * signatureWidth
-                        drawText(canvas, "الرتبة/ الاسم/ الصفة", l, r, signatureTop + 16f, headerPaint)
+                        val labels = listOf(
+                            signatureRanks.getOrNull(index).orEmpty().ifBlank { "الرتبة" },
+                            signatureNames.getOrNull(index).orEmpty().ifBlank { "الاسم" },
+                            signatureRoles.getOrNull(index).orEmpty().ifBlank { "الصفة" }
+                        )
+                        labels.forEachIndexed { lineIndex, label ->
+                            drawText(
+                                canvas,
+                                label,
+                                l,
+                                r,
+                                signatureTop + 16f + lineIndex * (effectiveSignatureFontSize + effectiveSignatureLineSpacing),
+                                signaturePaint,
+                                maxCharacters = 28
+                            )
+                        }
                     }
                 }
             }
@@ -282,7 +324,10 @@ object PersonnelModelTwoReportGenerator {
         statuses: List<String>,
         monthIndex: Int,
         year: Int,
-        showSignatures: Boolean
+        showSignatures: Boolean,
+        signatureRanks: List<String> = emptyList(),
+        signatureNames: List<String> = emptyList(),
+        signatureRoles: List<String> = emptyList()
     ): File {
         val table = buildPersonnelModelTwoTable(records, mainUnits, statuses)
         val groupedHeader = MutableList(table.headers.size) { "" }
@@ -335,7 +380,10 @@ object PersonnelModelTwoReportGenerator {
             for (signature in 0 until 4) {
                 val start = signature * table.headers.size / 4
                 val end = ((signature + 1) * table.headers.size / 4 - 1).coerceAtLeast(start)
-                signatureRow[start] = "الرتبة/ الاسم/ الصفة"
+                val rank = signatureRanks.getOrNull(signature).orEmpty().ifBlank { "الرتبة" }
+                val name = signatureNames.getOrNull(signature).orEmpty().ifBlank { "الاسم" }
+                val role = signatureRoles.getOrNull(signature).orEmpty().ifBlank { "الصفة" }
+                signatureRow[start] = listOf(rank, name, role).joinToString("\n")
                 signatureMerges += "${columnName(start + 1)}$signatureExcelRow:${columnName(end + 1)}$signatureExcelRow"
             }
             rows += signatureRow

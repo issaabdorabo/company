@@ -770,7 +770,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 // Back off whether the Realtime stream throws or ends normally. Otherwise
                 // a clean socket close can create a tight reconnect loop on unstable Wi-Fi.
-                delay(15_000L)
+                delay(3_000L)
             }
         }
 
@@ -955,7 +955,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.VIEW_REPORTS -> false
                         DeviceAction.BACKUP_RESTORE -> perms.canBackup
                         DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems
-                        DeviceAction.EDIT_CATALOG_ITEMS -> false
+                        DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems
                         DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories
                         DeviceAction.ADD_PERSONNEL, DeviceAction.EDIT_PERSONNEL, DeviceAction.DELETE_PERSONNEL -> false
                         DeviceAction.EDIT_PERSONNEL_WITH_ARMING -> false
@@ -984,7 +984,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     false
                 } else when (action) {
                     DeviceAction.ADD_OR_MANAGE_CATALOG -> perms.canAddItems && grant.canView
-                    DeviceAction.EDIT_CATALOG_ITEMS -> false
+                    DeviceAction.EDIT_CATALOG_ITEMS -> perms.canEditCatalogItems && grant.canView
                     DeviceAction.MANAGE_UNITS_AND_CATEGORIES -> perms.canManageUnitsAndCategories && grant.canView
                     DeviceAction.INWARD -> grant.canView && grant.canInward
                     DeviceAction.DISBURSEMENT, DeviceAction.DISBURSE_OR_TRANSFER -> grant.canView && grant.canDisburse
@@ -2236,6 +2236,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     .map { grant ->
                         grant.copy(
+                            canEdit = canEditDelete,
                             requireInternetForModifications = requireInternetForModifications,
                             canManageSubDevicePermissions = ownerDevice && grant.canManageSubDevicePermissions,
                             manageableSubUserIds = if (ownerDevice && grant.canManageSubDevicePermissions) grant.manageableSubUserIds.distinct() else emptyList(),
@@ -2318,6 +2319,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
                 grant.copy(
                     canTransfer = false,
+                    canEdit = canEditDelete,
                     requireInternetForModifications = requireInternetForModifications,
                     canRestoreExcludedItems = grant.canRestoreExcludedItems && !isPersonnelWarehouse,
                     canDeleteExcludedItems = grant.canDeleteExcludedItems && !isPersonnelWarehouse,
@@ -2790,7 +2792,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                 }
-                delay(12_000L)
+                delay(3_000L)
             }
         }
     }
@@ -3911,10 +3913,32 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // Public shared-data mutations must pass the explicit permission check before Room is changed.
+    // A visible UI button is not an authorization boundary for a linked or delegated account.
+    private fun authorizeGeneralDataMutation(
+        action: DeviceAction,
+        denialMessage: String,
+        operation: suspend () -> Unit
+    ) {
+        checkPermission(
+            action = action,
+            onDenied = {
+                viewModelScope.launch { _userMessage.emit(denialMessage) }
+            },
+            onAllowed = {
+                viewModelScope.launch { operation() }
+            }
+        )
+    }
+
     // 4. Beneficiary Operations
     fun saveBeneficiary(beneficiary: Beneficiary, onDone: (Long) -> Unit = {}) {
-        viewModelScope.launch {
-            val id = if (beneficiary.id == 0L) {
+        val isNew = beneficiary.id == 0L
+        authorizeGeneralDataMutation(
+            action = if (isNew) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
+            denialMessage = if (isNew) "لا تملك صلاحية إضافة جهة مستفيدة." else "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
+            val id = if (isNew) {
                 val newId = repository.insertBeneficiary(beneficiary)
                 _userMessage.emit("تمت إضافة الجهة المستفيدة بنجاح")
                 notifyAndPropagate(
@@ -3937,12 +3961,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    suspend fun checkBeneficiaryHasTransactions(name: String, id: Long): Boolean {
-        return repository.checkBeneficiaryHasTransactions(name, id)
-    }
+    suspend fun checkBeneficiaryHasTransactions(name: String, id: Long): Boolean =
+        repository.checkBeneficiaryHasTransactions(name, id)
 
     fun deleteBeneficiary(beneficiary: Beneficiary, onResult: (Boolean) -> Unit = {}) {
-        viewModelScope.launch {
+        authorizeGeneralDataMutation(
+            DeviceAction.EDIT_OR_DELETE,
+            "لا تملك صلاحية حذف البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
             val success = repository.deleteBeneficiarySafely(beneficiary)
             if (success) {
                 _userMessage.emit("تم حذف الجهة المستفيدة بنجاح")
@@ -3961,8 +3987,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     // 5. Supplier Operations
     fun saveSupplier(supplier: Supplier, onDone: (Long) -> Unit = {}) {
-        viewModelScope.launch {
-            val id = if (supplier.id == 0L) {
+        val isNew = supplier.id == 0L
+        authorizeGeneralDataMutation(
+            action = if (isNew) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
+            denialMessage = if (isNew) "لا تملك صلاحية إضافة مورد جديد." else "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
+            val id = if (isNew) {
                 val newId = repository.insertSupplier(supplier)
                 _userMessage.emit("تمت إضافة المورد بنجاح")
                 notifyAndPropagate(
@@ -3985,12 +4015,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    suspend fun checkSupplierHasTransactions(supplierName: String): Boolean {
-        return repository.checkSupplierHasTransactions(supplierName)
-    }
+    suspend fun checkSupplierHasTransactions(supplierName: String): Boolean =
+        repository.checkSupplierHasTransactions(supplierName)
 
     fun deleteSupplier(supplier: Supplier, onResult: (Boolean) -> Unit = {}) {
-        viewModelScope.launch {
+        authorizeGeneralDataMutation(
+            DeviceAction.EDIT_OR_DELETE,
+            "لا تملك صلاحية حذف البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
             val success = repository.deleteSupplierSafely(supplier)
             if (success) {
                 _userMessage.emit("تم حذف المورد بنجاح")
@@ -4008,10 +4040,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updateSupplierName(oldName: String, newName: String, onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            val supp = suppliers.value.find { it.name == oldName }
-            if (supp != null) {
-                repository.updateSupplier(supp.copy(name = newName.trim()))
+        authorizeGeneralDataMutation(
+            DeviceAction.EDIT_OR_DELETE,
+            "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
+            val supplier = suppliers.value.find { it.name == oldName }
+            if (supplier != null) {
+                repository.updateSupplier(supplier.copy(name = newName.trim()))
                 _userMessage.emit("تم تعديل اسم المورد بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.EDIT_OR_DELETE,
@@ -4025,8 +4060,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     // 6. WarehouseParty Operations (Receivers / Disbursers)
     fun saveParty(party: WarehouseParty, onDone: (Long) -> Unit = {}) {
-        viewModelScope.launch {
-            val id = if (party.id == 0L) {
+        val isNew = party.id == 0L
+        authorizeGeneralDataMutation(
+            action = if (isNew) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
+            denialMessage = if (isNew) "لا تملك صلاحية إضافة جهة جديدة." else "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
+            val id = if (isNew) {
                 val newId = repository.insertParty(party)
                 _userMessage.emit("تمت إضافة الاسم بنجاح")
                 notifyAndPropagate(
@@ -4049,12 +4088,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    suspend fun checkPartyHasTransactions(name: String): Boolean {
-        return repository.checkPartyHasTransactions(name)
-    }
+    suspend fun checkPartyHasTransactions(name: String): Boolean =
+        repository.checkPartyHasTransactions(name)
 
     fun deleteParty(party: WarehouseParty, onResult: (Boolean) -> Unit = {}) {
-        viewModelScope.launch {
+        authorizeGeneralDataMutation(
+            DeviceAction.EDIT_OR_DELETE,
+            "لا تملك صلاحية حذف البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
             val success = repository.deletePartySafely(party)
             if (success) {
                 _userMessage.emit("تم الحذف بنجاح")
@@ -4072,10 +4113,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updatePartyName(oldName: String, newName: String, onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            val pty = parties.value.find { it.name == oldName }
-            if (pty != null) {
-                repository.updateParty(pty.copy(name = newName.trim()))
+        authorizeGeneralDataMutation(
+            DeviceAction.EDIT_OR_DELETE,
+            "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+        ) {
+            val party = parties.value.find { it.name == oldName }
+            if (party != null) {
+                repository.updateParty(party.copy(name = newName.trim()))
                 _userMessage.emit("تم تعديل الاسم بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.EDIT_OR_DELETE,

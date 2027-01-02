@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
 import com.example.data.model.PersonnelRecord
 import com.example.data.model.PERSONNEL_WAREHOUSE_NAME
 import com.example.data.model.Warehouse
@@ -389,6 +393,40 @@ fun PersonnelReportsTabScreen(
     var modelTwoShowSignatures by remember { mutableStateOf(true) }
     var modelTwoMonthMenuExpanded by remember { mutableStateOf(false) }
     var modelTwoYearMenuExpanded by remember { mutableStateOf(false) }
+    var showModelTwoSignatureEditor by remember { mutableStateOf(false) }
+    val modelTwoSignaturePrefs = remember(context) {
+        context.getSharedPreferences("personnel_detailed_model_signatures", Context.MODE_PRIVATE)
+    }
+    val modelTwoSignatureRanks = remember(context) {
+        mutableStateListOf<String>().apply {
+            repeat(4) { index -> add(modelTwoSignaturePrefs.getString("rank_$index", "").orEmpty()) }
+        }
+    }
+    val modelTwoSignatureNames = remember(context) {
+        mutableStateListOf<String>().apply {
+            repeat(4) { index -> add(modelTwoSignaturePrefs.getString("name_$index", "").orEmpty()) }
+        }
+    }
+    val modelTwoSignatureRoles = remember(context) {
+        mutableStateListOf<String>().apply {
+            repeat(4) { index -> add(modelTwoSignaturePrefs.getString("role_$index", "").orEmpty()) }
+        }
+    }
+    var modelTwoSignatureFontSize by remember(context) {
+        mutableStateOf(modelTwoSignaturePrefs.getFloat("fontSize", 12f).coerceIn(10f, 20f))
+    }
+    var modelTwoSignatureLineSpacing by remember(context) {
+        mutableStateOf(modelTwoSignaturePrefs.getFloat("lineSpacing", 5f).coerceIn(0f, 16f))
+    }
+    var modelTwoSignatureTopSpacing by remember(context) {
+        mutableStateOf(modelTwoSignaturePrefs.getFloat("topSpacing", 20f).coerceIn(8f, 40f))
+    }
+    var modelTwoSignatureBold by remember(context) {
+        mutableStateOf(modelTwoSignaturePrefs.getBoolean("bold", true))
+    }
+    var modelTwoSignaturePlacement by remember(context) {
+        mutableStateOf(modelTwoSignaturePrefs.getString("placement", "LAST") ?: "LAST")
+    }
 
     val limitedColumns = listOf("sequence", "personNumber", "rank", "personName", "armedStatus", "weaponNumber", "weaponNote")
     val activeColumns = (if (armingOnly) limitedColumns else columnOrder.filter { it in selectedColumns })
@@ -885,7 +923,15 @@ fun PersonnelReportsTabScreen(
                                 statuses = modelTwoStatuses,
                                 monthIndex = modelTwoMonthIndex,
                                 year = modelTwoYear,
-                                showSignatures = modelTwoShowSignatures
+                                showSignatures = modelTwoShowSignatures,
+                                signatureRanks = modelTwoSignatureRanks.toList(),
+                                signatureNames = modelTwoSignatureNames.toList(),
+                                signatureRoles = modelTwoSignatureRoles.toList(),
+                                signatureFontSize = modelTwoSignatureFontSize,
+                                signatureLineSpacing = modelTwoSignatureLineSpacing,
+                                signatureTopSpacing = modelTwoSignatureTopSpacing,
+                                signatureBold = modelTwoSignatureBold,
+                                signaturePlacement = modelTwoSignaturePlacement
                             )
                         } else {
                             PersonnelModelTwoReportGenerator.generateXlsx(
@@ -895,7 +941,10 @@ fun PersonnelReportsTabScreen(
                                 statuses = modelTwoStatuses,
                                 monthIndex = modelTwoMonthIndex,
                                 year = modelTwoYear,
-                                showSignatures = modelTwoShowSignatures
+                                showSignatures = modelTwoShowSignatures,
+                                signatureRanks = modelTwoSignatureRanks.toList(),
+                                signatureNames = modelTwoSignatureNames.toList(),
+                                signatureRoles = modelTwoSignatureRoles.toList()
                             )
                         }
                     }
@@ -1580,6 +1629,12 @@ fun PersonnelReportsTabScreen(
                     ) {
                         Text(if (modelTwoShowSignatures) "إخفاء التواقيع الأربعة" else "إظهار التواقيع الأربعة")
                     }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showModelTwoSignatureEditor = true }
+                    ) {
+                        Text("بيانات مسميات التوقيع والمعاينة المباشرة")
+                    }
                 }
             },
             confirmButton = {
@@ -1624,6 +1679,175 @@ fun PersonnelReportsTabScreen(
                 TextButton(onClick = { showPersonnelModelTwoDialog = false }) { Text("إغلاق") }
             }
         )
+    }
+
+    if (showModelTwoSignatureEditor) {
+        Dialog(onDismissRequest = { showModelTwoSignatureEditor = false }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 700.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("تخصيص مسميات التواقيع الأربعة", fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { showModelTwoSignatureEditor = false }) { Text("إغلاق") }
+                    }
+                    Text(
+                        "أدخل الرتبة والاسم والصفة لكل توقيع. تُحفظ الإعدادات على هذا الجهاز وتنعكس مباشرة في المعاينة وملف التقرير.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        repeat(4) { index ->
+                            Card(modifier = Modifier.width(220.dp)) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("التوقيع ${index + 1}", fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(
+                                        value = modelTwoSignatureRanks[index],
+                                        onValueChange = {
+                                            modelTwoSignatureRanks[index] = it
+                                            modelTwoSignaturePrefs.edit().putString("rank_$index", it).apply()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("الرتبة") }
+                                    )
+                                    OutlinedTextField(
+                                        value = modelTwoSignatureNames[index],
+                                        onValueChange = {
+                                            modelTwoSignatureNames[index] = it
+                                            modelTwoSignaturePrefs.edit().putString("name_$index", it).apply()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("الاسم") }
+                                    )
+                                    OutlinedTextField(
+                                        value = modelTwoSignatureRoles[index],
+                                        onValueChange = {
+                                            modelTwoSignatureRoles[index] = it
+                                            modelTwoSignaturePrefs.edit().putString("role_$index", it).apply()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("الصفة") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("المعاينة المباشرة", fontWeight = FontWeight.Bold)
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            repeat(4) { index ->
+                                Column(
+                                    modifier = Modifier.width(145.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(modelTwoSignatureLineSpacing.dp)
+                                ) {
+                                    listOf(
+                                        modelTwoSignatureRanks[index].ifBlank { "الرتبة" },
+                                        modelTwoSignatureNames[index].ifBlank { "الاسم" },
+                                        modelTwoSignatureRoles[index].ifBlank { "الصفة" }
+                                    ).forEach { label ->
+                                        Text(
+                                            label,
+                                            fontSize = modelTwoSignatureFontSize.sp,
+                                            fontWeight = if (modelTwoSignatureBold) FontWeight.Bold else FontWeight.Normal,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text("حجم خط مسميات التوقيع: ${modelTwoSignatureFontSize.toInt()}", fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = modelTwoSignatureFontSize,
+                        onValueChange = {
+                            modelTwoSignatureFontSize = it
+                            modelTwoSignaturePrefs.edit().putFloat("fontSize", it).apply()
+                        },
+                        valueRange = 10f..20f,
+                        steps = 9
+                    )
+                    Text("المسافة بين أسطر التوقيع: ${modelTwoSignatureLineSpacing.toInt()}", fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = modelTwoSignatureLineSpacing,
+                        onValueChange = {
+                            modelTwoSignatureLineSpacing = it
+                            modelTwoSignaturePrefs.edit().putFloat("lineSpacing", it).apply()
+                        },
+                        valueRange = 0f..16f,
+                        steps = 7
+                    )
+                    Text("المسافة بين الجدول والتواقيع: ${modelTwoSignatureTopSpacing.toInt()}", fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = modelTwoSignatureTopSpacing,
+                        onValueChange = {
+                            modelTwoSignatureTopSpacing = it
+                            modelTwoSignaturePrefs.edit().putFloat("topSpacing", it).apply()
+                        },
+                        valueRange = 8f..40f,
+                        steps = 15
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = modelTwoSignatureBold,
+                            onCheckedChange = {
+                                modelTwoSignatureBold = it
+                                modelTwoSignaturePrefs.edit().putBoolean("bold", it).apply()
+                            }
+                        )
+                        Text("استخدام خط عريض للتواقيع")
+                    }
+                    Text("موضع التواقيع في التقرير", fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "FIRST" to "الصفحة الأولى",
+                            "ALL" to "جميع الصفحات",
+                            "LAST" to "الصفحة الأخيرة"
+                        ).forEach { (value, label) ->
+                            FilterChip(
+                                selected = modelTwoSignaturePlacement == value,
+                                onClick = {
+                                    modelTwoSignaturePlacement = value
+                                    modelTwoSignaturePrefs.edit().putString("placement", value).apply()
+                                },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showModelTwoSignatureEditor = false }
+                    ) { Text("تم حفظ الإعدادات") }
+                }
+            }
+        }
     }
 
     if (showSaveTemplateDialog) {
