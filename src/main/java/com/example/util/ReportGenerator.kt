@@ -222,10 +222,14 @@ object ReportGenerator {
         return sourceRows + totalRow
     }
 
-    private fun formatAggregateValue(value: Double, mode: String): String = when (mode) {
-        "COUNT" -> "%.0f".format(value)
-        "AVERAGE" -> "%.2f".format(value)
-        else -> if (value % 1.0 == 0.0) value.toLong().toString() else "%.2f".format(value)
+    private fun formatAggregateValue(
+        value: Double,
+        mode: String,
+        locale: Locale = Locale.getDefault()
+    ): String = when (mode) {
+        "COUNT" -> "%.0f".format(locale, value)
+        "AVERAGE" -> "%.2f".format(locale, value)
+        else -> if (value % 1.0 == 0.0) value.toLong().toString() else "%.2f".format(locale, value)
     }
 
     fun reportCellText(row: ReportRowData, column: ReportColumn, rowIndex: Int): String {
@@ -237,15 +241,8 @@ object ReportGenerator {
             val mode = row.totalAggregationModes[column.id] ?: return ""
             if (mode == "HIDDEN") return ""
             val value = row.totalAggregateValues[column.id]?.get("") ?: return ""
-            return formatAggregateValue(value, mode)
-            return when (column) {
-                ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
-                ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
-                ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
-                ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
-                ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
-                else -> ""
-            }
+            val aggregateLocale = if (column == ReportColumn.TOTAL_QUANTITY) Locale.US else Locale.getDefault()
+            return formatAggregateValue(value, mode, aggregateLocale)
         }
         return when (column) {
             ReportColumn.SERIAL -> "${rowIndex + 1}"
@@ -267,7 +264,7 @@ object ReportGenerator {
             ReportColumn.EXCLUSION_DATE -> row.exclusionDate
             ReportColumn.EXCLUSION_REASON -> row.exclusionReason
             ReportColumn.CURRENT_STOCK -> "%.0f".format(row.quantity)
-            ReportColumn.TOTAL_QUANTITY -> "%.0f".format(row.totalQuantity)
+            ReportColumn.TOTAL_QUANTITY -> "%.0f".format(Locale.US, row.totalQuantity)
             ReportColumn.MIN_STOCK -> "%.0f".format(row.minStockLevel)
             ReportColumn.PURCHASE_PRICE -> "%.2f".format(row.unitPrice)
             ReportColumn.TOTAL_VALUE -> "%.2f".format(row.totalValue)
@@ -292,7 +289,8 @@ object ReportGenerator {
                 ?: return "-"
             if (mode == "HIDDEN") return "-"
             val value = row.totalAggregateValues[column.id]?.get(entityName) ?: return "-"
-            return formatAggregateValue(value, mode)
+            val aggregateLocale = if (column == ReportColumn.TOTAL_QUANTITY) Locale.US else Locale.getDefault()
+            return formatAggregateValue(value, mode, aggregateLocale)
         }
         val values = when (column) {
             ReportColumn.WAREHOUSE -> row.warehouseQuantities

@@ -2,6 +2,7 @@ package com.example.util
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.Locale
 
 class ReportGeneratorTotalsTest {
 
@@ -45,4 +46,43 @@ class ReportGeneratorTotalsTest {
             ReportGenerator.reportDimensionCellText(total, ReportGenerator.ReportColumn.WAREHOUSE, "المخزن ب")
         )
     }
+    @Test
+    fun totalQuantityColumnAlwaysUsesEnglishDigitsInArabicLocale() {
+        val originalLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar"))
+            val source = ReportGenerator.ReportRowData(
+                itemName = "صنف",
+                totalQuantity = 1234.0
+            )
+
+            assertEquals(
+                "1234",
+                ReportGenerator.reportCellText(
+                    source,
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                    0
+                )
+            )
+
+            val totalRow = ReportGenerator.appendTotalsRow(
+                rows = listOf(source),
+                labelColumn = ReportGenerator.ReportColumn.SERIAL,
+                totalLabelSpan = 1,
+                aggregationModes = mapOf("total_quantity" to "SUM")
+            ).last()
+
+            assertEquals(
+                "1234",
+                ReportGenerator.reportCellText(
+                    totalRow,
+                    ReportGenerator.ReportColumn.TOTAL_QUANTITY,
+                    1
+                )
+            )
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
+    }
+
 }

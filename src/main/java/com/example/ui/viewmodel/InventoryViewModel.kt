@@ -902,7 +902,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val internetRequiredActions = setOf(
             DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.INWARD,
             DeviceAction.DISBURSE_OR_TRANSFER, DeviceAction.DISBURSEMENT, DeviceAction.TRANSFER,
-            DeviceAction.EDIT_OR_DELETE, DeviceAction.EDIT_CATALOG_ITEMS,
+            DeviceAction.EDIT_OR_DELETE, DeviceAction.EDIT_GENERAL_PUBLIC_DATA, DeviceAction.EDIT_CATALOG_ITEMS,
             DeviceAction.MANAGE_UNITS_AND_CATEGORIES, DeviceAction.EDIT_INVENTORY,
             DeviceAction.EDIT_SERIALS, DeviceAction.EXCLUDE_SERIAL_UNITS,
             DeviceAction.RESTORE_EXCLUDED_ITEMS, DeviceAction.DELETE_EXCLUDED_ITEMS,
@@ -943,6 +943,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         DeviceAction.RESTORE_DELETED_ROWS, DeviceAction.DELETE_DELETED_ROWS,
                         DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS, DeviceAction.DELETE_DELETED_EXCLUDED_ROWS -> false
                         DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
+                        DeviceAction.EDIT_GENERAL_PUBLIC_DATA -> perms.canEditDelete
                         DeviceAction.ADJUST_STOCK, DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> perms.canEditInventory
                         DeviceAction.ADD_ITEM_TO_WAREHOUSE -> perms.canAddItems
                         DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> perms.canDeleteItem
@@ -998,6 +999,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     DeviceAction.DELETE_DELETED_EXCLUDED_ROWS -> false
                     DeviceAction.ADJUST_STOCK -> grant.canView && grant.canEditInventory
                     DeviceAction.EDIT_OR_DELETE -> grant.canView && grant.canEditInventory
+                    DeviceAction.EDIT_GENERAL_PUBLIC_DATA -> grant.canView && grant.canEdit
                     DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS -> grant.canView && grant.canEditInventory
                     DeviceAction.ADD_ITEM_TO_WAREHOUSE -> grant.canView && grant.canAddItem
                     DeviceAction.REMOVE_ITEM_FROM_WAREHOUSE -> grant.canView && grant.canDeleteItem
@@ -1040,6 +1042,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             DeviceAction.RESTORE_DELETED_ROWS, DeviceAction.DELETE_DELETED_ROWS,
             DeviceAction.RESTORE_DELETED_EXCLUDED_ROWS, DeviceAction.DELETE_DELETED_EXCLUDED_ROWS -> false
             DeviceAction.EDIT_OR_DELETE -> perms.canEditDelete
+            DeviceAction.EDIT_GENERAL_PUBLIC_DATA -> perms.canEditDelete
             // Inventory and serial edits without an explicit warehouse are allowed only for
             // legacy configurations; current UI always supplies the affected warehouse IDs.
             DeviceAction.EDIT_INVENTORY, DeviceAction.EDIT_SERIALS, DeviceAction.ADJUST_STOCK -> legacyGlobalGrant && perms.canEditInventory
@@ -3033,7 +3036,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         // canManageUnitsAndCategories on the matching warehouse membership.
         val scopedWarehouses = when {
             isMainDevice.value -> warehouseIds.ifEmpty { warehouses.value.map { it.id }.toSet() }
-            action in setOf(DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.EDIT_CATALOG_ITEMS, DeviceAction.MANAGE_UNITS_AND_CATEGORIES, DeviceAction.DELETE_ITEM) ->
+            action in setOf(DeviceAction.ADD_OR_MANAGE_CATALOG, DeviceAction.EDIT_CATALOG_ITEMS, DeviceAction.EDIT_GENERAL_PUBLIC_DATA, DeviceAction.MANAGE_UNITS_AND_CATEGORIES, DeviceAction.DELETE_ITEM) ->
                 devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
             warehouseIds.isNotEmpty() -> warehouseIds
             else -> devicePermissions.value.warehousePermissions.firstOrNull { it.canView }?.warehouseId?.let(::setOf).orEmpty()
@@ -3951,13 +3954,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         } else {
             authorizeGeneralDataMutation(
-                DeviceAction.EDIT_OR_DELETE,
+                DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                 "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
             ) {
                 repository.updateBeneficiary(beneficiary)
                 _userMessage.emit("تم تحديث بيانات الجهة المستفيدة")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "تعديل جهة مستفيدة",
                     notificationDetails = "تم تحديث بيانات (${beneficiary.name})"
                 )
@@ -3971,14 +3974,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteBeneficiary(beneficiary: Beneficiary, onResult: (Boolean) -> Unit = {}) {
         authorizeGeneralDataMutation(
-            DeviceAction.EDIT_OR_DELETE,
+            DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
             "لا تملك صلاحية حذف البيانات العامة الأخرى (الموردون والجهات)."
         ) {
             val success = repository.deleteBeneficiarySafely(beneficiary)
             if (success) {
                 _userMessage.emit("تم حذف الجهة المستفيدة بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "حذف جهة مستفيدة",
                     notificationDetails = "تم حذف (${beneficiary.name})",
                     deletedBeneficiaryIds = setOf(beneficiary.id)
@@ -4006,13 +4009,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         } else {
             authorizeGeneralDataMutation(
-                DeviceAction.EDIT_OR_DELETE,
+                DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                 "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
             ) {
                 repository.updateSupplier(supplier)
                 _userMessage.emit("تم تحديث بيانات المورد")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "تحديث بيانات مورد",
                     notificationDetails = "تم تعديل بيانات المورد (${supplier.name})"
                 )
@@ -4026,14 +4029,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteSupplier(supplier: Supplier, onResult: (Boolean) -> Unit = {}) {
         authorizeGeneralDataMutation(
-            DeviceAction.EDIT_OR_DELETE,
+            DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
             "لا تملك صلاحية حذف البيانات العامة الأخرى (الموردون والجهات)."
         ) {
             val success = repository.deleteSupplierSafely(supplier)
             if (success) {
                 _userMessage.emit("تم حذف المورد بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "حذف مورد",
                     notificationDetails = "تم حذف المورد (${supplier.name})",
                     deletedSupplierIds = setOf(supplier.id)
@@ -4047,7 +4050,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateSupplierName(oldName: String, newName: String, onDone: () -> Unit = {}) {
         authorizeGeneralDataMutation(
-            DeviceAction.EDIT_OR_DELETE,
+            DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
             "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
         ) {
             val supplier = suppliers.value.find { it.name == oldName }
@@ -4055,7 +4058,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.updateSupplier(supplier.copy(name = newName.trim()))
                 _userMessage.emit("تم تعديل اسم المورد بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "تعديل اسم مورد",
                     notificationDetails = "تم تغيير اسم المورد من ($oldName) إلى (${newName.trim()})"
                 )
@@ -4080,13 +4083,13 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             }
         } else {
             authorizeGeneralDataMutation(
-                DeviceAction.EDIT_OR_DELETE,
+                DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                 "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
             ) {
                 repository.updateParty(party)
                 _userMessage.emit("تم تحديث البيانات")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "تحديث مستلم / قائم بالصرف",
                     notificationDetails = "تم تحديث بيانات (${party.name})"
                 )
@@ -4100,14 +4103,14 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteParty(party: WarehouseParty, onResult: (Boolean) -> Unit = {}) {
         authorizeGeneralDataMutation(
-            DeviceAction.EDIT_OR_DELETE,
+            DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
             "لا تملك صلاحية حذف البيانات العامة الأخرى (الموردون والجهات)."
         ) {
             val success = repository.deletePartySafely(party)
             if (success) {
                 _userMessage.emit("تم الحذف بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "حذف مستلم / قائم بالصرف",
                     notificationDetails = "تم حذف (${party.name})",
                     deletedPartyIds = setOf(party.id)
@@ -4121,7 +4124,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updatePartyName(oldName: String, newName: String, onDone: () -> Unit = {}) {
         authorizeGeneralDataMutation(
-            DeviceAction.EDIT_OR_DELETE,
+            DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
             "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
         ) {
             val party = parties.value.find { it.name == oldName }
@@ -4129,7 +4132,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.updateParty(party.copy(name = newName.trim()))
                 _userMessage.emit("تم تعديل الاسم بنجاح")
                 notifyAndPropagate(
-                    action = DeviceAction.EDIT_OR_DELETE,
+                    action = DeviceAction.EDIT_GENERAL_PUBLIC_DATA,
                     notificationTitle = "تعديل اسم مستلم / قائم بالصرف",
                     notificationDetails = "تم تعديل الاسم من ($oldName) إلى (${newName.trim()})"
                 )
@@ -7151,6 +7154,7 @@ enum class DeviceAction {
     DISBURSEMENT,
     TRANSFER,
     EDIT_OR_DELETE,
+    EDIT_GENERAL_PUBLIC_DATA,
     EDIT_CATALOG_ITEMS,
     MANAGE_UNITS_AND_CATEGORIES,
     EDIT_INVENTORY,
