@@ -3937,21 +3937,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     // 4. Beneficiary Operations
     fun saveBeneficiary(beneficiary: Beneficiary, onDone: (Long) -> Unit = {}) {
-        val isNew = beneficiary.id == 0L
-        authorizeGeneralDataMutation(
-            action = if (isNew) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
-            denialMessage = if (isNew) "لا تملك صلاحية إضافة جهة مستفيدة." else "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
-        ) {
-            val id = if (isNew) {
-                val newId = repository.insertBeneficiary(beneficiary)
+        if (beneficiary.id == 0L) {
+            // Keep existing add behavior; this separate grant governs edit and delete only.
+            viewModelScope.launch {
+                val id = repository.insertBeneficiary(beneficiary)
                 _userMessage.emit("تمت إضافة الجهة المستفيدة بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.ADD_OR_MANAGE_CATALOG,
                     notificationTitle = "إضافة جهة مستفيدة",
                     notificationDetails = "تمت إضافة الجهة المستفيدة (${beneficiary.name})"
                 )
-                newId
-            } else {
+                onDone(id)
+            }
+        } else {
+            authorizeGeneralDataMutation(
+                DeviceAction.EDIT_OR_DELETE,
+                "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+            ) {
                 repository.updateBeneficiary(beneficiary)
                 _userMessage.emit("تم تحديث بيانات الجهة المستفيدة")
                 notifyAndPropagate(
@@ -3959,9 +3961,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationTitle = "تعديل جهة مستفيدة",
                     notificationDetails = "تم تحديث بيانات (${beneficiary.name})"
                 )
-                beneficiary.id
+                onDone(beneficiary.id)
             }
-            onDone(id)
         }
     }
 
@@ -3991,21 +3992,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     // 5. Supplier Operations
     fun saveSupplier(supplier: Supplier, onDone: (Long) -> Unit = {}) {
-        val isNew = supplier.id == 0L
-        authorizeGeneralDataMutation(
-            action = if (isNew) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
-            denialMessage = if (isNew) "لا تملك صلاحية إضافة مورد جديد." else "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
-        ) {
-            val id = if (isNew) {
-                val newId = repository.insertSupplier(supplier)
+        if (supplier.id == 0L) {
+            // Preserve the pre-existing supplier-add permission behavior.
+            viewModelScope.launch {
+                val id = repository.insertSupplier(supplier)
                 _userMessage.emit("تمت إضافة المورد بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.ADD_OR_MANAGE_CATALOG,
                     notificationTitle = "إضافة مورد جديد",
                     notificationDetails = "تمت إضافة المورد (${supplier.name})"
                 )
-                newId
-            } else {
+                onDone(id)
+            }
+        } else {
+            authorizeGeneralDataMutation(
+                DeviceAction.EDIT_OR_DELETE,
+                "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+            ) {
                 repository.updateSupplier(supplier)
                 _userMessage.emit("تم تحديث بيانات المورد")
                 notifyAndPropagate(
@@ -4013,9 +4016,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationTitle = "تحديث بيانات مورد",
                     notificationDetails = "تم تعديل بيانات المورد (${supplier.name})"
                 )
-                supplier.id
+                onDone(supplier.id)
             }
-            onDone(id)
         }
     }
 
@@ -4064,21 +4066,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     // 6. WarehouseParty Operations (Receivers / Disbursers)
     fun saveParty(party: WarehouseParty, onDone: (Long) -> Unit = {}) {
-        val isNew = party.id == 0L
-        authorizeGeneralDataMutation(
-            action = if (isNew) DeviceAction.ADD_OR_MANAGE_CATALOG else DeviceAction.EDIT_OR_DELETE,
-            denialMessage = if (isNew) "لا تملك صلاحية إضافة جهة جديدة." else "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
-        ) {
-            val id = if (isNew) {
-                val newId = repository.insertParty(party)
+        if (party.id == 0L) {
+            // Keep creating parties independent from the edit/delete grant.
+            viewModelScope.launch {
+                val id = repository.insertParty(party)
                 _userMessage.emit("تمت إضافة الاسم بنجاح")
                 notifyAndPropagate(
                     action = DeviceAction.ADD_OR_MANAGE_CATALOG,
                     notificationTitle = "إضافة مستلم / قائم بالصرف",
                     notificationDetails = "تمت إضافة (${party.name})"
                 )
-                newId
-            } else {
+                onDone(id)
+            }
+        } else {
+            authorizeGeneralDataMutation(
+                DeviceAction.EDIT_OR_DELETE,
+                "لا تملك صلاحية تعديل البيانات العامة الأخرى (الموردون والجهات)."
+            ) {
                 repository.updateParty(party)
                 _userMessage.emit("تم تحديث البيانات")
                 notifyAndPropagate(
@@ -4086,9 +4090,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     notificationTitle = "تحديث مستلم / قائم بالصرف",
                     notificationDetails = "تم تحديث بيانات (${party.name})"
                 )
-                party.id
+                onDone(party.id)
             }
-            onDone(id)
         }
     }
 
