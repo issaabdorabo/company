@@ -2298,6 +2298,7 @@ fun PersonnelReportsTabScreen(
             }
         }
     }
+    }
 
     if (showSaveTemplateDialog) {
         AlertDialog(
