@@ -116,6 +116,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 private data class MatrixRow(val item: Item, val counts: Map<Long, Map<String, Double>>)
 private data class MatrixHeaderGroup(val label: String, val startIndex: Int, val endIndex: Int)
@@ -1200,6 +1201,42 @@ internal fun WarehouseMatrixReportDialog(
         }
     }
 
+    val localMatrixCategoryCounts = remember(localReports) { localReports.groupingBy { it.categoryKey }.eachCount() }
+    val localMatrixCategoryKeys = localMatrixCategoryCounts.keys.sortedBy { key ->
+        localReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+    }
+    val remoteMatrixCategoryCounts = remember(remoteOnlyReports) { remoteOnlyReports.groupingBy { it.categoryKey }.eachCount() }
+    val remoteMatrixCategoryKeys = remoteMatrixCategoryCounts.keys.sortedBy { key ->
+        remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+    }
+    val savedComparisonCategoryCounts = remember(savedComparisons) { savedComparisons.groupingBy { it.categoryKey }.eachCount() }
+    val savedComparisonCategoryKeys = savedComparisonCategoryCounts.keys.sortedBy { key ->
+        savedComparisons.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+    }
+    LaunchedEffect(localMatrixCategoryKeys) {
+        if (localArchiveCategoryFilter != "ALL" && localArchiveCategoryFilter !in localMatrixCategoryKeys) {
+            localArchiveCategoryFilter = "ALL"
+        }
+    }
+    LaunchedEffect(remoteMatrixCategoryKeys) {
+        if (cloudArchiveCategoryFilter != "ALL" && cloudArchiveCategoryFilter !in remoteMatrixCategoryKeys) {
+            cloudArchiveCategoryFilter = "ALL"
+        }
+    }
+    LaunchedEffect(savedComparisonCategoryKeys) {
+        if (comparisonArchiveCategoryFilter != "ALL" && comparisonArchiveCategoryFilter !in savedComparisonCategoryKeys) {
+            comparisonArchiveCategoryFilter = "ALL"
+        }
+    }
+    val filteredLocalMatrixReports = localReports.filter {
+        localArchiveCategoryFilter == "ALL" || it.categoryKey == localArchiveCategoryFilter
+    }
+    val filteredRemoteMatrixReports = remoteOnlyReports.filter {
+        cloudArchiveCategoryFilter == "ALL" || it.categoryKey == cloudArchiveCategoryFilter
+    }
+    val filteredSavedComparisons = savedComparisons.filter {
+        comparisonArchiveCategoryFilter == "ALL" || it.categoryKey == comparisonArchiveCategoryFilter
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
