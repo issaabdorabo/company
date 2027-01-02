@@ -1607,7 +1607,7 @@ internal fun WarehouseMatrixReportDialog(
                                         Icon(Icons.Default.FormatSize, contentDescription = "اختيار حجم خط التوقيع")
                                     }
                                     DropdownMenu(expanded = signatureFontMenuExpanded, onDismissRequest = { signatureFontMenuExpanded = false }) {
-                                        (8..24).forEach { size -> DropdownMenuItem(text = { Text("$size") }, onClick = {
+                                        (10..20).forEach { size -> DropdownMenuItem(text = { Text("$size") }, onClick = {
                                             signatureFontSize = size.toFloat()
                                             signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
                                             signatureFontMenuExpanded = false
