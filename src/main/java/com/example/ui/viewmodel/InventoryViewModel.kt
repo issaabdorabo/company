@@ -1773,6 +1773,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         put("canManageSubDevicePermissions", kotlinx.serialization.json.JsonPrimitive(grant.canManageSubDevicePermissions))
                         put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteItem))
                         put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(restoredCanAddItems))
+                        put("canImportItemUnits", kotlinx.serialization.json.JsonPrimitive(restoredCanImportItemUnits))
                         put("canEditIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditIssue))
                         put("canDeleteIssueVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanDeleteIssue))
                         put("canEditSupplyVoucher", kotlinx.serialization.json.JsonPrimitive(restoredCanEditSupply))
@@ -2144,6 +2145,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 // Do not overwrite them with legacy global flags, which are intentionally disabled.
                 put("canDeleteCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canDeleteItem))
                 put("canAddCatalogItem", kotlinx.serialization.json.JsonPrimitive(permissions.canAddItems))
+                put("canImportItemUnits", kotlinx.serialization.json.JsonPrimitive(permissions.canImportItemUnits))
                 put("canEditCatalogItems", kotlinx.serialization.json.JsonPrimitive(permissions.canEditCatalogItems))
                 put("canManageUnitsAndCategories", kotlinx.serialization.json.JsonPrimitive(permissions.canManageUnitsAndCategories))
                 put("canManageSubDevicePermissions", kotlinx.serialization.json.JsonPrimitive(grant.canManageSubDevicePermissions))
