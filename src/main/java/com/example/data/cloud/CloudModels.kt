@@ -90,6 +90,7 @@ data class DevicePermissions(
     val isMainDevice: Boolean = true,
     // Restrictive defaults: a secondary device must receive explicit grants from its main device.
     val canAddItems: Boolean = false,
+    val canImportItemUnits: Boolean = false,
     val canInward: Boolean = false,
     val canDisburse: Boolean = false,
     val canEditDelete: Boolean = false, // Legacy compatibility for older paired devices
@@ -108,7 +109,7 @@ data class DevicePermissions(
     val requireInternetForModifications: Boolean = false
 ) {
     val isReadOnly: Boolean
-        get() = !isMainDevice && !isKicked && !canAddItems && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
+        get() = !isMainDevice && !isKicked && !canAddItems && !canImportItemUnits && !canInward && !canDisburse && !canEditDelete && !canEditInventory && !canDeleteItem && !canEditIssueVoucher && !canDeleteIssueVoucher && !canEditSupplyVoucher && !canDeleteSupplyVoucher && !canEditCatalogItems && !canManageUnitsAndCategories &&
             warehousePermissions.none {
                 it.canInward || it.canDisburse || it.canExcludeSerialUnits ||
                     it.canRestoreExcludedItems || it.canDeleteExcludedItems ||
@@ -136,6 +137,7 @@ data class LinkedSubDevice(
     val isKicked: Boolean = false,
     val wasUnlinked: Boolean = false,
     val canAddItems: Boolean = false,
+    val canImportItemUnits: Boolean = false,
     val canInward: Boolean = false,
     val canDisburse: Boolean = false,
     val canEditDelete: Boolean = false, // Legacy compatibility for older paired devices
@@ -160,6 +162,7 @@ data class LinkedSubDevice(
             DevicePermissions(
                 isMainDevice = false,
                 canAddItems = false,
+                canImportItemUnits = false,
                 canInward = false,
                 canDisburse = false,
                 canEditDelete = false,
@@ -178,6 +181,7 @@ data class LinkedSubDevice(
             DevicePermissions(
                 isMainDevice = false,
                 canAddItems = canAddItems,
+                canImportItemUnits = canImportItemUnits,
                 canInward = canInward,
                 canDisburse = canDisburse,
                 canEditDelete = canEditDelete,
@@ -202,6 +206,7 @@ data class ManagedSubDeviceMember(
     val email: String,
     val isCurrentUser: Boolean = false,
     val canAddItems: Boolean = false,
+    val canImportItemUnits: Boolean = false,
     val canEditDelete: Boolean = false,
     val canDeleteItem: Boolean = false,
     val canEditCatalogItems: Boolean = false,
