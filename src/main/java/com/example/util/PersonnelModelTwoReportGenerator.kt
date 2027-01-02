@@ -187,9 +187,41 @@ object PersonnelModelTwoReportGenerator {
             )
         } else 0f
         val tableTop = 56f
-        val rowsPerPage = ((pageHeight - tableTop - groupHeight - subHeight - signatureHeight - (effectiveRowHeight * 2f) - 24f) / effectiveRowHeight)
-            .toInt().coerceAtLeast(1)
-        val pages = table.rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
+        val signatureRowsPerPage = (
+            (pageHeight - tableTop - groupHeight - subHeight - signatureHeight -
+                (effectiveRowHeight * 2f) - 24f) / effectiveRowHeight
+            ).toInt().coerceAtLeast(1)
+        val fullRowsPerPage = (
+            (pageHeight - tableTop - groupHeight - subHeight -
+                (effectiveRowHeight * 2f) - 24f) / effectiveRowHeight
+            ).toInt().coerceAtLeast(1)
+        val pages = mutableListOf<List<List<String>>>()
+        var rowOffset = 0
+        var pageCursor = 0
+        while (rowOffset < table.rows.size) {
+            val remaining = table.rows.size - rowOffset
+            val reserveSignatureSpace = activeSignatures.isNotEmpty() && when (signaturePlacement.uppercase()) {
+                "FIRST" -> pageCursor == 0
+                "ALL" -> true
+                "LAST" -> remaining <= signatureRowsPerPage
+                else -> false
+            }
+            val capacity = if (reserveSignatureSpace) signatureRowsPerPage else fullRowsPerPage
+            val take = if (
+                signaturePlacement.equals("LAST", ignoreCase = true) &&
+                activeSignatures.isNotEmpty() &&
+                !reserveSignatureSpace &&
+                remaining <= fullRowsPerPage
+            ) {
+                (remaining - signatureRowsPerPage).coerceAtLeast(1)
+            } else {
+                minOf(capacity, remaining)
+            }
+            pages.add(table.rows.subList(rowOffset, rowOffset + take))
+            rowOffset += take
+            pageCursor++
+        }
+        if (pages.isEmpty()) pages.add(emptyList())
         val document = PdfDocument()
         val border = android.graphics.Color.rgb(38, 48, 60)
         val white = android.graphics.Color.WHITE
