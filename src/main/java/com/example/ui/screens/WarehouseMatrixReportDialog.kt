@@ -2850,8 +2850,8 @@ private object MatrixReportFiles {
         val statusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(220f))
         val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
         val signatureTop = pageHeight - 112f
-        val totalRowHeight = 22f
         val effectiveRowHeight = rowHeight.coerceIn(18f, 42f)
+        val totalRowHeight = effectiveRowHeight
         val activeSignatures = (0 until 5).mapNotNull { index ->
             val rank = ranks.getOrNull(index).orEmpty().trim()
             val name = names.getOrNull(index).orEmpty().trim()
