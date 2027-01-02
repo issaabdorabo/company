@@ -1243,9 +1243,6 @@ internal fun WarehouseMatrixReportDialog(
     val filteredRemoteMatrixReports = remoteOnlyReports.filter {
         cloudArchiveCategoryFilter == "ALL" || it.categoryKey == cloudArchiveCategoryFilter
     }
-    val filteredPendingCloudUploadReports = pendingCloudUploadReports.filter {
-        cloudArchiveCategoryFilter == "ALL" || it.categoryKey == cloudArchiveCategoryFilter
-    }
     val filteredSavedComparisons = savedComparisons.filter {
         comparisonArchiveCategoryFilter == "ALL" || it.categoryKey == comparisonArchiveCategoryFilter
     }
