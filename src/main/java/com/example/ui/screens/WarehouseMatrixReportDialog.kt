@@ -779,6 +779,58 @@ internal fun WarehouseMatrixReportDialog(
         viewModel.clearDownloadedMonthlyReportJson()
     }
 
+    LaunchedEffect(signaturePrefs) {
+        if (signaturePrefs.getInt("matrixTypographyPresetVersion", 0) < 1) {
+            titleFontSize = 14f
+            headingFontSize = 18f
+            itemNameFontSize = 14f
+            tableDataFontSize = 14f
+            totalFontSize = 16f
+            signatureFontSize = 10f
+            textFontFamily = "monospace"
+            titleBold = true
+            headingsBold = false
+            itemNamesBold = true
+            tableDataBold = false
+            totalsBold = true
+            signatureBold = true
+            reportRowHeight = 40f
+            titleRepeatPlacement = "ALL"
+            signaturePagePlacement = "ALL"
+            titleTextColor = Color.Black
+            headingTextColor = Color.Black
+            itemNameTextColor = Color.Black
+            tableDataTextColor = Color.Black
+            totalTextColor = Color.Black
+            signatureTextColor = Color.Black
+            signaturePrefs.edit()
+                .putInt("matrixTypographyPresetVersion", 1)
+                .putFloat("titleFontSize", 14f)
+                .putFloat("headingFontSize", 18f)
+                .putFloat("itemNameFontSize", 14f)
+                .putFloat("tableDataFontSize", 14f)
+                .putFloat("totalFontSize", 16f)
+                .putFloat("fontSize", 10f)
+                .putString("fontFamily", "monospace")
+                .putBoolean("titleBold", true)
+                .putBoolean("headingsBold", false)
+                .putBoolean("itemNamesBold", true)
+                .putBoolean("tableDataBold", false)
+                .putBoolean("totalsBold", true)
+                .putBoolean("signatureBold", true)
+                .putFloat("rowHeight", 40f)
+                .putString("titleRepeatPlacement", "ALL")
+                .putString("pagePlacement", "ALL")
+                .putInt("titleTextColor", android.graphics.Color.BLACK)
+                .putInt("headingTextColor", android.graphics.Color.BLACK)
+                .putInt("itemNameTextColor", android.graphics.Color.BLACK)
+                .putInt("tableDataTextColor", android.graphics.Color.BLACK)
+                .putInt("totalTextColor", android.graphics.Color.BLACK)
+                .putInt("signatureTextColor", android.graphics.Color.BLACK)
+                .apply()
+        }
+    }
+
     LaunchedEffect(categories) {
         if (category !in categories) category = categories.firstOrNull().orEmpty()
     }
@@ -788,6 +840,32 @@ internal fun WarehouseMatrixReportDialog(
         val saved = runCatching { JSONObject(categoryDesignPrefs.getString(categoryDesignKey, "{}").orEmpty()) }
             .getOrElse { JSONObject() }
         if (saved.length() == 0) return@LaunchedEffect
+        if (saved.optInt("matrixTypographyPresetVersion", 0) < 1) {
+            saved.put("matrixTypographyPresetVersion", 1)
+            saved.put("signaturePagePlacement", "ALL")
+            saved.put("signatureFontSize", 10.0)
+            saved.put("titleFontSize", 14.0)
+            saved.put("headingFontSize", 18.0)
+            saved.put("itemNameFontSize", 14.0)
+            saved.put("tableDataFontSize", 14.0)
+            saved.put("totalFontSize", 16.0)
+            saved.put("fontFamily", "monospace")
+            saved.put("titleBold", true)
+            saved.put("signatureBold", true)
+            saved.put("headingsBold", false)
+            saved.put("itemNamesBold", true)
+            saved.put("tableDataBold", false)
+            saved.put("totalsBold", true)
+            saved.put("rowHeight", 40.0)
+            saved.put("titleRepeatPlacement", "ALL")
+            saved.put("titleTextColor", android.graphics.Color.BLACK)
+            saved.put("headingTextColor", android.graphics.Color.BLACK)
+            saved.put("itemNameTextColor", android.graphics.Color.BLACK)
+            saved.put("tableDataTextColor", android.graphics.Color.BLACK)
+            saved.put("totalTextColor", android.graphics.Color.BLACK)
+            saved.put("signatureTextColor", android.graphics.Color.BLACK)
+            categoryDesignPrefs.edit().putString(categoryDesignKey, saved.toString()).apply()
+        }
         saved.optString("reportTitle").takeIf { it.isNotBlank() }?.let { reportTitle = it }
         if (saved.has("landscape")) landscape = saved.optBoolean("landscape", true)
         if (saved.has("onlyItemsWithStock")) onlyItemsWithStock = saved.optBoolean("onlyItemsWithStock", false)
@@ -1066,6 +1144,7 @@ internal fun WarehouseMatrixReportDialog(
             return
         }
         val design = JSONObject().apply {
+            put("matrixTypographyPresetVersion", 1)
             put("category", category)
             put("reportTitle", reportTitle)
             put("landscape", landscape)
@@ -2986,7 +3065,7 @@ private fun MatrixTablePreview(
                                             }
                                             column != null &&
                                                 y >= dataTop &&
-                                                y <= dataTop + rows.size.coerceAtMost(rowsPerPage) * 40f -> {
+                                                y <= dataTop + rows.size.coerceAtMost(rowsPerPage) * rowHeight -> {
                                                 paletteTarget = MatrixPreviewPaletteTarget(
                                                     kind = "column",
                                                     column = column
