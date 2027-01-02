@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -902,19 +903,25 @@ internal fun ReportArchiveControls(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TabRow(selectedTabIndex = archiveTab) {
-                        Tab(selected = archiveTab == 0, onClick = { archiveTab = 0; archiveCategoryFilter = "ALL" }, text = { Text("محلي") })
-                        Tab(selected = archiveTab == 1, onClick = { archiveTab = 1; archiveCategoryFilter = "ALL" }, text = { Text("سحابي") })
-                        Tab(selected = archiveTab == 2, onClick = { archiveTab = 2; archiveCategoryFilter = "ALL" }, text = { Text("المقارنات") })
+                        Tab(selected = archiveTab == 0, onClick = { archiveTab = 0; archiveCategoryFilter = "ALL" }, text = { Text("المراجع المحلية") })
+                        Tab(selected = archiveTab == 1, onClick = { archiveTab = 1; archiveCategoryFilter = "ALL" }, text = { Text("Google Drive") })
+                        Tab(selected = archiveTab == 2, onClick = { archiveTab = 2; archiveCategoryFilter = "ALL" }, text = { Text("المقارنات المحفوظة") })
                     }
                     if (activeCategoryKeys.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            item {
-                                FilterChip(selected = archiveCategoryFilter == "ALL", onClick = { archiveCategoryFilter = "ALL" },
-                                    label = { Text("الكل (${activeCategoryCounts.values.sum()})") })
-                            }
-                            items(activeCategoryKeys) { key ->
-                                FilterChip(selected = archiveCategoryFilter == key, onClick = { archiveCategoryFilter = key },
-                                    label = { Text("${archiveCategoryLabel(key)} (${activeCategoryCounts[key] ?: 0})") })
+                        val selectedCategoryTab = if (archiveCategoryFilter == "ALL") 0
+                            else (activeCategoryKeys.indexOf(archiveCategoryFilter) + 1).coerceAtLeast(0)
+                        ScrollableTabRow(selectedTabIndex = selectedCategoryTab, edgePadding = 0.dp) {
+                            Tab(
+                                selected = archiveCategoryFilter == "ALL",
+                                onClick = { archiveCategoryFilter = "ALL" },
+                                text = { Text("الكل (${activeCategoryCounts.values.sum()})", maxLines = 1) }
+                            )
+                            activeCategoryKeys.forEach { key ->
+                                Tab(
+                                    selected = archiveCategoryFilter == key,
+                                    onClick = { archiveCategoryFilter = key },
+                                    text = { Text("${archiveCategoryLabel(key)} (${activeCategoryCounts[key] ?: 0})", maxLines = 1) }
+                                )
                             }
                         }
                     }
