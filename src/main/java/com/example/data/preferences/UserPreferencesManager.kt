@@ -67,6 +67,7 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_LAST_APPLIED_REVISION = longPreferencesKey("last_applied_revision")
 
         val KEY_PERM_ADD_ITEMS = booleanPreferencesKey("perm_add_items")
+        val KEY_PERM_IMPORT_ITEM_UNITS = booleanPreferencesKey("perm_import_item_units")
         val KEY_PERM_INWARD = booleanPreferencesKey("perm_inward")
         val KEY_PERM_DISBURSE = booleanPreferencesKey("perm_disburse")
         val KEY_PERM_EDIT_DELETE = booleanPreferencesKey("perm_edit_delete")
@@ -211,6 +212,7 @@ class UserPreferencesManager(private val context: Context) {
             DevicePermissions(
                 isMainDevice = true,
                 canAddItems = true,
+                canImportItemUnits = true,
                 canInward = true,
                 canDisburse = true,
                 canEditDelete = true,
@@ -225,6 +227,7 @@ class UserPreferencesManager(private val context: Context) {
                 DevicePermissions(
                     isMainDevice = false,
                     canAddItems = false,
+                    canImportItemUnits = false,
                     canInward = false,
                     canDisburse = false,
                     canEditDelete = false,
@@ -239,6 +242,7 @@ class UserPreferencesManager(private val context: Context) {
                 DevicePermissions(
                     isMainDevice = false,
                     canAddItems = prefs[KEY_PERM_ADD_ITEMS] ?: false,
+                    canImportItemUnits = prefs[KEY_PERM_IMPORT_ITEM_UNITS] ?: false,
                     canInward = prefs[KEY_PERM_INWARD] ?: false,
                     canDisburse = prefs[KEY_PERM_DISBURSE] ?: false,
                     canEditDelete = prefs[KEY_PERM_EDIT_DELETE] ?: false,
@@ -513,6 +517,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_DEVICE_NAME] = deviceName
             prefs[KEY_SUB_SESSION_TOKEN] = sessionToken
             prefs[KEY_PERM_ADD_ITEMS] = permissions.canAddItems
+            prefs[KEY_PERM_IMPORT_ITEM_UNITS] = permissions.canImportItemUnits
             prefs[KEY_PERM_INWARD] = permissions.canInward
             prefs[KEY_PERM_DISBURSE] = permissions.canDisburse
             prefs[KEY_PERM_EDIT_DELETE] = permissions.canEditDelete
@@ -539,6 +544,7 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun updateSubDevicePermissions(permissions: DevicePermissions) {
         context.dataStore.edit { prefs ->
             prefs[KEY_PERM_ADD_ITEMS] = permissions.canAddItems
+            prefs[KEY_PERM_IMPORT_ITEM_UNITS] = permissions.canImportItemUnits
             prefs[KEY_PERM_INWARD] = permissions.canInward
             prefs[KEY_PERM_DISBURSE] = permissions.canDisburse
             prefs[KEY_PERM_EDIT_DELETE] = permissions.canEditDelete
@@ -573,6 +579,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_IS_KICKED] = true
             prefs[KEY_SUB_SESSION_TOKEN] = ""
             prefs[KEY_PERM_ADD_ITEMS] = false
+            prefs[KEY_PERM_IMPORT_ITEM_UNITS] = false
             prefs[KEY_PERM_INWARD] = false
             prefs[KEY_PERM_DISBURSE] = false
             prefs[KEY_PERM_EDIT_DELETE] = false
@@ -606,6 +613,7 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_IS_KICKED] = false
             prefs[KEY_LAST_APPLIED_REVISION] = 0L
             prefs[KEY_PERM_ADD_ITEMS] = false
+            prefs[KEY_PERM_IMPORT_ITEM_UNITS] = false
             prefs[KEY_PERM_INWARD] = false
             prefs[KEY_PERM_DISBURSE] = false
             prefs[KEY_PERM_EDIT_DELETE] = false
@@ -695,6 +703,7 @@ class UserPreferencesManager(private val context: Context) {
                     put("isKicked", d.isKicked)
                     put("wasUnlinked", d.wasUnlinked)
                     put("canAddItems", d.canAddItems)
+                    put("canImportItemUnits", d.canImportItemUnits)
                     put("canInward", d.canInward)
                     put("canDisburse", d.canDisburse)
                     put("canEditDelete", d.canEditDelete)
@@ -794,6 +803,7 @@ class UserPreferencesManager(private val context: Context) {
                             isKicked = obj.optBoolean("isKicked", false),
                             wasUnlinked = obj.optBoolean("wasUnlinked", false),
                             canAddItems = obj.optBoolean("canAddItems", false),
+                            canImportItemUnits = obj.optBoolean("canImportItemUnits", false),
                             canInward = obj.optBoolean("canInward", false),
                             canDisburse = obj.optBoolean("canDisburse", false),
                             canEditDelete = obj.optBoolean("canEditDelete", false),
