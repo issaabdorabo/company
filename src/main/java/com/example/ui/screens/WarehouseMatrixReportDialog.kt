@@ -2972,7 +2972,7 @@ private object MatrixReportFiles {
                     val cx = (leftOf(column) + rightOf(column)) / 2f
                     val cy = tableTop + groupHeaderHeight + statusHeaderHeight / 2f
                     canvas.save()
-                    canvas.rotate(90f, cx, cy)
+                    canvas.rotate(-90f, cx, cy)
                     drawCentered(canvas, statusText, cx, cy + 3f, verticalPaint, 48)
                     canvas.restore()
                 }
