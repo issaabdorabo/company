@@ -1229,8 +1229,8 @@ internal fun WarehouseMatrixReportDialog(
             localArchiveCategoryFilter = "ALL"
         }
     }
-    LaunchedEffect(remoteMatrixCategoryKeys) {
-        if (cloudArchiveCategoryFilter != "ALL" && cloudArchiveCategoryFilter !in remoteMatrixCategoryKeys) {
+    LaunchedEffect(cloudMatrixCategoryKeys) {
+        if (cloudArchiveCategoryFilter != "ALL" && cloudArchiveCategoryFilter !in cloudMatrixCategoryKeys) {
             cloudArchiveCategoryFilter = "ALL"
         }
     }
