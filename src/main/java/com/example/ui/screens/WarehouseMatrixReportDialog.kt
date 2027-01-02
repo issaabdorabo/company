@@ -2031,10 +2031,30 @@ internal fun WarehouseMatrixReportDialog(
                             Text("مراجع الجرد الموجودة في Google Drive", fontWeight = FontWeight.Bold)
                             if (cloudBusy) Text("جارٍ الاتصال بـ Google Drive...")
                             if (!cloudError.isNullOrBlank()) Text(cloudError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                            if (remoteOnlyReports.isEmpty()) {
-                                Text("لا توجد تقارير سحابية غير محفوظة محلياً.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (remoteOnlyReports.isEmpty() && pendingCloudUploadReports.isEmpty()) {
+                                Text("لا توجد تقارير سحابية أو مراجع محلية بانتظار الرفع.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            remoteOnlyReports.forEach { remote ->
+                            if (cloudMatrixCategoryKeys.isNotEmpty()) {
+                                val cloudTabIndex = if (cloudArchiveCategoryFilter == "ALL") 0
+                                    else (cloudMatrixCategoryKeys.indexOf(cloudArchiveCategoryFilter) + 1).coerceAtLeast(0)
+                                ScrollableTabRow(selectedTabIndex = cloudTabIndex, edgePadding = 0.dp) {
+                                    Tab(
+                                        selected = cloudArchiveCategoryFilter == "ALL",
+                                        onClick = { cloudArchiveCategoryFilter = "ALL" },
+                                        text = { Text("الكل (${cloudMatrixCategoryCounts.values.sum()})", maxLines = 1) }
+                                    )
+                                    cloudMatrixCategoryKeys.forEach { key ->
+                                        val label = remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category
+                                            ?: pendingCloudUploadReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+                                        Tab(
+                                            selected = cloudArchiveCategoryFilter == key,
+                                            onClick = { cloudArchiveCategoryFilter = key },
+                                            text = { Text("$label (${cloudMatrixCategoryCounts[key] ?: 0})", maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
+                            filteredRemoteMatrixReports.forEach { remote ->
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(remote.name, fontWeight = FontWeight.Bold)
@@ -2057,12 +2077,7 @@ internal fun WarehouseMatrixReportDialog(
                                 }
                             }
                             Text("مراجع هذا الجهاز التي لم تُرفع إلى السحابة", fontWeight = FontWeight.Bold)
-                            localReports.filter { local ->
-                                cloudReferences.none {
-                                    it.categoryKey == local.categoryKey && it.month == local.month && it.year == local.year &&
-                                        it.revision > 0L && it.revision == local.json.optLong("revision", 0L)
-                                }
-                            }.forEach { local ->
+                            filteredPendingCloudUploadReports.forEach { local ->
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                                         Text(local.displayName, fontWeight = FontWeight.SemiBold)
