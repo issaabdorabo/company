@@ -12,6 +12,7 @@ object LocalSyncJson {
     fun permissionsToJson(p: DevicePermissions): JSONObject = JSONObject().apply {
         put("isMainDevice", p.isMainDevice)
         put("canAddItems", p.canAddItems)
+        put("canImportItemUnits", p.canImportItemUnits)
         put("canInward", p.canInward)
         put("canDisburse", p.canDisburse)
         put("canEditDelete", p.canEditDelete)
@@ -92,6 +93,7 @@ object LocalSyncJson {
         return DevicePermissions(
             isMainDevice = obj.optBoolean("isMainDevice", false),
             canAddItems = obj.optBoolean("canAddItems", false),
+            canImportItemUnits = obj.optBoolean("canImportItemUnits", false),
             canInward = obj.optBoolean("canInward", false),
             canDisburse = obj.optBoolean("canDisburse", false),
             canEditDelete = obj.optBoolean("canEditDelete", false),
