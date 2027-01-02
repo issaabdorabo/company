@@ -45,6 +45,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -552,6 +554,18 @@ internal fun WarehouseMatrixReportDialog(
     var signatureFontSize by remember {
         mutableStateOf(signaturePrefs.getFloat("fontSize", 12f).coerceIn(10f, 20f))
     }
+    var signatureBold by remember { mutableStateOf(signaturePrefs.getBoolean("signatureBold", true)) }
+    var headingsBold by remember { mutableStateOf(signaturePrefs.getBoolean("headingsBold", true)) }
+    var itemNamesBold by remember { mutableStateOf(signaturePrefs.getBoolean("itemNamesBold", true)) }
+    var tableDataBold by remember { mutableStateOf(signaturePrefs.getBoolean("tableDataBold", false)) }
+    var totalsBold by remember { mutableStateOf(signaturePrefs.getBoolean("totalsBold", true)) }
+    var reportRowHeight by remember {
+        mutableStateOf(signaturePrefs.getFloat("rowHeight", 22f).coerceIn(18f, 42f))
+    }
+    var titleRepeatPlacement by remember {
+        mutableStateOf(signaturePrefs.getString("titleRepeatPlacement", "FIRST") ?: "FIRST")
+    }
+    var signatureFontMenuExpanded by remember { mutableStateOf(false) }
     var addingSignatureIndex by remember { mutableStateOf<Int?>(null) }
     var showSignatureFields by remember { mutableStateOf(false) }
     var showWarehouseChoices by remember { mutableStateOf(false) }
@@ -741,6 +755,23 @@ internal fun WarehouseMatrixReportDialog(
             signatureFontSize = saved.optDouble("signatureFontSize", 12.0).toFloat().coerceIn(10f, 20f)
             signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
         }
+        signatureBold = saved.optBoolean("signatureBold", signatureBold)
+        headingsBold = saved.optBoolean("headingsBold", headingsBold)
+        itemNamesBold = saved.optBoolean("itemNamesBold", itemNamesBold)
+        tableDataBold = saved.optBoolean("tableDataBold", tableDataBold)
+        totalsBold = saved.optBoolean("totalsBold", totalsBold)
+        reportRowHeight = saved.optDouble("rowHeight", reportRowHeight.toDouble()).toFloat().coerceIn(18f, 42f)
+        titleRepeatPlacement = saved.optString("titleRepeatPlacement", titleRepeatPlacement)
+            .takeIf { it == "FIRST" || it == "ALL" } ?: "FIRST"
+        signaturePrefs.edit()
+            .putBoolean("signatureBold", signatureBold)
+            .putBoolean("headingsBold", headingsBold)
+            .putBoolean("itemNamesBold", itemNamesBold)
+            .putBoolean("tableDataBold", tableDataBold)
+            .putBoolean("totalsBold", totalsBold)
+            .putFloat("rowHeight", reportRowHeight)
+            .putString("titleRepeatPlacement", titleRepeatPlacement)
+            .apply()
         val signatures = saved.optJSONArray("signatures")
         if (signatures != null) {
             repeat(5) { index ->
@@ -933,6 +964,13 @@ internal fun WarehouseMatrixReportDialog(
             put("statusDataColorFills", JSONObject().apply { statusDataColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
             put("signaturePagePlacement", signaturePagePlacement)
             put("signatureFontSize", signatureFontSize.toDouble())
+            put("signatureBold", signatureBold)
+            put("headingsBold", headingsBold)
+            put("itemNamesBold", itemNamesBold)
+            put("tableDataBold", tableDataBold)
+            put("totalsBold", totalsBold)
+            put("rowHeight", reportRowHeight.toDouble())
+            put("titleRepeatPlacement", titleRepeatPlacement)
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -986,6 +1024,13 @@ internal fun WarehouseMatrixReportDialog(
             put("totals", JSONArray(totals))
             put("signaturePagePlacement", signaturePagePlacement)
             put("signatureFontSize", signatureFontSize.toDouble())
+            put("signatureBold", signatureBold)
+            put("headingsBold", headingsBold)
+            put("itemNamesBold", itemNamesBold)
+            put("tableDataBold", tableDataBold)
+            put("totalsBold", totalsBold)
+            put("rowHeight", reportRowHeight.toDouble())
+            put("titleRepeatPlacement", titleRepeatPlacement)
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -1018,7 +1063,14 @@ internal fun WarehouseMatrixReportDialog(
                 jsonNamedColorInts(json, "statusDataColorArgb"),
             landscape = json.optBoolean("landscape", true),
             signaturePagePlacement = json.optString("signaturePagePlacement", "ALL"),
-            signatureFontSize = json.optDouble("signatureFontSize", 12.0).toFloat().coerceIn(10f, 20f)
+            signatureFontSize = json.optDouble("signatureFontSize", 12.0).toFloat().coerceIn(10f, 20f),
+            signatureBold = json.optBoolean("signatureBold", true),
+            headingsBold = json.optBoolean("headingsBold", true),
+            itemNamesBold = json.optBoolean("itemNamesBold", true),
+            tableDataBold = json.optBoolean("tableDataBold", false),
+            totalsBold = json.optBoolean("totalsBold", true),
+            rowHeight = json.optDouble("rowHeight", 22.0).toFloat().coerceIn(18f, 42f),
+            titleRepeatPlacement = json.optString("titleRepeatPlacement", "FIRST")
         )
     }
 
@@ -1423,21 +1475,68 @@ internal fun WarehouseMatrixReportDialog(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    "حجم خط مسميات التوقيع (الرتبة والاسم والصفة): ${signatureFontSize.toInt()}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Slider(
-                                    value = signatureFontSize,
-                                    onValueChange = { value ->
-                                        signatureFontSize = value
-                                        signaturePrefs.edit().putFloat("fontSize", value).apply()
-                                    },
-                                    valueRange = 10f..20f,
-                                    steps = 7
-                                )
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("خط التوقيع", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Box {
+                                    IconButton(onClick = { signatureFontMenuExpanded = true }) {
+                                        Icon(Icons.Default.FormatSize, contentDescription = "اختيار حجم خط التوقيع")
+                                    }
+                                    DropdownMenu(expanded = signatureFontMenuExpanded, onDismissRequest = { signatureFontMenuExpanded = false }) {
+                                        (8..24).forEach { size -> DropdownMenuItem(text = { Text("$size") }, onClick = {
+                                            signatureFontSize = size.toFloat()
+                                            signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
+                                            signatureFontMenuExpanded = false
+                                        }) }
+                                    }
+                                }
+                                Text("${signatureFontSize.toInt()} نقطة", style = MaterialTheme.typography.labelSmall)
+                                IconButton(onClick = {
+                                    signatureBold = !signatureBold
+                                    signaturePrefs.edit().putBoolean("signatureBold", signatureBold).apply()
+                                }) {
+                                    Icon(Icons.Default.FormatBold, contentDescription = "تبديل عريض أو عادي لمسميات التوقيع",
+                                        tint = if (signatureBold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Text("ارتفاع الصف ${reportRowHeight.toInt()}", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Slider(value = reportRowHeight, onValueChange = {
+                                reportRowHeight = it; signaturePrefs.edit().putFloat("rowHeight", it).apply()
+                            }, valueRange = 18f..42f, steps = 11)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                @Composable
+                                fun StyleToggle(label: String, checked: Boolean, onClick: () -> Unit) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        IconButton(onClick = onClick) {
+                                            Icon(Icons.Default.FormatBold, contentDescription = label,
+                                                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    }
+                                }
+                                StyleToggle("العناوين", headingsBold) {
+                                    headingsBold = !headingsBold; signaturePrefs.edit().putBoolean("headingsBold", headingsBold).apply()
+                                }
+                                StyleToggle("أسماء الأصناف", itemNamesBold) {
+                                    itemNamesBold = !itemNamesBold; signaturePrefs.edit().putBoolean("itemNamesBold", itemNamesBold).apply()
+                                }
+                                StyleToggle("البيانات", tableDataBold) {
+                                    tableDataBold = !tableDataBold; signaturePrefs.edit().putBoolean("tableDataBold", tableDataBold).apply()
+                                }
+                                StyleToggle("الإجمالي", totalsBold) {
+                                    totalsBold = !totalsBold; signaturePrefs.edit().putBoolean("totalsBold", totalsBold).apply()
+                                }
+                            }
+                            Text("تكرار عنوان التقرير", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = titleRepeatPlacement == "FIRST", onClick = {
+                                    titleRepeatPlacement = "FIRST"; signaturePrefs.edit().putString("titleRepeatPlacement", titleRepeatPlacement).apply()
+                                }, label = { Text("الورقة الأولى فقط") })
+                                FilterChip(selected = titleRepeatPlacement == "ALL", onClick = {
+                                    titleRepeatPlacement = "ALL"; signaturePrefs.edit().putString("titleRepeatPlacement", titleRepeatPlacement).apply()
+                                }, label = { Text("جميع الأوراق") })
                             }
                             MatrixTablePreview(
                                 modifier = Modifier.weight(1f),
@@ -1456,6 +1555,13 @@ internal fun WarehouseMatrixReportDialog(
                                 roles = signatureRoles.toList(),
                                 signaturePagePlacement = signaturePagePlacement,
                                 signatureFontSize = signatureFontSize,
+                                signatureBold = signatureBold,
+                                headingsBold = headingsBold,
+                                itemNamesBold = itemNamesBold,
+                                tableDataBold = tableDataBold,
+                                totalsBold = totalsBold,
+                                rowHeight = reportRowHeight,
+                                titleRepeatPlacement = titleRepeatPlacement,
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
                                 statusLabelColorFills = statusLabelColorFills.toMap(),
@@ -1495,7 +1601,14 @@ internal fun WarehouseMatrixReportDialog(
                                                      statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
                                                      landscape = landscape,
                                                      signaturePagePlacement = signaturePagePlacement,
-                                                     signatureFontSize = signatureFontSize
+                                                     signatureFontSize = signatureFontSize,
+                                                     signatureBold = signatureBold,
+                                                     headingsBold = headingsBold,
+                                                     itemNamesBold = itemNamesBold,
+                                                     tableDataBold = tableDataBold,
+                                                     totalsBold = totalsBold,
+                                                     rowHeight = reportRowHeight,
+                                                     titleRepeatPlacement = titleRepeatPlacement
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.viewFile(context, it, "application/pdf") }
@@ -1519,7 +1632,14 @@ internal fun WarehouseMatrixReportDialog(
                                                      statusDataColorArgb = statusDataColorFills.mapValues { it.value.toArgb() },
                                                      landscape = landscape,
                                                      signaturePagePlacement = signaturePagePlacement,
-                                                     signatureFontSize = signatureFontSize
+                                                     signatureFontSize = signatureFontSize,
+                                                     signatureBold = signatureBold,
+                                                     headingsBold = headingsBold,
+                                                     itemNamesBold = itemNamesBold,
+                                                     tableDataBold = tableDataBold,
+                                                     totalsBold = totalsBold,
+                                                     rowHeight = reportRowHeight,
+                                                     titleRepeatPlacement = titleRepeatPlacement
                                                 )
                                             }
                                         }.onSuccess { ReportGenerator.shareFile(context, it, "application/pdf", "حفظ تقرير الجرد PDF") }
@@ -2098,6 +2218,13 @@ private fun MatrixTablePreview(
     roles: List<String>,
     signaturePagePlacement: String = "ALL",
     signatureFontSize: Float = 12f,
+    signatureBold: Boolean = true,
+    headingsBold: Boolean = true,
+    itemNamesBold: Boolean = true,
+    tableDataBold: Boolean = false,
+    totalsBold: Boolean = true,
+    rowHeight: Float = 22f,
+    titleRepeatPlacement: String = "FIRST",
     identityFill: Color = Color(0xFFEAF2F8),
     statusHeaderFills: Map<Int, Color> = emptyMap(),
     statusLabelColorFills: Map<String, Color> = emptyMap(),
@@ -2165,6 +2292,13 @@ private fun MatrixTablePreview(
         roles,
         signaturePagePlacement,
         signatureFontSize,
+        signatureBold,
+        headingsBold,
+        itemNamesBold,
+        tableDataBold,
+        totalsBold,
+        rowHeight,
+        titleRepeatPlacement,
         identityArgb,
         previewStatusHeaderFills,
         previewColumnFills,
@@ -2207,7 +2341,14 @@ private fun MatrixTablePreview(
                     statusDataColorArgb = previewStatusDataColors,
                     landscape = landscape,
                     signaturePagePlacement = signaturePagePlacement,
-                    signatureFontSize = signatureFontSize
+                    signatureFontSize = signatureFontSize,
+                    signatureBold = signatureBold,
+                    headingsBold = headingsBold,
+                    itemNamesBold = itemNamesBold,
+                    tableDataBold = tableDataBold,
+                    totalsBold = totalsBold,
+                    rowHeight = rowHeight,
+                    titleRepeatPlacement = titleRepeatPlacement
                 )
                 try {
                     renderMatrixPdfPages(pdfFile, targetWidth = 1400)
@@ -2402,7 +2543,14 @@ private object MatrixReportFiles {
         statusDataColorArgb: Map<String, Int> = emptyMap(),
         landscape: Boolean = true,
         signaturePagePlacement: String = "ALL",
-        signatureFontSize: Float = 12f
+        signatureFontSize: Float = 12f,
+        signatureBold: Boolean = true,
+        headingsBold: Boolean = true,
+        itemNamesBold: Boolean = true,
+        tableDataBold: Boolean = false,
+        totalsBold: Boolean = true,
+        rowHeight: Float = 22f,
+        titleRepeatPlacement: String = "FIRST"
     ): File {
         val file = File(context.cacheDir, "matrix_report_" + System.currentTimeMillis() + ".pdf")
         val margin = 22f
@@ -2425,15 +2573,37 @@ private object MatrixReportFiles {
         val statusHeaderHeight = maxOf(88f, (maxStatusLength * 5.5f + 24f).coerceAtMost(220f))
         val dataTop = tableTop + groupHeaderHeight + statusHeaderHeight
         val signatureTop = pageHeight - 112f
-        val bodyHeight = (signatureTop - 12f - dataTop).coerceAtLeast(24f)
         val totalRowHeight = 22f
-        // Reuse the selected identity fill for identity headers, item cells, and totals.
+        val effectiveRowHeight = rowHeight.coerceIn(18f, 42f)
+        val activeSignatures = (0 until 5).mapNotNull { index ->
+            val rank = ranks.getOrNull(index).orEmpty().trim()
+            val name = names.getOrNull(index).orEmpty().trim()
+            val role = roles.getOrNull(index).orEmpty().trim()
+            if (rank.isBlank() && name.isBlank() && role.isBlank()) null else Triple(rank, name, role)
+        }
+        val signatureRowsPerPage = ((signatureTop - 12f - dataTop - totalRowHeight - 16f) / effectiveRowHeight)
+            .toInt().coerceAtLeast(1)
+        val fullRowsPerPage = ((pageHeight - 42f - dataTop - totalRowHeight - 16f) / effectiveRowHeight)
+            .toInt().coerceAtLeast(1)
+        val pages = mutableListOf<List<List<String>>>()
+        var rowOffset = 0
+        var pageCursor = 0
+        while (rowOffset < rows.size) {
+            val remaining = rows.size - rowOffset
+            val reserveSignatureSpace = when (signaturePagePlacement.uppercase()) {
+                "FIRST" -> pageCursor == 0 && activeSignatures.isNotEmpty()
+                "ALL" -> activeSignatures.isNotEmpty()
+                "LAST" -> activeSignatures.isNotEmpty() && remaining <= signatureRowsPerPage
+                else -> false
+            }
+            val capacity = if (reserveSignatureSpace) signatureRowsPerPage else fullRowsPerPage
+            val take = minOf(capacity.coerceAtLeast(1), remaining)
+            pages.add(rows.subList(rowOffset, rowOffset + take))
+            rowOffset += take
+            pageCursor++
+        }
+        if (pages.isEmpty()) pages.add(emptyList())
         val totalFill = identityFillArgb
-        // Keep PDF pagination consistent with the paper preview and use the
-        // full portrait-page capacity instead of imposing an 18-row limit.
-        val rowsPerPage = ((bodyHeight - totalRowHeight - 16f) / 22f)
-            .toInt().coerceIn(1, 40)
-        val pages = rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val pdf = PdfDocument()
 
         fun leftOf(column: Int): Float = tableRight - widths.take(column + 1).sum()
@@ -2463,25 +2633,30 @@ private object MatrixReportFiles {
             val page = pdf.startPage(info)
             val canvas = page.canvas
             val hasTotals = pageIndex == pages.lastIndex && totals.size >= 2
-            // Keep every item row exactly the same height on every report page.
-            val rowHeight = 22f
+            val rowHeight = effectiveRowHeight
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.BLACK
                 textSize = 9f
                 textAlign = Paint.Align.CENTER
             }
-            val boldPaint = Paint(paint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-            val titlePaint = Paint(boldPaint).apply { textSize = 17f }
-            val headerPaint = Paint(boldPaint).apply { textSize = 10f }
-            val verticalPaint = Paint(boldPaint).apply { textSize = 10f }
-            val cellPaint = Paint(paint).apply { textSize = 8.5f }
-            val totalPaint = Paint(boldPaint).apply { textSize = 9f }
-            val signaturePaint = Paint(boldPaint).apply {
+            val boldTypeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            val normalTypeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            val headingTypeface = if (headingsBold) boldTypeface else normalTypeface
+            val titlePaint = Paint(paint).apply { textSize = 17f; typeface = headingTypeface }
+            val headerPaint = Paint(paint).apply { textSize = 10f; typeface = headingTypeface }
+            val verticalPaint = Paint(paint).apply { textSize = 10f; typeface = headingTypeface }
+            val itemNamePaint = Paint(paint).apply { textSize = 8.5f; typeface = if (itemNamesBold) boldTypeface else normalTypeface }
+            val cellPaint = Paint(paint).apply { textSize = 8.5f; typeface = if (tableDataBold) boldTypeface else normalTypeface }
+            val totalPaint = Paint(paint).apply { textSize = 9f; typeface = if (totalsBold) boldTypeface else normalTypeface }
+            val signaturePaint = Paint(paint).apply {
+                typeface = if (signatureBold) boldTypeface else normalTypeface
                 textAlign = Paint.Align.CENTER
                 textSize = signatureFontSize.coerceIn(10f, 20f)
             }
 
-            drawCentered(canvas, title, pageWidth / 2f, 28f, titlePaint, 90)
+            if (titleRepeatPlacement.equals("ALL", ignoreCase = true) || pageIndex == 0) {
+                drawCentered(canvas, title, pageWidth / 2f, 28f, titlePaint, 90)
+            }
 
             // The two identity columns are merged vertically across both header rows.
             listOf("م", "اسم الصنف").forEachIndexed { column, label ->
@@ -2511,7 +2686,7 @@ private object MatrixReportFiles {
                     val cx = (leftOf(column) + rightOf(column)) / 2f
                     val cy = tableTop + groupHeaderHeight + statusHeaderHeight / 2f
                     canvas.save()
-                    canvas.rotate(90f, cx, cy)
+                    canvas.rotate(-90f, cx, cy)
                     drawCentered(canvas, statusText, cx, cy + 3f, verticalPaint, 48)
                     canvas.restore()
                 }
@@ -2528,7 +2703,8 @@ private object MatrixReportFiles {
                             ?: android.graphics.Color.WHITE
                     drawCell(canvas, leftOf(column), y, rightOf(column), y + rowHeight, fill, paint)
                     val cx = (leftOf(column) + rightOf(column)) / 2f
-                    drawCentered(canvas, value, cx, y + rowHeight / 2f + 3.5f, if (column == 1) boldPaint else cellPaint, if (column == 1) 36 else 18)
+                    drawCentered(canvas, value, cx, y + rowHeight / 2f + 3.5f,
+                        if (column == 1) itemNamePaint else cellPaint, if (column == 1) 36 else 18)
                 }
             }
 
@@ -2567,9 +2743,10 @@ private object MatrixReportFiles {
                 }
                 // Reserve N+1 equal spaces for N signatures. The first and last
                 // spaces stay empty, so every signature is centered between equal gaps.
-                val signatureInterval = (pageWidth - margin * 2) / (activeSignatures.size + 1)
+                val signatureInterval = (pageWidth - margin * 2) / activeSignatures.size
                 activeSignatures.forEachIndexed { index, (rank, name, role) ->
-                    val centerX = pageWidth - margin - signatureInterval * (index + 1)
+                    // Odd counts place a signature at the paper midpoint; even counts split equally around it.
+                    val centerX = margin + signatureInterval * (index + 0.5f)
                     if (rank.isNotBlank()) drawCentered(canvas, rank, centerX, signatureTop + 12f, signaturePaint, 22)
                     if (name.isNotBlank()) drawCentered(canvas, name, centerX, signatureTop + 31f, signaturePaint, 24)
                     if (role.isNotBlank()) drawCentered(canvas, role, centerX, signatureTop + 50f, signaturePaint, 24)
