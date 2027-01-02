@@ -1726,6 +1726,388 @@ fun PersonnelReportsTabScreen(
         )
     }
 
+
+    if (showPersonnelModelTwoPreview) {
+        val previewUnits = filtered.map { it.mainUnit }.filter { it.isNotBlank() }.distinct().sorted()
+        val previewTable = buildPersonnelModelTwoTable(filtered, previewUnits, modelTwoStatuses)
+        val previewFontFamily = when (modelTwoFontFamily) {
+            "serif" -> FontFamily.Serif
+            "monospace" -> FontFamily.Monospace
+            else -> FontFamily.SansSerif
+        }
+        val previewSignatures = (0 until 4).mapNotNull { index ->
+            val rank = modelTwoSignatureRanks[index].trim()
+            val name = modelTwoSignatureNames[index].trim()
+            val role = modelTwoSignatureRoles[index].trim()
+            if (rank.isBlank() && name.isBlank() && role.isBlank()) null else Triple(rank, name, role)
+        }
+        val previewPalette = listOf(
+            Color.Black, Color(0xFF1D4ED8), Color(0xFF166534), Color(0xFF7C2D12),
+            Color(0xFF6B21A8), Color(0xFF374151), Color(0xFFB91C1C), Color(0xFF0F766E)
+        )
+        val tableCellWidth = 76.dp
+        Dialog(
+            onDismissRequest = { showPersonnelModelTwoPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize().padding(6.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("المعاينة المباشرة — النموذج التفصيلي", fontWeight = FontWeight.Bold)
+                            Text(
+                                "الجاهزية العددية البشرية لشهر ${modelTwoMonthNames[modelTwoMonthIndex]} $modelTwoYear",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { showPersonnelModelTwoPreview = false }) { Text("إغلاق") }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("الحجم", style = MaterialTheme.typography.labelSmall)
+                        val fontTargets = listOf(
+                            Triple("title", "العنوان", modelTwoTitleFontSize.toInt()),
+                            Triple("header", "العناوين", modelTwoHeaderFontSize.toInt()),
+                            Triple("data", "البيانات", modelTwoDataFontSize.toInt()),
+                            Triple("total", "الإجمالي", modelTwoTotalFontSize.toInt()),
+                            Triple("signature", "التوقيع", modelTwoSignatureFontSize.toInt())
+                        )
+                        fontTargets.forEach { (target, label, size) ->
+                            Box {
+                                IconButton(onClick = { modelTwoFontMenuTarget = target }) {
+                                    Icon(Icons.Default.FormatSize, contentDescription = "حجم خط $label")
+                                }
+                                DropdownMenu(
+                                    expanded = modelTwoFontMenuTarget == target,
+                                    onDismissRequest = { modelTwoFontMenuTarget = "" }
+                                ) {
+                                    val range = if (target == "title") 10..30 else if (target == "signature") 10..20 else 6..18
+                                    range.forEach { value ->
+                                        DropdownMenuItem(text = { Text("$value") }, onClick = {
+                                            when (target) {
+                                                "title" -> { modelTwoTitleFontSize = value.toFloat(); modelTwoSignaturePrefs.edit().putFloat("titleFontSize", modelTwoTitleFontSize).apply() }
+                                                "header" -> { modelTwoHeaderFontSize = value.toFloat(); modelTwoSignaturePrefs.edit().putFloat("headerFontSize", modelTwoHeaderFontSize).apply() }
+                                                "data" -> { modelTwoDataFontSize = value.toFloat(); modelTwoSignaturePrefs.edit().putFloat("dataFontSize", modelTwoDataFontSize).apply() }
+                                                "total" -> { modelTwoTotalFontSize = value.toFloat(); modelTwoSignaturePrefs.edit().putFloat("totalFontSize", modelTwoTotalFontSize).apply() }
+                                                "signature" -> { modelTwoSignatureFontSize = value.toFloat(); modelTwoSignaturePrefs.edit().putFloat("fontSize", modelTwoSignatureFontSize).apply() }
+                                            }
+                                            modelTwoFontMenuTarget = ""
+                                        })
+                                    }
+                                }
+                            }
+                            Text("$label $size", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        @Composable
+                        fun BoldSwitch(label: String, checked: Boolean, onClick: () -> Unit) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconButton(onClick = onClick) {
+                                    Icon(
+                                        Icons.Default.FormatBold,
+                                        contentDescription = "تبديل الخط العريض: $label",
+                                        tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(label, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        BoldSwitch("العنوان", modelTwoTitleBold) {
+                            modelTwoTitleBold = !modelTwoTitleBold
+                            modelTwoSignaturePrefs.edit().putBoolean("titleBold", modelTwoTitleBold).apply()
+                        }
+                        BoldSwitch("العناوين", modelTwoHeaderBold) {
+                            modelTwoHeaderBold = !modelTwoHeaderBold
+                            modelTwoSignaturePrefs.edit().putBoolean("headerBold", modelTwoHeaderBold).apply()
+                        }
+                        BoldSwitch("أسماء الوحدات", modelTwoItemNameBold) {
+                            modelTwoItemNameBold = !modelTwoItemNameBold
+                            modelTwoSignaturePrefs.edit().putBoolean("itemNameBold", modelTwoItemNameBold).apply()
+                        }
+                        BoldSwitch("البيانات", modelTwoDataBold) {
+                            modelTwoDataBold = !modelTwoDataBold
+                            modelTwoSignaturePrefs.edit().putBoolean("dataBold", modelTwoDataBold).apply()
+                        }
+                        BoldSwitch("الإجمالي", modelTwoTotalBold) {
+                            modelTwoTotalBold = !modelTwoTotalBold
+                            modelTwoSignaturePrefs.edit().putBoolean("totalBold", modelTwoTotalBold).apply()
+                        }
+                        BoldSwitch("التوقيعات", modelTwoSignatureBold) {
+                            modelTwoSignatureBold = !modelTwoSignatureBold
+                            modelTwoSignaturePrefs.edit().putBoolean("bold", modelTwoSignatureBold).apply()
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text("نوع الخط", style = MaterialTheme.typography.labelSmall)
+                        Box {
+                            OutlinedButton(onClick = { modelTwoFontFamilyMenuExpanded = true }) {
+                                Text(when (modelTwoFontFamily) {
+                                    "serif" -> "Serif"
+                                    "monospace" -> "Monospace"
+                                    else -> "Sans"
+                                })
+                            }
+                            DropdownMenu(
+                                expanded = modelTwoFontFamilyMenuExpanded,
+                                onDismissRequest = { modelTwoFontFamilyMenuExpanded = false }
+                            ) {
+                                listOf("sans-serif" to "Sans", "serif" to "Serif", "monospace" to "Monospace").forEach { (value, label) ->
+                                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                                        modelTwoFontFamily = value
+                                        modelTwoSignaturePrefs.edit().putString("fontFamily", value).apply()
+                                        modelTwoFontFamilyMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                        Text("لون النص", style = MaterialTheme.typography.labelSmall)
+                        listOf(
+                            "signature" to "التوقيع",
+                            "title" to "العنوان",
+                            "header" to "الرؤوس",
+                            "data" to "البيانات",
+                            "total" to "الإجمالي"
+                        ).forEach { (target, label) ->
+                            FilterChip(
+                                selected = modelTwoPreviewColorTarget == target,
+                                onClick = { modelTwoPreviewColorTarget = target },
+                                label = { Text(label, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        previewPalette.forEach { color ->
+                            Box(
+                                modifier = Modifier.size(28.dp)
+                                    .background(color, RoundedCornerShape(6.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        when (modelTwoPreviewColorTarget) {
+                                            "signature" -> { modelTwoSignatureTextColor = color; modelTwoSignaturePrefs.edit().putInt("signatureColor", color.toArgb()).apply() }
+                                            "title" -> { modelTwoTitleColor = color; modelTwoSignaturePrefs.edit().putInt("titleColor", color.toArgb()).apply() }
+                                            "header" -> { modelTwoHeaderColor = color; modelTwoSignaturePrefs.edit().putInt("headerColor", color.toArgb()).apply() }
+                                            "data" -> { modelTwoDataColor = color; modelTwoSignaturePrefs.edit().putInt("dataColor", color.toArgb()).apply() }
+                                            "total" -> { modelTwoTotalColor = color; modelTwoSignaturePrefs.edit().putInt("totalColor", color.toArgb()).apply() }
+                                        }
+                                    }
+                            )
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("ارتفاع الصفوف: ${modelTwoRowHeight.toInt()} dp", style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.weight(1f))
+                        Text("تكرار العنوان", style = MaterialTheme.typography.labelSmall)
+                        FilterChip(
+                            selected = modelTwoRepeatTitle == "FIRST",
+                            onClick = { modelTwoRepeatTitle = "FIRST"; modelTwoSignaturePrefs.edit().putString("repeatTitle", modelTwoRepeatTitle).apply() },
+                            label = { Text("الأولى") }
+                        )
+                        FilterChip(
+                            selected = modelTwoRepeatTitle == "ALL",
+                            onClick = { modelTwoRepeatTitle = "ALL"; modelTwoSignaturePrefs.edit().putString("repeatTitle", modelTwoRepeatTitle).apply() },
+                            label = { Text("الكل") }
+                        )
+                    }
+                    Slider(
+                        value = modelTwoRowHeight,
+                        onValueChange = { modelTwoRowHeight = it; modelTwoSignaturePrefs.edit().putFloat("rowHeight", it).apply() },
+                        valueRange = 18f..44f,
+                        steps = 12
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text("التواقيع:", style = MaterialTheme.typography.labelSmall)
+                        FilterChip(
+                            selected = modelTwoShowSignatures,
+                            onClick = { modelTwoShowSignatures = !modelTwoShowSignatures },
+                            label = { Text(if (modelTwoShowSignatures) "ظاهرة" else "مخفية") }
+                        )
+                        listOf("FIRST" to "الأولى", "ALL" to "الكل", "LAST" to "الأخيرة").forEach { (value, label) ->
+                            FilterChip(
+                                selected = modelTwoSignaturePlacement == value,
+                                onClick = { modelTwoSignaturePlacement = value; modelTwoSignaturePrefs.edit().putString("placement", value).apply() },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("المسافة بين أسطر التوقيع: ${modelTwoSignatureLineSpacing.toInt()} dp", style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { showModelTwoSignatureEditor = true }) { Text("تعديل المسميات") }
+                    }
+                    Slider(
+                        value = modelTwoSignatureLineSpacing,
+                        onValueChange = { modelTwoSignatureLineSpacing = it; modelTwoSignaturePrefs.edit().putFloat("lineSpacing", it).apply() },
+                        valueRange = 0f..16f,
+                        steps = 8
+                    )
+
+                    val horizontalTableScroll = rememberScrollState()
+                    Text(
+                        "الجاهزية العددية البشرية لشهر ${modelTwoMonthNames[modelTwoMonthIndex]} $modelTwoYear",
+                        modifier = Modifier.fillMaxWidth(),
+                        fontSize = modelTwoTitleFontSize.sp,
+                        color = modelTwoTitleColor,
+                        fontWeight = if (modelTwoTitleBold) FontWeight.Bold else FontWeight.Normal,
+                        fontFamily = previewFontFamily,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalTableScroll)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("م", modifier = Modifier.width(42.dp).padding(4.dp), fontSize = modelTwoHeaderFontSize.sp,
+                            color = modelTwoHeaderColor, fontWeight = if (modelTwoHeaderBold) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = previewFontFamily, textAlign = TextAlign.Center)
+                        Text("الوحدة الرئيسية", modifier = Modifier.width(136.dp).padding(4.dp), fontSize = modelTwoHeaderFontSize.sp,
+                            color = modelTwoHeaderColor, fontWeight = if (modelTwoHeaderBold) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = previewFontFamily, textAlign = TextAlign.Center)
+                        previewTable.groups.forEach { group ->
+                            val groupWidth = tableCellWidth.value * (group.third - group.second + 1)
+                            Text(group.first, modifier = Modifier.width(groupWidth.dp).padding(4.dp), fontSize = modelTwoHeaderFontSize.sp,
+                                color = modelTwoHeaderColor, fontWeight = if (modelTwoHeaderBold) FontWeight.Bold else FontWeight.Normal,
+                                fontFamily = previewFontFamily, textAlign = TextAlign.Center)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalTableScroll)
+                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                    ) {
+                        previewTable.subHeaders.forEachIndexed { index, label ->
+                            val width = when (index) { 0 -> 42.dp; 1 -> 136.dp; else -> tableCellWidth }
+                            Text(label, modifier = Modifier.width(width).padding(4.dp), fontSize = modelTwoHeaderFontSize.sp,
+                                color = modelTwoHeaderColor, fontWeight = if (modelTwoHeaderBold) FontWeight.Bold else FontWeight.Normal,
+                                fontFamily = previewFontFamily, textAlign = TextAlign.Center)
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        itemsIndexed(previewTable.rows, key = { index, row -> "personnel-model-two-row-$index-${row.getOrNull(1).orEmpty()}" }) { index, row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalTableScroll)
+                                    .heightIn(min = modelTwoRowHeight.dp)
+                                    .background(if (index % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                row.forEachIndexed { column, value ->
+                                    val width = when (column) { 0 -> 42.dp; 1 -> 136.dp; else -> tableCellWidth }
+                                    Text(
+                                        value.ifBlank { "—" },
+                                        modifier = Modifier.width(width).padding(horizontal = 3.dp, vertical = 4.dp),
+                                        fontSize = modelTwoDataFontSize.sp,
+                                        color = modelTwoDataColor,
+                                        fontWeight = when {
+                                            column == 1 && modelTwoItemNameBold -> FontWeight.Bold
+                                            modelTwoDataBold -> FontWeight.Bold
+                                            else -> FontWeight.Normal
+                                        },
+                                        fontFamily = previewFontFamily,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        item(key = "personnel-model-two-totals") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalTableScroll)
+                                    .heightIn(min = modelTwoRowHeight.dp)
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                previewTable.totals.forEachIndexed { column, value ->
+                                    val width = when (column) { 0 -> 42.dp; 1 -> 136.dp; else -> tableCellWidth }
+                                    Text(
+                                        value.ifBlank { "—" },
+                                        modifier = Modifier.width(width).padding(4.dp),
+                                        fontSize = modelTwoTotalFontSize.sp,
+                                        color = modelTwoTotalColor,
+                                        fontWeight = if (modelTwoTotalBold) FontWeight.Bold else FontWeight.Normal,
+                                        fontFamily = previewFontFamily,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (modelTwoShowSignatures) {
+                        HorizontalDivider()
+                        if (previewSignatures.isEmpty()) {
+                            Text("لا توجد مسميات توقيع مضافة؛ مساحة التوقيعات متاحة للجدول.", style = MaterialTheme.typography.labelSmall)
+                        } else {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                previewSignatures.forEach { (rank, name, role) ->
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(modelTwoSignatureLineSpacing.dp)
+                                    ) {
+                                        listOf(rank, name, role).filter { it.isNotBlank() }.forEach { label ->
+                                            Text(
+                                                label,
+                                                fontSize = modelTwoSignatureFontSize.sp,
+                                                color = modelTwoSignatureTextColor,
+                                                fontWeight = if (modelTwoSignatureBold) FontWeight.Bold else FontWeight.Normal,
+                                                fontFamily = previewFontFamily,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { showPersonnelModelTwoPreview = false; showPersonnelModelTwoDialog = true },
+                            modifier = Modifier.weight(1f)) { Text("العودة للإعدادات") }
+                        Button(onClick = {
+                            showPersonnelModelTwoPreview = false
+                            exportPersonnelModelTwo(asPdf = true)
+                        }, enabled = canSaveAllColumns, modifier = Modifier.weight(1f)) { Text("حفظ PDF") }
+                    }
+                }
+            }
+        }
+    }
+
     if (showModelTwoSignatureEditor) {
         Dialog(onDismissRequest = { showModelTwoSignatureEditor = false }) {
             Surface(
