@@ -1798,7 +1798,13 @@ fun PersonnelReportsTabScreen(
                                     expanded = modelTwoFontMenuTarget == target,
                                     onDismissRequest = { modelTwoFontMenuTarget = "" }
                                 ) {
-                                    val range = if (target == "title") 10..30 else if (target == "signature") 10..20 else 6..18
+                                    val range = when (target) {
+                                        "title" -> 10..30
+                                        "header" -> 7..18
+                                        "data" -> 6..16
+                                        "signature" -> 10..20
+                                        else -> 6..18
+                                    }
                                     range.forEach { value ->
                                         DropdownMenuItem(text = { Text("$value") }, onClick = {
                                             when (target) {
