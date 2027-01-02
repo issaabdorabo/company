@@ -56,7 +56,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
@@ -1863,9 +1862,7 @@ internal fun WarehouseMatrixReportDialog(
                                 Text("لا توجد مراجع شهرية محفوظة محلياً بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (localMatrixCategoryKeys.isNotEmpty()) {
-                                val localTabIndex = if (localArchiveCategoryFilter == "ALL") 0
-                                    else (localMatrixCategoryKeys.indexOf(localArchiveCategoryFilter) + 1).coerceAtLeast(0)
-                                ScrollableTabRow(selectedTabIndex = localTabIndex, edgePadding = 0.dp) {
+                                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                                     Tab(
                                         selected = localArchiveCategoryFilter == "ALL",
                                         onClick = { localArchiveCategoryFilter = "ALL" },
@@ -2074,9 +2071,7 @@ internal fun WarehouseMatrixReportDialog(
                                 Text("لا توجد مقارنات محفوظة حتى الآن.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (savedComparisonCategoryKeys.isNotEmpty()) {
-                                val categoryTabIndex = if (comparisonArchiveCategoryFilter == "ALL") 0
-                                    else (savedComparisonCategoryKeys.indexOf(comparisonArchiveCategoryFilter) + 1).coerceAtLeast(0)
-                                ScrollableTabRow(selectedTabIndex = categoryTabIndex, edgePadding = 0.dp) {
+                                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                                     Tab(
                                         selected = comparisonArchiveCategoryFilter == "ALL",
                                         onClick = { comparisonArchiveCategoryFilter = "ALL" },
@@ -2160,9 +2155,7 @@ internal fun WarehouseMatrixReportDialog(
                                 Text("لا توجد تقارير سحابية أو مراجع محلية بانتظار الرفع.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (cloudMatrixCategoryKeys.isNotEmpty()) {
-                                val cloudTabIndex = if (cloudArchiveCategoryFilter == "ALL") 0
-                                    else (cloudMatrixCategoryKeys.indexOf(cloudArchiveCategoryFilter) + 1).coerceAtLeast(0)
-                                ScrollableTabRow(selectedTabIndex = cloudTabIndex, edgePadding = 0.dp) {
+                                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                                     Tab(
                                         selected = cloudArchiveCategoryFilter == "ALL",
                                         onClick = { cloudArchiveCategoryFilter = "ALL" },
@@ -2979,7 +2972,7 @@ private object MatrixReportFiles {
                     val cx = (leftOf(column) + rightOf(column)) / 2f
                     val cy = tableTop + groupHeaderHeight + statusHeaderHeight / 2f
                     canvas.save()
-                    canvas.rotate(-90f, cx, cy)
+                    canvas.rotate(90f, cx, cy)
                     drawCentered(canvas, statusText, cx, cy + 3f, verticalPaint, 48)
                     canvas.restore()
                 }
