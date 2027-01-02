@@ -617,20 +617,41 @@ internal fun WarehouseMatrixReportDialog(
     val signatureRoles = remember { mutableStateListOf<String>().apply { repeat(5) { index -> add(signaturePrefs.getString("role_$index", "").orEmpty()) } } }
     var signaturePagePlacement by remember { mutableStateOf(signaturePrefs.getString("pagePlacement", "ALL") ?: "ALL") }
     var signatureFontSize by remember {
-        mutableStateOf(signaturePrefs.getFloat("fontSize", 12f).coerceIn(10f, 20f))
+        mutableStateOf(signaturePrefs.getFloat("fontSize", 10f).coerceIn(10f, 20f))
     }
+    var titleFontSize by remember { mutableStateOf(signaturePrefs.getFloat("titleFontSize", 14f).coerceIn(10f, 30f)) }
+    var headingFontSize by remember { mutableStateOf(signaturePrefs.getFloat("headingFontSize", 18f).coerceIn(8f, 24f)) }
+    var itemNameFontSize by remember { mutableStateOf(signaturePrefs.getFloat("itemNameFontSize", 14f).coerceIn(8f, 24f)) }
+    var tableDataFontSize by remember { mutableStateOf(signaturePrefs.getFloat("tableDataFontSize", 14f).coerceIn(8f, 24f)) }
+    var totalFontSize by remember { mutableStateOf(signaturePrefs.getFloat("totalFontSize", 16f).coerceIn(8f, 24f)) }
+    var textFontFamily by remember { mutableStateOf(signaturePrefs.getString("fontFamily", "monospace") ?: "monospace") }
+    var titleBold by remember { mutableStateOf(signaturePrefs.getBoolean("titleBold", true)) }
     var signatureBold by remember { mutableStateOf(signaturePrefs.getBoolean("signatureBold", true)) }
-    var headingsBold by remember { mutableStateOf(signaturePrefs.getBoolean("headingsBold", true)) }
+    var headingsBold by remember { mutableStateOf(signaturePrefs.getBoolean("headingsBold", false)) }
     var itemNamesBold by remember { mutableStateOf(signaturePrefs.getBoolean("itemNamesBold", true)) }
     var tableDataBold by remember { mutableStateOf(signaturePrefs.getBoolean("tableDataBold", false)) }
     var totalsBold by remember { mutableStateOf(signaturePrefs.getBoolean("totalsBold", true)) }
     var reportRowHeight by remember {
-        mutableStateOf(signaturePrefs.getFloat("rowHeight", 22f).coerceIn(18f, 42f))
+        mutableStateOf(signaturePrefs.getFloat("rowHeight", 40f).coerceIn(18f, 42f))
     }
     var titleRepeatPlacement by remember {
-        mutableStateOf(signaturePrefs.getString("titleRepeatPlacement", "FIRST") ?: "FIRST")
+        mutableStateOf(signaturePrefs.getString("titleRepeatPlacement", "ALL") ?: "ALL")
     }
-    var signatureFontMenuExpanded by remember { mutableStateOf(false) }
+    var fontMenuTarget by remember { mutableStateOf("") }
+    var fontFamilyMenuExpanded by remember { mutableStateOf(false) }
+    var colorTarget by remember { mutableStateOf("signature") }
+    var titleTextColor by remember { mutableStateOf(Color(signaturePrefs.getInt("titleTextColor", android.graphics.Color.BLACK))) }
+    var headingTextColor by remember { mutableStateOf(Color(signaturePrefs.getInt("headingTextColor", android.graphics.Color.BLACK))) }
+    var itemNameTextColor by remember { mutableStateOf(Color(signaturePrefs.getInt("itemNameTextColor", android.graphics.Color.BLACK))) }
+    var tableDataTextColor by remember { mutableStateOf(Color(signaturePrefs.getInt("tableDataTextColor", android.graphics.Color.BLACK))) }
+    var totalTextColor by remember { mutableStateOf(Color(signaturePrefs.getInt("totalTextColor", android.graphics.Color.BLACK))) }
+    var signatureTextColor by remember { mutableStateOf(Color(signaturePrefs.getInt("signatureTextColor", android.graphics.Color.BLACK))) }
+    val textColorPalette = remember {
+        listOf(
+            Color.Black, Color(0xFF1D4ED8), Color(0xFF166534), Color(0xFF7C2D12),
+            Color(0xFF6B21A8), Color(0xFF374151), Color(0xFFB91C1C), Color(0xFF0F766E)
+        )
+    }
     var addingSignatureIndex by remember { mutableStateOf<Int?>(null) }
     var showSignatureFields by remember { mutableStateOf(false) }
     var showWarehouseChoices by remember { mutableStateOf(false) }
@@ -824,6 +845,13 @@ internal fun WarehouseMatrixReportDialog(
             signatureFontSize = saved.optDouble("signatureFontSize", 12.0).toFloat().coerceIn(10f, 20f)
             signaturePrefs.edit().putFloat("fontSize", signatureFontSize).apply()
         }
+        titleFontSize = saved.optDouble("titleFontSize", titleFontSize.toDouble()).toFloat().coerceIn(10f, 30f)
+        headingFontSize = saved.optDouble("headingFontSize", headingFontSize.toDouble()).toFloat().coerceIn(8f, 24f)
+        itemNameFontSize = saved.optDouble("itemNameFontSize", itemNameFontSize.toDouble()).toFloat().coerceIn(8f, 24f)
+        tableDataFontSize = saved.optDouble("tableDataFontSize", tableDataFontSize.toDouble()).toFloat().coerceIn(8f, 24f)
+        totalFontSize = saved.optDouble("totalFontSize", totalFontSize.toDouble()).toFloat().coerceIn(8f, 24f)
+        textFontFamily = saved.optString("fontFamily", textFontFamily).takeIf { it in setOf("sans-serif", "serif", "monospace") } ?: "monospace"
+        titleBold = saved.optBoolean("titleBold", titleBold)
         signatureBold = saved.optBoolean("signatureBold", signatureBold)
         headingsBold = saved.optBoolean("headingsBold", headingsBold)
         itemNamesBold = saved.optBoolean("itemNamesBold", itemNamesBold)
@@ -831,8 +859,22 @@ internal fun WarehouseMatrixReportDialog(
         totalsBold = saved.optBoolean("totalsBold", totalsBold)
         reportRowHeight = saved.optDouble("rowHeight", reportRowHeight.toDouble()).toFloat().coerceIn(18f, 42f)
         titleRepeatPlacement = saved.optString("titleRepeatPlacement", titleRepeatPlacement)
-            .takeIf { it == "FIRST" || it == "ALL" } ?: "FIRST"
+            .takeIf { it == "FIRST" || it == "ALL" } ?: "ALL"
+        titleTextColor = Color(saved.optInt("titleTextColor", titleTextColor.toArgb()))
+        headingTextColor = Color(saved.optInt("headingTextColor", headingTextColor.toArgb()))
+        itemNameTextColor = Color(saved.optInt("itemNameTextColor", itemNameTextColor.toArgb()))
+        tableDataTextColor = Color(saved.optInt("tableDataTextColor", tableDataTextColor.toArgb()))
+        totalTextColor = Color(saved.optInt("totalTextColor", totalTextColor.toArgb()))
+        signatureTextColor = Color(saved.optInt("signatureTextColor", signatureTextColor.toArgb()))
         signaturePrefs.edit()
+            .putFloat("fontSize", signatureFontSize)
+            .putFloat("titleFontSize", titleFontSize)
+            .putFloat("headingFontSize", headingFontSize)
+            .putFloat("itemNameFontSize", itemNameFontSize)
+            .putFloat("tableDataFontSize", tableDataFontSize)
+            .putFloat("totalFontSize", totalFontSize)
+            .putString("fontFamily", textFontFamily)
+            .putBoolean("titleBold", titleBold)
             .putBoolean("signatureBold", signatureBold)
             .putBoolean("headingsBold", headingsBold)
             .putBoolean("itemNamesBold", itemNamesBold)
@@ -840,6 +882,12 @@ internal fun WarehouseMatrixReportDialog(
             .putBoolean("totalsBold", totalsBold)
             .putFloat("rowHeight", reportRowHeight)
             .putString("titleRepeatPlacement", titleRepeatPlacement)
+            .putInt("titleTextColor", titleTextColor.toArgb())
+            .putInt("headingTextColor", headingTextColor.toArgb())
+            .putInt("itemNameTextColor", itemNameTextColor.toArgb())
+            .putInt("tableDataTextColor", tableDataTextColor.toArgb())
+            .putInt("totalTextColor", totalTextColor.toArgb())
+            .putInt("signatureTextColor", signatureTextColor.toArgb())
             .apply()
         val signatures = saved.optJSONArray("signatures")
         if (signatures != null) {
@@ -1033,6 +1081,13 @@ internal fun WarehouseMatrixReportDialog(
             put("statusDataColorFills", JSONObject().apply { statusDataColorFills.forEach { (key, value) -> put(key, value.toArgb()) } })
             put("signaturePagePlacement", signaturePagePlacement)
             put("signatureFontSize", signatureFontSize.toDouble())
+            put("titleFontSize", titleFontSize.toDouble())
+            put("headingFontSize", headingFontSize.toDouble())
+            put("itemNameFontSize", itemNameFontSize.toDouble())
+            put("tableDataFontSize", tableDataFontSize.toDouble())
+            put("totalFontSize", totalFontSize.toDouble())
+            put("fontFamily", textFontFamily)
+            put("titleBold", titleBold)
             put("signatureBold", signatureBold)
             put("headingsBold", headingsBold)
             put("itemNamesBold", itemNamesBold)
@@ -1040,6 +1095,12 @@ internal fun WarehouseMatrixReportDialog(
             put("totalsBold", totalsBold)
             put("rowHeight", reportRowHeight.toDouble())
             put("titleRepeatPlacement", titleRepeatPlacement)
+            put("titleTextColor", titleTextColor.toArgb())
+            put("headingTextColor", headingTextColor.toArgb())
+            put("itemNameTextColor", itemNameTextColor.toArgb())
+            put("tableDataTextColor", tableDataTextColor.toArgb())
+            put("totalTextColor", totalTextColor.toArgb())
+            put("signatureTextColor", signatureTextColor.toArgb())
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -1093,6 +1154,13 @@ internal fun WarehouseMatrixReportDialog(
             put("totals", JSONArray(totals))
             put("signaturePagePlacement", signaturePagePlacement)
             put("signatureFontSize", signatureFontSize.toDouble())
+            put("titleFontSize", titleFontSize.toDouble())
+            put("headingFontSize", headingFontSize.toDouble())
+            put("itemNameFontSize", itemNameFontSize.toDouble())
+            put("tableDataFontSize", tableDataFontSize.toDouble())
+            put("totalFontSize", totalFontSize.toDouble())
+            put("fontFamily", textFontFamily)
+            put("titleBold", titleBold)
             put("signatureBold", signatureBold)
             put("headingsBold", headingsBold)
             put("itemNamesBold", itemNamesBold)
@@ -1100,6 +1168,12 @@ internal fun WarehouseMatrixReportDialog(
             put("totalsBold", totalsBold)
             put("rowHeight", reportRowHeight.toDouble())
             put("titleRepeatPlacement", titleRepeatPlacement)
+            put("titleTextColor", titleTextColor.toArgb())
+            put("headingTextColor", headingTextColor.toArgb())
+            put("itemNameTextColor", itemNameTextColor.toArgb())
+            put("tableDataTextColor", tableDataTextColor.toArgb())
+            put("totalTextColor", totalTextColor.toArgb())
+            put("signatureTextColor", signatureTextColor.toArgb())
             put("signatures", JSONArray((0 until 5).map { index ->
                 JSONObject().put("rank", signatureRanks[index]).put("name", signatureNames[index]).put("role", signatureRoles[index])
             }))
@@ -1132,14 +1206,27 @@ internal fun WarehouseMatrixReportDialog(
                 jsonNamedColorInts(json, "statusDataColorArgb"),
             landscape = json.optBoolean("landscape", true),
             signaturePagePlacement = json.optString("signaturePagePlacement", "ALL"),
-            signatureFontSize = json.optDouble("signatureFontSize", 12.0).toFloat().coerceIn(10f, 20f),
+            signatureFontSize = json.optDouble("signatureFontSize", 10.0).toFloat().coerceIn(10f, 20f),
+            titleFontSize = json.optDouble("titleFontSize", 14.0).toFloat().coerceIn(10f, 30f),
+            headingFontSize = json.optDouble("headingFontSize", 18.0).toFloat().coerceIn(8f, 24f),
+            itemNameFontSize = json.optDouble("itemNameFontSize", 14.0).toFloat().coerceIn(8f, 24f),
+            tableDataFontSize = json.optDouble("tableDataFontSize", 14.0).toFloat().coerceIn(8f, 24f),
+            totalFontSize = json.optDouble("totalFontSize", 16.0).toFloat().coerceIn(8f, 24f),
+            textFontFamily = json.optString("fontFamily", "monospace"),
+            titleBold = json.optBoolean("titleBold", true),
             signatureBold = json.optBoolean("signatureBold", true),
-            headingsBold = json.optBoolean("headingsBold", true),
+            headingsBold = json.optBoolean("headingsBold", false),
             itemNamesBold = json.optBoolean("itemNamesBold", true),
             tableDataBold = json.optBoolean("tableDataBold", false),
             totalsBold = json.optBoolean("totalsBold", true),
-            rowHeight = json.optDouble("rowHeight", 22.0).toFloat().coerceIn(18f, 42f),
-            titleRepeatPlacement = json.optString("titleRepeatPlacement", "FIRST")
+            rowHeight = json.optDouble("rowHeight", 40.0).toFloat().coerceIn(18f, 42f),
+            titleRepeatPlacement = json.optString("titleRepeatPlacement", "ALL"),
+            titleTextColor = json.optInt("titleTextColor", android.graphics.Color.BLACK),
+            headingTextColor = json.optInt("headingTextColor", android.graphics.Color.BLACK),
+            itemNameTextColor = json.optInt("itemNameTextColor", android.graphics.Color.BLACK),
+            tableDataTextColor = json.optInt("tableDataTextColor", android.graphics.Color.BLACK),
+            totalTextColor = json.optInt("totalTextColor", android.graphics.Color.BLACK),
+            signatureTextColor = json.optInt("signatureTextColor", android.graphics.Color.BLACK)
         )
     }
 
