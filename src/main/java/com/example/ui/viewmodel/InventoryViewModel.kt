@@ -2266,7 +2266,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                             permissions = DevicePermissions(
                                 isMainDevice = false,
                                 canAddItems = canAddItems,
-                                canImportItemUnits = canImportItemUnits,
+                                canImportItemUnits = canImportItemUnits && (ownerDevice || perms.canImportItemUnits),
                                 canEditDelete = canEditDelete,
                                 canDeleteItem = canDeleteItem,
                                 canEditCatalogItems = canEditCatalogItems,
@@ -2332,6 +2332,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             linkedSubDevicePermissionMutex.withLock {
             val current = preferences.getLinkedSubDevicesSnapshot().toMutableList()
             val knownWarehouses = repository.allWarehouses.first()
+            val currentPermissions = devicePermissions.value
+            val canGrantItemImport = isMainDevice.value || currentPermissions.isMainDevice ||
+                currentPermissions.canImportItemUnits
             val safeWarehousePermissions = warehousePermissions.map { grant ->
                 val isPersonnelWarehouse = knownWarehouses.firstOrNull { it.id == grant.warehouseId }
                     ?.name?.trim()?.equals(PERSONNEL_WAREHOUSE_NAME, ignoreCase = true) == true
@@ -2351,7 +2354,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             if (idx >= 0) {
                 val updated = current[idx].copy(
                     canAddItems = canAddItems,
-                    canImportItemUnits = canImportItemUnits,
+                    canImportItemUnits = canImportItemUnits && canGrantItemImport,
                     // Supply and disbursement are granted per warehouse only.
                     canInward = false,
                     canDisburse = false,
