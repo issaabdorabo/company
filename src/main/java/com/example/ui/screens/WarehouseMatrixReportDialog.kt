@@ -1212,13 +1212,11 @@ internal fun WarehouseMatrixReportDialog(
             }
         }
     }
-    val cloudMatrixCategoryCounts = remember(remoteOnlyReports, pendingCloudUploadReports) {
-        (remoteOnlyReports.map { it.categoryKey } + pendingCloudUploadReports.map { it.categoryKey })
-            .groupingBy { it }.eachCount()
+    val cloudMatrixCategoryCounts = remember(remoteOnlyReports) {
+        remoteOnlyReports.groupingBy { it.categoryKey }.eachCount()
     }
     val cloudMatrixCategoryKeys = cloudMatrixCategoryCounts.keys.sortedBy { key ->
-        remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category
-            ?: pendingCloudUploadReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+        remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
     }
     val savedComparisonCategoryCounts = remember(savedComparisons) { savedComparisons.groupingBy { it.categoryKey }.eachCount() }
     val savedComparisonCategoryKeys = savedComparisonCategoryCounts.keys.sortedBy { key ->
@@ -2151,8 +2149,8 @@ internal fun WarehouseMatrixReportDialog(
                             Text("مراجع الجرد الموجودة في Google Drive", fontWeight = FontWeight.Bold)
                             if (cloudBusy) Text("جارٍ الاتصال بـ Google Drive...")
                             if (!cloudError.isNullOrBlank()) Text(cloudError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                            if (remoteOnlyReports.isEmpty() && pendingCloudUploadReports.isEmpty()) {
-                                Text("لا توجد تقارير سحابية أو مراجع محلية بانتظار الرفع.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (remoteOnlyReports.isEmpty()) {
+                                Text("لا توجد تقارير محفوظة في Google Drive لهذه الفئة.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (cloudMatrixCategoryKeys.isNotEmpty()) {
                                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -2162,8 +2160,7 @@ internal fun WarehouseMatrixReportDialog(
                                         text = { Text("الكل (${cloudMatrixCategoryCounts.values.sum()})", maxLines = 1) }
                                     )
                                     cloudMatrixCategoryKeys.forEach { key ->
-                                        val label = remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category
-                                            ?: pendingCloudUploadReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+                                        val label = remoteOnlyReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
                                         Tab(
                                             selected = cloudArchiveCategoryFilter == key,
                                             onClick = { cloudArchiveCategoryFilter = key },
@@ -2195,7 +2192,7 @@ internal fun WarehouseMatrixReportDialog(
                                 }
                             }
                             Text("مراجع هذا الجهاز التي لم تُرفع إلى السحابة", fontWeight = FontWeight.Bold)
-                            filteredPendingCloudUploadReports.forEach { local ->
+                            pendingCloudUploadReports.forEach { local ->
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                                         Text(local.displayName, fontWeight = FontWeight.SemiBold)
