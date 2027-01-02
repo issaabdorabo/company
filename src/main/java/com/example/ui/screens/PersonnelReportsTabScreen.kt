@@ -299,7 +299,7 @@ fun PersonnelReportsTabScreen(
         mutableStateMapOf<String, Int>().apply {
             put("sequence", 64); put("personNumber", 88); put("classification", 90); put("rank", 82); put("personName", 124)
             put("mainUnit", 124); put("subUnit", 124); put("personStatus", 112); put("statusDate", 112)
-            put("armedStatus", 112); put("weaponNumber", 96); put("weaponNote", 140); put("notes", 150)
+            put("armedStatus", 112); put("weaponNumber", 144); put("weaponNote", 140); put("notes", 150)
         }
     }
     val selectedMainUnits = remember { mutableStateListOf<String>() }
@@ -2046,8 +2046,8 @@ fun PersonnelReportsTabScreen(
                                         },
                                         fontFamily = previewFontFamily,
                                         textAlign = TextAlign.Center,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = if (reportPreviewColumnKeys.getOrNull(column) == "weaponNumber") 12 else 3,
+                                        overflow = if (reportPreviewColumnKeys.getOrNull(column) == "weaponNumber") TextOverflow.Clip else TextOverflow.Ellipsis
                                     )
                                 }
                             }
