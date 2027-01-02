@@ -70,6 +70,7 @@ class WarehousePermissionsSerializationTest {
         val permissions = DevicePermissions(
             isMainDevice = false,
             canAddItems = true,
+            canImportItemUnits = true,
             canInward = false,
             canDisburse = true,
             canEditDelete = false,
