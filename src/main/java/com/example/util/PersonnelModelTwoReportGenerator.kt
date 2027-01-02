@@ -139,7 +139,24 @@ object PersonnelModelTwoReportGenerator {
         signatureLineSpacing: Float = 5f,
         signatureTopSpacing: Float = 20f,
         signatureBold: Boolean = true,
-        signaturePlacement: String = "LAST"
+        signaturePlacement: String = "LAST",
+        titleFontSize: Float = 19f,
+        headerFontSize: Float = 10f,
+        bodyFontSize: Float = 9f,
+        totalFontSize: Float = 9f,
+        rowHeight: Float = 24f,
+        fontFamily: String = "sans-serif",
+        titleBold: Boolean = true,
+        headerBold: Boolean = true,
+        itemNameBold: Boolean = true,
+        dataBold: Boolean = false,
+        totalBold: Boolean = true,
+        titleColor: Int = android.graphics.Color.BLACK,
+        headerColor: Int = android.graphics.Color.BLACK,
+        bodyColor: Int = android.graphics.Color.BLACK,
+        totalColor: Int = android.graphics.Color.BLACK,
+        signatureTextColor: Int = android.graphics.Color.BLACK,
+        repeatTitlePlacement: String = "ALL"
     ): File {
         val table = buildPersonnelModelTwoTable(records, mainUnits, statuses)
         val widths = buildList {
@@ -152,11 +169,17 @@ object PersonnelModelTwoReportGenerator {
         val titleTop = 18f
         val groupHeight = 36f
         val subHeight = 68f
-        val rowHeight = 24f
+        val effectiveRowHeight = rowHeight.coerceIn(18f, 44f)
+        val activeSignatures = if (showSignatures) (0 until 4).mapNotNull { index ->
+            val rank = signatureRanks.getOrNull(index).orEmpty().trim()
+            val name = signatureNames.getOrNull(index).orEmpty().trim()
+            val role = signatureRoles.getOrNull(index).orEmpty().trim()
+            if (rank.isBlank() && name.isBlank() && role.isBlank()) null else Triple(rank, name, role)
+        } else emptyList()
         val effectiveSignatureFontSize = signatureFontSize.coerceIn(10f, 20f)
         val effectiveSignatureLineSpacing = signatureLineSpacing.coerceIn(0f, 16f)
         val effectiveSignatureTopSpacing = signatureTopSpacing.coerceIn(8f, 40f)
-        val signatureHeight = if (showSignatures) {
+        val signatureHeight = if (activeSignatures.isNotEmpty()) {
             maxOf(
                 92f,
                 effectiveSignatureTopSpacing + effectiveSignatureFontSize * 3f +
@@ -164,7 +187,7 @@ object PersonnelModelTwoReportGenerator {
             )
         } else 0f
         val tableTop = 56f
-        val rowsPerPage = ((pageHeight - tableTop - groupHeight - subHeight - signatureHeight - (rowHeight * 2f) - 24f) / rowHeight)
+        val rowsPerPage = ((pageHeight - tableTop - groupHeight - subHeight - signatureHeight - (effectiveRowHeight * 2f) - 24f) / effectiveRowHeight)
             .toInt().coerceAtLeast(1)
         val pages = table.rows.chunked(rowsPerPage).ifEmpty { listOf(emptyList()) }
         val document = PdfDocument()
@@ -184,17 +207,16 @@ object PersonnelModelTwoReportGenerator {
                 this.color = color
                 textSize = size
                 textAlign = Paint.Align.CENTER
-                if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(fontFamily.ifBlank { "sans-serif" },
+                    if (bold) Typeface.BOLD else Typeface.NORMAL)
             }
         fun drawCell(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, fill: Int, p: Paint) {
-            p.style = Paint.Style.FILL
-            p.color = fill
-            canvas.drawRect(l, t, r, b, p)
-            p.style = Paint.Style.STROKE
-            p.color = border
-            p.strokeWidth = 0.7f
-            canvas.drawRect(l, t, r, b, p)
-            p.style = Paint.Style.FILL
+            val cellPaint = Paint(p).apply { style = Paint.Style.FILL; color = fill }
+            canvas.drawRect(l, t, r, b, cellPaint)
+            cellPaint.style = Paint.Style.STROKE
+            cellPaint.color = border
+            cellPaint.strokeWidth = 0.7f
+            canvas.drawRect(l, t, r, b, cellPaint)
         }
         fun drawText(
             canvas: Canvas,
@@ -212,11 +234,14 @@ object PersonnelModelTwoReportGenerator {
             val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
             val page = document.startPage(info)
             val canvas = page.canvas
-            val titlePaint = paint(android.graphics.Color.BLACK, 19f, true)
-            val headerPaint = paint(android.graphics.Color.BLACK, 10f, true)
-            val bodyPaint = paint(android.graphics.Color.BLACK, 9f)
-            val boldPaint = paint(android.graphics.Color.BLACK, 9f, true)
-            drawText(canvas, reportTitle(monthIndex, year), margin, pageWidth - margin, titleTop + 18f, titlePaint, maxCharacters = 120)
+            val titlePaint = paint(titleColor, titleFontSize.coerceIn(10f, 30f), titleBold)
+            val headerPaint = paint(headerColor, headerFontSize.coerceIn(7f, 18f), headerBold)
+            val bodyPaint = paint(bodyColor, bodyFontSize.coerceIn(6f, 16f), dataBold)
+            val itemNamePaint = paint(bodyColor, bodyFontSize.coerceIn(6f, 16f), itemNameBold)
+            val boldPaint = paint(totalColor, totalFontSize.coerceIn(6f, 18f), totalBold)
+            if (repeatTitlePlacement.equals("ALL", ignoreCase = true) || pageIndex == 0) {
+                drawText(canvas, reportTitle(monthIndex, year), margin, pageWidth - margin, titleTop + 18f, titlePaint, maxCharacters = 120)
+            }
 
             val groupTop = tableTop
             val subTop = groupTop + groupHeight
@@ -247,32 +272,32 @@ object PersonnelModelTwoReportGenerator {
                 }
             }
             pageRows.forEachIndexed { rowIndex, row ->
-                val y = bodyTop + rowIndex * rowHeight
+                val y = bodyTop + rowIndex * effectiveRowHeight
                 row.forEachIndexed { column, value ->
-                    drawCell(canvas, left(column), y, right(column), y + rowHeight, columnColor(column), bodyPaint)
-                    drawText(canvas, value, left(column) + 1f, right(column) - 1f, y + 16f,
-                        if (column == 1) boldPaint else bodyPaint)
+                    drawCell(canvas, left(column), y, right(column), y + effectiveRowHeight, columnColor(column), bodyPaint)
+                    drawText(canvas, value, left(column) + 1f, right(column) - 1f, y + effectiveRowHeight / 2f + bodyPaint.textSize * 0.38f,
+                        if (column == 1) itemNamePaint else bodyPaint)
                 }
             }
             if (pageIndex == pages.lastIndex) {
-                val columnTotalsTop = bodyTop + pageRows.size * rowHeight
-                val groupedTotalsTop = columnTotalsTop + rowHeight
-                drawCell(canvas, left(1), columnTotalsTop, right(0), groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
-                drawText(canvas, "الإجمالي", left(1), right(0), columnTotalsTop + rowHeight + 4f, boldPaint)
+                val columnTotalsTop = bodyTop + pageRows.size * effectiveRowHeight
+                val groupedTotalsTop = columnTotalsTop + effectiveRowHeight
+                drawCell(canvas, left(1), columnTotalsTop, right(0), groupedTotalsTop + effectiveRowHeight, reportColors[0], boldPaint)
+                drawText(canvas, "الإجمالي", left(1), right(0), columnTotalsTop + effectiveRowHeight / 2f + boldPaint.textSize * 0.38f, boldPaint)
                 for (column in 2 until table.headers.size) {
                     drawCell(
-                        canvas, left(column), columnTotalsTop, right(column), columnTotalsTop + rowHeight,
+                        canvas, left(column), columnTotalsTop, right(column), columnTotalsTop + effectiveRowHeight,
                         reportColors[0], boldPaint
                     )
-                    drawText(canvas, table.totals[column], left(column), right(column), columnTotalsTop + 16f, boldPaint)
+                    drawText(canvas, table.totals[column], left(column), right(column), columnTotalsTop + effectiveRowHeight / 2f + boldPaint.textSize * 0.38f, boldPaint)
                 }
                 table.groups.forEach { group ->
                     val l = left(group.third)
                     val r = right(group.second)
                     val combined = (table.totals[group.second].toIntOrNull() ?: 0) +
                         (table.totals[group.third].toIntOrNull() ?: 0)
-                    drawCell(canvas, l, groupedTotalsTop, r, groupedTotalsTop + rowHeight, reportColors[0], boldPaint)
-                    drawText(canvas, combined.toString(), l, r, groupedTotalsTop + 16f, boldPaint)
+                    drawCell(canvas, l, groupedTotalsTop, r, groupedTotalsTop + effectiveRowHeight, reportColors[0], boldPaint)
+                    drawText(canvas, combined.toString(), l, r, groupedTotalsTop + effectiveRowHeight / 2f + boldPaint.textSize * 0.38f, boldPaint)
                 }
             }
             val shouldDrawSignatures = showSignatures && when (signaturePlacement.uppercase()) {
@@ -281,29 +306,20 @@ object PersonnelModelTwoReportGenerator {
                 else -> pageIndex == pages.lastIndex
             }
             if (shouldDrawSignatures) {
-                val pageRowsBottom = bodyTop + pageRows.size * rowHeight
-                val totalsHeight = if (pageIndex == pages.lastIndex) rowHeight * 2f else 0f
+                val pageRowsBottom = bodyTop + pageRows.size * effectiveRowHeight
+                val totalsHeight = if (pageIndex == pages.lastIndex) effectiveRowHeight * 2f else 0f
                 val signatureTop = pageRowsBottom + totalsHeight + effectiveSignatureTopSpacing
                 val signatureWidth = (pageWidth - margin * 2) / 4f
-                val signaturePaint = paint(
-                    android.graphics.Color.BLACK,
-                    effectiveSignatureFontSize,
-                    signatureBold
-                )
-                repeat(4) { index ->
-                    val l = pageWidth - margin - (index + 1) * signatureWidth
-                    val r = pageWidth - margin - index * signatureWidth
-                    val labels = listOf(
-                        signatureRanks.getOrNull(index).orEmpty().ifBlank { "الرتبة" },
-                        signatureNames.getOrNull(index).orEmpty().ifBlank { "الاسم" },
-                        signatureRoles.getOrNull(index).orEmpty().ifBlank { "الصفة" }
-                    )
-                    labels.forEachIndexed { lineIndex, label ->
+                val signaturePaint = paint(signatureTextColor, effectiveSignatureFontSize, signatureBold)
+                val activeSignatureWidth = (pageWidth - margin * 2) / activeSignatures.size.coerceAtLeast(1)
+                activeSignatures.forEachIndexed { index, (rank, name, role) ->
+                    val centerX = margin + activeSignatureWidth * (index + 0.5f)
+                    listOf(rank, name, role).filter { it.isNotBlank() }.forEachIndexed { lineIndex, label ->
                         drawText(
                             canvas,
                             label,
-                            l,
-                            r,
+                            centerX - activeSignatureWidth / 2f,
+                            centerX + activeSignatureWidth / 2f,
                             signatureTop + 16f + lineIndex * (effectiveSignatureFontSize + effectiveSignatureLineSpacing),
                             signaturePaint,
                             maxCharacters = 28
@@ -382,11 +398,13 @@ object PersonnelModelTwoReportGenerator {
             for (signature in 0 until 4) {
                 val start = signature * table.headers.size / 4
                 val end = ((signature + 1) * table.headers.size / 4 - 1).coerceAtLeast(start)
-                val rank = signatureRanks.getOrNull(signature).orEmpty().ifBlank { "الرتبة" }
-                val name = signatureNames.getOrNull(signature).orEmpty().ifBlank { "الاسم" }
-                val role = signatureRoles.getOrNull(signature).orEmpty().ifBlank { "الصفة" }
-                signatureRow[start] = listOf(rank, name, role).joinToString("\n")
-                signatureMerges += "${columnName(start + 1)}$signatureExcelRow:${columnName(end + 1)}$signatureExcelRow"
+                val rank = signatureRanks.getOrNull(signature).orEmpty()
+                val name = signatureNames.getOrNull(signature).orEmpty()
+                val role = signatureRoles.getOrNull(signature).orEmpty()
+                if (rank.isNotBlank() || name.isNotBlank() || role.isNotBlank()) {
+                    signatureRow[start] = listOf(rank, name, role).filter { it.isNotBlank() }.joinToString("\n")
+                    signatureMerges += "${columnName(start + 1)}$signatureExcelRow:${columnName(end + 1)}$signatureExcelRow"
+                }
             }
             rows += signatureRow
             rowMerges[signatureRowIndex] = signatureMerges
