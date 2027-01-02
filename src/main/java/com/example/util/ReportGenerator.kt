@@ -624,8 +624,6 @@ object ReportGenerator {
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             paint.textAlign = Paint.Align.RIGHT
             canvas.drawText("المستخدم: $appUserName", pageWidth - margin, footerTextY, paint)
-            paint.textAlign = Paint.Align.LEFT
-            canvas.drawText("طور بواسطة عيسى عبدربه 771438740", margin, footerTextY, paint)
             paint.textAlign = Paint.Align.CENTER
             canvas.drawText("ورقة ${arabicDigits(pageIndex + 1)} من ${arabicDigits(pageSlices.size)}", pageWidth / 2f, footerTextY, paint)
             pdfDocument.finishPage(page)
