@@ -1847,7 +1847,26 @@ internal fun WarehouseMatrixReportDialog(
                             if (localReports.isEmpty()) {
                                 Text("لا توجد مراجع شهرية محفوظة محلياً بعد.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            localReports.forEach { report ->
+                            if (localMatrixCategoryKeys.isNotEmpty()) {
+                                val localTabIndex = if (localArchiveCategoryFilter == "ALL") 0
+                                    else (localMatrixCategoryKeys.indexOf(localArchiveCategoryFilter) + 1).coerceAtLeast(0)
+                                ScrollableTabRow(selectedTabIndex = localTabIndex, edgePadding = 0.dp) {
+                                    Tab(
+                                        selected = localArchiveCategoryFilter == "ALL",
+                                        onClick = { localArchiveCategoryFilter = "ALL" },
+                                        text = { Text("الكل (${localReports.size})", maxLines = 1) }
+                                    )
+                                    localMatrixCategoryKeys.forEach { key ->
+                                        val label = localReports.firstOrNull { it.categoryKey == key }?.category.orEmpty()
+                                        Tab(
+                                            selected = localArchiveCategoryFilter == key,
+                                            onClick = { localArchiveCategoryFilter = key },
+                                            text = { Text("$label (${localMatrixCategoryCounts[key] ?: 0})", maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
+                            filteredLocalMatrixReports.forEach { report ->
                                 val cloudCopy = cloudReferences.firstOrNull {
                                     it.categoryKey == report.categoryKey &&
                                         it.month == report.month &&
