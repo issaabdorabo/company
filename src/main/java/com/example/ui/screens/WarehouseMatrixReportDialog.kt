@@ -1889,11 +1889,11 @@ internal fun WarehouseMatrixReportDialog(
                                 totalsBold = totalsBold,
                                 rowHeight = reportRowHeight,
                                 titleRepeatPlacement = titleRepeatPlacement,
-                                titleTextColor = titleTextColor
-                                headingTextColor = headingTextColor
-                                itemNameTextColor = itemNameTextColor
-                                tableDataTextColor = tableDataTextColor
-                                totalTextColor = totalTextColor
+                                titleTextColor = titleTextColor,
+                                headingTextColor = headingTextColor,
+                                itemNameTextColor = itemNameTextColor,
+                                tableDataTextColor = tableDataTextColor,
+                                totalTextColor = totalTextColor,
                                 signatureTextColor = signatureTextColor,
                                 identityFill = identityFill,
                                 statusHeaderFills = statusHeaderFills.toMap(),
@@ -1949,11 +1949,11 @@ internal fun WarehouseMatrixReportDialog(
                                                      totalsBold = totalsBold,
                                                      rowHeight = reportRowHeight,
                                                      titleRepeatPlacement = titleRepeatPlacement,
-                                                     titleTextColor = titleTextColor.toArgb()
-                                                     headingTextColor = headingTextColor.toArgb()
-                                                     itemNameTextColor = itemNameTextColor.toArgb()
-                                                     tableDataTextColor = tableDataTextColor.toArgb()
-                                                     totalTextColor = totalTextColor.toArgb()
+                                                     titleTextColor = titleTextColor.toArgb(),
+                                                     headingTextColor = headingTextColor.toArgb(),
+                                                     itemNameTextColor = itemNameTextColor.toArgb(),
+                                                     tableDataTextColor = tableDataTextColor.toArgb(),
+                                                     totalTextColor = totalTextColor.toArgb(),
                                                      signatureTextColor = signatureTextColor.toArgb()
                                                 )
                                             }
@@ -1993,11 +1993,11 @@ internal fun WarehouseMatrixReportDialog(
                                                      totalsBold = totalsBold,
                                                      rowHeight = reportRowHeight,
                                                      titleRepeatPlacement = titleRepeatPlacement,
-                                                     titleTextColor = titleTextColor.toArgb()
-                                                     headingTextColor = headingTextColor.toArgb()
-                                                     itemNameTextColor = itemNameTextColor.toArgb()
-                                                     tableDataTextColor = tableDataTextColor.toArgb()
-                                                     totalTextColor = totalTextColor.toArgb()
+                                                     titleTextColor = titleTextColor.toArgb(),
+                                                     headingTextColor = headingTextColor.toArgb(),
+                                                     itemNameTextColor = itemNameTextColor.toArgb(),
+                                                     tableDataTextColor = tableDataTextColor.toArgb(),
+                                                     totalTextColor = totalTextColor.toArgb(),
                                                      signatureTextColor = signatureTextColor.toArgb()
                                                 )
                                             }
@@ -2893,11 +2893,11 @@ private fun MatrixTablePreview(
                     totalsBold = totalsBold,
                     rowHeight = rowHeight,
                     titleRepeatPlacement = titleRepeatPlacement,
-                    titleTextColor = titleTextColor.toArgb()
-                    headingTextColor = headingTextColor.toArgb()
-                    itemNameTextColor = itemNameTextColor.toArgb()
-                    tableDataTextColor = tableDataTextColor.toArgb()
-                    totalTextColor = totalTextColor.toArgb()
+                    titleTextColor = titleTextColor.toArgb(),
+                    headingTextColor = headingTextColor.toArgb(),
+                    itemNameTextColor = itemNameTextColor.toArgb(),
+                    tableDataTextColor = tableDataTextColor.toArgb(),
+                    totalTextColor = totalTextColor.toArgb(),
                     signatureTextColor = signatureTextColor.toArgb()
                 )
                 try {
