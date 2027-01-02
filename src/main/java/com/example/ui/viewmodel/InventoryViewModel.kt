@@ -6873,11 +6873,32 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         notifyCompletion: Boolean = true,
         onProgress: (Int) -> Unit = {}
     ): List<ItemUnitSerialRecord> {
-        check(isMainDevice.value) { "استيراد الوحدات من Excel متاح للمستخدم الرئيسي فقط" }
+        val currentPermissions = devicePermissions.value
+        val ownerDevice = isMainDevice.value || currentPermissions.isMainDevice
+        check(ownerDevice || currentPermissions.canImportItemUnits) {
+            "لا تملك صلاحية استيراد وحدات الأصناف من Excel"
+        }
+        val targetWarehouseGrant = if (ownerDevice) null else
+            currentPermissions.warehousePermissions.firstOrNull { it.warehouseId == warehouseId }
+        if (!ownerDevice) {
+            check(targetWarehouseGrant?.canView == true || currentPermissions.canViewAllWarehouses) {
+                "لا تملك صلاحية الوصول إلى المخزن المحدد لاستيراد الوحدات"
+            }
+            check(targetWarehouseGrant?.requireInternetForModifications != true || _isCloudConnected.value) {
+                "يجب الاتصال بالإنترنت لاستيراد الوحدات إلى هذا المخزن"
+            }
+        }
         require(details.isNotEmpty()) { "لا توجد وحدات صالحة للاستيراد" }
         onProgress(0)
         val item = items.value.firstOrNull { it.id == itemId }
             ?: throw IllegalArgumentException("الصنف المحدد غير موجود")
+        if (!ownerDevice && targetWarehouseGrant?.restrictItemCategories == true) {
+            check(targetWarehouseGrant.visibleItemCategories.any {
+                it.trim().equals(item.category.trim(), ignoreCase = true)
+            }) {
+                "لا تملك صلاحية استيراد وحدات لهذه الفئة من الأصناف"
+            }
+        }
         // The warehouse table stores one durable row per imported unit for every
         // non-ammunition category, even when the catalogue serial-number flag is off.
         // The ammunition matrix import also uses these row identities to populate its
